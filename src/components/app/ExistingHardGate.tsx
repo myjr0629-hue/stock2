@@ -1,0 +1,95 @@
+'use client';
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { trackFunnel } from '@/lib/app/funnelBeacon';
+import { HARD_GATE_WAIT_MS, hardGateAllSwitch } from '@/lib/app/hardGate';
+import { withinDeadline } from '@/lib/app/requestDeadline';
+import type { HardGatePaywall, prepareHardGate } from './HardGatePaywall';
+import type { useHardGateTier } from './useHardGateTier';
+
+type Sheet = Awaited<ReturnType<typeof prepareHardGate>> & { Paywall: typeof HardGatePaywall };
+
+export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision, children }: {
+  locale: string; documentRoute: boolean; onSwitch: (on: boolean) => void; children: ReactNode;
+  tierDecision: ReturnType<typeof useHardGateTier>;
+}) {
+  const webEntitled = tierDecision === 'entitled';
+  const [on, setOn] = useState<boolean | null>(null);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const opened = useRef(false);
+  const close = useCallback(() => { opened.current = false; setSheet(null); }, []);
+  useLayoutEffect(() => {
+    if (sheet && tierDecision === 'revenuecat' && !documentRoute) opened.current = true;
+  }, [sheet, tierDecision, documentRoute]);
+  useEffect(() => () => onSwitch(false), [onSwitch]);
+
+  useEffect(() => {
+    if (documentRoute) return;
+    let generation = 0;
+    let running = false;
+    const check = async () => {
+      if (document.visibilityState !== 'visible') {
+        generation++;
+        running = false;
+        return;
+      }
+      if (running) return;
+      running = true;
+      const turn = ++generation;
+      const started = performance.now();
+      const wasOpen = opened.current;
+      try {
+        const enabled = await hardGateAllSwitch();
+        if (turn !== generation) return;
+        setOn(enabled);
+        onSwitch(enabled);
+        if (!enabled) { close(); return; }
+
+        // 이미 떠 있는 시트의 권한 재확인은 새 노출 시도로 세지 않는다.
+        if (!wasOpen) trackFunnel('hg_all_check', { src: 'hard_gate_all' });
+        if (webEntitled) {
+          close();
+          if (!wasOpen) trackFunnel('hg_all_skip', { src: 'hg_entitled' });
+          return;
+        }
+        const result = await withinDeadline(async () => {
+          const { HardGatePaywall: Paywall, prepareHardGate } = await import('./HardGatePaywall');
+          if (turn !== generation) return null;
+          return { Paywall, ...await prepareHardGate(started, true) };
+        }, Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started)));
+        if (turn !== generation || !result) return;
+        if (result.decision === 'gate') {
+          if (!wasOpen || opened.current) {
+            setSheet(result);
+          }
+        } else {
+          // 이 시트가 연 스토어 창에서 돌아온 경우 진행 중인 구매·코드 흐름을 유지한다.
+          if (!result.pending) close();
+          if (!wasOpen) trackFunnel('hg_all_skip', { src: result.decision === 'entitled' ? 'hg_entitled' :
+            result.decision === 'off' ? 'hg_noiap' : result.decision });
+        }
+      } catch (error) {
+        if (turn !== generation) return;
+        close();
+        if (!wasOpen) trackFunnel('hg_all_skip', { src:
+          error instanceof Error && error.name === 'AbortError' ? 'hg_timeout' : 'hg_error' });
+      } finally {
+        if (turn === generation) running = false;
+      }
+    };
+    void check();
+    document.addEventListener('visibilitychange', check);
+    document.addEventListener('app:resume', check);
+    return () => {
+      generation++;
+      document.removeEventListener('visibilitychange', check);
+      document.removeEventListener('app:resume', check);
+    };
+  }, [documentRoute, onSwitch, close, webEntitled]);
+
+  if (on === false) return children;
+  if (!sheet || tierDecision !== 'revenuecat') return null;
+  return <div hidden={documentRoute} data-hard-gate={documentRoute ? undefined : ''}>
+    <sheet.Paywall src="hard_gate_all" locale={locale} offers={sheet.offers} annualOn={sheet.annualOn} onDone={close} />
+  </div>;
+}

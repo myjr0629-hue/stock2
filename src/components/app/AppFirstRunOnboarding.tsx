@@ -21,6 +21,8 @@ import { loadOnbMode, useOnbMode } from './onboardingMode';
 import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateSwitch } from '@/lib/app/hardGate';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
+import { ExistingHardGate } from './ExistingHardGate';
+import { useHardGateTier } from './useHardGateTier';
 import type { HardGatePaywall } from './HardGatePaywall';
 import { ONB_BACK_EVENT } from '@/lib/app/onbBack';
 import { legalAgreeLabel, legalOneTapOn, shellPlatform } from '@/lib/app/legalOneTap';
@@ -247,7 +249,7 @@ export async function requestPushAndRegister(): Promise<PushResult> {
   return result;
 }
 
-export function AppFirstRunOnboarding() {
+export function AppFirstRunOnboarding({ onExistingGateSwitch }: { onExistingGateSwitch: (on: boolean) => void }) {
   const locale = useLocale();
   const pathname = usePathname();
   const copy = COPY[locale] ?? COPY.en;
@@ -263,6 +265,7 @@ export function AppFirstRunOnboarding() {
   // ★11/16 첫 실행을 «이번에» 마쳤다(네이티브) → 체험 페이월 판정 1회. 이미 마친 기기·문서 경로는 켜지지 않는다
   const [trialPaywall, setTrialPaywall] = useState(false);
   const [gateSwitch, setGateSwitch] = useState<boolean | null>(false);
+  const [existing, setExisting] = useState(false);
   const [onboarded, setOnboarded] = useState(false);
   const gateStarted = useRef<number | null>(null);
   const [gateSheet, setGateSheet] = useState<GateSheet | null>(null);
@@ -308,6 +311,7 @@ export function AppFirstRunOnboarding() {
       setOnboarded(acceptedBefore);
       if (!hardGateDone && shellPlatform() !== 'web') {
         const cohort = hardGateCohort(localStore(), show);
+        setExisting(cohort === 'existing');
         if (cohort === 'new') trackFunnel('fr_judge', { src: 'hg_mark' });
         if (cohort !== 'existing') {
           const read = hardGateSwitch();
@@ -332,6 +336,23 @@ export function AppFirstRunOnboarding() {
     }
     return () => { alive = false; };
   }, [isDocumentRoute, locale]);
+
+  // 이미 동의한 설치에서 브리지가 첫 렌더보다 늦게 붙어도 다음 복귀를 놓치지 않는다.
+  useEffect(() => {
+    if (!onboarded || existing) return;
+    const detect = () => {
+      if (shellPlatform() !== 'web' && hardGateCohort(localStore(), false) === 'existing') setExisting(true);
+    };
+    if (shellPlatform() !== 'web') { detect(); return; }
+    const timer = window.setTimeout(detect, 2000);
+    document.addEventListener('app:resume', detect);
+    document.addEventListener('visibilitychange', detect);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('app:resume', detect);
+      document.removeEventListener('visibilitychange', detect);
+    };
+  }, [onboarded, existing]);
 
   // 네이티브 첫 실행에서 URL 언어(/en)가 아직 기기 언어(/ko·/ja)가 아니면 법적 고지 대신 중립 로딩을 그린다(onbLocalePending 주석)
   const localePending = mounted && visible && !isDocumentRoute && !localeWaitOver
@@ -552,9 +573,17 @@ export function AppFirstRunOnboarding() {
   }, [step, locale]);
 
   const afterOnboarding = trialPaywall || onboarded;
+  const tierDecision = useHardGateTier();
+  const webEntitled = tierDecision === 'entitled';
   const checkGate = gateSwitch === true && afterOnboarding && !hardGateDone;
   useEffect(() => {
     if (!afterOnboarding || gateSwitch === false || hardGateDone) return;
+    if (webEntitled) {
+      // 웹 권한은 로그인 계정 소유다. 로그아웃 뒤에는 새 시간 예산으로 RC를 확인한다.
+      gateStarted.current = null;
+      setGateSheet(null);
+      return;
+    }
     const started = gateStarted.current ??= performance.now();
     if (!checkGate) return; // 아직 실행 스위치가 도착하지 않아도 8초 예산은 시작됐다.
     let alive = true;
@@ -578,13 +607,21 @@ export function AppFirstRunOnboarding() {
       finishGate();
     });
     return () => { alive = false; };
-  }, [afterOnboarding, checkGate, gateSwitch, finishGate]);
+  }, [afterOnboarding, checkGate, gateSwitch, finishGate, webEntitled]);
+
+  const legalDoc = /\/app-view\/(terms|privacy)\/?$/.test(pathname ?? '');
+  if (mounted && existing && afterOnboarding) {
+    return <ExistingHardGate locale={locale} documentRoute={legalDoc} onSwitch={onExistingGateSwitch} tierDecision={tierDecision}>
+      {trialPaywall && !visible && !isDocumentRoute &&
+        <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />}
+    </ExistingHardGate>;
+  }
 
   if (mounted && checkGate) {
-    const legalDoc = /\/app-view\/(terms|privacy)\/?$/.test(pathname ?? '');
+    if (webEntitled) return null;
     // 문서는 기존 경로에서 읽고, 돌아오면 같은 구매 화면·선택으로 복귀한다.
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>
-      {gateSheet
+      {gateSheet && tierDecision !== 'loading'
         ? <gateSheet.Sheet locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
         : <div className={styles.overlay} role="dialog" aria-modal="true" aria-busy="true">
             <div className={styles.shell}><div className={styles.localeWait} aria-hidden="true" /></div>
@@ -612,7 +649,12 @@ export function AppFirstRunOnboarding() {
   const wl: 'ko' | 'en' | 'ja' = locale === 'ko' || locale === 'ja' ? locale : 'en';
 
   /** ★11/16 첫 실행을 마친 직후 — 네이티브면 체험 페이월 판정(FirstRunTrialPaywall). 웹·미리보기는 아무 일 없음 */
-  const openTrialPaywall = () => { if (isNativeShell()) setTrialPaywall(true); };
+  const openTrialPaywall = () => {
+    if (isNativeShell()) {
+      if (existing) setOnboarded(true);
+      setTrialPaywall(true);
+    }
+  };
 
   /** 첫 안내를 마쳤다고 적고 닫는다 — 옛 흐름의 finish() 첫 줄과 같은 저장 */
   const markDone = () => {

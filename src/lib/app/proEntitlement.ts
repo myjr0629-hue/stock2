@@ -140,6 +140,11 @@ export function notifyProPurchased(isPro: boolean) {
   if (isPro) applyReal(true);
 }
 
+// 캐시를 비운 뒤 스토어가 기존 PRO 만료를 확인했다. 조회 도중 도착한 구매·복원 신호가 우선한다.
+export function confirmExpiredStorePro(askedAt: number) {
+  if (storeProSignal.revoke(askedAt)) applyReal(false);
+}
+
 export function useWatchlistPro(): ProState {
   return useSyncExternalStore(subscribePro, getProSnapshot, () => SERVER_STATE);
 }

@@ -12,7 +12,7 @@
  * 기존 코드에 영향을 주지 않는 독립 Context입니다.
  */
 
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 
 // ============================================================
@@ -69,13 +69,18 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
     const [loading, setLoading] = useState(true);
     const [isLoggedIn, setIsLoggedIn] = useState(false);
     const [isAdmin, setIsAdmin] = useState(false);
+    const requestId = useRef(0);
+    const profileOwner = useRef<string | null>(null);
 
     const fetchTier = useCallback(async () => {
+        const request = ++requestId.current;
         try {
             const supabase = createClient();
             const { data: { user } } = await supabase.auth.getUser();
+            if (request !== requestId.current) return;
 
             if (!user) {
+                profileOwner.current = null;
                 setTier('guest');
                 setIsLoggedIn(false);
                 setIsAdmin(false);
@@ -83,6 +88,11 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
                 return;
             }
 
+            if (profileOwner.current !== user.id) {
+                profileOwner.current = user.id;
+                setTier('guest');
+                setLoading(true);
+            }
             setIsLoggedIn(true);
 
             // Admin check
@@ -103,6 +113,7 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
                 .select('tier')
                 .eq('user_id', user.id)
                 .maybeSingle();
+            if (request !== requestId.current) return;
 
             const userTier = profile?.tier as UserTier | undefined;
 
@@ -116,12 +127,15 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
                 setTier('free');
             }
         } catch (err) {
+            if (request !== requestId.current) return;
             // Supabase 연결 실패 시 안전하게 guest로 설정
             console.warn('[TierContext] Failed to fetch tier:', err);
+            profileOwner.current = null;
+            setIsAdmin(false);
             setTier('guest');
             setIsLoggedIn(false);
         } finally {
-            setLoading(false);
+            if (request === requestId.current) setLoading(false);
         }
     }, []);
 
@@ -132,8 +146,16 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         const supabase = createClient();
         const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
             if (session?.user) {
+                if (profileOwner.current !== session.user.id) {
+                    setTier('guest');
+                    setIsLoggedIn(false);
+                    setIsAdmin(false);
+                    setLoading(true);
+                }
                 fetchTier();
             } else {
+                requestId.current++;
+                profileOwner.current = null;
                 setTier('guest');
                 setIsLoggedIn(false);
                 setIsAdmin(false);
@@ -142,6 +164,7 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         });
 
         return () => {
+            requestId.current++;
             subscription.unsubscribe();
         };
     }, [fetchTier]);

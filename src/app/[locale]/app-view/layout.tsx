@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppBottomNav } from '@/components/app/AppBottomNav';
 import { NetworkStatus } from '@/components/app/NetworkStatus';
@@ -47,6 +47,7 @@ function watchlistAlertPath(raw: unknown): string | null {
 }
 
 export default function AppViewLayout({ children }: { children: React.ReactNode }) {
+  const [existingGateOn, setExistingGateOn] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
   const isDocumentRoute = pathname?.includes('/app-view/terms') ||
@@ -361,7 +362,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
       {/* ★11/22 블랙프라이데이 할인 코드 안내(iOS 앱 · 돈 내는 PRO 아님 · 기기당 자동 1회 + 페이월·설정 블프 줄) — lib/app/blackFriday */}
       <BlackFridayHost />
       {/* ★11/23 무료 네이티브 사용자 «하루 한 번» 앱 열 때 체험 페이월(첫 실행 직후 세션 제외 · 닫기 즉시 · 다른 시트와 같은 날 겹치지 않게 · 끄기 레디스 daily-paywall:off) — lib/app/dailyPaywall */}
-      <DailyPaywallHost />
+      {!existingGateOn && <DailyPaywallHost />}
       {/* ★11/24 웜 블프 카드(iOS 코드·체험 PRO 중 자동 갱신 꺼진 사람 · 블프 기간 · 이틀에 한 번 · 다른 시트와 같은 날 겹치지 않게 · 끄기 레디스 warm-bf:off) — lib/app/warmBf */}
       <WarmBfHost />
       {/* ★11/24 오후 안드로이드 블프 «진짜 할인»(Play 개발자 결정 오퍼 bf-annual-50·expired-50-1m · 무료 = 1회 시트 · 체험 갱신 끔 = 이틀에 한 번 웜 카드 · 블프 줄 · 끄기 레디스 warm-bf:off='android') — lib/app/androidBf */}
@@ -369,7 +370,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
       {/* ★11/27 혜택·할인 알림(광고성 푸시) 동의 한 번 묻기(iOS·한국 안드 · OS 알림 허용 · 유료 PRO 아님 · 다른 시트가 없고 조용할 때 · 기기당 1번 + 거절 30일 뒤 1번) — lib/app/promoAsk */}
       <PromoAskHost />
       <NetworkStatus />
-      <AppFirstRunOnboarding />
+      <AppFirstRunOnboarding onExistingGateSwitch={setExistingGateOn} />
     </div>
   );
 }

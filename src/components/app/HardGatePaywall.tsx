@@ -2,11 +2,12 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
+import { PRO_ENTITLEMENT_ID } from '@/config/iap';
 import { hardGateDecision } from '@/lib/app/hardGate';
 import { readAnnualTrialSwitch } from '@/lib/app/annualTrialDefault';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { storeProSignal } from '@/lib/app/gatePaywall';
-import { getProSnapshot, useWatchlistPro } from '@/lib/app/proEntitlement';
+import { confirmExpiredStorePro, getProSnapshot, useWatchlistPro } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { initRevenueCat, getProOffers, isStoreFlowActive, isProFromCustomerInfo, type PlanOffer } from '@/services/revenueCat';
 import { ProPaywall } from './ProPaywall';
@@ -14,38 +15,49 @@ import { ProPaywall } from './ProPaywall';
 const sharedProNow = () => storeProSignal.active() || getProSnapshot().isPro;
 const purchasePending = () => proPurchaseState.getSnapshot() || isStoreFlowActive();
 
-async function currentPro() {
+async function currentPro(refresh = false) {
   const { Purchases } = await import('@revenuecat/purchases-capacitor');
+  const askedAt = Date.now();
+  if (refresh) await Purchases.invalidateCustomerInfoCache();
   const { customerInfo } = await Purchases.getCustomerInfo();
   const active = customerInfo?.entitlements?.active;
   if (!active || typeof active !== 'object' || Array.isArray(active)) return null;
-  return isProFromCustomerInfo(customerInfo);
+  const pro = isProFromCustomerInfo(customerInfo);
+  if (refresh && !pro) {
+    const expires = customerInfo.entitlements.all?.[PRO_ENTITLEMENT_ID]?.expirationDate;
+    // SDK가 오프라인 캐시를 돌려줘도 그 응답보다 최신인 공유 PRO를 해제하지 않는다.
+    const observedAt = Math.min(askedAt, Date.parse(customerInfo.requestDate));
+    if (expires && Date.parse(expires) <= observedAt) confirmExpiredStorePro(observedAt);
+  }
+  return pro;
 }
 
 // 호출부가 모듈 적재부터 8초를 잰다. SDK 초기화는 IAP_LIVE·네이티브·스토어 연결 구성까지 검사한다.
-export async function prepareHardGate(started: number) {
+export async function prepareHardGate(started: number, refresh = false) {
   const platform = shellPlatform();
   const iapAvailable = platform !== 'web' && await initRevenueCat();
-  const eligible = iapAvailable && !sharedProNow() && !purchasePending();
+  const freshPro = refresh && iapAvailable && !purchasePending() ? await currentPro(true).catch(() => null) : null;
+  const eligible = iapAvailable && !sharedProNow() && !purchasePending() && (!refresh || freshPro === false);
   const [pro, plans, annualOn] = eligible ? await Promise.all([
-    currentPro().catch(() => null), getProOffers().catch(() => []), readAnnualTrialSwitch(),
-  ]) : [null, [], false] as const;
+    refresh ? freshPro : currentPro().catch(() => null), getProOffers().catch(() => []), readAnnualTrialSwitch(),
+  ]) : [freshPro, [], false] as const;
   const offers = plans.filter(p => p.priceString.trim() && p.pkg?.product?.identifier);
+  const pending = purchasePending();
   const decision = hardGateDecision({
     marked: true, on: true, platform, iapAvailable, pro, offers: offers.length,
-    sharedPro: sharedProNow(), pending: purchasePending(),
+    sharedPro: sharedProNow(), pending,
     elapsed: performance.now() - started,
   });
-  return { decision, offers, annualOn } as const;
+  return { decision, offers, annualOn, pending } as const;
 }
 
-export function HardGatePaywall({ locale, offers, annualOn, onDone }: {
-  locale: string; offers: PlanOffer[]; annualOn: boolean; onDone: () => void;
+export function HardGatePaywall({ locale, offers, annualOn, onDone, src = 'hard_gate' }: {
+  locale: string; offers: PlanOffer[]; annualOn: boolean; onDone: () => void; src?: 'hard_gate' | 'hard_gate_all';
 }) {
   const shared = useSyncExternalStore(storeProSignal.subscribe, storeProSignal.active, () => false);
   const { isPro } = useWatchlistPro();
   useBannerSuppression(true);
   useEffect(() => { if (shared || isPro) onDone(); }, [shared, isPro, onDone]);
   if (shared || isPro) return null;
-  return <ProPaywall hardGate locale={locale} src="hard_gate" trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
+  return <ProPaywall hardGate locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
 }

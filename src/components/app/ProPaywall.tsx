@@ -569,7 +569,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, previewPrice, pr
     if (!selectedOffer) return;
     void funnel().then((m) => {
       m.trackFunnel('cta', { src: funnelSrc });
-      if (hardGate) {
+      if (hardGate && funnelSrc !== 'hard_gate_all') {
         const event = hardGateOfferEvent(selectedOffer.plan, !!trialDays, shellPlatform(), selectedOffer.pkg.product);
         if (event) m.trackFunnel(event.stage, { src: event.src });
       }

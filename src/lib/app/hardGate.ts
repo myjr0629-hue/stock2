@@ -16,11 +16,25 @@ export function hardGateCohort(store: MiniStore | null, starting: boolean): 'new
   } catch { return 'existing'; }
 }
 
-let switchRead: Promise<boolean> | undefined;
-export function hardGateSwitch(): Promise<boolean> {
-  return switchRead ??= fetchResponseWithDeadline('/api/app/hard-gate', 2000, { cache: 'no-store' })
+function readSwitch(url: string): Promise<boolean> {
+  return fetchResponseWithDeadline(url, 2000, { cache: 'no-store' })
     .then(async r => r.ok && (await r.json())?.on === true)
     .catch(() => false);
+}
+
+let switchRead: Promise<boolean> | undefined;
+export function hardGateSwitch(): Promise<boolean> {
+  return switchRead ??= readSwitch('/api/app/hard-gate');
+}
+
+// 같은 복귀에서 visibilitychange·app:resume이 연달아 와도 스위치 GET은 공유한다.
+let allRead: { at: number; result: Promise<boolean> } | undefined;
+export function hardGateAllSwitch(): Promise<boolean> {
+  const now = performance.now();
+  if (!allRead || now - allRead.at >= 10_000) {
+    allRead = { at: now, result: readSwitch('/api/app/hard-gate-all') };
+  }
+  return allRead.result;
 }
 
 export type HardGateFacts = {
