@@ -16,8 +16,11 @@ const fs = require('fs');
 const path = require('path');
 
 // ── 닫힌 목록 — src/lib/app/funnelSchema.ts 와 같아야 한다(tests/funnel.test.ts 가 대조) ──
-const STAGES = ['open', 'cta', 'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly', 'buy_ok', 'buy_cancel', 'buy_err', 'restore_ok', 'restore_none', 'restore_err', 'code_open', 'code_cta', 'code_pro', 'push_open', 'active', 'ai_seen', 'ai_tap', 'onb_show', 'onb_done', 'onb_skip', 'onb_pick', 'onb_perm', 'onb_card', 'onb_nudge', 'onb_pin', 'onb_tap', 'onb_check', 'onb_hide', 'onb_back', 'trial_notice_show', 'trial_notice_manage', 'trial_notice_snooze', 'cancel_reason:show', 'cancel_reason:skip', 'cancel_reason:price', 'cancel_reason:not_used', 'cancel_reason:missing_feature', 'cancel_reason:other_app', 'cancel_reason:other', 'trial_off_show', 'trial_off_manage', 'trial_off_close', 'trial_off_expired', 'trial_off_plans', 'trial_push_shown', 'trial_push_accept', 'trial_push_os_granted', 'trial_push_os_denied', 'trial_push_dismiss', 'fr_judge', 'reward_ok', 'rv_cap', 'rv_ask', 'rv_block', 'rv_why', 'wb_why', 'promo_ask_show', 'promo_ask_yes', 'promo_ask_no', 'tk_use', 'rw_then'];   // rv_* = 스토어 평점 요청(11/20, lib/app/reviewBeacon) · fr_judge = 첫 실행 체험 페이월 판정(11/20, 출처 fr_*) · reward_ok = 광고 잠금해제 주어짐(11/20, 출처 value_wall·ad_modal) · onb_* = 첫 실행 «가치 먼저» 단계(2026-10-12, 출처 onb_*) · code_* = 🎟 쿠폰 코드 입력(2026-10-05) · code_cta = 안드 안내 시트 [계속](2026-10-06) · push_open·active = 푸시 탭·앱 활성(2026-10-12) · ai_* = «내 종목» AI 한 줄 보임·누름(2026-10-12, 출처 wl_ai)
-const SRCS = ['settings', 'value_wall', 'ad_modal', 'dash_gate', 'wl_limit', 'wl_upsell', 'wl_paywall', 'preview', 'other', 'push_morning', 'push_closing', 'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price', 'app', 'wl_ai', 'today_picks', 'today_page', 'news_page', 'onb_legal', 'onb_value', 'onb_notif', 'onb_oldalert', 'onb_n1', 'onb_n2', 'onb_n3', 'onb_allow', 'onb_deny', 'onb_ai', 'onb_noai', 'onb_earn', 'onb_lko', 'onb_len', 'onb_lja', 'onb_lrep', 'onb_dflt', 'onb_dkeep', 'onb_dedit', 'trial_notice', 'trial_off', 'trial_off_early', 'push_trial', 'push_trial_d3', 'push_trial_d6', 'push_comeback', 'push_announce', 'push_bf', 'promo_on', 'promo_off', 'pa_ko', 'pa_en', 'pa_ja', 'pa2_ko', 'pa2_en', 'pa2_ja', 'trial_expired', 'trial_expired_offer', 'gate_first', 'ad_nofill', 'hard_gate', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error', 'first_run', 'trial_announce', 'tpush_ai', 'tpush_day1', 'rw_more', 'rw_open', 'rw_cta', 'rw_buy', 'fr_try', 'fr_late', 'fr_pro', 'fr_seen', 'fr_noiap', 'fr_noelig', 'fr_unk', 'fr_nooffer', 'fr_wait', 'fr_chk', 'fr_busy', 'rv_yes', 'rv_no', 'rv_day', 'rv_run', 'rv_watch', 'rv_ai', 'rv_intel', 'rv_earn', 'rv_push', 'rv_pro', 'rv_modal', 'rv_ad', 'rv_gift', 'rv_hidden', 'rv_today', 'rv_gone', 'rv_noplug', 'bf_sheet', 'bf_line', 'bf_sy', 'bf_sm', 'daily_open', 'warm_bf', 'warm_bf_plans', 'warm_bf_m', 'warm_bf_pm', 'warm_bf_reg', 'bf_pw', 'wb_try', 'wb_ok', 'wb_off', 'wb_noinfo', 'wb_nopro', 'wb_store', 'wb_period', 'wb_renew', 'wb_family', 'wb_paid', 'wb_exp', 'wb_prod', 'wb_noprice', 'wb_late', 'bf_and', 'bf_and_line', 'bf_and_y', 'bf_and_m', 'warm_bf_and', 'warm_bf_and_y', 'warm_bf_and_m', 'bf_and_reg', 'bf_and_noopt', 'trial_off_bf', 'tk_bf', 'tk_bf_m', 'tk_u0', 'tk_u2', 'tk_u5'];
+const HG_SHOWN = ['hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price'];
+const HG_CANCEL = ['hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10'];
+const HG_OPTIONS = ['hg_opt_trial', 'hg_opt_base_free', 'hg_opt_base_none', 'hg_opt_other_free', 'hg_opt_other_none'];
+const STAGES = ['open', 'cta', 'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly', ...HG_SHOWN, ...HG_CANCEL, 'buy_ok', 'buy_cancel', 'buy_err', 'restore_ok', 'restore_none', 'restore_err', 'code_open', 'code_cta', 'code_pro', 'push_open', 'active', 'ai_seen', 'ai_tap', 'onb_show', 'onb_done', 'onb_skip', 'onb_pick', 'onb_perm', 'onb_card', 'onb_nudge', 'onb_pin', 'onb_tap', 'onb_check', 'onb_hide', 'onb_back', 'trial_notice_show', 'trial_notice_manage', 'trial_notice_snooze', 'cancel_reason:show', 'cancel_reason:skip', 'cancel_reason:price', 'cancel_reason:not_used', 'cancel_reason:missing_feature', 'cancel_reason:other_app', 'cancel_reason:other', 'trial_off_show', 'trial_off_manage', 'trial_off_close', 'trial_off_expired', 'trial_off_plans', 'trial_push_shown', 'trial_push_accept', 'trial_push_os_granted', 'trial_push_os_denied', 'trial_push_dismiss', 'fr_judge', 'reward_ok', 'rv_cap', 'rv_ask', 'rv_block', 'rv_why', 'wb_why', 'promo_ask_show', 'promo_ask_yes', 'promo_ask_no', 'tk_use', 'rw_then'];   // rv_* = 스토어 평점 요청(11/20, lib/app/reviewBeacon) · fr_judge = 첫 실행 체험 페이월 판정(11/20, 출처 fr_*) · reward_ok = 광고 잠금해제 주어짐(11/20, 출처 value_wall·ad_modal) · onb_* = 첫 실행 «가치 먼저» 단계(2026-10-12, 출처 onb_*) · code_* = 🎟 쿠폰 코드 입력(2026-10-05) · code_cta = 안드 안내 시트 [계속](2026-10-06) · push_open·active = 푸시 탭·앱 활성(2026-10-12) · ai_* = «내 종목» AI 한 줄 보임·누름(2026-10-12, 출처 wl_ai)
+const SRCS = ['settings', 'value_wall', 'ad_modal', 'dash_gate', 'wl_limit', 'wl_upsell', 'wl_paywall', 'preview', 'other', 'push_morning', 'push_closing', 'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price', 'app', 'wl_ai', 'today_picks', 'today_page', 'news_page', 'onb_legal', 'onb_value', 'onb_notif', 'onb_oldalert', 'onb_n1', 'onb_n2', 'onb_n3', 'onb_allow', 'onb_deny', 'onb_ai', 'onb_noai', 'onb_earn', 'onb_lko', 'onb_len', 'onb_lja', 'onb_lrep', 'onb_dflt', 'onb_dkeep', 'onb_dedit', 'trial_notice', 'trial_off', 'trial_off_early', 'push_trial', 'push_trial_d3', 'push_trial_d6', 'push_comeback', 'push_announce', 'push_bf', 'promo_on', 'promo_off', 'pa_ko', 'pa_en', 'pa_ja', 'pa2_ko', 'pa2_en', 'pa2_ja', 'trial_expired', 'trial_expired_offer', 'gate_first', 'ad_nofill', 'hard_gate', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error', 'first_run', 'trial_announce', 'tpush_ai', 'tpush_day1', 'rw_more', 'rw_open', 'rw_cta', 'rw_buy', 'fr_try', 'fr_late', 'fr_pro', 'fr_seen', 'fr_noiap', 'fr_noelig', 'fr_unk', 'fr_nooffer', 'fr_wait', 'fr_chk', 'fr_busy', 'rv_yes', 'rv_no', 'rv_day', 'rv_run', 'rv_watch', 'rv_ai', 'rv_intel', 'rv_earn', 'rv_push', 'rv_pro', 'rv_modal', 'rv_ad', 'rv_gift', 'rv_hidden', 'rv_today', 'rv_gone', 'rv_noplug', 'bf_sheet', 'bf_line', 'bf_sy', 'bf_sm', 'daily_open', 'warm_bf', 'warm_bf_plans', 'warm_bf_m', 'warm_bf_pm', 'warm_bf_reg', 'bf_pw', 'wb_try', 'wb_ok', 'wb_off', 'wb_noinfo', 'wb_nopro', 'wb_store', 'wb_period', 'wb_renew', 'wb_family', 'wb_paid', 'wb_exp', 'wb_prod', 'wb_noprice', 'wb_late', 'bf_and', 'bf_and_line', 'bf_and_y', 'bf_and_m', 'warm_bf_and', 'warm_bf_and_y', 'warm_bf_and_m', 'bf_and_reg', 'bf_and_noopt', ...HG_OPTIONS, 'trial_off_bf', 'tk_bf', 'tk_bf_m', 'tk_u0', 'tk_u2', 'tk_u5'];
 // ★11/20 스토어 평점 요청(rv_*) — 순간·못 부른 이유(lib/app/reviewBeacon). 구매 퍼널이 아니라 아래 «스토어 평점 요청» 칸에서 따로
 const RV_STAGES = ['rv_cap', 'rv_ask', 'rv_block', 'rv_why'];
 const RV_MOMENTS = ['rv_day', 'rv_run', 'rv_watch', 'rv_ai', 'rv_intel', 'rv_earn', 'rv_push', 'rv_pro'];
@@ -44,9 +47,9 @@ const WB_SRCS = ['wb_try', 'wb_ok', 'wb_off', 'wb_noinfo', 'wb_nopro', 'wb_store
 const WB_KO = { wb_off: '스위치 꺼짐·못 읽음', wb_noinfo: '고객 정보 못 읽음(캐시 비우기·조회 실패·3초 초과)', wb_nopro: 'PRO 권한 없음', wb_store: 'App Store 아님', wb_period: '체험(TRIAL) 아님', wb_renew: '자동 갱신 켜짐', wb_family: '가족 공유', wb_paid: '일회성 구매 기록', wb_exp: '끝나는 날 40일 밖·지남', wb_prod: '월간·연간 상품 아님', wb_noprice: '스토어 정가 못 받음', wb_late: '요금제 탭 3.5초 초과(정가 페이월로)' };
 const CANCEL_REASON_STAGES = ['cancel_reason:show', 'cancel_reason:skip', 'cancel_reason:price', 'cancel_reason:not_used', 'cancel_reason:missing_feature', 'cancel_reason:other_app', 'cancel_reason:other'];
 const TRIAL_PLAN_STAGES = ['trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly'];
-const NON_FUNNEL_STAGES = new Set([...TRIAL_STAGES, ...TRIAL_OFF_STAGES, ...TRIAL_PUSH_STAGES, ...TRIAL_PLAN_STAGES, ...PROMO_ASK_STAGES, ...CANCEL_REASON_STAGES, 'push_open', 'active', 'ai_seen', 'ai_tap', ...ONB_STAGES, ...RV_STAGES, 'tk_use', 'fr_judge', 'wb_why', 'reward_ok', 'rw_then']);   // fr_judge·reward_ok 는 아래 «첫 실행 체험 페이월 도달»·«광고 잠금해제» 칸에서 따로   // ai_* = «내 종목» AI 한 줄(2026-10-12) — 구독 퍼널 아님
+const NON_FUNNEL_STAGES = new Set([...HG_SHOWN, ...HG_CANCEL, ...TRIAL_STAGES, ...TRIAL_OFF_STAGES, ...TRIAL_PUSH_STAGES, ...TRIAL_PLAN_STAGES, ...PROMO_ASK_STAGES, ...CANCEL_REASON_STAGES, 'push_open', 'active', 'ai_seen', 'ai_tap', ...ONB_STAGES, ...RV_STAGES, 'tk_use', 'fr_judge', 'wb_why', 'reward_ok', 'rw_then']);   // fr_judge·reward_ok 는 아래 «첫 실행 체험 페이월 도달»·«광고 잠금해제» 칸에서 따로   // ai_* = «내 종목» AI 한 줄(2026-10-12) — 구독 퍼널 아님
 // ★11/11 'trial_off' 는 표에 남긴다 — 체험 종료 안내가 연 페이월의 open·cta·buy_* 가 이 출처로 온다(안내 자체 단계는 NON_FUNNEL_STAGES 로 빠진다)
-const NON_FUNNEL_SRCS = new Set([...TRIAL_PUSH_SRCS, ...FR_SRCS, ...Object.keys(HG_DIAG), 'tk_u0', 'tk_u2', 'tk_u5', ...PROMO_ASK_SRCS, ...WB_SRCS, ...RV_SRCS, 'rw_more', 'rw_open', 'rw_cta', 'rw_buy', 'trial_notice', 'push_trial', 'push_trial_d3', 'push_trial_d6', 'push_announce', 'push_bf', 'promo_on', 'promo_off', 'push_morning', 'push_closing', 'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price', 'app', 'wl_ai', 'today_picks', 'today_page', 'news_page', ...ONB_SRCS]);
+const NON_FUNNEL_SRCS = new Set([...HG_OPTIONS, ...TRIAL_PUSH_SRCS, ...FR_SRCS, ...Object.keys(HG_DIAG), 'tk_u0', 'tk_u2', 'tk_u5', ...PROMO_ASK_SRCS, ...WB_SRCS, ...RV_SRCS, 'rw_more', 'rw_open', 'rw_cta', 'rw_buy', 'trial_notice', 'push_trial', 'push_trial_d3', 'push_trial_d6', 'push_announce', 'push_bf', 'promo_on', 'promo_off', 'push_morning', 'push_closing', 'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price', 'app', 'wl_ai', 'today_picks', 'today_page', 'news_page', ...ONB_SRCS]);
 const TABLE_STAGES = STAGES.filter((st) => !NON_FUNNEL_STAGES.has(st));
 const TABLE_SRCS = SRCS.filter((s) => !NON_FUNNEL_SRCS.has(s));
 const PLATS = ['ios', 'android', 'web'];
@@ -282,17 +285,34 @@ async function main() {
   // 구매·복원·코드 결과는 기존 구독 퍼널의 hard_gate 행과 같은 카운터다.
   {
     const keys = [];
-    for (const day of dates) for (const p of ['ios', 'android']) for (const src of Object.keys(HG_DIAG)) {
-      keys.push([`${ns}:fr_judge:${src}:${p}:${day}`, p, src]);
+    for (const day of dates) for (const p of ['ios', 'android']) {
+      for (const src of Object.keys(HG_DIAG)) keys.push([`${ns}:fr_judge:${src}:${p}:${day}`, p, src]);
+      for (const stage of HG_SHOWN) for (const src of p === 'android' ? HG_OPTIONS : ['hard_gate']) {
+        keys.push([`${ns}:${stage}:${src}:${p}:${day}`, p, stage, src]);
+      }
+      for (const stage of HG_CANCEL) keys.push([`${ns}:${stage}:hard_gate:${p}:${day}`, p, stage]);
     }
     const values = await mget(keys.map(([key]) => key), KEY, miss);
     const counts = { ios: {}, android: {} };
-    keys.forEach(([, p, src], i) => { counts[p][src] = (counts[p][src] || 0) + (Number(values[i]) || 0); });
+    keys.forEach(([, p, ...fields], i) => {
+      for (const field of fields) counts[p][field] = (counts[p][field] || 0) + (Number(values[i]) || 0);
+    });
     console.log('\n── 신규 설치 관문 (횟수 · 표식은 스위치 off 기간 포함) ──');
     for (const p of ['ios', 'android']) {
       const r = agg.hard_gate?.[p] || {};
       const diag = Object.entries(HG_DIAG).map(([src, label]) => `${label} ${counts[p][src] || 0}`);
       console.log(`${p}  ${diag[0]} · 열림 ${r.open || 0} · 버튼 ${r.cta || 0} · 결제 ${r.buy_ok || 0} · 복원 ${r.restore_ok || 0} · 코드 열기 ${r.code_open || 0} · 코드 PRO ${r.code_pro || 0} · 실패 안전 ${diag.slice(1).join(' · ')}`);
+      const c = counts[p];
+      let optionText = '';
+      if (p === 'android') {
+        const otherFree = c.hg_opt_base_free + c.hg_opt_other_free;
+        const withFree = c.hg_opt_trial + otherFree;
+        const withoutFree = c.hg_opt_base_none + c.hg_opt_other_none;
+        const base = c.hg_opt_base_free + c.hg_opt_base_none;
+        const other = c.hg_opt_other_free + c.hg_opt_other_none;
+        optionText = ` · 옵션 freePhase 있음/없음 ${withFree}/${withoutFree} · 기본 trial/base/other ${c.hg_opt_trial}/${base}/${other} · 다른 옵션에만 체험 ${otherFree}`;
+      }
+      console.log(`     버튼 표시 체험/정가  연간 ${c.hg_annual_trial}/${c.hg_annual_price} · 월간 ${c.hg_monthly_trial}/${c.hg_monthly_price}${optionText} · SDK 취소 <2초/2–10초/>10초 ${c.hg_cancel_lt2}/${c.hg_cancel_2to10}/${c.hg_cancel_gt10}`);
     }
   }
 

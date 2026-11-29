@@ -30,6 +30,8 @@ import s from './ProPaywall.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
 import type { FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
+import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
+import { shellPlatform } from '@/lib/app/legalOneTap';
 import { trialDefaultPlan } from '@/lib/app/annualTrialDefault';
 import { annualSavePct, paywallSelection, planFineLine, type PaywallPlan } from '@/lib/app/proPlans';
 import { expiredOfferCopy, type ExpiredOfferView } from '@/lib/app/expiredOffer';
@@ -567,6 +569,10 @@ export function ProPaywall({ locale, onClose, hardGate = false, previewPrice, pr
     if (!selectedOffer) return;
     void funnel().then((m) => {
       m.trackFunnel('cta', { src: funnelSrc });
+      if (hardGate) {
+        const event = hardGateOfferEvent(selectedOffer.plan, !!trialDays, shellPlatform(), selectedOffer.pkg.product);
+        if (event) m.trackFunnel(event.stage, { src: event.src });
+      }
       if (trialScreen) m.trackFunnel(selectedOffer.plan === 'annual' ? 'trial_cta_annual' : 'trial_cta_monthly', { src: funnelSrc });
     }).catch(() => {});
     setBusy(true);

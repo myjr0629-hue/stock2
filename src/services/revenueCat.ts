@@ -25,6 +25,7 @@ import {
 } from '@/config/iap';
 import { previewFlag } from '@/lib/app/proEntitlement';
 import { pickExpiredOffer, type ExpiredOfferPick } from '@/lib/app/expiredOffer';
+import { hardGateCancelStage } from '@/lib/app/hardGateOffer';
 import { trialDaysFor, type TrialProductLike } from '@/lib/app/proPlans';
 
 export type PurchaseOutcome = {
@@ -275,7 +276,7 @@ export async function fetchProStatus(): Promise<boolean> {
  * Pro 구독 구매. 사용자 취소와 실제 실패를 구분한다.
  * ★ plan 을 «명시»해야 한다 — 어떤 상품이 결제되는지 호출부가 알고 있어야 한다.
  */
-export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPackage): Promise<PurchaseOutcome> {
+export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPackage, measureHardGate = false): Promise<PurchaseOutcome> {
   if (!(await initRevenueCat())) return { ok: false, isPro: false, error: 'iap_unavailable' };
 
   // ★11/16 페이월이 체험 조건을 그린 패키지를 넘기면 그것을 산다 — 단 같은 플랜일 때만(평생은 판매 중단이라 받지 않는다)
@@ -284,12 +285,19 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
 
   const { Purchases } = await import('@revenuecat/purchases-capacitor');
   storeFlows += 1;
+  const started = measureHardGate ? performance.now() : null;
   try {
     const { customerInfo } = await Purchases.purchasePackage({ aPackage: pkg });
     return { ok: true, isPro: isProFromCustomerInfo(customerInfo) };
   } catch (e) {
     const err = e as { message?: string };
-    if (isPurchaseCancelled(e)) return { ok: false, isPro: false, cancelled: true };
+    if (isPurchaseCancelled(e)) {
+      if (started !== null) {
+        const stage = hardGateCancelStage(performance.now() - started);
+        void import('@/lib/app/funnelBeacon').then(m => m.trackFunnel(stage, { src: 'hard_gate' })).catch(() => {});
+      }
+      return { ok: false, isPro: false, cancelled: true };
+    }
     return { ok: false, isPro: false, error: err?.message ?? 'purchase_failed', code: rcCode(e) };
   } finally {
     storeFlows = Math.max(0, storeFlows - 1);

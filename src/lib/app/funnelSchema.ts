@@ -14,6 +14,8 @@ export const FUNNEL_STAGES = [
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다
   'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly',
+  'hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price',
+  'hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10',
   'buy_ok', 'buy_cancel', 'buy_err',            // 결제 결과
   'restore_ok', 'restore_none', 'restore_err',  // 복원 결과(none = 복원할 구매 없음)
   'code_open', 'code_cta', 'code_pro',          // 🎟 쿠폰 코드 입력을 열었다 · (안드) 안내 시트의 [계속] = 구독 결제 창 열기(2026-10-06, lib/app/couponGuide.ts)
@@ -115,6 +117,7 @@ export const FUNNEL_SRCS = [
   'bf_and', 'bf_and_line', 'bf_and_y', 'bf_and_m', 'warm_bf_and', 'warm_bf_and_y', 'warm_bf_and_m', 'bf_and_reg', 'bf_and_noopt',
   // ★11/27 갱신 끈 체험 안내 안의 블프 단추(lib/app/trialRenewalOff · TrialRenewalOffNotice): trial_off_bf = 블프 기간 «이어가기» 1회 시트(trial_off_* 단계)
   //   tk_bf = 시트 안 블프 줄이 보였다(open) · 연간 단추(cta·code_open·code_pro) · tk_bf_m = 월간 단추(cta·code_open·code_pro — code_pro = 돌아와 «자동 갱신 켜짐»)
+  'hg_opt_trial', 'hg_opt_base_free', 'hg_opt_base_none', 'hg_opt_other_free', 'hg_opt_other_none',
   'trial_off_bf', 'tk_bf', 'tk_bf_m', 'tk_u0', 'tk_u2', 'tk_u5',
 ] as const;
 export type FunnelSrc = (typeof FUNNEL_SRCS)[number];
