@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
   const ua = req.headers.get('user-agent') || '';
   if (isFunnelStage(st) && isFunnelSrc(s) && isFunnelPlatform(p) && !PREVIEW_BOT_RE.test(ua) && !AUTOMATED_UA_RE.test(ua) && originOk(req)) {
     const v = normalizeVersion(q.get('v'));
-    const c = q.get('c') ? normalizeCode(q.get('c')) : null;
+    const c = q.get('c') ? normalizeCode(q.get('c'), st) : null;
     const day = etDay();
     const k = funnelKeys(funnelNs(process.env.VERCEL_ENV), day, st, s, p);
     after(async () => {

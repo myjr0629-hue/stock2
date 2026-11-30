@@ -59,7 +59,7 @@ export function trackFunnel(stage: FunnelStage, opts: { src?: FunnelSrc; code?: 
     const plat = platformNow();
     if (plat === 'android' && !FUNNEL_SEND_ANDROID) return;
     const src = isFunnelSrc(opts.src) ? opts.src : lastSrc; // 핸들러로 잘못 넘어온 클릭 이벤트 등은 버린다
-    const code = opts.code ? normalizeCode(opts.code) : '';
+    const code = opts.code ? normalizeCode(opts.code, stage) : '';
     void appVersion().then((v) => {
       const q = `/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}`;
       try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return; } catch { /* 폴백 */ }

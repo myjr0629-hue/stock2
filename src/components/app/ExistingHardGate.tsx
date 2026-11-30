@@ -5,6 +5,7 @@ import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { HARD_GATE_WAIT_MS, hardGateAllSwitch } from '@/lib/app/hardGate';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { HardGatePaywall, prepareHardGate } from './HardGatePaywall';
+import { useHardGateAdPass } from './useHardGateAdPass';
 import type { useHardGateTier } from './useHardGateTier';
 
 type Sheet = Awaited<ReturnType<typeof prepareHardGate>> & { Paywall: typeof HardGatePaywall };
@@ -15,6 +16,7 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
 }) {
   const webEntitled = tierDecision === 'entitled';
   const [on, setOn] = useState<boolean | null>(null);
+  const adPass = useHardGateAdPass(on === true);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const opened = useRef(false);
   const close = useCallback(() => { opened.current = false; setSheet(null); }, []);
@@ -44,6 +46,8 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         setOn(enabled);
         onSwitch(enabled);
         if (!enabled) { close(); return; }
+
+        if (adPass.passed) { close(); return; }
 
         // 이미 떠 있는 시트의 권한 재확인은 새 노출 시도로 세지 않는다.
         if (!wasOpen) trackFunnel('hg_all_check', { src: 'hard_gate_all' });
@@ -85,11 +89,11 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
       document.removeEventListener('visibilitychange', check);
       document.removeEventListener('app:resume', check);
     };
-  }, [documentRoute, onSwitch, close, webEntitled]);
+  }, [documentRoute, onSwitch, close, webEntitled, adPass.passed]);
 
   if (on === false) return children;
-  if (!sheet || tierDecision !== 'revenuecat') return null;
+  if (adPass.checkingGrant || adPass.passed || !sheet || tierDecision !== 'revenuecat') return null;
   return <div hidden={documentRoute} data-hard-gate={documentRoute ? undefined : ''}>
-    <sheet.Paywall src="hard_gate_all" locale={locale} offers={sheet.offers} annualOn={sheet.annualOn} onDone={close} />
+    <sheet.Paywall adPassOffer={adPass.offer} visible={!documentRoute} src="hard_gate_all" locale={locale} offers={sheet.offers} annualOn={sheet.annualOn} onDone={close} />
   </div>;
 }

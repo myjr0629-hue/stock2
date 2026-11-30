@@ -184,6 +184,7 @@ async function main() {
       assert.equal(timeoutCount(), ending === 'failedShow' || ending === 'timeout' ? 1 : 0);
       const fallback = (tree as any).props.children[2].props.children[0];
       assert.equal(fallback.type.name, 'RewardedAdModal');
+      fallback.props.onClose(); // release the single fallback slot before the next gate
       // The shared dashboard gate retains the same local fallback as ValueWall.
       const gate = mount(() => useAdUnlockGate('en'));
       const state = gate.render();
@@ -201,8 +202,8 @@ async function main() {
   }
   await test('SIGNUM: reward -> close, fast taps and repeated sessions grant once per session', async () => {
     clearUnlock(); let callbacks = 0;
-    const gate = mount(() => useAdUnlockGate('en', () => { callbacks++; }));
     for (let i = 0; i < 2; i++) {
+      const gate = mount(() => useAdUnlockGate('en', () => { callbacks++; }, 'scope-' + i));
       const before = AdMob.rewardShows, state = gate.render();
       const first = state.handleUnlockPress(), duplicate = state.handleUnlockPress();
       await flush(); assert.equal(AdMob.rewardShows, before + 1);
@@ -214,8 +215,9 @@ async function main() {
       assert.equal(gate.render().isUnlocked, true);
       assert.equal((gate.render().portals as any).props.children[0], false);
       assert.equal(AdMob.count(), permanentListeners);
+      gate.unmount();
     }
-    gate.unmount(); clearUnlock();
+    clearUnlock();
   });
   await test('SIGNUM: initial/retry load rejection and hanging preload release the gate', async () => {
     // Consume cached ad, then fail the background preparation.
@@ -274,7 +276,7 @@ async function main() {
   }
   await test('interstitial callers: failures/timeouts do not block or burn caps; actual close does', async () => {
     advance(180_000); storage.set('wim.ads.installedAt', String(Date.now() - 4 * 86400_000));
-    const calls = [adManager.maybeShowInterstitial.bind(adManager), uc.maybeShowInterstitial, wim.showWimInterstitial];
+    const calls: Array<() => Promise<boolean | void>> = [adManager.maybeShowInterstitial.bind(adManager), uc.maybeShowInterstitial, wim.showWimInterstitial];
     for (const show of calls) {
       for (const ending of ['failedShow', 'timeout', 'dismissed'] as const) {
         const before = AdMob.interstitialShows, result = show(); await flush();

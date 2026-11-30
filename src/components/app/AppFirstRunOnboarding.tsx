@@ -22,6 +22,7 @@ import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig } from '@/lib/app/har
 import { hardGateDue, hardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
+import { useHardGateAdPass } from './useHardGateAdPass';
 import { ExistingHardGate } from './ExistingHardGate';
 import { useHardGateTier } from './useHardGateTier';
 import type { HardGatePaywall } from './HardGatePaywall';
@@ -591,16 +592,18 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   // 신규 관문을 준비하거나 웹 PRO인 동안 자동 페이월이 그 위에 열리지 않게 한다.
   // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
-  const paywalls: NewGatePaywalls = !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
+  const adPass = useHardGateAdPass(gateSwitch === true && afterOnboarding);
+  const paywalls: NewGatePaywalls = adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
     : due === 'pass' && config && tierDecision === 'revenuecat' && (run.count ?? 0) > 1 ? 'daily' : 'none';
   useEffect(() => {
     onNewGatePaywalls?.(paywalls);
     return () => onNewGatePaywalls?.('normal');
   }, [paywalls, onNewGatePaywalls]);
 
-  const checkGate = gateSwitch === true && afterOnboarding;
+  const checkGate = gateSwitch === true && afterOnboarding && !adPass.passed;
   useEffect(() => {
-    if (!afterOnboarding || gateSwitch === false) {
+    if (adPass.passed || !afterOnboarding || gateSwitch === false) {
+      if (adPass.passed) setGateSheet(null);
       gateStarted.current = null;
       return;
     }
@@ -633,7 +636,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       finishGate();
     });
     return () => { alive = false; };
-  }, [afterOnboarding, checkGate, gateSwitch, finishGate, webEntitled]);
+  }, [afterOnboarding, checkGate, gateSwitch, finishGate, webEntitled, adPass.passed]);
 
   const legalDoc = /\/app-view\/(terms|privacy)\/?$/.test(pathname ?? '');
   if (mounted && existing && afterOnboarding) {
@@ -647,8 +650,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (webEntitled) return null;
     // 문서는 기존 경로에서 읽고, 돌아오면 같은 구매 화면·선택으로 복귀한다.
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>
-      {gateSheet && tierDecision !== 'loading'
-        ? <gateSheet.Sheet locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
+      {gateSheet && !adPass.checkingGrant && tierDecision !== 'loading'
+        ? <gateSheet.Sheet adPassOffer={adPass.offer} visible={!legalDoc} locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
         : <div className={styles.overlay} role="dialog" aria-modal="true" aria-busy="true">
             <div className={styles.shell}><div className={styles.localeWait} aria-hidden="true" /></div>
           </div>}

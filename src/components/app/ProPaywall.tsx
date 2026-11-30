@@ -27,7 +27,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import s from './ProPaywall.module.css';
+import redeemStyles from './RedeemCodeLink.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
+import type { useHardGateReward } from './useHardGateReward';
 import type { FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
@@ -389,12 +391,13 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ locale, onClose, hardGate = false, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ locale, onClose, hardGate = false, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
   locale: string;
   /** 퍼널 측정 — 이 페이월을 연 화면. 없으면 lead 로 짐작한다(«내 종목» 호스트 = wl_paywall · 프리뷰 가격 = preview) */
   src?: FunnelSrc;
   onClose: () => void;
   hardGate?: boolean;
+  adPass?: ReturnType<typeof useHardGateReward>;
   /** 닫힐 때 초점을 돌려줄 요소 — 주면 마운트 때의 activeElement 대신 이것을 쓴다. 동적 로드로 늦게 마운트되면 그 사이
       아래 층(시트)이 inert 가 되며 초점이 body 로 빠져, 닫은 뒤 초점이 갈 곳을 잃었다(E6 — «내 종목» 호스트가 먼저 잡아 넘긴다) */
   returnFocus?: HTMLElement | null;
@@ -652,7 +655,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, previewPrice, pr
     if (e.key !== 'Tab') return;
     const f = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
       'button:not([disabled]), [href], input, [tabindex]:not([tabindex="-1"])',
-    )).filter((el) => el.offsetParent !== null);
+    )).filter((el) => el.offsetParent !== null && !el.closest('[inert]'));
     if (!f.length) return;
     const first = f[0], last = f[f.length - 1];
     if (e.shiftKey && (document.activeElement === first || (hardGate && document.activeElement === sheetRef.current))) { e.preventDefault(); last.focus(); }
@@ -693,7 +696,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, previewPrice, pr
 
   return (
     <div className={s.overlay} data-pro-paywall data-paywall-src={context ? funnelSrc : undefined} role="dialog" aria-modal="true" aria-label={head.title} onKeyDown={trapTab}>
-      <div className={s.sheet} ref={sheetRef} tabIndex={hardGate ? -1 : undefined} style={hardGate ? { outline: 'none' } : undefined}>
+      <div className={s.sheet} inert={adPass?.busy || undefined} ref={sheetRef} tabIndex={hardGate ? -1 : undefined} style={hardGate ? { outline: 'none' } : undefined}>
         {/* 닫기 — 첫 페인트에 보이고 44×44 이상 (Play 요건) */}
         {!hardGate && <button ref={closeBtnRef} type="button" className={s.close} onClick={closeByUser} aria-label={t.close}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -869,7 +872,10 @@ export function ProPaywall({ locale, onClose, hardGate = false, previewPrice, pr
         {note && <p className={s.note} role="status">{note}</p>}
 
         {/* ★2026-10-05 «코드가 있으신가요? 🎟 쿠폰 코드 입력» — 결제 단추보다 조용하게(네이티브·프리뷰에서만). components/app/RedeemCodeLink */}
-        <RedeemCodeLink locale={loc} src={funnelSrc} />
+        <RedeemCodeLink locale={loc} src={funnelSrc}>
+          {adPass?.eligible && <button type="button" className={redeemStyles.btn} disabled={busy || purchasePending || adPass.busy}
+            onClick={adPass.start}>{adPass.label}</button>}
+        </RedeemCodeLink>
 
         <p className={s.fine} data-bf-pw-fine={bfSelected ? '' : undefined}>{bfSelected && bfCard ? bfc.fine(bfCard.offer, bfCard.regular) : offerSelected && offer ? oc.fine(offer.priceString, offer.regularPriceString) : trialDays && trialPlan ? t.trialFine(trialDays, trialPlan.priceString, trialPlan.plan) : multi ? planFineLine(loc, t, selected) : fineLine(loc, t)}</p>
         {/* 관문(신규 설치 체험 필수) — Google Play 구독 정책: 앱 이용에 구독이 필요함을 분명히 고지 */}

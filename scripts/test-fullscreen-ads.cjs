@@ -15,7 +15,7 @@ const entry = entryArg ? entryArg.slice('--entry='.length) : null;
 const entryAdMob = entry && fs.existsSync(path.join(root, entry.replace(/\.test\.ts$/, '.capacitor.ts')))
   ? path.join(root, entry.replace(/\.test\.ts$/, '.capacitor.ts')) : null;
 const aliases = ['react', 'react/jsx-runtime', '@capacitor/core', '@capacitor/app', '@capacitor-community/admob',
-  '@/hooks/useProStatus', '@/hooks/useBannerSuppression', '@/components/app/AdFreeIcon'];
+  '@/services/revenueCat', '@/lib/app/funnelBeacon', '@/hooks/useProStatus', '@/hooks/useBannerSuppression', '@/components/app/AdFreeIcon'];
 (async () => {
   try {
     await esbuild.build({

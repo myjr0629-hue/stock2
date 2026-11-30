@@ -885,7 +885,23 @@ class AdManagerService {
   }
 
   async showRewarded(): Promise<RewardResult | null> {
-    if (!this.proKnown || this.proActive || !this.initialized || fullScreenAds.isBusy()) return null;
+    const result = await this.presentRewarded();
+    if (result.reward) this.grantPremiumAccess();
+    return result.reward;
+  }
+
+  async showGateRewarded(stillActive: () => boolean = () => true): Promise<'earned' | 'dismissed' | 'unavailable' | 'busy'> {
+    if (!stillActive() || this.proActive || fullScreenAds.isBusy()) return 'busy';
+    const result = await this.presentRewarded(stillActive);
+    if (result.reward) return 'earned';
+    if (this.proActive) return 'busy';
+    return result.shown ? 'dismissed' : 'unavailable';
+  }
+
+  private async presentRewarded(stillActive?: () => boolean) {
+    if (!this.proKnown || this.proActive || !this.initialized || fullScreenAds.isBusy()) {
+      return { reward: null, shown: false };
+    }
     clearTimeout(this.rewardedRetry);
     this.rewardedRetry = undefined;
     let showAttempted = false;
@@ -908,7 +924,7 @@ class AdManagerService {
         await waiting.promise;
       },
       canShow: () => {
-        showAttempted = !this.proActive && this.rewardedLoaded;
+        showAttempted = !this.proActive && this.rewardedLoaded && (stillActive?.() ?? true);
         return showAttempted;
       },
       onShowStarted: invalidate,
@@ -926,11 +942,8 @@ class AdManagerService {
         }
       }, 2_000);
     }
-    if (result.reward) {
-      this.trackImpression('rewarded');
-      this.grantPremiumAccess();
-    }
-    return result.reward;
+    if (result.reward) this.trackImpression('rewarded');
+    return result;
   }
 
   isRewardedReady(): boolean {

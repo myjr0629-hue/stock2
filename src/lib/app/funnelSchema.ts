@@ -16,6 +16,7 @@ export const FUNNEL_STAGES = [
   'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly',
   'hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price',
   'hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10',
+  'hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start',
   'hg_all_check', 'hg_all_skip',
   'buy_ok', 'buy_cancel', 'buy_err',            // 결제 결과
   'restore_ok', 'restore_none', 'restore_err',  // 복원 결과(none = 복원할 구매 없음)
@@ -147,8 +148,9 @@ export function normalizeVersion(v: unknown): string {
  *   rc11 = 자격 오류(Play 서비스 계정 등) · rc15 = 이미 진행 중 · rc20 = 결제 대기 · rc23 = 설정 오류
  *   iap = 이 기기에서 구매 불가(웹·SDK 미설정) · nooffer = 스토어 가격(오퍼링) 없음 · noent = 결제됐는데 권한 미반영
  */
-export function normalizeCode(c: unknown): string {
+export function normalizeCode(c: unknown, stage?: FunnelStage): string {
   const s = String(c ?? '').trim().toLowerCase();
+  if (stage === 'hg_adpass_fail' && s === 'unavailable') return s;
   if (/^rc\d{1,2}$/.test(s)) return s;
   if (s === 'iap' || s === 'nooffer' || s === 'noent') return s;
   return 'x';

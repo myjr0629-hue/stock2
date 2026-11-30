@@ -32,7 +32,7 @@ async function main() {
         return null;
       };
       env.native = outcome !== 'web-preview';
-      const gate = mount(() => useAdUnlockGate('en', () => { callbacks++; }));
+      const gate = mount(() => useAdUnlockGate('en', () => { callbacks++; }, outcome));
       try {
         await gate.render().handleUnlockPress();
         const state = gate.render();
@@ -96,15 +96,17 @@ async function main() {
     }
   }
 
-  await test('earned reward: no modal, callback and all walls unlock, repaired grant happens once', async () => {
+  await test('earned reward: only the matching scope opens, one grant and one callback', async () => {
     await adManager.setPro(false);
     await adManager.init(); await flush();
     let callbacks = 0, broadcasts = 0;
     const onBroadcast = () => { broadcasts++; };
     window.addEventListener('signum:unlock', onBroadcast);
-    const gate = mount(() => useAdUnlockGate('en', () => { callbacks++; }));
+    const gate = mount(() => useAdUnlockGate('en', () => { callbacks++; }, 'test'));
     const wall = mount(() => ValueWall({ locale: 'en', title: 'test', children: 'revealed content' }));
+    const other = mount(() => useAdUnlockGate('en', undefined, 'other'));
     try {
+      other.render();
       wall.render();
       const state = gate.render();
       const first = state.handleUnlockPress();
@@ -120,13 +122,14 @@ async function main() {
       assert.equal((gate.render().portals as any).props.children[0], false);
       assert.equal((wall.render() as any).props.children, 'revealed content');
       assert.equal(callbacks, 1);
-      // Legacy finishUnlock writes again. Its visible result must match while
-      // the repaired component leaves the single grant/broadcast to adManager.
-      assert.equal(writes.filter(key => key === unlockKey).length, baseline ? 2 : 1);
-      assert.equal(broadcasts, baseline ? 2 : 1);
+      assert.equal(other.render().isUnlocked, false);
+      // adManager publishes the interstitial break, then ValueWall publishes the scoped unlock.
+      assert.equal(writes.filter(key => key === unlockKey).length, 1);
+      assert.equal(writes.filter(key => key === 'signum_ad_unlock_scoped').length, 1);
+      assert.equal(broadcasts, 2);
       assert.equal(JSON.parse(storage.get(unlockKey)!).unlockedUntil, Date.now() + 3_600_000);
     } finally {
-      gate.unmount(); wall.unmount(); window.removeEventListener('signum:unlock', onBroadcast);
+      other.unmount(); gate.unmount(); wall.unmount(); window.removeEventListener('signum:unlock', onBroadcast);
     }
   });
   console.log(`ValueWall UI parity (${baseline ? 'origin/main components' : 'working tree'}): ${passed} passed`);

@@ -1,0 +1,89 @@
+import { etDay } from './funnelSchema';
+
+export type HardGateSource = 'hard_gate' | 'hard_gate_all';
+export type AdPassRequired = 1 | 2 | 3;
+export type AdPassOffer = { day: string; required: AdPassRequired };
+
+export function adPassRequirement(value: unknown): 0 | AdPassRequired {
+  if (value == null || value === 0 || value === '0') return 0;
+  if (value === 1 || value === '1') return 1;
+  if (value === 3 || value === '3') return 3;
+  return 2;
+}
+
+const prefix = 'signumhq.app.hardGate.adPass.';
+export const AD_PASS_CHANGE = 'signum:hg-adpass';
+
+export function adPassDay() { return etDay(new Date(Date.now())); }
+
+function read(key: string) {
+  try { return window.localStorage.getItem(prefix + key); } catch { return null; }
+}
+
+function write(key: string, value: string) {
+  try {
+    window.localStorage.setItem(prefix + key, value);
+    return read(key) === value;
+  } catch { return false; }
+}
+
+export function adPassGranted(day: string) { return read('granted') === day; }
+
+export function recordGateView(day: string) {
+  return write(read('firstView') === day ? 'repeatView' : 'firstView', day);
+}
+
+export function recordGateCancel() {
+  if (write('cancel', adPassDay()) && typeof document !== 'undefined') document.dispatchEvent(new Event(AD_PASS_CHANGE));
+}
+
+export function canOfferAdPass(day: string) {
+  return !adPassGranted(day) && (read('cancel') === day || read('repeatView') === day);
+}
+
+function partialProgress(day: string) {
+  try {
+    const saved = JSON.parse(read('progress') ?? 'null');
+    if (saved?.day === day && (saved.completed === 1 || saved.completed === 2) &&
+        (saved.src === 'hard_gate' || saved.src === 'hard_gate_all')) {
+      return { completed: saved.completed as number, src: saved.src as HardGateSource };
+    }
+  } catch { /* 손상된 진행은 0부터 */ }
+  return null;
+}
+
+export function completedAdPassAds(day: string) { return partialProgress(day)?.completed ?? 0; }
+
+function saveGrant(day: string) {
+  if (!write('granted', day)) return false;
+  document.dispatchEvent(new Event(AD_PASS_CHANGE));
+  return true;
+}
+
+// 설정 편수가 내려간 경우 이미 완료한 편으로 확정한다. 마지막 보상의 출처를 유지한다.
+export function confirmReducedRequirement(offer: AdPassOffer) {
+  if (offer.day !== adPassDay() || adPassGranted(offer.day)) return null;
+  const progress = partialProgress(offer.day);
+  return progress && progress.completed >= offer.required && saveGrant(offer.day) ? progress.src : null;
+}
+
+export function recordAdPassReward({ day, required }: AdPassOffer, src: HardGateSource) {
+  if (day !== adPassDay() || adPassGranted(day)) return 'failed';
+  const completed = completedAdPassAds(day) + 1;
+  if (completed >= required) return saveGrant(day) ? 'granted' : 'failed';
+  if (!write('progress', JSON.stringify({ day, completed, src }))) return 'failed';
+  document.dispatchEvent(new Event(AD_PASS_CHANGE));
+  return 'progress';
+}
+
+// 현재 미국 동부 자정은 UTC 04시 또는 05시다. 다음 ET 날짜의 두 후보를 날짜로 확인한다.
+export function nextAdPassMidnight(now: number) {
+  const at = new Date(now);
+  const today = etDay(at);
+  const utcStart = at.setUTCHours(0, 0, 0, 0);
+  for (const hour of [4, 5, 28, 29]) {
+    const candidate = utcStart + hour * 3_600_000;
+    if (candidate > now && etDay(new Date(candidate)) !== today) return candidate;
+  }
+  return utcStart + 48 * 3_600_000;
+}

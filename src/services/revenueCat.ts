@@ -25,6 +25,7 @@ import {
 } from '@/config/iap';
 import { previewFlag } from '@/lib/app/proEntitlement';
 import { pickExpiredOffer, type ExpiredOfferPick } from '@/lib/app/expiredOffer';
+import { recordGateCancel, type HardGateSource } from '@/lib/app/hardGateAdPass';
 import { activeHardGateRun } from '@/lib/app/hardGate';
 import { hardGateCancelStage } from '@/lib/app/hardGateOffer';
 import { trialDaysFor, type TrialProductLike } from '@/lib/app/proPlans';
@@ -277,7 +278,7 @@ export async function fetchProStatus(): Promise<boolean> {
  * Pro 구독 구매. 사용자 취소와 실제 실패를 구분한다.
  * ★ plan 을 «명시»해야 한다 — 어떤 상품이 결제되는지 호출부가 알고 있어야 한다.
  */
-export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPackage, measureHardGate = false): Promise<PurchaseOutcome> {
+export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPackage, gateSrc?: HardGateSource): Promise<PurchaseOutcome> {
   if (!(await initRevenueCat())) return { ok: false, isPro: false, error: 'iap_unavailable' };
 
   // ★11/16 페이월이 체험 조건을 그린 패키지를 넘기면 그것을 산다 — 단 같은 플랜일 때만(평생은 판매 중단이라 받지 않는다)
@@ -288,23 +289,28 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
   storeFlows += 1;
   const run = activeHardGateRun();
   const purchaseAt = Date.now();
-  const started = measureHardGate ? performance.now() : null;
+  const started = gateSrc === 'hard_gate' && shown ? performance.now() : null;
   try {
     const { customerInfo } = await Purchases.purchasePackage({ aPackage: pkg });
     const pro = customerInfo?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
-    if ((run?.count === 1 || run?.count === 2) && pro?.isActive && pro.periodType === 'TRIAL' && pro.ownershipType === 'PURCHASED') {
+    const earlyRun = run?.count === 1 || run?.count === 2;
+    if ((gateSrc || earlyRun) && pro?.isActive && pro.periodType === 'TRIAL' && pro.ownershipType === 'PURCHASED') {
       // Play 패키지는 entitlement의 구독 상품 ID에 기본 요금제 ID가 붙을 수 있다.
       const playPlan = pro.store === 'PLAY_STORE' && pro.productPlanIdentifier
         ? `${pro.productIdentifier?.split(':')[0]}:${pro.productPlanIdentifier}` : null;
       const sameProduct = pkg.product.identifier === pro.productIdentifier || pkg.product.identifier === playPlan;
       if (sameProduct && Date.parse(pro.latestPurchaseDate ?? '') >= purchaseAt - 60_000) {
-        void import('@/lib/app/funnelBeacon').then(m => m.trackFunnel('fr_judge', { src: 'hg_trial12' })).catch(() => {});
+        void import('@/lib/app/funnelBeacon').then(m => {
+          if (earlyRun) m.trackFunnel('fr_judge', { src: 'hg_trial12' });
+          if (gateSrc) m.trackFunnel('hg_trial_start', { src: gateSrc });
+        }).catch(() => {});
       }
     }
     return { ok: true, isPro: isProFromCustomerInfo(customerInfo) };
   } catch (e) {
     const err = e as { message?: string };
     if (isPurchaseCancelled(e)) {
+      recordGateCancel();
       if (started !== null) {
         const stage = hardGateCancelStage(performance.now() - started);
         void import('@/lib/app/funnelBeacon').then(m => m.trackFunnel(stage, { src: 'hard_gate' })).catch(() => {});
@@ -379,7 +385,10 @@ export async function purchaseExpiredOffer(offer: ExpiredOffer): Promise<Purchas
     return { ok: true, isPro: isProFromCustomerInfo(customerInfo) };
   } catch (e) {
     const err = e as { message?: string };
-    if (isPurchaseCancelled(e)) return { ok: false, isPro: false, cancelled: true };
+    if (isPurchaseCancelled(e)) {
+      recordGateCancel();
+      return { ok: false, isPro: false, cancelled: true };
+    }
     return { ok: false, isPro: false, error: err?.message ?? 'purchase_failed', code: rcCode(e) };
   } finally {
     storeFlows = Math.max(0, storeFlows - 1);

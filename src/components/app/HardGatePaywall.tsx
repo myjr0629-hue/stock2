@@ -10,6 +10,8 @@ import { storeProSignal } from '@/lib/app/gatePaywall';
 import { confirmExpiredStorePro, getProSnapshot, useWatchlistPro } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { initRevenueCat, getProOffers, isStoreFlowActive, isProFromCustomerInfo, type PlanOffer } from '@/services/revenueCat';
+import type { AdPassOffer } from '@/lib/app/hardGateAdPass';
+import { useHardGateReward } from './useHardGateReward';
 import { ProPaywall } from './ProPaywall';
 
 const sharedProNow = () => storeProSignal.active() || getProSnapshot().isPro;
@@ -51,13 +53,14 @@ export async function prepareHardGate(started: number, refresh = false) {
   return { decision, offers, annualOn, pending } as const;
 }
 
-export function HardGatePaywall({ locale, offers, annualOn, onDone, src = 'hard_gate' }: {
-  locale: string; offers: PlanOffer[]; annualOn: boolean; onDone: () => void; src?: 'hard_gate' | 'hard_gate_all';
+export function HardGatePaywall({ locale, offers, annualOn, onDone, adPassOffer = null, visible = true, src = 'hard_gate' }: {
+  locale: string; offers: PlanOffer[]; annualOn: boolean; onDone: () => void; adPassOffer?: AdPassOffer | null; visible?: boolean; src?: 'hard_gate' | 'hard_gate_all';
 }) {
   const shared = useSyncExternalStore(storeProSignal.subscribe, storeProSignal.active, () => false);
   const { isPro } = useWatchlistPro();
+  const adPass = useHardGateReward(adPassOffer, visible && !shared && !isPro, src, locale);
   useBannerSuppression(true);
   useEffect(() => { if (shared || isPro) onDone(); }, [shared, isPro, onDone]);
   if (shared || isPro) return null;
-  return <ProPaywall hardGate locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
+  return <ProPaywall hardGate adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
 }
