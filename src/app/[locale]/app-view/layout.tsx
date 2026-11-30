@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppBottomNav } from '@/components/app/AppBottomNav';
 import { NetworkStatus } from '@/components/app/NetworkStatus';
-import { AppFirstRunOnboarding } from '@/components/app/AppFirstRunOnboarding';
+import { AppFirstRunOnboarding, type NewGatePaywalls } from '@/components/app/AppFirstRunOnboarding';
 import { AppAnchorAd } from '@/components/app/AppAnchorAd';
 import { WatchlistHost } from '@/components/app/watchlist/WatchlistHost';
 import { countRatingPush, ratingSessionEligible, RATING_MOMENT_PUSH, RATING_PUSH_MIN } from '@/lib/app/ratingMoments';
@@ -47,6 +47,7 @@ function watchlistAlertPath(raw: unknown): string | null {
 }
 
 export default function AppViewLayout({ children }: { children: React.ReactNode }) {
+  const [newGatePaywalls, setNewGatePaywalls] = useState<NewGatePaywalls>('normal');
   const [existingGateOn, setExistingGateOn] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
@@ -356,13 +357,13 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
       {/* 추천 보상 — 새 설치의 «도착» 알림(화면 없음) + 초대자의 «친구가 설치했어요» 선물함 알림(앱 안 알림·번호마다 한 번) — lib/invite · components/app/InviteHost */}
       <InviteHost />
       {/* ★11/16 밤 기존 무료 사용자 «새로 생긴 PRO 7일 무료 체험» 1회(앱 안 시트만 · 체험 자격·이력 0 확인 · 다른 안내와 같은 날 겹치지 않게) — lib/app/trialAnnounce */}
-      <TrialAnnounceHost />
+      {newGatePaywalls === 'normal' && <TrialAnnounceHost />}
       {/* ★11/18 체험자 알림 권한 다시 묻기 — 체험 첫 AI 한 줄(또는 다음 날 첫 실행)에 기기당 1회 · OS 권한 미결정만 — lib/app/trialPushOptIn */}
       <TrialPushOptInHost />
       {/* ★11/22 블랙프라이데이 할인 코드 안내(iOS 앱 · 돈 내는 PRO 아님 · 기기당 자동 1회 + 페이월·설정 블프 줄) — lib/app/blackFriday */}
       <BlackFridayHost />
       {/* ★11/23 무료 네이티브 사용자 «하루 한 번» 앱 열 때 체험 페이월(첫 실행 직후 세션 제외 · 닫기 즉시 · 다른 시트와 같은 날 겹치지 않게 · 끄기 레디스 daily-paywall:off) — lib/app/dailyPaywall */}
-      {!existingGateOn && <DailyPaywallHost />}
+      {newGatePaywalls !== 'none' && !existingGateOn && <DailyPaywallHost />}
       {/* ★11/24 웜 블프 카드(iOS 코드·체험 PRO 중 자동 갱신 꺼진 사람 · 블프 기간 · 이틀에 한 번 · 다른 시트와 같은 날 겹치지 않게 · 끄기 레디스 warm-bf:off) — lib/app/warmBf */}
       <WarmBfHost />
       {/* ★11/24 오후 안드로이드 블프 «진짜 할인»(Play 개발자 결정 오퍼 bf-annual-50·expired-50-1m · 무료 = 1회 시트 · 체험 갱신 끔 = 이틀에 한 번 웜 카드 · 블프 줄 · 끄기 레디스 warm-bf:off='android') — lib/app/androidBf */}
@@ -370,7 +371,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
       {/* ★11/27 혜택·할인 알림(광고성 푸시) 동의 한 번 묻기(iOS·한국 안드 · OS 알림 허용 · 유료 PRO 아님 · 다른 시트가 없고 조용할 때 · 기기당 1번 + 거절 30일 뒤 1번) — lib/app/promoAsk */}
       <PromoAskHost />
       <NetworkStatus />
-      <AppFirstRunOnboarding onExistingGateSwitch={setExistingGateOn} />
+      <AppFirstRunOnboarding onExistingGateSwitch={setExistingGateOn} onNewGatePaywalls={setNewGatePaywalls} />
     </div>
   );
 }

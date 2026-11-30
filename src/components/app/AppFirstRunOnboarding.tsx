@@ -18,7 +18,8 @@ import { firstRunCopy } from '@/lib/app/firstRunCopy';
 import { legalContinueBlocked, legalPinNext, measureLegalAckCovered, nudgeLegalAck } from '@/lib/app/legalNudge';
 import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenBefore, rememberLegalShownLocale } from '@/lib/app/legalDiag';
 import { loadOnbMode, useOnbMode } from './onboardingMode';
-import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateSwitch } from '@/lib/app/hardGate';
+import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig } from '@/lib/app/hardGate';
+import { hardGateDue, hardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
 import { ExistingHardGate } from './ExistingHardGate';
@@ -59,6 +60,8 @@ const STORAGE_KEY = 'signumhq.app.onboarding.v1';
 
 // 실패 안전 또는 PRO 확인은 이 WebView 실행 동안 유지한다. 다음 콜드 스타트에서는 다시 판정한다.
 let hardGateDone = false;
+const reportedRuns = new WeakSet<HardGateRun>();
+export type NewGatePaywalls = 'normal' | 'daily' | 'none';
 type GateSheet = { Sheet: typeof HardGatePaywall; offers: PlanOffer[]; annualOn: boolean };
 
 /** sessionStorage — 막혀 있으면 null(진행 상태 보존·노출 가드가 예전 동작으로 돌아간다) */
@@ -249,7 +252,10 @@ export async function requestPushAndRegister(): Promise<PushResult> {
   return result;
 }
 
-export function AppFirstRunOnboarding({ onExistingGateSwitch }: { onExistingGateSwitch: (on: boolean) => void }) {
+export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls }: {
+  onExistingGateSwitch: (on: boolean) => void;
+  onNewGatePaywalls?: (policy: NewGatePaywalls) => void;
+}) {
   const locale = useLocale();
   const pathname = usePathname();
   const copy = COPY[locale] ?? COPY.en;
@@ -264,16 +270,21 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch }: { onExistingGate
   const agreeRef = useRef<HTMLButtonElement | null>(null);
   // ★11/16 첫 실행을 «이번에» 마쳤다(네이티브) → 체험 페이월 판정 1회. 이미 마친 기기·문서 경로는 켜지지 않는다
   const [trialPaywall, setTrialPaywall] = useState(false);
-  const [gateSwitch, setGateSwitch] = useState<boolean | null>(false);
+  const [gateFinished, setGateFinished] = useState(hardGateDone);
+  const [run, setRun] = useState<HardGateRun | null>(null);
+  const [config, setConfig] = useState<Awaited<ReturnType<typeof hardGateConfig>> | null>(null);
+  const delayedCohort = !!run && config?.on === true;
+  const due = run && config ? hardGateDue(run, config.delay) : 'pass';
+  const gateSwitch = run && !config ? null : delayedCohort && !gateFinished && due !== 'pass';
   const [existing, setExisting] = useState(false);
   const [onboarded, setOnboarded] = useState(false);
   const gateStarted = useRef<number | null>(null);
   const [gateSheet, setGateSheet] = useState<GateSheet | null>(null);
   const finishGate = useCallback(() => {
     hardGateDone = true;
+    setGateFinished(true);
     setGateSheet(null);
     setTrialPaywall(false);
-    setGateSwitch(false);
   }, []);
   // 첫 실행 «가치 먼저»(v2) — 끄기 스위치(레디스 onb2:off)를 읽는다. 아직 모르면 null → 첫 그림은 v2 로 가정하고,
   // 법적 고지 [계속]을 누를 때 읽기가 끝나기를 기다린다(onLegalNext). 못 읽으면 옛 흐름(legacy).
@@ -305,24 +316,32 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch }: { onExistingGate
     setMounted(true);
     let alive = true;
     let show = false;
+    let marked = false;
+    let classified = false;
+    const detect = (resume = false) => {
+      if (!classified && shellPlatform() !== 'web') {
+        const cohort = hardGateCohort(localStore(), show);
+        classified = true;
+        marked = cohort !== 'existing';
+        setExisting(!marked);
+        if (cohort === 'new') trackFunnel('fr_judge', { src: 'hg_mark' });
+        if (marked) void hardGateConfig().then(settings => { if (alive) setConfig(settings); });
+      }
+      if (marked) setRun(hardGateRuns.enter(localStore(), resume));
+    };
     try {
       const acceptedBefore = window.localStorage.getItem(STORAGE_KEY) === 'accepted';
       show = !isDocumentRoute && !acceptedBefore;
       setOnboarded(acceptedBefore);
-      if (!hardGateDone && shellPlatform() !== 'web') {
-        const cohort = hardGateCohort(localStore(), show);
-        setExisting(cohort === 'existing');
-        if (cohort === 'new') trackFunnel('fr_judge', { src: 'hg_mark' });
-        if (cohort !== 'existing') {
-          const read = hardGateSwitch();
-          // 최초 응답을 기다리는 동안 기존 first_run 판정과 경합하지 않는다.
-          setGateSwitch(current => current === true ? true : null);
-          void read.then(on => { if (alive && !hardGateDone) setGateSwitch(on); });
-        }
-      }
+      detect();
     } catch {
       show = false;
     }
+    const foreground = () => { if (document.visibilityState === 'visible') detect(true); };
+    // 늦게 주입되는 네이티브 브리지와 중복 복귀 이벤트를 모두 처리한다.
+    const retry = !classified ? window.setTimeout(() => detect(), 2000) : undefined;
+    document.addEventListener('app:resume', foreground);
+    document.addEventListener('visibilitychange', foreground);
     setOneTap(legalOneTapOn(shellPlatform()));
     setVisible(show);
     // 언어 자가 이동(/en → /ko·/ja)으로 다시 마운트됐으면 직전 언어에서의 진행(동의 체크·단계)을 이어 간다(onboardingConfig 의 draft 주석)
@@ -334,25 +353,13 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch }: { onExistingGate
         if (draft.step !== 'legal') legalDoneCounted.current = true;
       }
     }
-    return () => { alive = false; };
-  }, [isDocumentRoute, locale]);
-
-  // 이미 동의한 설치에서 브리지가 첫 렌더보다 늦게 붙어도 다음 복귀를 놓치지 않는다.
-  useEffect(() => {
-    if (!onboarded || existing) return;
-    const detect = () => {
-      if (shellPlatform() !== 'web' && hardGateCohort(localStore(), false) === 'existing') setExisting(true);
-    };
-    if (shellPlatform() !== 'web') { detect(); return; }
-    const timer = window.setTimeout(detect, 2000);
-    document.addEventListener('app:resume', detect);
-    document.addEventListener('visibilitychange', detect);
     return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('app:resume', detect);
-      document.removeEventListener('visibilitychange', detect);
+      alive = false;
+      if (retry !== undefined) window.clearTimeout(retry);
+      document.removeEventListener('app:resume', foreground);
+      document.removeEventListener('visibilitychange', foreground);
     };
-  }, [onboarded, existing]);
+  }, [isDocumentRoute, locale]);
 
   // 네이티브 첫 실행에서 URL 언어(/en)가 아직 기기 언어(/ko·/ja)가 아니면 법적 고지 대신 중립 로딩을 그린다(onbLocalePending 주석)
   const localePending = mounted && visible && !isDocumentRoute && !localeWaitOver
@@ -575,9 +582,28 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch }: { onExistingGate
   const afterOnboarding = trialPaywall || onboarded;
   const tierDecision = useHardGateTier();
   const webEntitled = tierDecision === 'entitled';
-  const checkGate = gateSwitch === true && afterOnboarding && !hardGateDone;
   useEffect(() => {
-    if (!afterOnboarding || gateSwitch === false || hardGateDone) return;
+    if (!delayedCohort || !run || reportedRuns.has(run)) return;
+    reportedRuns.add(run);
+    if (run.count === 3) trackFunnel('fr_judge', { src: 'hg_reach3' });
+    if (due === 'pass' && (run.count === 1 || run.count === 2)) trackFunnel('fr_judge', { src: 'hg_pass12' });
+  }, [delayedCohort, run, due]);
+
+  // 신규 관문을 준비하거나 웹 PRO인 동안 자동 페이월이 그 위에 열리지 않게 한다.
+  // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
+  const paywalls: NewGatePaywalls = !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
+    : due === 'pass' && config && tierDecision === 'revenuecat' && (run.count ?? 0) > 1 ? 'daily' : 'none';
+  useEffect(() => {
+    onNewGatePaywalls?.(paywalls);
+    return () => onNewGatePaywalls?.('normal');
+  }, [paywalls, onNewGatePaywalls]);
+
+  const checkGate = gateSwitch === true && afterOnboarding;
+  useEffect(() => {
+    if (!afterOnboarding || gateSwitch === false) {
+      gateStarted.current = null;
+      return;
+    }
     if (webEntitled) {
       // 웹 권한은 로그인 계정 소유다. 로그아웃 뒤에는 새 시간 예산으로 RC를 확인한다.
       gateStarted.current = null;
@@ -629,7 +655,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch }: { onExistingGate
     </div>;
   }
 
-  if (mounted && gateSwitch === false && trialPaywall && !visible && !isDocumentRoute) {
+  const firstRunAllowed = !delayedCohort || (due === 'pass' && (run.count ?? 1) === 1 && tierDecision === 'revenuecat');
+  if (mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
     return <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />;
   }
 
@@ -651,7 +678,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch }: { onExistingGate
   /** ★11/16 첫 실행을 마친 직후 — 네이티브면 체험 페이월 판정(FirstRunTrialPaywall). 웹·미리보기는 아무 일 없음 */
   const openTrialPaywall = () => {
     if (isNativeShell()) {
-      if (existing) setOnboarded(true);
+      setOnboarded(true);
       setTrialPaywall(true);
     }
   };

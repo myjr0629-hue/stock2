@@ -34,7 +34,7 @@ test('대상 판정 · 코드/체험/공유 PRO · 결제 중 · 실패 안전',
   const check = (changes: Partial<HardGateFacts>, want: ReturnType<typeof hardGateDecision>) =>
     assert.equal(hardGateDecision({ ...free, ...changes }), want);
   check({}, 'gate'); check({ platform: 'android' }, 'gate');
-  check({ marked: false }, 'off'); check({ on: false }, 'off'); check({ platform: 'web' }, 'off');
+  check({ marked: false }, 'off'); check({ on: false, delay: 3 }, 'off'); check({ platform: 'web' }, 'off');
   check({ pro: true }, 'entitled'); check({ sharedPro: true }, 'entitled'); check({ pending: true }, 'entitled');
   check({ iapAvailable: false }, 'hg_noiap'); check({ offers: 0 }, 'hg_nooffer');
   check({ elapsed: 8001 }, 'hg_timeout'); check({ pro: null }, 'hg_status');
@@ -49,6 +49,7 @@ test('GET 기본 off · Redis/환경 1만 on · 오류 off · 앱 실행당 GET 
   let value: unknown = null;
   let ok = true;
   mockModule('../src/services/redisClient', { getAuthoritativeCache: async (key: string) => {
+    if (key === 'hard-gate:delay') return { ok: true, value: null };
     assert.equal(key, 'hard-gate:on');
     if (value instanceof Error) throw value;
     return { ok, value };
@@ -60,12 +61,12 @@ test('GET 기본 off · Redis/환경 1만 on · 오류 off · 앱 실행당 GET 
   for (value of [null, 0, '0', true, new Error(), 1, '1']) {
     const r = await GET();
     assert.equal(r.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(await r.json(), { on: value === 1 || value === '1' });
+    assert.deepEqual(await r.json(), { on: value === 1 || value === '1', delay: 3 });
   }
   ok = false;
-  assert.deepEqual(await (await GET()).json(), { on: false });
+  assert.deepEqual(await (await GET()).json(), { on: false, delay: 3 });
   process.env.HARD_GATE_ON = '1';
-  assert.deepEqual(await (await GET()).json(), { on: true });
+  assert.deepEqual(await (await GET()).json(), { on: true, delay: 3 });
   const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) => {
     assert.equal(url, '/api/app/hard-gate');
     return GET();

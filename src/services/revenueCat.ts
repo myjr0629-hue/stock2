@@ -25,6 +25,7 @@ import {
 } from '@/config/iap';
 import { previewFlag } from '@/lib/app/proEntitlement';
 import { pickExpiredOffer, type ExpiredOfferPick } from '@/lib/app/expiredOffer';
+import { activeHardGateRun } from '@/lib/app/hardGate';
 import { hardGateCancelStage } from '@/lib/app/hardGateOffer';
 import { trialDaysFor, type TrialProductLike } from '@/lib/app/proPlans';
 
@@ -285,9 +286,21 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
 
   const { Purchases } = await import('@revenuecat/purchases-capacitor');
   storeFlows += 1;
+  const run = activeHardGateRun();
+  const purchaseAt = Date.now();
   const started = measureHardGate ? performance.now() : null;
   try {
     const { customerInfo } = await Purchases.purchasePackage({ aPackage: pkg });
+    const pro = customerInfo?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
+    if ((run?.count === 1 || run?.count === 2) && pro?.isActive && pro.periodType === 'TRIAL' && pro.ownershipType === 'PURCHASED') {
+      // Play 패키지는 entitlement의 구독 상품 ID에 기본 요금제 ID가 붙을 수 있다.
+      const playPlan = pro.store === 'PLAY_STORE' && pro.productPlanIdentifier
+        ? `${pro.productIdentifier?.split(':')[0]}:${pro.productPlanIdentifier}` : null;
+      const sameProduct = pkg.product.identifier === pro.productIdentifier || pkg.product.identifier === playPlan;
+      if (sameProduct && Date.parse(pro.latestPurchaseDate ?? '') >= purchaseAt - 60_000) {
+        void import('@/lib/app/funnelBeacon').then(m => m.trackFunnel('fr_judge', { src: 'hg_trial12' })).catch(() => {});
+      }
+    }
     return { ok: true, isPro: isProFromCustomerInfo(customerInfo) };
   } catch (e) {
     const err = e as { message?: string };

@@ -267,7 +267,7 @@ for (const cohort of ['신규', '기존'] as const) {
     mockModule('@capacitor/core', { Capacitor: platform });
     t.mock.method(globalThis, 'fetch', async (url: string) => {
       assert.ok(['/api/app/hard-gate', '/api/app/hard-gate-all'].includes(url));
-      return Response.json({ on: true });
+      return Response.json(url === '/api/app/hard-gate' ? { on: true, delay: 1 } : { on: true });
     });
     // 각 설치의 콜드 스타트에서 스위치 모듈의 직전 캐시보다 시간이 앞서도록 한다.
     t.mock.method(performance, 'now', () => cohort === '신규' ? 200_000 : 300_000);

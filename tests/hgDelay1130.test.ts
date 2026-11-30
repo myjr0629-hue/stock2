@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import type Module from 'node:module';
+import { test } from 'node:test';
+import { act, createElement as h, lazy, Suspense, type ComponentType } from 'react';
+import { createRoot } from 'react-dom/client';
+import { HARD_GATE_RUNS_KEY, createHardGateRuns, hardGateDelay, hardGateDue, hardGateRunSrc } from '../src/lib/app/hardGateDelay';
+import { HARD_GATE_KEY } from '../src/lib/app/hardGate';
+import { ONB_DRAFT_SESSION_KEY } from '../src/lib/app/onboardingConfig';
+
+const start = Date.UTC(2026, 10, 30);
+const minute = 60_000;
+const ageLimit = 72 * 60 * minute;
+
+function memory() {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  };
+}
+
+test('콜드 스타트·재마운트·정확히 30분·중복 복귀·3번째 도달', () => {
+  const store = memory();
+  const first = createHardGateRuns().enter(store, false, start);
+  const secondWebView = createHardGateRuns();
+  const second = secondWebView.enter(store, false, start + 1);
+  assert.deepEqual([first.count, second.count], [1, 2]);
+  for (const run of [first, second]) assert.equal(hardGateDue(run, 3), 'pass');
+  assert.equal(secondWebView.enter(store, true, second.at + 30 * minute), second);
+  assert.equal(secondWebView.enter(store, false, second.at + 31 * minute), second);
+  const third = secondWebView.enter(store, true, second.at + 30 * minute + 1);
+  assert.equal(third.count, 3);
+  assert.equal(secondWebView.enter(store, true, third.at + 1), third);
+  assert.equal(hardGateDue(third, 3), 'runs');
+  assert.equal(hardGateDue(third, 4), 'pass');
+  assert.deepEqual([1, 2, 3, 4, 5, null].map(hardGateRunSrc),
+    ['hg_run1', 'hg_run2', 'hg_run3', 'hg_run4p', 'hg_run4p', 'hg_run_unknown']);
+});
+
+test('횟수 기록 예외·무효 쓰기·손상·전체 차단은 통과, 별도 표식 시각 72시간 경계', () => {
+  for (const failure of ['throw', 'noop', 'invalid']) {
+    const store = memory();
+    if (failure === 'invalid') store.setItem(HARD_GATE_RUNS_KEY, 'bad');
+    const failed = { ...store, setItem(k: string, v: string) {
+      if (k !== HARD_GATE_RUNS_KEY) store.setItem(k, v);
+      else if (failure === 'throw') throw Error('storage');
+    } };
+    for (const [at, reason] of [[start, 'pass'], [start + ageLimit - 1, 'pass'], [start + ageLimit, 'age']] as const) {
+      const run = createHardGateRuns().enter(failed, false, at);
+      assert.equal(run.count, null);
+      assert.equal(hardGateDue(run, 3), reason);
+      assert.equal(hardGateDue(run, 1), 'runs');
+    }
+  }
+  const run = createHardGateRuns().enter(null, false, start);
+  assert.equal(hardGateDue(run, 3), 'pass');
+  assert.equal(hardGateDue({ ...run, at: start + ageLimit, count: 2 }, 3), 'age');
+});
+
+function mockModule(path: string, exports: unknown) {
+  const id = require.resolve(path);
+  require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
+}
+
+test('GET 설정 1~5·누락·오류 기본 3, delay 읽기 실패에도 on 독립', async () => {
+  let delay: unknown;
+  mockModule('../src/services/redisClient', { getAuthoritativeCache: async (key: string) => {
+    if (key === 'hard-gate:on') return { ok: true, value: 1 };
+    assert.equal(key, 'hard-gate:delay');
+    if (delay instanceof Error) throw delay;
+    return { ok: true, value: delay };
+  } });
+  const { GET } = require('../src/app/api/app/hard-gate/route');
+  for (const n of [1, 2, 3, 4, 5]) for (delay of [n, String(n)]) {
+    assert.deepEqual(await (await GET()).json(), { on: true, delay: n });
+  }
+  for (delay of [null, true, 0, 6, 1.5, '2.5', Error('read')]) {
+    assert.equal(hardGateDelay(delay), 3);
+    assert.deepEqual(await (await GET()).json(), { on: true, delay: 3 });
+  }
+});
+
+test('실제 첫 실행 페이월 → 30분 초과 복귀 → 닫기 없는 관문 · delay=1 HTML 일치', async t => {
+  const { DOMImplementation } = require('@xmldom/xmldom');
+  const doc = new DOMImplementation().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
+  const target = new EventTarget();
+  doc.addEventListener = target.addEventListener.bind(target);
+  doc.removeEventListener = target.removeEventListener.bind(target);
+  doc.dispatchEvent = target.dispatchEvent.bind(target);
+  doc.documentElement.classList = { toggle() {}, remove() {} };
+  doc.visibilityState = 'visible';
+  const element = Object.getPrototypeOf(doc.documentElement);
+  element.focus = () => {};
+  element.dataset = {};
+  element.style = {};
+  const storage = memory();
+  const session = memory();
+  const cap = { isNativePlatform: () => true, getPlatform: () => 'android' };
+  const win = { document: doc, localStorage: storage, sessionStorage: session, Capacitor: cap,
+    HTMLIFrameElement: class {}, location: { hostname: 'app.test', pathname: '/ko/app-view/dash' }, setTimeout, clearTimeout };
+  doc.defaultView = win;
+  Object.assign(globalThis, { window: win, document: doc, HTMLElement: element.constructor, Capacitor: cap, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = doc.createElement('main');
+  container.addEventListener = () => {};
+  doc.documentElement.appendChild(container);
+  const root = createRoot(container);
+  t.after(async () => {
+    await act(async () => root.unmount());
+    for (const k of ['window', 'document', 'HTMLElement', 'Capacitor', 'IS_REACT_ACT_ENVIRONMENT']) Reflect.deleteProperty(globalThis, k);
+  });
+  let now = start;
+  let delay = 3;
+  let enabled = true;
+  let checks = 0;
+  const events: string[] = [];
+  const trackFunnel = (st: string, { src }: { src: string }) => events.push(st + '/' + src);
+  const offers = ['monthly', 'annual'].map(plan => ({ plan, priceString: '₩100', trialDays: 7, pkg: { product: { identifier: plan } } }));
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, '/api/app/hard-gate');
+    return Response.json({ on: enabled, delay });
+  });
+  require.extensions['.css'] = m => { m.exports = {}; };
+  mockModule('next-intl', { useLocale: () => 'ko' });
+  mockModule('next/navigation', { useRouter: () => ({}) });
+  mockModule('next/dynamic', (load: () => Promise<ComponentType>) => lazy(async () => ({ default: await load() })));
+  mockModule('../src/lib/appLocale', { resolveAppLocale: () => 'ko' });
+  mockModule('../src/i18n/routing', { usePathname: () => '/app-view/dash' });
+  mockModule('../src/lib/app/funnelBeacon', { trackFunnel });
+  mockModule('../src/lib/app/funnel', { trackFunnel, noteFunnelSrc() {} });
+  mockModule('../src/components/app/useHardGateTier', { useHardGateTier: () => 'revenuecat' });
+  mockModule('../src/components/app/onboardingMode', { useOnbMode: () => 'v2' });
+  mockModule('../src/hooks/useBannerSuppression', { useBannerSuppression() {} });
+  mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => null });
+  mockModule('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
+  mockModule('../src/services/adManager', { adManager: { setBannerSuppressed() {} } });
+  mockModule('../src/hooks/useProStatus', { useProStatus: () => ({ ready: true, trialsReady: true, isPro: false, iapAvailable: true, offers }) });
+  mockModule('../src/lib/app/annualTrialDefault', { ...require('../src/lib/app/annualTrialDefault'), readAnnualTrialSwitch: async () => true });
+  mockModule('../src/services/revenueCat', { fetchProStatus: async () => false, initRevenueCat: async () => true,
+    isProFromCustomerInfo: () => false, isStoreFlowActive: () => false, getProOffers: async () => { checks++; return offers; } });
+  mockModule('@capacitor/core', { Capacitor: cap });
+  mockModule('@revenuecat/purchases-capacitor', { Purchases: { getCustomerInfo: async () => ({ customerInfo: { entitlements: { active: {} } } }) } });
+  let finish!: () => void;
+  mockModule('../src/components/app/FirstRunValueStep', { FirstRunNotifStep: ({ onLater }: { onLater: () => void }) => { finish = onLater; return null; } });
+  let policy = '';
+  const renderCold = async () => {
+    await act(async () => root.render(null));
+    for (const path of ['../src/lib/app/hardGateDelay', '../src/lib/app/hardGate', '../src/components/app/ProPaywall',
+      '../src/components/app/HardGatePaywall', '../src/components/app/AppFirstRunOnboarding']) delete require.cache[require.resolve(path)];
+    const { AppFirstRunOnboarding } = require('../src/components/app/AppFirstRunOnboarding');
+    await act(async () => root.render(h(Suspense, null, h(AppFirstRunOnboarding, {
+      onExistingGateSwitch() {}, onNewGatePaywalls: (v: string) => { policy = v; },
+    }))));
+  };
+  const resume = async () => act(async () => {
+    doc.dispatchEvent(new Event('visibilitychange'));
+    doc.dispatchEvent(new Event('app:resume'));
+  });
+  // 언어 이동 직후의 실제 알림 단계에서 [나중에]를 선택한다.
+  session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
+  await renderCold();
+  assert.equal(storage.getItem(HARD_GATE_KEY), '1');
+  await act(async () => finish());
+  await act(async () => { await new Promise(r => setTimeout(r, 300)); });
+  assert.match(container.toString(), /aria-label="닫기"/);
+  assert.match(container.toString(), /7일 무료로 시작/);
+  assert.match(container.toString(), /aria-checked="true" data-plan="annual"/);
+  assert.equal(checks, 0);
+  assert.ok(events.includes('open/first_run'));
+  // 사용자가 첫 시트를 닫은 뒤 같은 WebView에서 다시 관문 대상이 될 수 있어야 한다.
+  const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.getAttribute('aria-label') === '닫기')!;
+  const props = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
+  await act(async () => (button as unknown as Record<string, { onClick(): void }>)[props].onClick());
+  now += 30 * minute;
+  await resume();
+  assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '1');
+  now++;
+  await resume();
+  assert.equal(policy, 'daily');
+  assert.doesNotMatch(container.toString(), /role="dialog"/);
+  assert.equal(checks, 0);
+  now += 31 * minute;
+  await resume();
+  assert.equal(checks, 1);
+  const gateHtml = container.toString();
+  assert.match(gateHtml, /data-hard-gate/);
+  assert.doesNotMatch(gateHtml, /aria-label="닫기"/);
+  assert.equal(policy, 'none');
+  assert.equal(events.filter(e => e === 'fr_judge/hg_pass12').length, 2);
+  assert.equal(events.filter(e => e === 'fr_judge/hg_reach3').length, 1);
+  assert.ok(events.includes('fr_judge/hg_run3'));
+  storage.removeItem(HARD_GATE_RUNS_KEY);
+  delay = 1;
+  await renderCold();
+  assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '1');
+  assert.equal(container.toString(), gateHtml);
+  assert.ok(events.includes('fr_judge/hg_run1'));
+  delay = 3;
+  now = start + ageLimit;
+  await renderCold();
+  assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '2');
+  assert.equal(container.toString(), gateHtml);
+  assert.ok(events.includes('fr_judge/hg_age72'));
+  enabled = false;
+  await renderCold();
+  assert.equal(policy, 'normal');
+  assert.doesNotMatch(container.toString(), /role="dialog"/);
+});
+
+test('1·2회차에 시작한 실제 스토어 체험만 기록 · 일반 구매·공유·복원·3회차 제외', async t => {
+  const cap = { isNativePlatform: () => true, getPlatform: () => 'android' };
+  Object.assign(globalThis, { window: { Capacitor: cap } });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'window'); });
+  let count: number | null = 1;
+  let grants = { store: 'PLAY_STORE', productPlanIdentifier: 'annual-base', periodType: 'TRIAL', ownershipType: 'PURCHASED', isActive: true, productIdentifier: 'annual',
+    latestPurchaseDate: new Date().toISOString() };
+  const events: string[] = [];
+  mockModule('../src/lib/app/hardGate', { activeHardGateRun: () => ({ count, due: 'pass' }) });
+  mockModule('../src/lib/app/funnelBeacon', { trackFunnel: (_: string, { src }: { src: string }) => events.push(src) });
+  mockModule('../src/config/iap', { ...require('../src/config/iap'), IAP_LIVE: true, RC_API_KEY_ANDROID: 'fixture' });
+  mockModule('@capacitor/core', { Capacitor: cap });
+  const info = async () => ({ customerInfo: { entitlements: { active: { pro: grants } } } });
+  mockModule('@revenuecat/purchases-capacitor', { LOG_LEVEL: {}, Purchases: {
+    setLogLevel() {}, configure() {}, purchasePackage: info, restorePurchases: info,
+  } });
+  delete require.cache[require.resolve('../src/services/revenueCat')];
+  const { purchasePro, restorePro } = require('../src/services/revenueCat');
+  const pkg = { packageType: 'ANNUAL', product: { identifier: 'annual' } };
+  const purchase = async () => {
+    assert.deepEqual(await purchasePro('annual', pkg), { ok: true, isPro: true });
+    await new Promise<void>(r => setImmediate(r));
+  };
+  await purchase();
+  count = 2;
+  pkg.product.identifier = 'annual:annual-base';
+  await purchase();
+  await restorePro();
+  for (count of [3, 4, null]) await purchase();
+  count = 1;
+  grants = { ...grants, ownershipType: 'FAMILY_SHARED' };
+  await purchase();
+  grants = { ...grants, ownershipType: 'PURCHASED', periodType: 'NORMAL' };
+  await purchase();
+  assert.deepEqual(events, ['hg_trial12', 'hg_trial12']);
+});

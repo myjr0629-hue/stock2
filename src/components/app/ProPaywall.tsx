@@ -45,6 +45,8 @@ import { FREE_LIMIT, MAX_ITEMS } from '@/lib/app/watchlist';
 import { WATCHLIST_CHIP_TIERING } from '@/lib/app/watchlistFlags';
 import { RedeemCodeLink } from './RedeemCodeLink';
 import { markSessionError } from '@/lib/app/ratingMoments';
+import { activeHardGateRun } from '@/lib/app/hardGate';
+import { hardGateRunSrc } from '@/lib/app/hardGateDelay';
 import { goToWatchlistAfterTrial, purchaseWithTrialStart } from '@/lib/app/trialStartWatchlist';
 import { wlUI } from '@/lib/app/watchlistUI';
 import { afterSheetHistory } from '@/components/app/watchlist/BottomSheet';
@@ -448,6 +450,11 @@ export function ProPaywall({ locale, onClose, hardGate = false, previewPrice, pr
     void funnel().then((m) => { m.noteFunnelSrc(funnelSrc); m.trackFunnel('open', { src: funnelSrc }); }).catch(() => {});
     // ★11/16 밤 «오늘 페이월 봄» 표식 — 기존 사용자 체험 안내(trial_announce)가 같은 날 겹치지 않게(lib/app/trialAnnounce · 화면 영향 없음)
     try { notePaywallOpened(window.localStorage); } catch { /* 저장소 막힘 */ }
+    const run = hardGate && funnelSrc === 'hard_gate' ? activeHardGateRun() : null;
+    if (run) void funnel().then(m => {
+      m.trackFunnel('fr_judge', { src: hardGateRunSrc(run.count) });
+      if (run.due === 'age') m.trackFunnel('fr_judge', { src: 'hg_age72' });
+    }).catch(() => {});
     // 열릴 때 한 번만(출처는 열린 동안 바뀌지 않는다)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
