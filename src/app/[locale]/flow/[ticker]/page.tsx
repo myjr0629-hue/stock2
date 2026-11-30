@@ -10,10 +10,12 @@
 //   기존 `seo` 계열 누적(21일 142)은 분리 전 기준선으로 남는다.
 // Does NOT touch the mobile apps or the app-view UI — a separate discovery surface.
 // ============================================================================
+import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { cache } from 'react';
 import { headers, cookies } from 'next/headers';
 import { notFound, unstable_rethrow } from 'next/navigation';
 import type { Metadata } from 'next';
+import { stockMetadata } from '@/lib/seo/stockMetadata';
 import { datasetDescription } from '@/lib/seo/datasetDescription';
 import { publicBase } from '@/lib/net/publicBase';
 import { readDarkPool } from '@/lib/darkPoolRead';
@@ -327,41 +329,6 @@ const L: Record<string, Strings> = {
   },
 };
 
-// ============================================================================
-// 검색 결과에 보이는 «제목 + 설명» — 본문 문구와 분리해서 만든다.
-// ----------------------------------------------------------------------------
-// 왜 (2026-09-03 GSC + 실제 SERP 실측):
-//   `uso dark pool` 은 이미 **6.3위**, `wdc max pain` 7.5위, `mrvl max pain` 9.6위,
-//   `sofi dark pool activity` 7.8위 … 즉 1페이지에 있다.
-//   그런데 이 무리의 노출 150+ 에 클릭이 **0** 이었다.
-//   순위 문제가 아니라 «클릭이 안 눌리는» 문제다.
-//
-//   실제 구글 화면을 열어 보니 원인이 보였다:
-//     우리        → "USO shows minimal positioning activity with no new options
-//                    opened yesterday, while off-exchange volume sits well below
-//                    normal (47% of the 20-day average), …"
-//     Unusual Whales   → "Dark Pool Vol, Lit Vol, DP % … 16.13%"
-//     Dark Pool Heatmap→ ★4.8(127) · Free · Finance
-//
-//   ① meta description 에 **AI 서술 요약(tickerRead)** 을 그대로 넣고 있었다.
-//      데이터가 밋밋한 날엔 스니펫이 「여기 볼 것 없습니다」라고 말한다.
-//      「{티커} dark pool」을 친 사람은 **숫자**를 찾는데 우리는 문장을 줬다.
-//   ② 제목의 `(divergence)` 는 검색자에게 의미 없는 전문어이고 길이만 먹었다.
-//   ③ `| Undercurrent` 도 마찬가지다 — 구글은 이미 «signumhq.com» 을 사이트명으로
-//      따로 표시하고 있어(실측) 접미사는 보이는 60자 예산만 갉아먹는다.
-//
-//   → 제목·설명 모두 «숫자 먼저». 그리고 그 검색의 관련질문에
-//     「Where can I see dark pool trades for free?」가 뜬다 — **Free** 를 앞쪽에 둔다.
-//
-// ⚠️ 서술 요약을 버리는 게 아니다. 본문과 OG(소셜 공유)에는 그대로 쓴다.
-//    검색은 숫자를 원하고 소셜은 이야기를 원한다 — 쓰는 곳이 다를 뿐이다.
-// ⚠️ 다음 사람에게: 이 변경의 성패는 **GSC 의 CTR** 로만 판단한다. 순위가 아니다.
-//    지난번(2026-08-22)에 제목만 고치고 CTR 을 다시 안 봐서 6주를 날렸다.
-// ============================================================================
-const DESC_MAX = 158;   // 구글이 잘라내기 시작하는 대략 지점
-
-const n1 = (v: number | null | undefined) => (v == null ? null : v.toFixed(1));
-const n0 = (v: number | null | undefined) => (v == null ? null : v.toFixed(0));
 /** 가격·행사가 표기 — 반올림으로 값을 바꾸지 않는다. 예전 `$${Math.round(v)}` 는 NIO 맥스페인 3.5 를 «$4»,
  *  풋플로어 2.5 를 «$3» 으로 냈다(2026-10-04 운영 구글봇 실측 — 제목·설명·본문·구조화 데이터 전부). */
 const px = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? null
@@ -390,91 +357,6 @@ function gapOf(price: number | null | undefined, mp: number | null | undefined):
   const r = ((price - mp) / mp) * 100;
   if (Math.abs(r) < 0.05) return { pct: '0', side: 'at' };
   return { pct: Math.abs(r).toFixed(1), side: r > 0 ? 'above' : 'below' };
-}
-
-/**
- * ⚠️ 제목·설명에 넣는 숫자는 «현재 판본»뿐이다. 옵션 레벨이 낡은 사본에서 왔으면
- *    (levelsFresh=false) 맥스페인 «숫자»를 빼고 검색어(맥스페인)만 남긴다 —
- *    「毎日更新」 옆에 열흘 전 숫자를 두는 것이 이번에 고친 결함이다.
- */
-const TITLE_MAX = 62;
-function seoTitle(locale: string, t: string, m: Money | undefined, lvl: Lvl | null): string {
-  const dp = n1(m?.darkPoolPct);
-  // ★2026-10-04: 질의(«{T} max pain»)를 맨 앞에 — 예전 «{T} Dark Pool 46.1%, Max Pain $4 — …» 는 max pain 질의 23개가
-  //   7~11위에 있으면서 클릭 0 이었다. 상위 10 의 경쟁 제목(flashalpha «ORCL Max Pain: $155 (13.9% below)»)도 값 먼저다.
-  //   만기를 함께 단다 — 맥스페인은 만기마다 다른 값이다. «오늘»이라고 쓰지 않는다(체인은 EOD).
-  const mp = lvl?.live ? px(lvl.maxPain) : null;
-  const exp = mp ? dayLbl(locale, lvl?.exp) : null;
-  const fit = (c: string[]) => c.find((x) => x.length <= TITLE_MAX) ?? c[c.length - 1];
-  if (locale === 'ko') {
-    if (mp) {
-      const head = `${t} 맥스페인 ${mp}${exp ? ` (${exp} 만기)` : ''}`;
-      return fit([dp ? `${head} · 다크풀 ${dp}% — 무료` : `${head} — 무료, 매일 갱신`, dp ? `${head} · 다크풀 ${dp}%` : head, head]);
-    }
-    return dp ? `${t} 맥스페인·다크풀 ${dp}% — 무료, 매일 갱신` : `${t} 맥스페인·다크풀 — 옵션 자금 흐름, 무료`;
-  }
-  if (locale === 'ja') {
-    if (mp) {
-      const head = `${t} マックスペイン${mp}${exp ? `（${exp}満期）` : ''}`;
-      return fit([dp ? `${head}・ダークプール${dp}% — 無料` : `${head} — 無料、毎日更新`, dp ? `${head}・ダークプール${dp}%` : head, head]);
-    }
-    return dp ? `${t} マックスペイン・ダークプール${dp}% — 無料、毎日更新` : `${t} マックスペイン・ダークプール — オプションフロー、無料`;
-  }
-  if (mp) {
-    const head = `${t} Max Pain ${mp}${exp ? ` (${exp} Exp)` : ''}`;
-    return fit([dp ? `${head} · Dark Pool ${dp}% — Free` : `${head} — Free, Updated Daily`, dp ? `${head} · Dark Pool ${dp}%` : head, head]);
-  }
-  return dp ? `${t} Max Pain & Dark Pool ${dp}% — Free, Updated Daily` : `${t} Max Pain & Dark Pool — Free Options Flow`;
-}
-
-/** 문장 단위로만 붙인다(잘린 문장이 스니펫에 남지 않게). 일본어는 「。」 뒤에 공백을 두지 않는다. */
-function joinSeg(locale: string, seg: string[]): string {
-  const sp = locale === 'ja' ? '' : ' ';
-  let out = '';
-  for (const x of seg) {
-    if ((out ? out.length + sp.length : 0) + x.length > DESC_MAX) break;
-    out = out ? `${out}${sp}${x}` : x;
-  }
-  return out;
-}
-
-/**
- * ★2026-10-04 «{T} max pain» 질의의 답을 첫 문장으로: 맥스페인·만기·체인 날짜 → 최근가와의 거리 → 다크풀 → 벽.
- *   레벨을 «현재»로 말할 수 없으면(판본 뒤처짐·없음) 예전 다크풀 문장(seoDescDp)으로 내려간다.
- *   price 는 페이로드가 지금 다크풀 판본과 같은 세션일 때만(levelsFresh) 넘어온다 — 본문 «현재가» 칸과 같은 규칙.
- */
-function seoDesc(locale: string, t: string, m: Money | undefined, l: Strings, lvl: Lvl | null, price: number | null, lead: string[] = []): string {
-  const mp = lvl?.live ? px(lvl.maxPain) : null;
-  if (!lvl || !mp) return seoDescDp(locale, t, m, l, lead);
-  const dp = n1(m?.darkPoolPct);
-  // 날짜 표기는 만기와 같은 모양으로(en «Oct 2» · ko/ja «10/2»)
-  const sd = (ymd: string | null | undefined) => (!isYmd(ymd) ? null : locale === 'ko' || locale === 'ja' ? monthDay(ymd) : dayLbl('en', ymd));
-  const dpDay = sd(m?.darkPoolDate);
-  const exp = dayLbl(locale, lvl.exp);
-  const ch = sd(lvl.chain);
-  const g = gapOf(price, lvl.maxPain);
-  const cw = px(lvl.callWall), pf = px(lvl.putFloor);
-  const seg: string[] = [...lead];
-  if (locale === 'ko') {
-    seg.push(`${t} 맥스페인 ${mp}${exp ? ` — ${exp} 만기` : ''}${ch ? `, ${ch} 옵션 체인 기준` : ''}.`);
-    if (g) seg.push(g.side === 'at' ? `최근가 ${px(price)}, 맥스페인과 같은 자리.` : `최근가 ${px(price)}, 맥스페인보다 ${g.pct}% ${g.side === 'above' ? '위' : '아래'}.`);
-    if (dp) seg.push(`다크풀 ${dp}%${dpDay ? ` (${dpDay} FINRA)` : ''}.`);
-    if (cw || pf) seg.push(`${[cw ? `콜월 ${cw}` : '', pf ? `풋플로어 ${pf}` : ''].filter(Boolean).join(' · ')}.`);
-    seg.push('무료, 매일 갱신.');
-  } else if (locale === 'ja') {
-    seg.push(`${t} マックスペイン${mp}${exp ? `（${exp}満期${ch ? `、${ch}のチェーン基準` : ''}）` : ''}。`);
-    if (g) seg.push(g.side === 'at' ? `直近値${px(price)}はマックスペインと同水準。` : `直近値${px(price)}はマックスペインより${g.pct}%${g.side === 'above' ? '上' : '下'}。`);
-    if (dp) seg.push(`ダークプール${dp}%${dpDay ? `（${dpDay} FINRA）` : ''}。`);
-    if (cw || pf) seg.push(`${[cw ? `コールウォール${cw}` : '', pf ? `プットフロア${pf}` : ''].filter(Boolean).join('・')}。`);
-    seg.push('無料・毎日更新。');
-  } else {
-    seg.push(`${t} max pain${exp ? ` for the ${exp} expiry` : ''} is ${mp}${ch ? ` (${ch} options chain)` : ''}.`);
-    if (g) seg.push(g.side === 'at' ? `Last price ${px(price)} sits at max pain.` : `Last price ${px(price)} is ${g.pct}% ${g.side} it.`);
-    if (dp) seg.push(`Dark pool ${dp}% of volume${dpDay ? ` (${dpDay} FINRA)` : ''}.`);
-    if (cw || pf) seg.push(`${cap([cw ? `call wall ${cw}` : '', pf ? `put floor ${pf}` : ''].filter(Boolean).join(', '))}.`);
-    seg.push('Free, updated daily.');
-  }
-  return joinSeg(locale, seg) || seoDescDp(locale, t, m, l, lead);
 }
 
 /** 본문 첫 문단 — 질의 의도(맥스페인이 얼마인가)에 바로 답한다. 낡은 판본이면 «as of» 로 과거형. */
@@ -510,28 +392,18 @@ function answerLine(locale: string, t: string, lvl: Lvl | null, price: number | 
   return out.join(' ');
 }
 
-/** 레벨을 «현재»로 말할 수 없을 때의 설명문 — 다크풀 숫자부터. 데이터가 없으면 기존 정적 문구로 안전하게 내려간다. */
-function seoDescDp(locale: string, t: string, m: Money | undefined, l: Strings, lead: string[] = []): string {
-  const dp = n1(m?.darkPoolPct);
-  if (!dp) return (lead.length ? joinSeg(locale, lead) : '') || l.sub(t).slice(0, DESC_MAX);
-
-  const avg = n0(m?.darkPoolMarketAvg);
-  const vr = m?.darkPoolVolRatio != null ? m.darkPoolVolRatio.toFixed(1) : null;
-  // FINRA 는 T+1 이다 — 날짜를 밝혀야 «오늘 갱신»이 거짓말이 되지 않는다.
-  const day = m?.darkPoolDate ? m.darkPoolDate.slice(5).replace('-', '/') : null;
-
-  const seg: string[] = [...lead];
-  if (locale === 'ko') {
-    seg.push(`${t} 다크풀 ${dp}%${avg ? ` (시장 평균 ${avg}%)` : ''}${vr ? `, 평소의 ${vr}배` : ''}.`);
-    seg.push(`FINRA 원본, 매일 무료${day ? ` — ${day} 기준` : ''}.`);
-  } else if (locale === 'ja') {
-    seg.push(`${t} ダークプール ${dp}%${avg ? `（市場平均${avg}%）` : ''}${vr ? `、平常の${vr}倍` : ''}。`);
-    seg.push(`FINRA原文、毎日無料${day ? ` — ${day}時点` : ''}。`);
-  } else {
-    seg.push(`${t} dark pool ${dp}% of volume${avg ? ` (market avg ${avg}%)` : ''}${vr ? `, ${vr}× its norm` : ''}.`);
-    seg.push(`Free, from FINRA’s tape${day ? ` — ${day}` : ''}.`);
-  }
-  return joinSeg(locale, seg) || l.sub(t).slice(0, DESC_MAX);
+function pageMetadata(locale: string, ticker: string, view: View | null, earnings: Awaited<ReturnType<typeof getEarn>>) {
+  // The AI paragraph is inside the metrics section. Only advertise it with a visible metric.
+  const money = view?.m;
+  const hasMetric = money && (money.price != null || money.darkPoolPct != null || money.oiPcr != null
+    || money.squeezeScore != null || view.lvl?.live || view.lvl?.asOf || view.lvl?.pending);
+  return stockMetadata(locale, ticker, {
+    price: view?.levelsFresh ? view.m.price : null,
+    hasAi: Boolean(hasMetric && view?.proseFresh && view.data?.tickerRead?.trim()),
+    hasNews: !!view?.data?.cards?.some((card) => card.plainTitle),
+    earningsDate: dayLbl(locale, earnings?.date),
+    hasExpectedMove: earnings?.pct != null,
+  });
 }
 
 export async function generateMetadata(
@@ -539,22 +411,14 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const { locale, ticker: raw } = await params;
   const ticker = (raw || '').toUpperCase();
-  const l = L[locale] ?? L.en;
   const base = publicBase();
   const [v, earnRow] = isTicker(ticker)
     ? await Promise.all([getView(locale, ticker, await ucGenAllowed(await searchParams)), getEarn(ticker)])
     : [null, null];
   const m = v?.m;
   const fresh = !!v?.levelsFresh;
-  // ★ 로케일별 제목은 그대로 유지한다 (2026-08-22 실측 근거):
-  //   세 로케일이 «영어 제목 하나»를 공유하고 <html lang> 까지 전부 ko 였을 때
-  //   구글이 셋을 같은 문서로 보고 /ko/flow/* 150건을
-  //   "Duplicate without user-selected canonical" 로 색인에서 뺐다.
-  //   제목을 언어별로 갈라야 «다른 문서»가 된다 — seoTitle 이 그 규칙을 지킨다.
   const lvl = v?.lvl ?? null;
-  const es = earnRow ? intentCopy(earnRow, locale) : null;
-  const title = es?.title ?? seoTitle(locale, ticker, m, lvl);
-  const desc = es ? `${es.upcoming}. ${es.a2}` : seoDesc(locale, ticker, m, l, lvl, fresh ? m?.price ?? null : null);
+  const { title, description: desc } = pageMetadata(locale, ticker, v, earnRow);
   // 소셜 카드에는 서술 요약을 그대로 쓴다 — 공유는 이야기로 읽힌다(지금 숫자와 같은 판본일 때만).
   const social = ((v?.proseFresh && v.data?.tickerRead) || desc).slice(0, 200);
   const og = new URLSearchParams({ ticker, priceLabel: 'PRICE' });
@@ -607,7 +471,7 @@ export default async function FlowTickerPage(
   // JSON-LD 용 (generateMetadata 와 같은 값을 컴포넌트 스코프에서도 쓴다)
   const base = publicBase();
   const url = `${base}/${locale}/flow/${ticker}`;
-  const desc = ((proseFresh && data?.tickerRead) || l.sub(ticker)).slice(0, 200);
+  const metadata = pageMetadata(locale, ticker, view, intent);
 
   // 이 페이지에 검색으로 들어오는 질의는 사실상 「{티커} dark pool」이다.
   // 그러니 다크풀을 가격 다음이 아니라 **맨 앞**에 두고, 시장 평균과
@@ -687,8 +551,8 @@ export default async function FlowTickerPage(
   const jsonLd: Record<string, unknown>[] = [
     {
       '@context': 'https://schema.org', '@type': 'Dataset', '@id': `${url}#dataset`,
-      name: `${ticker} options flow, dark pool and max pain`,
-      description: datasetDescription([desc, ...faq.map((f) => `${f.q} ${f.a}`)].join(' '), locale),
+      name: metadata.title,
+      description: datasetDescription([metadata.description, ...faq.map((f) => `${f.q} ${f.a}`)].join(' '), locale),
       // T28: 이 데이터셋의 주제 회사(이름이 등록된 종목만) — 회사명 질의와 티커 페이지를 잇는 엔티티 신호
       ...(corp ? { about: corp } : {}),
       url,
@@ -854,6 +718,7 @@ export default async function FlowTickerPage(
         <div style={{ fontSize: 16, fontWeight: 900, textAlign: 'center', marginBottom: 10 }}>{l.ctaT}</div>
         <a href={`https://www.signumhq.com/app-uc?from=${ctaTag('seo_uc')}`} style={S.cta} rel="noopener">{l.ctaUc} →</a>
         <a href={withGift(`https://www.signumhq.com/app?from=${ctaTag('seo_sg')}`, gift)} style={S.cta2} rel="noopener">{l.ctaSg.replace('{t}', ticker)} →</a>
+        {!shareVia && !gift && <SeoStoreLinks locale={locale === 'ko' || locale === 'ja' ? locale : 'en'} />}
         {/* WIM — 2026-08-18 실측: /app-wim 링크가 사이트 «전체»에 0회였다. 즉 WIM 은
             웹에서 설치될 경로가 아예 없었다. 티커 페이지는 「왜 움직였나」가 주제라
             Why'd It Move? 와 정확히 겹치므로 여기가 가장 자연스러운 자리다. */}

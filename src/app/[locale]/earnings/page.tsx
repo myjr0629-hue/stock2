@@ -3,6 +3,7 @@
 //   다가오는 발표(옵션 예상 변동폭) · 최근 채점(예상 vs 실제) · 전체 종목 → /[locale]/earnings/[symbol] 로 내부 링크.
 //   읽기는 services/earningsPageService.ts 한 벌(저장본만 · 공급사 호출 0).
 // ============================================================================
+import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import {
@@ -184,6 +185,7 @@ export default async function EarningsHubPage({ params }: Props) {
 
       <div className="eh-cta">
         <a href={`/app?from=seo_earnings&l=${l}`} rel="nofollow">{c.hubCta} →</a>
+        <SeoStoreLinks locale={l} />
         <p>{c.ctaSub}</p>
       </div>
 

@@ -121,13 +121,13 @@ test('② 포인터 쓰기 — 크론 동기화는 완성 기록만, 앞으로�
   // 평상시(포인터가 모두 최신): 엄격 읽기 0 · 쓰기 0
   strictReads.length = 0; sets.length = 0;
   await syncActualsLatestPointers({ nowMs: now, list, deps: { mget: async (keys) => keys.map((k) => mem.get(k) ?? null), getStrict, set: async (k, v) => { sets.push([k, v]); return true; } } });
-  assert.equal(strictReads.length, 0); assert.deepEqual(sets, []);
+  assert.equal(strictReads.length, 0); assert.equal(sets.length, 0);
   // 포인터 묶음 읽기가 장애로 빈 값 + 엄격 읽기도 실패 → 쓰지 않는다(최신 포인터를 옛 날짜로 덮지 않는다)
   mem.set(actualsLatestKey('AAA'), { date: '2027-01-20' });
   await syncActualsLatestPointers({ nowMs: now, list, deps: {
     mget: async (keys) => keys.map((k) => (k.includes(':latest:') ? null : mem.get(k) ?? null)),
     getStrict: async () => ({ ok: false, value: null }), set: async (k, v) => { sets.push([k, v]); return true; } } });
-  assert.deepEqual(sets, [], '엄격 읽기 실패 — 쓰기 0');
+  assert.equal(sets.length, 0, '엄격 읽기 실패 — 쓰기 0');
   // 묶음 읽기만 빈 값, 엄격 읽기는 최신 값 → 쓰지 않는다
   await syncActualsLatestPointers({ nowMs: now, list, deps: {
     mget: async (keys) => keys.map((k) => (k.includes(':latest:') ? null : mem.get(k) ?? null)),
@@ -139,12 +139,12 @@ test('② 포인터 쓰기 — 크론 동기화는 완성 기록만, 앞으로�
   sets.length = 0;
   sets.length = 0;
   await syncActualsLatestPointers({ nowMs: now, list, deps: { mget: async (keys) => keys.map((k) => mem.get(k) ?? null), getStrict, set: async (k, v) => { sets.push([k, v]); return true; } } });
-  assert.deepEqual(sets, []);
+  assert.equal(sets.length, 0);
   // 마감 시각이 지났으면 새 읽기·쓰기를 시작하지 않는다
   mem.delete(actualsLatestKey('AAA')); mem.delete(actualsLatestKey('EEE'));
   sets.length = 0; strictReads.length = 0;
   await syncActualsLatestPointers({ nowMs: now, list, deadlineMs: Date.now() - 1, deps: { mget: async (keys) => keys.map((k) => mem.get(k) ?? null), getStrict, set: async (k, v) => { sets.push([k, v]); return true; } } });
-  assert.deepEqual(sets, []); assert.equal(strictReads.length, 0);
+  assert.equal(sets.length, 0); assert.equal(strictReads.length, 0);
   const route = fs.readFileSync('src/app/api/cron/earnings-actuals/route.ts', 'utf8');
   assert.match(route, /if \(!dryRun && r\.lockAcquired && Date\.now\(\) - t0 < maxDuration \* 1000 - 15_000\)/, '쓰기 잠금 회차만');
   assert.match(route, /syncActualsLatestPointers\(\{ deadlineMs: t0 \+ maxDuration \* 1000 - 8_000 \}\)/, '함수 상한 전 마감');
@@ -182,8 +182,7 @@ test('③ 문구 = 보이는 값의 정의 — 스트래들/이벤트 분리 3�
     const h = intentCopy({ ...split, history: { date: '2026-03-12', expectedPct: 5, actualPct: -3, beyond: false } as any }, loc).history!;
     assert.match(h, /ATM/);
   }
-  // 페이지: 메타 설명 = upcoming + a2 · JSON-LD 답 = a1·a2(같은 객체에서)
+  // 예상 변동폭 산식·호가 기준은 보이는 문답과 같은 FAQ 답으로 남는다.
   const page = fs.readFileSync('src/app/[locale]/flow/[ticker]/page.tsx', 'utf8');
-  assert.match(page, /const desc = es \? `\$\{es\.upcoming\}\. \$\{es\.a2\}`/);
   assert.match(page, /acceptedAnswer: \{ '@type': 'Answer', text: i === 0 \? earnings\.a1 : earnings\.a2 \}/);
 });

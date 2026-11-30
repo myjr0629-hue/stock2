@@ -29,9 +29,8 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   const base = publicBase();
   const data = await getEarningsWeek({ calendarOnly: true }).catch(() => null);
   const range = data ? rangeText(data.range.start, data.range.end, l) : '';
-  const top = data ? topLineOf(data, l) : null;
-  const title = c.metaTitle(range).replace(/\s{2,}/g, ' ');
-  const description = c.metaDesc({ n: data?.rows.length ?? 0, top, range });
+  const title = c.metaTitle(range, data?.range.rolled);
+  const description = c.metaDesc({ n: data?.rows.length ?? null, range });
   const url = `${base}/${l}/earnings-week`;
   return {
     title,
@@ -138,8 +137,8 @@ export default async function EarningsWeekPage({ params }: Params) {
   const ld = {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
-    name: c.metaTitle(range),
-    description: c.metaDesc({ n: data.rows.length, top, range }),
+    name: c.metaTitle(range, data.range.rolled),
+    description: c.metaDesc({ n: data.rows.length, range }),
     url,
     inLanguage: l,
     isPartOf: { '@type': 'WebSite', name: 'SIGNUM HQ', url: base },

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import PhLaunchBanner from '@/components/marketing/PhLaunchBanner';
 import { publicBase } from '@/lib/net/publicBase';
 import { APPS, appJsonLd, orgJsonLd } from '@/lib/seo/apps';
+import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 
 // ============================================================================
@@ -86,6 +87,7 @@ export default async function HomeLayout({
       <PhLaunchBanner locale={lc} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       {children}
+      <div className="flex justify-center"><SeoStoreLinks locale={lc} /></div>
     </>
   );
 }

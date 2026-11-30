@@ -81,6 +81,7 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         lastModified: p === '' ? session : STATIC_LASTMOD,
         changeFrequency: p === '' ? 'daily' : 'weekly',
         priority: p === '' ? 0.9 : 0.6,
+        ...(p === '' || p === '/tickers' ? { alternates: langAlternates(base, p) } : {}),
       });
     }
     // /rankings — 랭킹 11종 허브. 매일 값이 바뀌고, 여기서 티커 페이지로

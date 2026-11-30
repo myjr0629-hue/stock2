@@ -3,6 +3,7 @@
 //   문구·판정은 lib/seo/earningsPage.ts, 읽기는 services/earningsPageService.ts(저장본만 · 공급사 호출 0).
 //   데이터(예상 변동폭·채점)가 없으면 noindex,follow — 사이트맵도 같은 판정(indexableTickers)으로만 싣는다.
 // ============================================================================
+import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { publicBase } from '@/lib/net/publicBase';
@@ -273,6 +274,7 @@ export default async function EarningsTickerPage(props: Props) {
 
       {cta}
 
+      <SeoStoreLinks locale={l} />
       <EarningsAppBar href={earningsStickyHref(ticker, l)} line={c.stickyLine(ticker)} sub={c.stickySub} button={c.stickyBtn} closeLabel={c.stickyClose} />
 
       <footer className="ep-foot">

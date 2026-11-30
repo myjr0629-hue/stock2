@@ -23,7 +23,13 @@ for (const locale of ['ko', 'en', 'ja'] as const) {
   ]) {
     const matching = links.filter((link) => link.includes(`>${badge}</span>`));
     assert.equal(matching.length, 1, `${locale}: ${badge}`);
-    assert.ok(matching[0].includes(`href="${href}"`), `${locale}: ${badge} href`);
+    const url = new URL(matching[0].match(/href="([^"]+)"/)![1].replace(/&amp;/g, '&'));
+    assert.equal(url.origin + url.pathname, href.split('?')[0]);
+    if (badge === 'App Store') assert.equal(url.searchParams.get('ct'), `seo_${locale}`);
+    else {
+      assert.equal(url.searchParams.get('id'), 'com.signumhq.app');
+      assert.equal(new URLSearchParams(url.searchParams.get('referrer')!).get('utm_source'), `seo_${locale}`);
+    }
     assert.ok(matching[0].includes(`aria-label="${label}"`), `${locale}: ${badge} label`);
   }
 }

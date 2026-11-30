@@ -114,6 +114,13 @@ const flow = require('../src/app/[locale]/flow/[ticker]/page');
     assert.equal(all.filter((e: any) => e.url.endsWith('/receipts/earnings')).length, 3);
     assert.equal(all.filter((e: any) => e.url.endsWith('/tools/read-check')).length, 3);
     assert.equal(all.filter((e: any) => e.url.endsWith('/tools/earnings-scenario')).length, 3);
+    for (const path of ['', '/tickers', '/flow/NVDA', '/flow/AAPL', '/flow/TSLA', '/earnings-week']) {
+      const languages = Object.fromEntries(LOCALES.map(l => [l, BASE + '/' + l + path]));
+      for (const locale of LOCALES) {
+        const entry = all.find((e: any) => e.url === languages[locale]);
+        assert.deepEqual(entry?.alternates?.languages, { ...languages, 'x-default': languages.en });
+      }
+    }
     const ko = await korean.GET(); assert.equal(ko.status, 200); assert.match(ko.headers.get('content-type'), /application\/xml/);
     const xml = await ko.text();
     fs.writeFileSync('/tmp/signum-seo-sitemap-ko.xml', xml);
@@ -132,7 +139,7 @@ const flow = require('../src/app/[locale]/flow/[ticker]/page');
     for (const state of [{ doc: fullDoc, off: false }, { doc: { ...fullDoc, items: [] }, off: false }, { doc: null, off: false }, { doc: fullDoc, off: true }, null]) {
       readFails = state === null; picks = state;
       const all = await sitemap(); const xml = await (await korean.GET()).text();
-      const include = state?.doc?.items.length > 0 && !state?.off;
+      const include = (state?.doc?.items.length ?? 0) > 0 && !state?.off;
       for (const locale of LOCALES) {
         const meta = await today.generateMetadata({ params: Promise.resolve({ locale }) });
         assert.equal(meta.robots?.index !== false, Boolean(include));

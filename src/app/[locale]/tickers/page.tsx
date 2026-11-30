@@ -12,6 +12,7 @@
 //
 // 정적(SSG) — 데이터 호출이 없어 항상 빠르고 항상 200이다.
 // ============================================================================
+import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { FLOW_TICKERS } from '@/lib/seo/flowTickers';
@@ -167,6 +168,7 @@ export default async function TickersIndex({ params }: { params: Promise<{ local
           보내면 페이지뷰만 늘고 설치가 안 는다. 스마트링크를 목록 위에 둔다. */}
       <div style={S.ctaBox}>
         <a style={S.cta} href={`${base}/app?from=seo_tickers`} rel="noopener">{l.appCta} →</a>
+        <SeoStoreLinks locale={lc} />
         <p style={S.appNote}>{l.appNote}</p>
       </div>
 

@@ -184,8 +184,8 @@ export interface Copy {
   kicker: string;
   h1: (range: string) => string;
   lead: string;
-  metaTitle: (range: string) => string;
-  metaDesc: (d: { n: number; top: string | null; range: string }) => string;
+  metaTitle: (range: string, rolled?: boolean) => string;
+  metaDesc: (d: { n: number | null; range: string }) => string;
   topLine: (d: { ticker: string; pct: string; when: string }) => string;
   topNone: string;
   countLine: (d: { n: number; done: number; left: number }) => string;
@@ -225,8 +225,8 @@ const KO: Copy = {
   kicker: 'SIGNUM HQ · 실적 주간',
   h1: (r) => `이번 주 미국 주식 실적 발표 ${r} — 예상 변동폭과 실제`,
   lead: '회사가 직접 공지한 미국 주식 실적 발표 일정과 발표 전 예상 변동폭, 발표 뒤 실제 움직임을 한 장으로. Max Pain · Call Wall · Put Floor도 함께 확인하세요. 예상 변동폭은 옵션 가격으로 계산합니다. 무료, 가입 없이.',
-  metaTitle: (r) => `이번 주 미국 실적 발표 ${r} · 예상 변동폭과 실제 | SIGNUM HQ`,
-  metaDesc: ({ n, top, range }) => `${range} 미국 실적 발표 ${n}종목(회사 공지 기준)의 발표일·시간, 발표 전 예상 변동폭과 발표 뒤 실제 움직임, Max Pain·Call Wall·Put Floor.${top ? ` ${top}.` : ''} 예상 변동폭은 옵션 가격으로 계산. 무료.`,
+  metaTitle: (r, rolled) => `${rolled ? '다음 주' : '이번 주'} 미국 실적 발표 일정${r ? ` · ${r}` : ''} | SIGNUM`,
+  metaDesc: ({ n, range }) => `미국 주식 실적 캘린더에서 ${range ? `${range} ` : ''}발표일과 시간을 종목별로 확인하세요.${n ? ` 발표 일정 ${n}건.` : ''} 발표 전 옵션 가격 기준 예상 변동폭과 발표 후 실제 주가 움직임도 비교합니다.`,
   topLine: ({ ticker, pct, when }) => `이번 주 가장 큰 예상 변동: ${ticker} ${pct} (${when})`,
   topNone: '예상 변동 자료를 불러오는 중입니다.',
   countLine: ({ n, done, left }) => `회사가 공지한 ${n}종목 · 발표 완료 ${done} · 남음 ${left}`,
@@ -275,8 +275,8 @@ const JA: Copy = {
   kicker: 'SIGNUM HQ · 決算ウィーク',
   h1: (r) => `今週の米国株決算 ${r} — 想定変動幅と実際`,
   lead: '企業が自ら告知した米国株の決算日程と、発表前の想定変動幅、発表後の実際の値動きを1枚に。Max Pain・Call Wall・Put Floorも確認できます。想定変動幅はオプション価格から算出します。無料、登録不要。',
-  metaTitle: (r) => `今週の米国決算 ${r} · 想定変動幅と実際 | SIGNUM HQ`,
-  metaDesc: ({ n, top, range }) => `${range}の米国決算${n}銘柄(企業の告知ベース)の発表日・時間、発表前の想定変動幅と発表後の実際の値動き、Max Pain・Call Wall・Put Floor。${top ? `${top}。` : ''}想定変動幅はオプション価格から算出。無料。`,
+  metaTitle: (r, rolled) => `${rolled ? '来週' : '今週'}の米国決算スケジュール${r ? `・${r}` : ''} | SIGNUM`,
+  metaDesc: ({ n, range }) => `米国株の決算カレンダーで${range ? `${range}の` : ''}発表日と時刻を銘柄別に確認できます。${n ? `発表予定は${n}件。` : ''}オプション価格に基づく決算前の予想変動幅と発表後の実際の値動きも比較できます。`,
   topLine: ({ ticker, pct, when }) => `今週最大の予想変動: ${ticker} ${pct}(${when})`,
   topNone: '予想変動のデータを読み込み中です。',
   countLine: ({ n, done, left }) => `企業が告知した${n}銘柄 · 発表済み${done} · 残り${left}`,
@@ -325,8 +325,8 @@ const EN: Copy = {
   kicker: 'SIGNUM HQ · Earnings week',
   h1: (r) => `US stock earnings this week ${r} — expected move vs actual`,
   lead: 'Company-announced US stock earnings dates, the expected move before the report and the actual move after, on one page. See Max Pain, Call Wall and Put Floor too. The expected move is derived from options prices. Free, no account.',
-  metaTitle: (r) => `US Earnings This Week ${r} · Expected Move vs Actual | SIGNUM HQ`,
-  metaDesc: ({ n, top, range }) => `${n} US reports for ${range} (company-announced dates): report day and time, the expected move before the report and the actual move after, Max Pain, Call Wall and Put Floor.${top ? ` ${top}.` : ''} Expected move is derived from options prices. Free.`,
+  metaTitle: (r, rolled) => `US Earnings Calendar ${rolled ? 'Next' : 'This'} Week${r ? ` · ${r}` : ''} | SIGNUM`,
+  metaDesc: ({ n, range }) => `Browse US stock earnings dates and report times${range ? ` for ${range}` : ''}.${n ? ` ${n} scheduled reports.` : ''} Compare options-implied moves with post-earnings stock moves.`,
   topLine: ({ ticker, pct, when }) => `Biggest expected move this week: ${ticker} ${pct} (${when})`,
   topNone: 'Loading the implied-move data.',
   countLine: ({ n, done, left }) => `${n} companies with an announced date · ${done} reported · ${left} to go`,

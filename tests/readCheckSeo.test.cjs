@@ -89,10 +89,19 @@ test('전체 사이트맵 XML: 3 URL·상호 hreflang·x-default, 기존 URL 바
     const before = resolveSitemap(await previous.buildSitemap());
     const entries = await allRoute.default();
     const xml = resolveSitemap(entries);
+    // The 11/30 home and ticker-index alternates are intentional. Compare every other XML field to the historical snapshots.
+    const legacyXml = resolveSitemap(entries.map(e => {
+      if (!/^\/(en|ko|ja)(\/tickers)?$/.test(new URL(e.url).pathname)) return e;
+      const { alternates, ...entry } = e;
+      for (const [locale, href] of Object.entries(alternates.languages)) {
+        assert.ok(xml.includes(`<xhtml:link rel="alternate" hreflang="${locale}" href="${href}" />`));
+      }
+      return entry;
+    }));
     const baselineXml = resolveSitemap(await baseline.buildSitemap());
     const selloff = entries.filter(e => e.url.endsWith('/learn/market-selloff'));
     assert.deepEqual(Array.from(selloff, e => e.url), LOCALES.map(l => `${BASE}/${l}/learn/market-selloff`));
-    assert.equal(stripSelloff(xml), baselineXml, '새 개념을 제외한 origin/main XML 바이트와 순서');
+    assert.equal(stripSelloff(legacyXml), baselineXml, '의도한 추가분을 제외한 origin/main XML 바이트와 순서');
     const added = entries.filter(e => e.url.endsWith(PAGE));
     assert.deepEqual(Array.from(added, e => e.url), LOCALES.map(l => `${BASE}/${l}${PAGE}`));
     assert.equal(new Set(entries.map(e => e.url)).size, entries.length);
@@ -103,7 +112,7 @@ test('전체 사이트맵 XML: 3 URL·상호 hreflang·x-default, 기존 URL 바
       for (const [l, url] of Object.entries(expectedLanguages))
         assert.ok(block.includes(`<xhtml:link rel="alternate" hreflang="${l}" href="${url}" />`));
     }
-    assert.equal(stripNewUrls(stripSelloff(xml)), before);
+    assert.equal(stripNewUrls(stripSelloff(legacyXml)), before);
   }
 });
 

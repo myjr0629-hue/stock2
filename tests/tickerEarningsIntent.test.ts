@@ -38,7 +38,10 @@ const props = (locale: string) => ({ params: Promise.resolve({ locale, ticker: '
 test('metadata, visible block and matching FAQ appear only for eligible tickers', async () => {
   for (const locale of ['en', 'ko', 'ja']) {
     current = data;
-    assert.equal((await Page.generateMetadata(props(locale))).title, intentCopy(data, locale).title);
+    const meta = await Page.generateMetadata(props(locale));
+    const day = locale === 'en' ? 'Nov 6' : '11/6';
+    assert.match(meta.title, /^AAPL (?:Stock Price Today|주가 오늘|株価 今日)/);
+    assert.ok(meta.description.includes(day));
     const html = renderToStaticMarkup(await Page.default(props(locale)));
     assert.ok(html.includes(intentCopy(data, locale).heading));
     assert.ok(html.includes('FAQPage')); assert.ok(html.includes('±4.6%'));
@@ -49,6 +52,6 @@ test('metadata, visible block and matching FAQ appear only for eligible tickers'
     current = null;
     const no = renderToStaticMarkup(await Page.default(props(locale)));
     assert.ok(!no.includes('FAQPage')); assert.ok(!no.includes(intentCopy(data, locale).heading));
-    assert.notEqual((await Page.generateMetadata(props(locale))).title, intentCopy(data, locale).title);
+    assert.ok(!(await Page.generateMetadata(props(locale))).description.includes(day));
   }
 });
