@@ -1,15 +1,20 @@
 /**
  * «✦ AI 오늘 볼 것» — 화면용 한 언어 묶음 · 푸시 한 줄 선택(순수 함수). 시험: tests/todayPicks.test.ts
  */
+import { etWallTimeToMs } from '@/lib/marketSession';
+import { sessionCloseMinutes } from '@/lib/marketCalendar';
 import { PUSH_LINE_MAX } from '@/lib/push/aiLine';
 import { checkPushLine } from '@/lib/ai/todayPicksLine';
 import { viewOf } from './copy';
 import type { Loc, PickKind, Slot, TodayPicksDoc } from './types';
 
 export interface PickView {
+    expiresAt?: number;
+    watched?: boolean;
     id: string; ticker: string; kind: PickKind; label: string; asOf: string; what: string; why: string; ai: boolean;
 }
 export interface PicksView {
+    legacyIds?: string[];
     off: boolean;
     slot?: Slot;
     etDate?: string;
@@ -17,6 +22,7 @@ export interface PicksView {
     pickedAt?: string;
     at?: number;
     items: PickView[];
+    alternates?: PickView[];
     /** 다크풀(FINRA) 항목이 있다 → 출처 표기가 필요하다 */
     hasFinra: boolean;
     /** 넓힌 선별 문서(11/18) — 홈 카드 2개 규칙(cardItems)이 이것을 본다 */
@@ -29,11 +35,21 @@ export function pickedAtLabel(at: number): string {
     return d.replace(',', '');
 }
 
+export function earningsExpiry(r: { date: string; hour: string; etTime?: string | null }): number {
+    const time = r.etTime?.match(/^(\d{2}):(\d{2})/);
+    const minutes = time ? Number(time[1]) * 60 + Number(time[2])
+        : r.hour === 'bmo' ? 570 : sessionCloseMinutes(r.date);
+    return etWallTimeToMs(r.date, minutes);
+}
+
 export function buildView(doc: TodayPicksDoc | null, loc: Loc, off = false): PicksView {
     if (!doc || off) return { off, items: [], hasFinra: false };
     return {
+        ...(doc.legacyIds ? { legacyIds: doc.legacyIds } : {}),
         off: false, slot: doc.slot, etDate: doc.etDate, at: doc.at, pickedAt: pickedAtLabel(doc.at),
-        items: doc.items.map((p) => viewOf(p, loc)),
+        items: doc.items.map(p => doc.sel === 'broad1' && p.facts.kind === 'earnings'
+            ? { ...viewOf(p, loc), expiresAt: earningsExpiry(p.facts) } : viewOf(p, loc)),
+        ...(doc.alternates?.length ? { alternates: doc.alternates.map(p => viewOf(p, loc)) } : {}),
         hasFinra: doc.items.some((p) => p.kind === 'darkpool'),
         ...(doc.sel === 'broad1' ? { sel: 'broad1' as const } : {}),
     };

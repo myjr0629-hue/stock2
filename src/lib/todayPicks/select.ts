@@ -233,7 +233,7 @@ const BASE_ORDER: PickKind[] = ['whale', 'earnings', 'darkpool', 'gamma'];
 export function assemble(c: AssembleIn, o: { prev?: readonly PrevPick[]; max?: number; earlyEarnDates?: readonly string[] } = {}): Cand[] {
     const max = o.max ?? 5;
     const prev = new Set((o.prev || []).map((p) => `${p.kind}|${p.ticker}|${p.asOf}`));
-    const pools: Record<PickKind, Cand[]> = { whale: c.whale, darkpool: c.darkpool, gamma: c.gamma, earnings: c.earnings, mover: [] };
+    const pools: Record<PickKind, Cand[]> = { whale: c.whale, darkpool: c.darkpool, gamma: c.gamma, earnings: c.earnings, mover: [], econ: [] };
     // 직전에 보인 (종류·종목·날짜)는 뒤로 — 대안이 없으면 그대로 앞에 남는다
     const ordered = (kind: PickKind): Cand[] => {
         const fresh = pools[kind].filter((x) => !prev.has(`${x.kind}|${x.ticker}|${x.asOf}`));
@@ -416,4 +416,32 @@ export function assembleBroad(c: AssembleBroadIn, o: { prev?: readonly PrevPick[
     else if (G.length === 1) out = [G[0], ...O.slice(0, 1)];
     else out = O.slice(0, 1);
     return out.slice(0, max);
+}
+
+/** Reserve the calendar and a stock observation before filling remaining slots. */
+export function assembleToday(c: AssembleBroadIn, econ: Cand | null, options: Parameters<typeof assembleBroad>[1]) {
+    const ranked = assembleBroad(c, options);
+    const flow = [...c.mover, ...c.darkpool, ...c.whale];
+    const stocks = [...ranked, ...c.earnings, ...flow, ...c.gamma];
+    const items: Cand[] = [];
+    const add = (item?: Cand | null) => {
+        if (item && items.length < 5 && !items.some(x => x.ticker === item.ticker)) items.push(item);
+    };
+    let earnings = ranked.find(x => x.kind === 'earnings') ?? c.earnings[0];
+    if (earnings && flow.length && flow.every(x => x.ticker === earnings.ticker)) {
+        earnings = c.earnings.find(x => x.ticker !== earnings.ticker) ?? earnings;
+    }
+    const anomaly = [...ranked, ...flow].find(x => ['mover', 'darkpool', 'whale'].includes(x.kind) && x.ticker !== earnings?.ticker);
+    if (ranked[0]?.kind === 'earnings') { add(earnings); add(anomaly); }
+    else { add(anomaly); add(earnings); }
+    add(econ);
+    stocks.forEach(add);
+    // Keep all qualifying market observations for the local watchlist join.
+    const used = new Set(items.map(p => p.ticker));
+    const alternates = flow.filter(c => {
+        if (used.has(c.ticker)) return false;
+        used.add(c.ticker);
+        return true;
+    });
+    return { items, alternates };
 }

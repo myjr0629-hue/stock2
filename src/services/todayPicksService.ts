@@ -10,7 +10,7 @@
  *   · 다크풀 finra:offexchange — services/darkPool.getDarkPoolBatchChecked(앱 칩이 읽는 그 읽기). 장외 비중·20일 평균 대비 배수.
  *   · 감마   structure:part:v2:0~7(미리 굽는 조각 8개)로 후보를 좁히고 → structure:v2:{T}(레벨 판본, 정의 게이트 통과분) 몇십 개만 mget.
  *   · 실적   lib/earningsConfirmed(회사 공지 일정) + services/impliedMoveService.readImpliedMoveRows(읽기 전용 · 벤더 0 · 쓰기 0).
- *   AI    크레딧 Haiku 5.5 만(withFreshTier — 크레딧이 안 되면 AWS 로 넘기지 않고 규칙 해설로 대신한다). 항목마다 한 호출(약 $0.0003).
+ *   AI    TodayPicks 사다리(Haiku 5.5 → terra). 가드 실패·상한이면 규칙 해설로 대신한다.
  *
  * 끄는 법(재배포 없이): GET /api/cron/today-picks?off=1 (Authorization: Bearer CRON_SECRET) → Redis 키 todaypicks:off 에 값. 켜기 off=0.
  *   환경변수 TODAY_PICKS_OFF=1 (재배포 필요) 도 같다. 꺼지면 읽기는 빈 응답(카드·웹 목록·푸시 줄이 모두 사라진다), 생성은 0.
@@ -18,6 +18,8 @@
  *   옵션 계열은 상위 3개 중 1개까지. 옛 선별로 즉시 되돌리기: GET /api/cron/today-picks?broad=0 (Redis 키 todaypicks:broad:off) 또는 환경변수 TODAY_PICKS_BROAD=0(재배포). 다시 켜기 ?broad=1.
  * 하루 AI 호출 상한: TODAY_PICKS_DAILY_CAP(기본 60). 키는 todaypicks:* — TTL 이 있고 Upstash 복제 목록 밖이라 EC2 레디스에만 쓴다(Upstash 명령 0).
  */
+import { latestShadow, saveShadow } from './todayPicksShadow';
+import { createHash } from 'node:crypto';
 import { getFromCache, mgetFromCache, setInCache, deleteFromCache } from '@/services/redisClient';
 import { callBedrock } from '@/services/bedrockClient';
 import { getDarkPoolBatchChecked } from '@/services/darkPool';
@@ -25,22 +27,29 @@ import { readImpliedMoveRows } from '@/services/impliedMoveService';
 import { withFreshTier, isFreshTierSkipped } from '@/lib/ai/freshTier';
 import { indexLevelRowFromStored } from '@/lib/ai/crossSectorLevels';
 import { TP_PURPOSE } from '@/lib/ai/todayPicksLine';
-import { buildPickV2Prompt, checkPickV2Why, systemFor } from '@/lib/ai/todayPicksV2';
+import { buildPickV2Prompt, checkPickV2Why, systemFor, TP_V2_SYSTEM } from '@/lib/ai/todayPicksV2';
 import { newsForStock, providerSymbols } from '@/lib/ai/stockEvidence';
 import { applyRegularClose, hasMoverSet, isCommonTickerSymbol, isRegularSessionOpen } from '@/services/moverSession';
 import { readEodCloses } from '@/services/eodSnapshot';
 import { isImplausibleMove } from '@/services/splitGuard';
 import { CONFIRMED_EARNINGS } from '@/lib/earningsConfirmed';
-import { phaseOf, selectWeekEntries } from '@/lib/earningsWeek';
+import { lastFourMoves } from '@/lib/todayPicks/weeklyHistory';
+import { actualsKey } from '@/lib/earnings/earningsActuals';
+import { applyFrozenToRecord } from '@/lib/earnings/frozenExpected';
+import { impliedRowKey } from '@/lib/earnings/earningsImplied';
+import { readFrozenExpected } from '@/services/frozenExpectedService';
+import { selectNextMajorEvent } from '@/lib/todayPicks/summary';
+import { phaseOf, selectWeekEntries, weekRangeET } from '@/lib/earningsWeek';
 import { etDateOf, etMinutesOf, isNonTradingDay, prevTradingDate, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { readPreMarketContext, readPickPreQuotes, readRegularQuotes, type RegularQuote } from '@/services/preMarketContext';
 import { generationSession, type PreMarketContext } from '@/lib/ai/preMarketContext';
 import { etWallTimeToMs, lastClosedSessionDate } from '@/lib/marketSession';
 import { isEtf } from '@/lib/seo/etfSet';
 import { tryBackgroundLock, releaseBackgroundLock } from '@/lib/cache/staleLock';
+import { earningsExpiry } from '@/lib/todayPicks/view';
 import { ruleTexts } from '@/lib/todayPicks/copy';
 import {
-    assemble, assembleBroad, darkCandidates, earningsCandidates, earningsCandidatesBroad, gammaCandidates, moverCandidates, moverEligible, moverScore, nextWeekdays, whaleCandidates,
+    addDays, assemble, assembleBroad, assembleToday, darkCandidates, earningsCandidates, earningsCandidatesBroad, gammaCandidates, moverCandidates, moverEligible, moverScore, nextWeekdays, whaleCandidates,
     DARK_MIN_RATIO, DARK_MIN_VOLUME, DARK_MIN_PCTILE,
     type DarkRowIn, type EarnRowIn, type LevelRowIn, type MoverRowIn, type OptionsEodBundle, type PrevPick,
 } from '@/lib/todayPicks/select';
@@ -48,6 +57,7 @@ import type { Cand, DarkFacts, DocStamp, EarnFacts, GammaFacts, LocText, MoverFa
 
 export const TP_KEYS = {
     latest: 'todaypicks:v1:latest',
+    v3: 'today-picks:v3',
     slot: (etDate: string, slot: Slot) => `todaypicks:v1:${etDate}:${slot}`,
     off: 'todaypicks:off',
     /** 넓힌 선별 끄기(값이 있으면 옛 선별) — 카드·웹·푸시는 그대로 */
@@ -88,17 +98,22 @@ const isDoc = (d: any): d is TodayPicksDoc => !!d && d.v === 1 && Array.isArray(
 export interface ReadResult { doc: TodayPicksDoc | null; off: boolean; ageMs: number | null }
 
 /** 끄기 스위치·문서를 mget하고 FINRA 사실을 같은 원천에서 대조한다. 너무 오래됐으면 문서는 null. */
-export async function readPicks(now = Date.now()): Promise<ReadResult> {
+export async function readPicks(now = Date.now(), audience: 'public' | 'app' | 'share' = 'public'): Promise<ReadResult> {
     const started = Date.now();
     if (picksOffEnv()) return { doc: null, off: true, ageMs: null };
-    const [off, doc] = await mgetFromCache<any>([TP_KEYS.off, TP_KEYS.latest]).catch(() => [null, null] as const);
+    const [off, legacy, version, broadOff] = await mgetFromCache<unknown>([TP_KEYS.off, TP_KEYS.latest, TP_KEYS.v3, TP_KEYS.broadOff]).catch(() => []);
     if (off) return { doc: null, off: true, ageMs: null };
+    const day = etDateOf(now);
+    const shadow = (version === 1 || version === '1') && broadOnEnv() && !broadOff
+        ? await latestShadow(day, isDoc(legacy) && legacy.etDate > addDays(day, -5) ? legacy.etDate : addDays(day, -5)).catch(() => null) : null;
+    const doc = shadow && (!isDoc(legacy) || shadow.at >= legacy.at) ? shadow : legacy;
     if (!isDoc(doc) || !doc.items.length) return { doc: null, off: false, ageMs: null };
     const ageMs = now - doc.at;
     if (ageMs > TP_MAX_AGE_MS) return { doc: null, off: false, ageMs };
     // 같은 날짜 정정은 사실을 교체하고, 다음 날짜는 선별 근거가 유지될 때만 갱신한다.
     // AI 해설에도 옛 배수가 들어갈 수 있어 값이 바뀐 항목은 기존 결정형 해설로 다시 조립한다.
-    const symbols = doc.items.filter((p: TodayPick) => p.kind === 'darkpool').map((p: TodayPick) => p.ticker);
+    const all = [...doc.items, ...(audience !== 'public' ? doc.alternates ?? [] : [])];
+    const symbols = all.filter((p: TodayPick) => p.kind === 'darkpool').map((p: TodayPick) => p.ticker);
     // API의 2.5초 읽기 예산 안에서만 원천을 기다린다. 실패/시간 초과로 기존 카드를 비우지 않는다.
     const budget = Math.max(0, 2_200 - (Date.now() - started));
     let current: Awaited<ReturnType<typeof getDarkPoolBatchChecked>> | null = null;
@@ -109,7 +124,7 @@ export async function readPicks(now = Date.now()): Promise<ReadResult> {
                 new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), budget); })]);
         } finally { if (timer) clearTimeout(timer); }
     }
-    const items = doc.items.map((p: TodayPick) => {
+    const items = all.map((p: TodayPick) => {
         if (p.facts.kind !== 'darkpool' || !current?.ok) return p;
         const r = current.map[p.ticker];
         if (!r?.date || r.date < p.asOf || !Number.isFinite(r.pct) || !(r.volRatio != null && Number.isFinite(r.volRatio)) || !(r.volume > 0)) return p;
@@ -128,9 +143,14 @@ export async function readPicks(now = Date.now()): Promise<ReadResult> {
         return { ...p, asOf: r.date, facts, what: text.what, why, push: text.push, whyAi: false };
     });
     // 넓힌 선별 문서: 읽을 때도 «이미 나온» 실적은 걷어 낸다(관문 11/18 — 크론 사이·크론 실패·다음 날 후보 0에도 끝난 발표가 «실적 임박»으로 남지 않게). 쓰기 없음.
-    const shown = doc.sel === 'broad1' ? items.filter((p: TodayPick) => !(p.facts.kind === 'earnings' && releasedBroad(p.facts, now))) : items;
-    if (!shown.length) return { doc: null, off: false, ageMs };
-    return { doc: { ...doc, items: shown }, off: false, ageMs };
+    const shown = doc.sel === 'broad1' ? items.filter((p: TodayPick) => p.facts.kind === 'econ' ? audience === 'app' && p.facts.utcMs > now
+        : !(p.facts.kind === 'earnings' && releasedBroad(p.facts, now))) : items;
+    const primaryIds = new Set(doc.items.map(p => p.id));
+    const primary = shown.filter(p => primaryIds.has(p.id));
+    if (!primary.length && (audience === 'public' || !shown.length)) return { doc: null, off: false, ageMs };
+    const alternates = shown.filter(p => !primaryIds.has(p.id));
+    if (!primary.length) primary.push(...alternates.splice(0, 5));
+    return { doc: { ...doc, items: primary, alternates }, off: false, ageMs };
 }
 
 // ── 재료 읽기 ───────────────────────────────────────────────────────────────────────
@@ -305,16 +325,33 @@ export async function loadMovers(now: number, deps: { quotes?: (t: string[]) => 
  * 없으면 개장 전 발표는 09:30 ET · 장 마감 후·시각 미정은 그날 정규장 마감(조기 폐장 포함). «오늘 볼 것»에는 아직 나오지 않은 발표만 둔다.
  */
 export function releasedBroad(r: { date: string; hour: string; etTime?: string | null }, now: number): boolean {
+    return now >= earningsExpiry(r);
+}
+
+async function attachHistory(earnings: Cand<EarnFacts>[], now: number) {
     const today = etDateOf(now);
-    if (r.date < today) return true;
-    if (r.date > today) return false;
-    const min = etMinutesOf(now);
-    const m = typeof r.etTime === 'string' ? r.etTime.match(/^(\d{2}):(\d{2})/) : null;
-    if (m) return min >= Number(m[1]) * 60 + Number(m[2]);
-    return r.hour === 'bmo' ? min >= 9 * 60 + 30 : min >= sessionCloseMinutes(today);
+    const groups = earnings.map(c => CONFIRMED_EARNINGS.filter(e => e.ticker === c.ticker && e.date < today)
+        .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4));
+    const entries = groups.filter(group => group.length === 4).flat();
+    if (!entries.length) return;
+    const [records, frozen] = await Promise.all([
+        mgetFromCache<unknown>(entries.map(e => actualsKey(e.ticker, e.date))),
+        readFrozenExpected(entries, now, { actuals: false, persist: false }),
+    ]);
+    const byKey = new Map(entries.map((e, i) => {
+        const key = impliedRowKey(e.ticker, e.date);
+        return [key, applyFrozenToRecord(records[i], frozen.get(key))];
+    }));
+    earnings.forEach((c, i) => {
+        const group = groups[i];
+        const history = lastFourMoves(group, group.map(e => byKey.get(impliedRowKey(e.ticker, e.date))), now);
+        if (history) c.facts.lastFour = history;
+    });
 }
 
 export interface Gathered {
+    legacyEarnings: Cand<EarnFacts>[];
+    econ: Cand | null;
     mover: Cand<MoverFacts>[];
     whale: Cand<WhaleFacts>[]; darkpool: Cand<DarkFacts>[]; gamma: Cand<GammaFacts>[]; earnings: Cand<EarnFacts>[];
     stamp: DocStamp;
@@ -341,16 +378,25 @@ export async function gather(now = Date.now(), o: { broad?: boolean; dry?: boole
     const oi: Record<string, number> = {};
     for (const t of universe) oi[t] = (Number(bundle!.tickers![t]?.callOI) || 0) + (Number(bundle!.tickers![t]?.putOI) || 0);
 
-    // 실적 창: 앞으로 평일 3일(발표가 끝난 것은 후보에서 빠진다) · 오늘/내일 발표는 카드 맨 앞
-    const dates = nextWeekdays(todayEt, 3);
-    const earlyEarnDates = dates.slice(0, 2);
-    const [dark, gammaRows, earn, movers] = await Promise.all([
+    // 넓힌 선별은 ET 금요일까지, 옛 선별은 평일 3일.
+    const weekEnd = weekRangeET(now).end;
+    const dates = o.broad ? nextWeekdays(todayEt, 5).filter(d => d <= weekEnd) : nextWeekdays(todayEt, 3);
+    const legacyDates = nextWeekdays(todayEt, 3);
+    const earlyEarnDates = legacyDates.slice(0, 2);
+    const [dark, gammaRows, earn, movers, calendar] = await Promise.all([
         universe.length ? loadDark(universe, oi).catch((): DarkRowIn[] => []) : Promise.resolve([] as DarkRowIn[]),
         universe.length ? loadGammaRows(universe, oi, todayEt, now).catch((): LevelRowIn[] => []) : Promise.resolve([] as LevelRowIn[]),
-        loadEarnings(now, dates).catch((): EarnRowIn[] => []),
+        loadEarnings(now, [...new Set([...dates, ...legacyDates])].sort()).catch((): EarnRowIn[] => []),
         // dry 는 시세 API 대조를 부르지 않는다(그 GET 이 시간외 종가 계산·저장을 시작할 수 있다 — 관문 11/18) → EOD 확정 행만
         o.broad ? loadMovers(now, o.dry ? { quotes: async () => null } : {}).catch((): MoverLoad => ({ rows: [], session: null, notes: ['movers:error'] })) : Promise.resolve(null),
+        o.broad ? getFromCache<{ events?: unknown[] }>('fmp:econ-calendar').catch(() => null) : null,
     ]);
+    const event = selectNextMajorEvent((Array.isArray(calendar?.events) ? calendar.events : []).filter(e => {
+        const row = e as { date?: string; time?: string; actual?: unknown } | null;
+        return row && row.actual == null && Date.parse(`${row.date}T${row.time}:00Z`) > now;
+    }), now, 2);
+    const econ: Cand | null = event && event.etDate <= addDays(todayEt, 1)
+        ? { id: `econ:${event.utcMs}:${event.event}`, ticker: '', kind: 'econ', score: 0, asOf: todayEt, facts: { kind: 'econ', ...event } } : null;
     if (movers) notes.push(...movers.notes.slice(0, 6));
     if (universe.length && !dark.length) notes.push('finra:none');
     if (universe.length && !gammaRows.length) notes.push('structure:none');
@@ -359,9 +405,11 @@ export async function gather(now = Date.now(), o: { broad?: boolean; dry?: boole
     const darkC = darkCandidates(dark, { isEtf });
     const gamma = gammaCandidates(gammaRows, { todayEt, isEtf });
     // 넓힌 선별: 오늘·내일 발표는 예상 변동이 없어도 후보(옵션 미결제약정 규모로 알려진 회사 우선) · 옛 선별은 그대로
+    const eligible = earn.map(r => ({ ...r, oi: oi[r.ticker] ?? null, done: r.done || releasedBroad(r, now) }));
     const earnings = o.broad
-        ? earningsCandidatesBroad(earn.map((r) => ({ ...r, oi: oi[r.ticker] ?? null, done: r.done || releasedBroad(r, now) })), { dates: earlyEarnDates, isEtf })
+        ? earningsCandidatesBroad(eligible, { dates, isEtf })
         : earningsCandidates(earn, { dates });
+    if (o.broad) await attachHistory(earnings, now).catch(() => notes.push('earnings:history-unavailable'));
     const mover = movers ? moverCandidates(movers.rows, { isEtf }) : [];
 
     const chains = gammaRows.map((r) => r.chainDate).filter((x): x is string => !!x).sort();
@@ -375,11 +423,13 @@ export async function gather(now = Date.now(), o: { broad?: boolean; dry?: boole
             // 보도 근거·다이제스트 읽음 여부도 표식에 — 근거가 생기거나 읽기가 회복되면 같은 슬롯도 다시 만든다(관문 11/18)
             mov: movers?.session ? `${movers.session}|${mover.slice(0, 5).map(moverStampPart).join(',')}` : null,
             // 넓힌 실적 후보(발표가 끝나면 빠진다) — 같은 슬롯에서도 끝난 발표가 남지 않게 다시 만든다(관문 11/18)
-            ern: earnings.map((c) => { const f = c.facts as EarnFacts; return `${c.ticker}@${f.date}${f.hour}${f.etTime ?? ''}/${f.impliedPct ?? ''}/${f.impliedExpiry ?? ''}/${f.session ?? ''}`; }).join(',') || null,
+            ern: earningsStamp(earnings),
+            econ: JSON.stringify(econ?.facts ?? null),
             sel: 'broad1',
         } : {}),
     };
-    return { mover, whale, darkpool: darkC, gamma, earnings, stamp, notes, earlyEarnDates };
+    const legacyEarnings = o.broad ? earningsCandidatesBroad(eligible, { dates: legacyDates, isEtf }) : earnings;
+    return { legacyEarnings, econ, mover, whale, darkpool: darkC, gamma, earnings, stamp, notes, earlyEarnDates };
 }
 
 // ── AI 한 줄 ────────────────────────────────────────────────────────────────────────
@@ -389,10 +439,9 @@ let dayChain: Promise<unknown> = Promise.resolve();
 function reserveCall(etDate: string): Promise<boolean> {
     const p = dayChain.then(async () => {
         const k = TP_KEYS.day(etDate);
-        const cur = Number(await getFromCache<number>(k).catch(() => 0)) || 0;
-        if (cur >= dailyCap()) return false;
-        await setInCache(k, cur + 1, 3 * 24 * 3600).catch(() => false);
-        return true;
+        const cur = Number(await getFromCache<number>(k).catch(() => NaN));
+        if (!Number.isSafeInteger(cur) || cur < 0 || cur >= dailyCap()) return false;
+        return setInCache(k, cur + 1, 3 * 24 * 3600).catch(() => false);
     });
     dayChain = p.catch(() => undefined);
     return p;
@@ -401,17 +450,17 @@ export async function callsToday(etDate: string): Promise<number> {
     return Number(await getFromCache<number>(TP_KEYS.day(etDate)).catch(() => 0)) || 0;
 }
 
-export type WhyOutcome = 'ai' | 'guard' | 'skipped' | 'capped' | 'error';
+export type WhyOutcome = 'ai' | 'cached' | 'guard' | 'skipped' | 'capped' | 'error';
 export interface WhyResult { outcome: WhyOutcome; text?: LocText; reasons: string[]; ms: number; provider?: string }
 
-/** 항목 하나의 해설 — 크레딧 Haiku 5.5 만. 못 만들면 호출자가 규칙 해설을 쓴다. */
-export async function writeWhy(c: Cand, etDate: string, year: number, context?: PreMarketContext): Promise<WhyResult> {
+/** TodayPicks 사다리(Haiku → terra)와 기존 비용 장부를 사용한다. */
+export async function writeWhy(c: Cand, etDate: string, year: number, context?: PreMarketContext, expanded = true): Promise<WhyResult> {
     const t0 = Date.now();
     if (!(await reserveCall(etDate))) return { outcome: 'capped', reasons: ['cap'], ms: 0 };
     let last: string[] = [];
     try {
         const res = await withFreshTier(() => callBedrock({
-            system: systemFor(c.facts),
+            system: !expanded && c.kind === 'earnings' ? TP_V2_SYSTEM : systemFor(c.facts),
             userPrompt: buildPickV2Prompt(c.ticker, c.facts, etDate, context),
             maxTokens: 400,
             temperature: 0.2,
@@ -420,14 +469,14 @@ export async function writeWhy(c: Cand, etDate: string, year: number, context?: 
             purpose: TP_PURPOSE,
             expectJson: true,
             locale: 'multi',
-            validate: (text: string) => { const r = checkPickV2Why(text, c.ticker, c.facts, year, etDate); last = r.reasons; return { ok: r.ok, reasons: r.reasons }; },
+            validate: (text: string) => { const r = checkPickV2Why(text, c.ticker, c.facts, year, etDate, expanded); last = r.reasons; return { ok: r.ok, reasons: r.reasons }; },
         }));
-        const chk = checkPickV2Why(res.text, c.ticker, c.facts, year, etDate);
+        const chk = checkPickV2Why(res.text, c.ticker, c.facts, year, etDate, expanded);
         if (!chk.ok || !chk.text) return { outcome: 'guard', reasons: chk.reasons, ms: Date.now() - t0, provider: res.provider };
         return { outcome: 'ai', text: chk.text, reasons: [], ms: Date.now() - t0, provider: res.provider };
     } catch (e) {
         if (isFreshTierSkipped(e)) return { outcome: last.length ? 'guard' : 'skipped', reasons: last.length ? last : ['credit-skip'], ms: Date.now() - t0 };
-        return { outcome: 'error', reasons: [String((e as Error)?.message || e).slice(0, 120)], ms: Date.now() - t0 };
+        return { outcome: 'error', reasons: ['provider-error'], ms: Date.now() - t0 };
     }
 }
 
@@ -450,19 +499,7 @@ export function inWindow(now: number): boolean {
 export const slotOf = (now: number): Slot => etMinutesOf(now) < 450 ? 'pre' : etMinutesOf(now) < 720 ? 'am' : 'pm';
 
 const sameStamp = (a: DocStamp, b: DocStamp): boolean => a.opt === b.opt && a.opened === b.opened && a.finra === b.finra && a.chain === b.chain && a.earn === b.earn
-    && (a.mov ?? null) === (b.mov ?? null) && (a.ern ?? null) === (b.ern ?? null) && (a.sel ?? null) === (b.sel ?? null);
-
-/**
- * 넓힌 선별에서 AI 를 부르지 않는 항목 — 규칙 문장이 곧 «확인된 사실»이다(새 AI 호출 없음 · 기존 예산 안에서 오히려 줄어든다).
- *   · 실적: 회사가 공지한 발표 일정(옵션 용어 없이)
- *   · 근거(회사 실적 발표·종목 보도)가 없는 큰 폭 등락: «설명하는 보도가 확인되지 않았다»
- */
-export function ruleOnly(c: Cand, broad: boolean): boolean {
-    if (!broad) return false;
-    if (c.kind === 'earnings') return true;
-    if (c.kind === 'mover') { const f = c.facts as MoverFacts; return !f.earnings && !f.news; }
-    return false;
-}
+    && a.econ === b.econ && a.selection === b.selection && (a.mov ?? null) === (b.mov ?? null) && (a.ern ?? null) === (b.ern ?? null) && (a.sel ?? null) === (b.sel ?? null);
 
 export interface RunOpts {
     now?: number;
@@ -486,6 +523,7 @@ export interface RunSummary {
     notes?: string[];
     reason?: string;
     doc?: TodayPicksDoc;
+    shadow?: { status: RunSummary['status']; gen?: TodayPicksDoc['gen'] };
 }
 
 /** 돌려 쓰기(같은 자료로 같은 카드를 또 보이지 않기) 기준 — «다른 ET 날짜»의 직전 문서만. 같은 날 다시 만들 때(force·두 번째 크론에서 자료가 바뀐 경우)는 순위를 흔들지 않는다 */
@@ -506,69 +544,116 @@ export async function runPicks(o: RunOpts = {}): Promise<RunSummary> {
     const locked = o.dry ? true : await tryBackgroundLock(TP_KEYS.lock, 90);
     if (!locked) return { ok: true, status: 'locked', ...base };
     try {
-        const t0 = Date.now();
         const g = await gather(now, { broad, dry: o.dry });
-        const prevDoc = (await getFromCache<TodayPicksDoc>(TP_KEYS.latest).catch(() => null));
+        const prevDoc = await getFromCache<TodayPicksDoc>(TP_KEYS.latest);
         const prev = isDoc(prevDoc) ? prevDoc : null;
-        const counts = { whale: g.whale.length, darkpool: g.darkpool.length, gamma: g.gamma.length, earnings: g.earnings.length, ...(broad ? { mover: g.mover.length } : {}) } as Record<PickKind, number>;
+        const legacyOptions = { prev: prevPicksOf(prev?.etDate === etDate ? null : prev), earlyEarnDates: g.earlyEarnDates, slot };
+        const legacyInputs = { ...g, earnings: g.legacyEarnings };
+        const legacyItems = broad ? assembleBroad(legacyInputs, legacyOptions) : assemble(legacyInputs, legacyOptions);
+        const legacyStamp = { ...g.stamp };
+        delete legacyStamp.econ;
+        if (broad) legacyStamp.ern = earningsStamp(g.legacyEarnings);
+        const legacy = () => generateEdition(o, now, broad, { ...legacyInputs, stamp: legacyStamp }, prev, { items: legacyItems, alternates: [] });
+        if (!broad) return await legacy();
 
-        if (!o.force && !o.dry && prev && prev.etDate === etDate && prev.slot === slot && prev.items.length && sameStamp(prev.stamp, g.stamp)) {
-            return { ok: true, status: 'fresh', ...base, counts, stamp: g.stamp, notes: g.notes, reason: 'same-data-today' };
-        }
-
-        const prevPicks = prevPicksOf(prev && prev.etDate !== etDate ? prev : null);
-        const picked = broad
-            ? assembleBroad({ mover: g.mover, whale: g.whale, darkpool: g.darkpool, gamma: g.gamma, earnings: g.earnings }, { prev: prevPicks, max: 5, earlyEarnDates: g.earlyEarnDates, slot })
-            : assemble({ whale: g.whale, darkpool: g.darkpool, gamma: g.gamma, earnings: g.earnings }, { prev: prevPicks, max: 5, earlyEarnDates: g.earlyEarnDates });
-        if (!picked.length) {
-            // 넓힌 선별: 후보가 0 이어도 같은 날 직전 문서에 «이미 나온» 실적이 남지 않게 그 항목만 걷어 낸다(관문 11/18). 다른 항목·문장은 그대로.
-            if (broad && !o.dry && prev && prev.sel === 'broad1' && prev.etDate === etDate) {
-                const keep = prev.items.filter((p) => !(p.facts.kind === 'earnings' && releasedBroad(p.facts, now)));
-                if (keep.length !== prev.items.length) {
-                    const pruned: TodayPicksDoc = { ...prev, items: keep, stamp: g.stamp };
-                    await Promise.all([setInCache(TP_KEYS.latest, pruned, TP_DOC_TTL_SEC), setInCache(TP_KEYS.slot(etDate, prev.slot), pruned, TP_DOC_TTL_SEC)]);
-                    return { ok: true, status: 'pruned', ...base, counts, stamp: g.stamp, notes: g.notes, reason: `released-earnings:${prev.items.length - keep.length}` };
-                }
-            }
-            return { ok: true, status: 'empty', ...base, counts, stamp: g.stamp, notes: g.notes };
-        }
-
-        const context = etMinutesOf(now) < 570 && !o.dry && !o.noAi
-            ? await readPreMarketContext(now, await readPickPreQuotes(picked.map(c => c.ticker), now)) : undefined;
-        const year = Number(etDate.slice(0, 4));
-        const items: TodayPick[] = [];
-        const whys: WhyResult[] = [];
-        // 항목마다 한 호출을 동시에(최대 5) — 못 만든 항목은 규칙 해설
-        const results = (o.dry || o.noAi) ? picked.map((): WhyResult => ({ outcome: 'skipped', reasons: [o.dry ? 'dry' : 'no-ai'], ms: 0 }))
-            : await Promise.all(picked.map((c) => (ruleOnly(c, broad) ? Promise.resolve<WhyResult>({ outcome: 'skipped', reasons: ['rule-only'], ms: 0 }) : writeWhy(c, etDate, year, context))));
-        picked.forEach((c, i) => {
-            const rt = ruleTexts(c.ticker, c.facts, { plain: broad });
-            const w = results[i];
-            whys.push(w);
-            items.push({ id: c.id, kind: c.kind, ticker: c.ticker, asOf: c.asOf, facts: c.facts, what: rt.what, why: w.outcome === 'ai' && w.text ? w.text : rt.fallback, whyAi: w.outcome === 'ai', push: rt.push });
-        });
-        const reasons = whys.flatMap((w, i) => (w.outcome === 'ai' || w.reasons[0] === 'rule-only' ? [] : [`${picked[i].id}:${w.outcome}:${(w.reasons[0] || '').slice(0, 60)}`]));
-        const doc: TodayPicksDoc = {
-            v: 1, slot, etDate, session: generationSession(now), ...(context ? { context } : {}), at: now, stamp: g.stamp, items, ...(broad ? { sel: 'broad1' as const } : {}),
-            gen: { calls: whys.filter((w) => w.outcome !== 'capped' && w.reasons[0] !== 'dry' && w.reasons[0] !== 'no-ai' && w.reasons[0] !== 'rule-only').length, ok: whys.filter((w) => w.outcome === 'ai').length, fallback: whys.filter((w) => w.outcome !== 'ai').length, ms: Date.now() - t0, ...(reasons.length ? { reasons: reasons.slice(0, 10) } : {}) },
-        };
-        const summary: RunSummary = {
-            ok: true, status: o.dry ? 'dry' : 'generated', ...base, counts, stamp: g.stamp, notes: g.notes, gen: doc.gen,
-            items: items.map((p) => ({ id: p.id, kind: p.kind, ticker: p.ticker, asOf: p.asOf, whyAi: p.whyAi })),
-            ...(o.dry ? { doc } : {}),
-        };
-        if (!o.dry) {
-            await Promise.all([
-                setInCache(TP_KEYS.latest, doc, TP_DOC_TTL_SEC),
-                setInCache(TP_KEYS.slot(etDate, slot), doc, TP_DOC_TTL_SEC),
-            ]);
-        }
-        return summary;
+        const shadowPrev = await latestShadow(etDate, addDays(etDate, -5)).catch(() => null);
+        const selection = assembleToday(g, g.econ, { prev: prevPicksOf(shadowPrev?.etDate === etDate ? null : shadowPrev),
+            earlyEarnDates: [etDate, ...g.earnings.map(c => c.facts.date)], slot });
+        const legacyIds = legacyItems.map(p => p.id);
+        const expanded = () => generateEdition(o, now, broad, g, shadowPrev, selection, legacyIds);
+        if (o.dry) return await expanded();
+        // Share the source snapshot, lock and daily counter. A failed shadow never overwrites the live edition.
+        const [live, shadow] = await Promise.allSettled([legacy(), expanded()]);
+        if (live.status === 'rejected') throw live.reason;
+        if (shadow.status === 'rejected') return { ...live.value, ok: false, shadow: { status: 'error' }, reason: 'shadow-generation-failed' };
+        return { ...live.value, shadow: { status: shadow.value.status, gen: shadow.value.gen } };
     } catch (e) {
         return { ok: false, status: 'error', ...base, reason: String((e as Error)?.message || e).slice(0, 160) };
     } finally {
         if (!o.dry) await releaseBackgroundLock(TP_KEYS.lock);
     }
+}
+
+function earningsStamp(earnings: Cand<EarnFacts>[]): string | null {
+    return earnings.map(({ ticker, facts: f }) => `${ticker}@${f.date}${f.hour}${f.etTime ?? ''}/${f.impliedPct ?? ''}/${f.impliedExpiry ?? ''}/${f.session ?? ''}${f.lastFour ? '/'+f.lastFour.smaller+'/'+f.lastFour.larger : ''}`).join(',') || null;
+}
+
+async function generateEdition(o: RunOpts, now: number, broad: boolean, g: Gathered, prev: TodayPicksDoc | null,
+    selection: { items: Cand[]; alternates: Cand[] }, legacyIds?: string[]): Promise<RunSummary> {
+    const t0 = Date.now();
+    const etDate = etDateOf(now);
+    const slot = slotOf(now);
+    const base = { slot, etDate };
+    const expanded = !!legacyIds;
+    const counts = { whale: g.whale.length, darkpool: g.darkpool.length, gamma: g.gamma.length, earnings: g.earnings.length,
+        ...(broad ? { mover: g.mover.length } : {}), ...(expanded ? { econ: g.econ ? 1 : 0 } : {}) } as Record<PickKind, number>;
+    const picked = [...selection.items, ...selection.alternates];
+    if (expanded) g.stamp.selection = createHash('sha256').update(JSON.stringify([legacyIds, picked.map(c => [c.ticker, c.facts])])).digest('hex');
+    const persist = async (doc: TodayPicksDoc) => {
+        if (expanded) return saveShadow(doc, TP_DOC_TTL_SEC);
+        const writes = await Promise.all([setInCache(TP_KEYS.latest, doc, TP_DOC_TTL_SEC), setInCache(TP_KEYS.slot(etDate, doc.slot), doc, TP_DOC_TTL_SEC)]);
+        if (writes.includes(false)) throw new Error('today-picks-live-write');
+    };
+    if (!o.force && !o.dry && prev && prev.etDate === etDate && prev.slot === slot && prev.items.length && sameStamp(prev.stamp, g.stamp)) {
+        return { ok: true, status: 'fresh', ...base, counts, stamp: g.stamp, notes: g.notes, reason: 'same-data-today' };
+    }
+
+    if (!picked.length) {
+        // 넓힌 선별: 후보가 0 이어도 같은 날 직전 문서에 «이미 나온» 실적이 남지 않게 그 항목만 걷어 낸다(관문 11/18). 다른 항목·문장은 그대로.
+        if (broad && !o.dry && prev && prev.sel === 'broad1' && prev.etDate === etDate) {
+            const keep = prev.items.filter((p) => !(p.facts.kind === 'earnings' && releasedBroad(p.facts, now)));
+            if (keep.length !== prev.items.length) {
+                const pruned: TodayPicksDoc = { ...prev, items: keep, stamp: g.stamp };
+                await persist(pruned);
+                return { ok: true, status: 'pruned', ...base, counts, stamp: g.stamp, notes: g.notes, reason: `released-earnings:${prev.items.length - keep.length}` };
+            }
+        }
+        return { ok: true, status: 'empty', ...base, counts, stamp: g.stamp, notes: g.notes };
+    }
+
+    const tickers = selection.items.map(c => c.ticker).filter(Boolean);
+    const context = etMinutesOf(now) < 570 && !o.dry && !o.noAi
+        ? await readPreMarketContext(now, tickers.length ? await readPickPreQuotes(tickers, now) : []) : undefined;
+    const year = Number(etDate.slice(0, 4));
+    const items: TodayPick[] = [];
+    const saved = new Map([...(prev?.items ?? []), ...(prev?.alternates ?? [])].map(p => [p.id, p]));
+    let newAlternateLines = 0;
+    const results = await Promise.all(picked.map(async (c, i): Promise<WhyResult> => {
+        if (o.dry || o.noAi) return { outcome: 'skipped', reasons: [o.dry ? 'dry' : 'no-ai'], ms: 0 };
+        if (!expanded && broad && (c.facts.kind === 'earnings' || (c.facts.kind === 'mover' && !c.facts.news && !c.facts.earnings)))
+            return { outcome: 'skipped', reasons: ['rule-only'], ms: 0 };
+        if (i < selection.items.length) return writeWhy(c, etDate, year, context, expanded);
+        // No user-specific model calls. Reuse identical dated evidence and recheck the current exit guard.
+        const old = saved.get(c.id);
+        if (old?.whyAi && old.asOf === c.asOf && prev?.etDate === etDate && JSON.stringify(old.facts) === JSON.stringify(c.facts)) {
+            const check = checkPickV2Why(JSON.stringify(old.why), c.ticker, c.facts, year, etDate);
+            if (check.ok && check.text) return { outcome: 'cached', text: check.text, reasons: [], ms: 0 };
+        }
+        // Keep the shared cron within its time budget even on days with many market-wide anomalies.
+        if (newAlternateLines >= 2) return { outcome: 'skipped', reasons: ['alternate-budget'], ms: 0 };
+        newAlternateLines++;
+        return writeWhy(c, etDate, year, context);
+    }));
+    picked.forEach((c, i) => {
+        const rt = ruleTexts(c.ticker, c.facts, { plain: broad });
+        const w = results[i];
+        const ai = w.outcome === 'ai' || w.outcome === 'cached';
+        const generation = expanded ? { outcome: w.outcome, reasons: w.outcome === 'error' ? ['provider-error'] : w.reasons } : undefined;
+        items.push({ ...(generation ? { generation } : {}), id: c.id, kind: c.kind, ticker: c.ticker, asOf: c.asOf, facts: c.facts, what: rt.what, why: ai && w.text ? w.text : rt.fallback, whyAi: ai, push: rt.push });
+    });
+    const reasons = results.flatMap((w, i) => (w.outcome === 'ai' || w.outcome === 'cached' || ['rule-only', 'alternate-budget'].includes(w.reasons[0]) ? [] : [`${picked[i].id}:${w.outcome}:${(w.reasons[0] || '').slice(0, 60)}`]));
+    const doc: TodayPicksDoc = {
+        v: 1, ...(legacyIds ? { legacyIds } : {}), slot, etDate, session: generationSession(now), ...(context ? { context } : {}), at: now, stamp: g.stamp, items: items.slice(0, selection.items.length),
+        ...(selection.alternates.length ? { alternates: items.slice(selection.items.length) } : {}), ...(broad ? { sel: 'broad1' as const } : {}),
+        gen: { calls: results.filter((w) => w.outcome !== 'cached' && w.outcome !== 'capped' && !['dry', 'no-ai', 'rule-only', 'alternate-budget'].includes(w.reasons[0])).length, ok: results.filter((w) => w.outcome === 'ai').length, fallback: items.filter(p => !p.whyAi).length, ms: Date.now() - t0, ...(reasons.length ? { reasons: reasons.slice(0, 10) } : {}) },
+    };
+    const summary: RunSummary = {
+        ok: true, status: o.dry ? 'dry' : 'generated', ...base, counts, stamp: g.stamp, notes: g.notes, gen: doc.gen,
+        items: doc.items.map((p) => ({ id: p.id, kind: p.kind, ticker: p.ticker, asOf: p.asOf, whyAi: p.whyAi })),
+        ...(o.dry ? { doc } : {}),
+    };
+    if (!o.dry) await persist(doc);
+    return summary;
 }
 
 /** 넓힌 선별 끄기/켜기 — 키 하나(TTL 90일, EC2 전용). 끄면 다음 생성부터 옛 선별(stamp.sel 이 바뀌어 같은 슬롯도 다시 만든다) */

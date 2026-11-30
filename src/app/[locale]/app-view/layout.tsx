@@ -25,6 +25,8 @@ import { usePathname } from '@/i18n/routing';
 import { reportPushPath, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { watchBottomSafe } from '@/utils/androidBottomInset';
+import { claimScreenView } from '@/lib/app/screenView';
+import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { etDay } from '@/lib/app/funnelSchema';
 import { WATCHLIST_CHANGE_EVENT } from '@/lib/app/watchlist';
 import { syncSignalWatchlist } from '@/lib/app/signalSync';
@@ -184,6 +186,23 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
   }, [router]);
 
   // ── Native-only: 하루 활성 기기 수(2026-10-12 계측) ──
+  useEffect(() => {
+    const view = () => {
+      if (!pathname || document.visibilityState !== 'visible') return;
+      try {
+        const src = claimScreenView(pathname, etDay(), window.localStorage);
+        if (src) trackFunnel('view', { src });
+      } catch { /* Storage unavailable. */ }
+    };
+    view();
+    document.addEventListener('visibilitychange', view);
+    document.addEventListener('app:resume', view);
+    return () => {
+      document.removeEventListener('visibilitychange', view);
+      document.removeEventListener('app:resume', view);
+    };
+  }, [pathname]);
+
   // 기기마다 ET 하루 1회만 /api/funnel-hit 에 «active» 하나를 보낸다. 중복은 기기 안(localStorage 의 날짜)에서 거른다 —
   // 서버에는 식별자 없이 «하루 합계 숫자»만 남는다. 앱을 켤 때 + 배경에서 돌아올 때(날이 바뀌었으면) 확인한다.
   // 안드로이드 앱도 funnelBeacon.ts 가 보낸다(Play 데이터 보안 선언 뒤, 10/14). 읽기: scripts/mkt-push.js

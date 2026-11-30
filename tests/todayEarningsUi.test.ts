@@ -36,6 +36,8 @@ const react = {
     }
   },
 };
+let entitled = false;
+let openedPaywalls = 0;
 const router = {
   push: (s: string) => routes.push(s), replace: (s: string) => routes.push(`replace:${s}`),
   back: () => routes.push('back'),
@@ -46,6 +48,8 @@ const loader = (Module as any)._load;
   if (request === 'react/jsx-runtime') return { jsx: (type: unknown, props: any) => ({ type, props }), jsxs: (type: unknown, props: any) => ({ type, props }) };
   if (request === 'next-intl') return { useLocale: () => locale };
   if (request === 'next/navigation') return { useRouter: () => router, useSearchParams: () => params };
+  if (request === '@/lib/app/watchlistUI') return { wlUI: { openPaywall: () => { openedPaywalls++; } } };
+  if (request === '@/lib/app/proEntitlement') return { useWatchlistPro: () => ({ isPro: entitled, ready: true }) };
   if (request === '@/components/app/useTodayPicks') return { useTodayPicks: () => state };
   if (request === '@/components/app/AppTickerLogo') return { AppTickerLogo: () => null };
   if (request === '@/components/app/InviteShareButton') return { InviteShareButton: () => null };
@@ -168,6 +172,26 @@ try {
       assert.equal(routes.at(-1), `replace:/${locale}/app-view/dash`);
       backAvailable = true; find(tree, (n) => n.type === 'button')[0].props.onClick(); assert.equal(routes.at(-1), 'back');
     }
+  });
+  test('무료도 사실을 읽고 새 세 번째 해설만 잠긴다. 기존 세 번째는 무료다', () => {
+    state = ready([pick('a'), pick('b'), { ...pick('c'), what: 'secret-fact-fixture', why: 'secret-why-fixture' }]);
+    assert.equal(find(render(), n => n.type === TodayPickItem)[2].props.locked, false);
+    state.view.legacyIds = ['a', 'b', 'c'];
+    assert.equal(find(render(), n => n.type === TodayPickItem)[2].props.locked, false);
+    state.view.legacyIds = ['a','b'];
+    for (entitled of [false, true]) {
+      const rows = find(render(), n => n.type === TodayPickItem);
+      assert.equal(rows.length, 3);
+      assert.equal(rows[2].props.locked, !entitled);
+      const row = find(TodayPickItem(rows[2].props), n => n.type === TodayPickRow)[0];
+      const actual = TodayPickRow(row.props);
+      assert.equal(actual.props['aria-label'].includes('secret-why-fixture'), entitled);
+      assert.equal(JSON.stringify(actual.props.children).includes('secret-fact-fixture'), true);
+      const opens = openedPaywalls;
+      actual.props.onClick();
+      assert.equal(openedPaywalls - opens, entitled ? 0 : 1);
+    }
+    entitled = false;
   });
   test('실적 카드: 로딩·빈 목록·정상 목록 모두 상단, 메인 하단과 같은 컴포넌트', () => {
     for (state of [{ status: 'loading' }, { status: 'empty' }, ready([pick('a')])]) {

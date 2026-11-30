@@ -380,7 +380,7 @@ export function composePick(doc: TodayPicksDoc | null, off: boolean, ticker: str
   const asOthers = (xs: PicksView['items']): LandingOther[] => xs.map((p) => ({
     ticker: p.ticker, chip: p.label, text: p.what, ...(FLOW_SET.has(p.ticker) ? { href: `/${lang}/flow/${p.ticker}` } : {}),
   }));
-  const mine = view.items.find((p) => p.ticker === ticker);
+  const mine = [...view.items, ...(view.alternates ?? [])].find((p) => p.ticker === ticker);
   if (!mine) {
     // 항목이 돌았다 — 오늘 목록 전체를 «오늘 볼 것» 제목으로 보여 준다
     return { ...fallbackView('pick', ticker, lang, 'rotated', { text: c.fb.pickRotated(ticker), others: asOthers(view.items.slice(0, 8)) }), othersTitle: ui.title };
@@ -871,7 +871,7 @@ export function makeDefaultDeps(background?: (p: Promise<unknown>) => void): Lan
   return {
     async picks() {
       const { readPicks } = await import('@/services/todayPicksService');
-      const r = await readPicks();
+      const r = await readPicks(Date.now(), 'share');
       return { doc: r.doc, off: r.off };
     },
     async line(ticker, lang) {

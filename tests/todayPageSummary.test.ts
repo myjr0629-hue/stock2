@@ -221,6 +221,20 @@ test('C(10/18): summary = next key US release (local time, estimate) + AI line +
   }
 });
 
+test('지표가 세 번째여도 양쪽 요약의 시각·예상·이전·AI를 보존한다', () => {
+  const next = { event: 'CPI', utcMs: 100, etDate: '2026-11-30', etTime: '08:30', estimate: 3, previous: 2, alsoCount: 0 };
+  const item = { id: 'econ:100:CPI', kind: 'econ', label: 'CPI', why: '검사를 통과한 해설', ai: true };
+  for (const isPro of [false, true]) {
+    stateQueue = [next, { ko: '기존 정의' }, 0];
+    const tree = TodaySummary({ locale: 'ko', items: [{}, {}, item], legacyIds: [], isPro });
+    assert.equal(find(tree, 'today-next-event-ai').length, 1);
+    assert.equal(JSON.stringify(tree).includes(item.why), isPro);
+    const block = JSON.stringify(find(tree, 'today-next-event'));
+    for (const label of ['예상', '이전', '✦ AI']) assert.ok(block.includes(label));
+    assert.equal(block.includes('기존 정의'), !isPro);
+  }
+});
+
 test('economic labels: TodaySummary renders comparison period, Core and release stage', () => {
   const cases = [
     ['Housing Starts MoM (Sep)', '주택착공건수 전월비 (Sep)', '住宅着工件数 前月比 (Sep)'],

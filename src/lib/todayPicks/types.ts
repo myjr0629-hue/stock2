@@ -5,11 +5,13 @@
  * 항목마다 «무엇이·숫자·기준 시각»(규칙으로 만든 문장 — AI 가 숫자를 쓰지 않는다)과 «왜 볼 만한가 한 줄»(AI, 출구 가드 통과분 · 실패하면 규칙 문장)이 붙는다.
  */
 
+import type { NextMajorEvent } from './summary';
+
 export type Loc = 'ko' | 'en' | 'ja';
 export const TP_LOCALES: readonly Loc[] = ['ko', 'en', 'ja'];
 
-export type PickKind = 'whale' | 'darkpool' | 'gamma' | 'earnings' | 'mover';
-export const PICK_KINDS: readonly PickKind[] = ['whale', 'darkpool', 'gamma', 'earnings', 'mover'];
+export type PickKind = 'whale' | 'darkpool' | 'gamma' | 'earnings' | 'mover' | 'econ';
+export const PICK_KINDS: readonly PickKind[] = ['whale', 'darkpool', 'gamma', 'earnings', 'mover', 'econ'];
 /** 옵션 계열(고급 지표) — 전체보기 상위 3개 중 합계 1개까지·홈 카드에선 일반 항목이 둘 이상이면 0개(대표 11/18) */
 export const OPTIONS_KINDS: readonly PickKind[] = ['whale', 'darkpool', 'gamma'];
 
@@ -57,7 +59,13 @@ export interface GammaFacts {
     side: 'a' | 'b' | 'at';
 }
 
+export interface EconFacts extends NextMajorEvent {
+    kind: 'econ';
+}
+
 export interface EarnFacts {
+    /** Last four consecutive confirmed reports, each with a verified pre/post pair. */
+    lastFour?: { smaller: number; larger: number };
     kind: 'earnings';
     date: string;
     hour: 'bmo' | 'amc' | '';
@@ -91,7 +99,7 @@ export interface MoverFacts {
     newsChecked?: boolean;
 }
 
-export type PickFacts = WhaleFacts | DarkFacts | GammaFacts | EarnFacts | MoverFacts;
+export type PickFacts = WhaleFacts | DarkFacts | GammaFacts | EarnFacts | MoverFacts | EconFacts;
 
 /** 선별 후보 — 점수는 같은 종류 안에서만 견준다 */
 export interface Cand<F extends PickFacts = PickFacts> {
@@ -108,6 +116,7 @@ export type LocText = Record<Loc, string>;
 
 /** 저장되는 항목 */
 export interface TodayPick {
+    generation?: { outcome: string; reasons: string[] };
     id: string;
     kind: PickKind;
     ticker: string;
@@ -123,6 +132,8 @@ export interface TodayPick {
 }
 
 export interface TodayPicksDoc {
+    /** Present on expanded editions. These rows were already free in the legacy list. */
+    legacyIds?: string[];
     v: 1;
     slot: Slot;
     /** 만든 시각의 ET 날짜 */
@@ -135,6 +146,7 @@ export interface TodayPicksDoc {
     /** 이 문서가 읽은 자료의 날짜들 — 같으면 다시 만들지 않는다 */
     stamp: DocStamp;
     items: TodayPick[];
+    alternates?: TodayPick[];
     /** 선별 규칙 판본 — 'broad1' = 일반 항목(큰 폭 등락·실적) 우선(11/18). 없으면 옛 선별 */
     sel?: 'broad1';
     /** 생성 계측(비용·지연·가드) */
@@ -155,6 +167,8 @@ export interface DocStamp {
     mov?: string | null;
     /** 넓힌 실적 후보 종목(발표가 끝나면 빠진다) */
     ern?: string | null;
+    econ?: string;
+    selection?: string;
     /** 선별 판본(sel) — 스위치를 바꾸면 다시 만든다 */
     sel?: string | null;
 }

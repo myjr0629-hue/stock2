@@ -20,6 +20,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { segText, toWlLocale, type InsightChip, type LockedChip, type Seg } from '@/lib/app/watchlistInsights';
 import { wlCopy } from './copy';
+import { ProLockMark } from './ProLockMark';
 import { WlIcon } from './icons';
 import s from './watchlist.module.css';
 
@@ -138,9 +139,7 @@ export function ChipLine({ chips, locked = null, onLockTap }: {
           aria-label={wlCopy(loc).chipLockAria(locked.label)}
           onClick={(e) => { e.stopPropagation(); onLockTap?.(e.currentTarget); }}
         >
-          <WlIcon name="lock" className={s.ci} />
-          <span className={s.chipT} aria-hidden="true">{locked.label}</span>
-          <span className={s.chipPro} aria-hidden="true">PRO</span>
+          <ProLockMark label={locked.label} />
         </button>
       )}
     </span>

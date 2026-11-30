@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     const locRaw = q.get('loc');
     const loc: Loc = locRaw === 'ko' || locRaw === 'ja' ? locRaw : 'en';
     const read = await Promise.race([
-        readPicks(),
+        readPicks(Date.now(), q.get('app') === '1' ? 'app' : 'public'),
         new Promise<null>((r) => setTimeout(() => r(null), READ_BUDGET_MS)),
     ]);
     if (!read) return NextResponse.json({ off: false, items: [], hasFinra: false, slow: true }, { headers: HEADERS });

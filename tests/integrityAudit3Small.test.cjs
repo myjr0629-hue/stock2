@@ -83,9 +83,11 @@ function todayHarness() {
   const storage = new Map(), timeouts = new Map(), intervals = new Map(), listeners = new Map(), history = [];
   const addEventListener = (name, cb) => listeners.set(name, cb);
   const mod = sandbox(today, {
+    '@/lib/app/watchlist': { useAppWatchlist: () => ({ tickers: [] }) },
+    '@/lib/todayPicks/appList': { appPickList: view => view },
     react: {
-      useState(initial) { state = initial; return [state, (value) => { state = value; history.push(value.status); }]; },
-      useEffect(effect) { cleanup = effect(); },
+      useState(initial) { if (typeof initial === 'number') return [initial, () => {}]; state = initial; return [state, (value) => { state = value; history.push(value.status); }]; },
+      useEffect(effect) { const fn = effect(); if (fn) cleanup = fn; },
     },
   }, {
     Date: class extends Date { static now() { return now; } },
@@ -110,7 +112,7 @@ function todayHarness() {
     get state() { return state; }, get history() { return history; }, get calls() { return calls; },
   };
 }
-const view = { items: [{ ticker: 'TEST', what: 'fixture', why: 'fixture' }], off: false };
+const view = { items: [{ id: 'whale:TEST', ticker: 'TEST', what: 'fixture', why: 'fixture' }], off: false };
 
 (async () => {
   await test('N5 missing change preserves VIX level and displays —', () => {
@@ -229,6 +231,17 @@ const view = { items: [{ ticker: 'TEST', what: 'fixture', why: 'fixture' }], off
   await test('N8 local fallback keeps original timestamp through later failures', async () => {
     const h = todayHarness(); h.seed(72 * hour, view); h.local(35 * hour, view); h.start(); await flush();
     assert.equal(h.state.status, 'ready'); h.advance(2 * hour); h.resume(); await flush(); assert.equal(h.state.status, 'empty');
+  });
+  await test('N8 expanded editions need a fresh server read; offline keeps the last legacy copy', async () => {
+    const h = todayHarness();
+    h.local(hour, view);
+    h.success({ ...view, legacyIds: [] });
+    h.start(); await flush(); assert.ok(h.state.view.legacyIds);
+    h.respond(async () => { throw new Error('offline'); });
+    h.resume(); await flush();
+    assert.equal(h.calls, 2);
+    assert.equal(h.state.view.legacyIds, undefined);
+    assert.equal(h.state.view.items[0].id, view.items[0].id);
   });
   await test('N8 fresh memory still avoids fetching within the 5-minute cache', async () => {
     const h = todayHarness(); h.seed(60_000, view); h.start(); await flush();

@@ -5,6 +5,9 @@
  * P/C 는 정의 결정 대기라 쓰지 않는다. 매수·매도·추천·목표가·예측 표현 없음 — 관찰 문장만(시험이 금지어를 전수 검사한다).
  * 날짜는 «M/D» 숫자(앱의 다른 AI 문구와 같다) · 금액은 $1.37B / $532M / $87K (한·일에서도 영어 약어 — 억·億 환산 오류가 없다).
  */
+import { formatEventName, fmtVal } from '@/lib/econCalendarNames';
+import { NEXT_COPY, releaseTimeLabel } from './summary';
+import { buildEconCompareSentence } from '@/lib/ai/econEventLine';
 import type { DarkFacts, EarnFacts, GammaFacts, Loc, LocText, MoverFacts, PickFacts, PickKind, TodayPick, WhaleFacts } from './types';
 import { TP_LOCALES } from './types';
 
@@ -33,6 +36,7 @@ const LEVEL_NAME = { gammaFlip: 'Gamma Flip', maxPain: 'Max Pain' } as const;
 
 export function kindLabel(f: PickFacts, loc: Loc): string {
     switch (f.kind) {
+        case 'econ': return formatEventName(f.event, loc, loc !== 'en');
         case 'whale': return loc === 'ko' ? '고래 신규 포지션' : loc === 'ja' ? 'ホエール新規ポジション' : 'WHALE NEW POSITION';
         case 'darkpool': return loc === 'ko' ? '다크풀 급증' : loc === 'ja' ? 'ダークプール急増' : 'DARK POOL SURGE';
         case 'gamma': return f.level === 'gammaFlip'
@@ -63,6 +67,9 @@ const wSide = (t: 'call' | 'put', loc: Loc): string => (t === 'call' ? (loc === 
 
 export function whatText(f: PickFacts, loc: Loc): string {
     switch (f.kind) {
+        case 'econ': return [releaseTimeLabel(f.utcMs, loc),
+            f.estimate != null && NEXT_COPY[loc].estimate + ' ' + fmtVal(f.estimate, f.unit),
+            f.previous != null && NEXT_COPY[loc].previous + ' ' + fmtVal(f.previous, f.unit)].filter(Boolean).join(' · ');
         case 'whale': {
             const b = f.best;
             const line = `${md(b.expiry)}${loc === 'ko' ? ' 만기 ' : loc === 'ja' ? '満期 ' : ' '}$${priceStr(b.strike)} ${wSide(b.type, loc)} +${intStr(b.added)}${loc === 'ko' ? '계약' : loc === 'ja' ? '枚' : ' contracts'}`;
@@ -107,6 +114,9 @@ export const signedPct = (n: number): string => `${n > 0 ? '+' : n < 0 ? '-' : '
 /** plain = 넓힌 선별(11/18) — 실적을 옵션 용어 없이 «회사가 공지한 일정»으로. 옛 선별(끄기 스위치)은 예전 문장 그대로 */
 export function fallbackWhy(f: PickFacts, loc: Loc, plain = false): string {
     switch (f.kind) {
+        case 'econ': return f.estimate != null && f.previous != null
+            ? buildEconCompareSentence(f.event, fmtVal(f.estimate, f.unit), fmtVal(f.previous, f.unit), loc, f.unit)
+            : releaseTimeLabel(f.utcMs, loc) + ' · ' + kindLabel(f, loc);
         case 'whale':
             return loc === 'ko' ? '한 만기에 새 계약이 한꺼번에 쌓였습니다' : loc === 'ja' ? '特定の満期に新規建玉が一気に積み上がりました' : 'New contracts piled into a single expiry';
         case 'darkpool':
@@ -140,6 +150,7 @@ export const PUSH_PREFIX: LocText = { ko: '✦ 오늘 볼 것 · ', en: '✦ Wor
 
 export function pushBody(t: string, f: PickFacts, loc: Loc): string {
     switch (f.kind) {
+        case 'econ': return kindLabel(f, loc) + ' · ' + releaseTimeLabel(f.utcMs, loc);
         case 'whale': {
             const b = f.best;
             return loc === 'ko' ? `${t} ${md(b.expiry)} $${priceStr(b.strike)} ${wSide(b.type, loc)} +${intStr(b.added)}계약 (${md(f.openedOn)} 세션)`
@@ -180,6 +191,12 @@ export function ruleTexts(ticker: string, f: PickFacts, o: { plain?: boolean } =
     const what = {} as LocText, fallback = {} as LocText, push = {} as LocText;
     for (const l of TP_LOCALES) {
         what[l] = whatText(f, l);
+        if (f.kind === 'earnings' && f.lastFour) {
+            const { smaller, larger } = f.lastFour;
+            what[l] += ' · ' + ({ ko: `최근 4번 중 ${smaller}번 작게·${larger}번 크게`,
+                en: `Last 4 reports: ${smaller} smaller, ${larger} larger than priced`,
+                ja: `直近4回中、想定幅より小幅${smaller}回・大幅${larger}回` })[l];
+        }
         fallback[l] = fallbackWhy(f, l, !!o.plain);
         push[l] = pushLine(ticker, f, l);
     }
@@ -203,6 +220,7 @@ export function daysUntil(a: string | null | undefined, b: string | null | undef
  */
 export function angleHint(f: PickFacts, todayEt: string): string {
     switch (f.kind) {
+        case 'econ': return 'Use only the scheduled release time and the supplied consensus versus prior.';
         case 'whale': {
             const d = daysUntil(todayEt, f.best.expiry);
             if (f.jump == null) return 'Lead with the fact that this line did not exist before — it is brand new.';
@@ -238,6 +256,9 @@ export function angleHint(f: PickFacts, todayEt: string): string {
 
 export function factsForAi(ticker: string, f: PickFacts, todayEt?: string): string {
     switch (f.kind) {
+        case 'econ': return 'FACTS — scheduled US release: ' + JSON.stringify({ event: f.event, date: f.etDate,
+            timeET: f.etTime, consensus: f.estimate == null ? null : fmtVal(f.estimate, f.unit),
+            prior: f.previous == null ? null : fmtVal(f.previous, f.unit), unit: f.unit, simultaneousOthers: f.alsoCount });
         case 'whale': {
             const b = f.best;
             const before = b.oi - b.added;
@@ -269,6 +290,7 @@ export function factsForAi(ticker: string, f: PickFacts, todayEt?: string): stri
         case 'earnings':
             return [
                 `FACTS — ${ticker}: earnings report on ${md(f.date)}, ${HOUR_EN[f.hour]}`,
+                ...(f.lastFour ? [`- Last 4 reports: actual absolute move was smaller than its own pre-report priced move ${f.lastFour.smaller} times and larger ${f.lastFour.larger} times.`] : []),
                 ...(f.impliedPct != null && f.impliedExpiry ? [`- Options-implied move: ±${pct1(f.impliedPct)}% (at-the-money straddle for the ${md(f.impliedExpiry)} expiry${f.session ? `, quotes as of the ${md(f.session)} close` : ''})`] : []),
             ].join('\n');
         case 'mover':
@@ -290,6 +312,7 @@ export function moverFactsForAi(ticker: string, f: MoverFacts): string {
 
 /** 이 종류의 신호가 «무엇을 재는 값인가» — 모델이 기전을 지어내지 않게 주는 정의(영어) */
 export const MEANING: Record<PickKind, string> = {
+    econ: 'An upcoming US economic release on the supplied calendar.',
     whale: 'Open interest is the number of option contracts still open. When one line\'s open interest jumps in a session, new positions were opened (not just traded). It says nothing about direction by itself — a call can be a hedge or a bet.',
     darkpool: 'Off-exchange ("dark pool") volume is trading reported to FINRA outside the exchanges (alternative venues and wholesalers). The ratio compares today\'s off-exchange VOLUME (shares traded) with that stock\'s own 20-day average; it is not the share percentage, which is a separate figure.',
     gamma: 'Gamma Flip is the price where dealers\' net gamma changes sign: above it, dealer hedging tends to dampen moves (positive gamma); below it, hedging tends to amplify them (negative gamma). Max Pain is the strike where the most options expire worthless at that expiry; price sometimes drifts toward it into expiry (pinning).',
@@ -390,10 +413,10 @@ export const UI: Record<Loc, UiCopy> = {
 };
 
 /** TodayPick → 화면이 쓰는 한 언어 묶음 */
-export function viewOf(p: TodayPick, loc: Loc): { id: string; ticker: string; kind: PickKind; label: string; asOf: string; what: string; why: string; ai: boolean } {
+export function viewOf(p: TodayPick, loc: Loc): { id: string; ticker: string; kind: PickKind; label: string; asOf: string; what: string; why: string; ai: boolean; expiresAt?: number } {
     // 기존 저장본의 고래 문장에도 종목 합계가 들어 있다. 쓰기·재생성 없이 같은 facts 에서 바로잡는다.
     const what = p.facts.kind === 'whale' ? whatText(p.facts, loc) : p.what[loc];
-    return { id: p.id, ticker: p.ticker, kind: p.kind, label: kindLabel(p.facts, loc), asOf: asOfText(p.facts, p.asOf, loc), what, why: p.why[loc], ai: p.whyAi };
+    return { ...(p.facts.kind === 'econ' ? { expiresAt: p.facts.utcMs } : {}), id: p.id, ticker: p.ticker, kind: p.kind, label: kindLabel(p.facts, loc), asOf: asOfText(p.facts, p.asOf, loc), what, why: p.why[loc], ai: p.whyAi };
 }
 
 // 내보내기 편의

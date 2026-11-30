@@ -360,14 +360,10 @@ t('AI 가드(큰 폭 등락): 통과 예 · 옵션 용어·«오늘»·원인 �
   assert.equal(v2.systemFor({ kind: 'darkpool', date: '2026-11-17', pct: 50, ratio: 2, volume: 2e6, marketAvg: 45 }), v2.TP_V2_SYSTEM, '기존 종류의 지시문은 그대로');
   const p = v2.buildPickV2Prompt('NVDA', f, '2026-11-18');
   assert.ok(p.includes('regular-session close on 11/18') && p.includes('UP (rose)') && p.includes('after the prior close'));
-  assert.ok(svc.ruleOnly({ id: 'mover:X', kind: 'mover', ticker: 'X', asOf: '2026-11-18', score: 1, facts: MV() }, true));
-  assert.ok(!svc.ruleOnly({ id: 'mover:X', kind: 'mover', ticker: 'X', asOf: '2026-11-18', score: 1, facts: f }, true));
-  assert.ok(svc.ruleOnly({ id: 'earnings:X', kind: 'earnings', ticker: 'X', asOf: '2026-11-18', score: 1, facts: { kind: 'earnings', date: '2026-11-18', hour: 'amc', etTime: null, impliedPct: 5, impliedExpiry: '2026-11-20', session: '2026-11-18' } }, true));
-  assert.ok(!svc.ruleOnly({ id: 'earnings:X', kind: 'earnings', ticker: 'X', asOf: '2026-11-18', score: 1, facts: { kind: 'earnings', date: '2026-11-18', hour: 'amc', etTime: null, impliedPct: 5, impliedExpiry: '2026-11-20', session: '2026-11-18' } }, false), '옛 선별은 그대로 AI');
 });
 
 // ━━━ 5. 생성 흐름·스위치·옛 저장본 ━━━
-t('생성(마감 뒤): 넓힌 선별 문서(sel=broad1) · 근거 있는 큰 폭 등락만 AI(전용 지시문) · 실적·근거 없는 등락은 규칙 문장(AI 0) · 가드 실패면 규칙 문장', async () => {
+t('생성(마감 뒤): 넓힌 선별 문서(sel=broad1) · 항목별 AI 해설 시도 · 가드 실패면 규칙 문장', async () => {
   reset();
   seedMovers(Date.parse('2026-11-18T21:30:00Z'));
   quoteData = { NVDA: Q(160.2, 4.9), MSFT: Q(505.9, -2.31) };
@@ -379,7 +375,9 @@ t('생성(마감 뒤): 넓힌 선별 문서(sel=broad1) · 근거 있는 큰 폭
   assert.equal(doc.sel, 'broad1'); assert.equal(doc.stamp.sel, 'broad1'); assert.match(String(doc.stamp.mov), /^2026-11-18\|NVDA/);
   // 17:00 ET — PANW(오늘 장 마감 후)는 이미 나온 발표라 빠진다(releasedBroad) · 일반 항목만 4개(옵션 묶음 없음)
   assert.deepEqual(doc.items.map((p) => p.id), ['mover:NVDA', 'earnings:WMT', 'mover:MSFT', 'earnings:ACME']);
-  assert.equal(aiCalls, 1, 'NVDA(실적 근거)만 AI'); assert.equal(systems[0], v2.TP_V2_MOVER_SYSTEM);
+  assert.equal(aiCalls, 5, '기존 1회와 그림자 4회가 같은 장부를 사용');
+  assert.equal(r.shadow?.gen?.calls, 4);
+  assert.equal(store.get(svc.TP_KEYS.day('2026-11-18')), 5); assert.equal(systems[0], v2.TP_V2_MOVER_SYSTEM);
   assert.equal(doc.items[0].whyAi, true);
   assert.equal(doc.items[2].why.ko, '거래대금이 큰 종목 가운데 등락 폭이 컸습니다'); assert.equal(doc.items[2].whyAi, false);
   assert.equal(doc.items[1].why.ko, '회사가 공지한 개장 전 발표 일정입니다');
@@ -445,6 +443,78 @@ t('끄기 스위치: Redis todaypicks:broad:off 또는 TODAY_PICKS_BROAD=0 → �
   assert.deepEqual(off, { ok: true, broad: false, action: 'broad-off' });
   const on = await (await route.GET(new Request('http://x/api/cron/today-picks?broad=1'))).json();
   assert.deepEqual(on, { ok: true, broad: true, action: 'broad-on' });
+});
+t('앱 지표는 크론에서 생성하고 시간 경계에서 제외한다. 공개 종목·공유용 목록에는 넣지 않는다', async () => {
+  reset();
+  store.set('fmp:econ-calendar', { events: [
+    { country: 'US', date: '2026-11-19', time: '13:30', impact: 'HIGH', event: 'Retail Sales MoM', actual: null, estimate: 0.4, previous: 0.2 },
+    { country: 'US', date: '2026-11-18', time: '20:00', impact: 'HIGH', event: 'CPI', actual: 3 },
+  ] });
+  await svc.runPicks({ now: PM, noAi: true });
+  const legacy = store.get(svc.TP_KEYS.latest) as TodayPicksDoc;
+  assert.ok(legacy.items.every(p => p.kind !== 'econ'));
+  const before = (await svc.readPicks(PM, 'app')).doc!;
+  assert.deepEqual(before.items, legacy.items);
+  for (const loc of LOCS) {
+    const snapshot = store.get(`today-picks:shadow:${loc}:2026-11-18`) as any;
+    assert.equal(snapshot.loc, loc);
+    const row = snapshot.items.find((p: any) => p.kind === 'econ');
+    assert.equal(typeof row.why, 'string');
+    assert.equal(row.generation.outcome, 'skipped');
+  }
+  for (const disabled of [0, '0', true, 'on', 2]) {
+    store.set(svc.TP_KEYS.v3, disabled);
+    assert.deepEqual((await svc.readPicks(PM, 'app')).doc?.items, legacy.items);
+  }
+  store.set(svc.TP_KEYS.v3, '1');
+  const doc = (await svc.readPicks(PM, 'app')).doc!;
+  const e = doc.items.find(x => x.kind === 'econ')!;
+  assert.ok(e.what.en.includes('0.4') && e.what.en.includes('0.2'));
+  assert.equal(e.whyAi, false);
+  assert.ok(!(await svc.readPicks(PM)).doc?.items.some(x => x.kind === 'econ'));
+  assert.ok(!(await svc.readPicks(Date.parse('2026-11-19T13:30:00Z'), 'app')).doc?.items.some(x => x.kind === 'econ'));
+  const route = require('../src/app/api/admin/today-picks/shadow/route');
+  const request = (query: string) => new Request('http://local.test/api/admin/today-picks/shadow?' + query);
+  const savedEnv = process.env.NODE_ENV;
+  try {
+    Object.assign(process.env, { NODE_ENV: 'production' });
+    assert.equal((await route.GET(request('loc=ko&date=2026-11-18'))).status, 401);
+    Object.assign(process.env, { NODE_ENV: 'test' });
+    const reply = await route.GET(request('loc=en&date=2026-11-18'));
+    assert.equal(reply.status, 200);
+    assert.equal(reply.headers.get('cache-control'), 'private, no-store');
+    assert.equal((await reply.json()).loc, 'en');
+    for (const query of ['loc=xx', 'date=2026-02-30', 'date=invalid'])
+      assert.equal((await route.GET(request(query))).status, 400);
+    assert.equal((await route.GET(request('loc=en&date=2026-11-17'))).status, 404);
+  } finally {
+    if (savedEnv === undefined) delete (process.env as Record<string, string | undefined>).NODE_ENV;
+    else Object.assign(process.env, { NODE_ENV: savedEnv });
+  }
+  store.set(svc.TP_KEYS.v3, 1);
+  assert.ok((await svc.readPicks(PM, 'app')).doc?.items.some(p => p.kind === 'econ'));
+  store.delete('today-picks:shadow:ja:2026-11-18');
+  assert.deepEqual((await svc.readPicks(PM, 'app')).doc?.items, legacy.items);
+  const repaired = await svc.runPicks({ now: PM, noAi: true });
+  assert.equal(repaired.status, 'fresh');
+  assert.equal(repaired.shadow?.status, 'generated');
+  assert.ok((await svc.readPicks(PM, 'app')).doc?.items.some(p => p.kind === 'econ'));
+  store.delete(svc.TP_KEYS.v3);
+  assert.deepEqual((await svc.readPicks(PM, 'app')).doc?.items, before.items);
+  assert.deepEqual(store.get(svc.TP_KEYS.latest), legacy);
+});
+t('그림자 호출은 기존 잔여 예산까지만 예약하고 재실행은 장부를 늘리지 않는다', async () => {
+  reset();
+  const dayKey = svc.TP_KEYS.day('2026-11-18');
+  store.set(dayKey, 59);
+  await svc.runPicks({ now: PM });
+  assert.equal(aiCalls, 1);
+  assert.equal(store.get(dayKey), 60);
+  const shadow = store.get('today-picks:shadow:ko:2026-11-18') as any;
+  assert.equal(shadow.gen.calls, 1);
+  assert.ok(shadow.items.some((p: any) => p.generation.outcome === 'capped'));
+  assert.equal((await svc.runPicks({ now: PM })).shadow?.status, 'fresh');
+  assert.equal(aiCalls, 1);
 });
 t('옛 저장본: sel 없는 문서(예상 변동 있는 실적·고래·다크풀·감마)는 그대로 읽힌다 — 뷰·푸시·카드', () => {
   const old: TodayPicksDoc = { v: 1, slot: 'pm', etDate: '2026-11-17', at: Date.parse('2026-11-17T23:05:00Z'), stamp: { opt: '2026-11-17', opened: '2026-11-14', finra: '2026-11-14', chain: '2026-11-17', earn: '2026-11-17' },

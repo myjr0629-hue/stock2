@@ -3,13 +3,14 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { NEXT_COPY, SUMMARY_COPY, releaseTimeLabel, untilLabel, type NextMajorEvent } from '@/lib/todayPicks/summary';
+import { canReadWhy } from '@/lib/todayPicks/appList';
 import { formatEventName, fmtVal } from '@/lib/econCalendarNames';
 import type { PickView } from '@/lib/todayPicks/view';
 import type { Loc } from '@/lib/todayPicks/types';
 import s from './TodaySummary.module.css';
 
 /** 오늘 요약 — 대표 10/18: «경제 캘린더의 가장 가까운 주요 지표 발표 일정 + 아래 AI 해석», 오늘 볼 것을 한눈에. */
-export function TodaySummary({ locale, items }: { locale: Loc; items: PickView[] | null }) {
+export function TodaySummary({ locale, items, legacyIds, isPro = false }: { locale: Loc; items: PickView[] | null; legacyIds?: string[]; isPro?: boolean }) {
   const [next, setNext] = useState<NextMajorEvent | null>(null);
   const [ai, setAi] = useState<Record<string, string> | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -66,6 +67,10 @@ export function TodaySummary({ locale, items }: { locale: Loc; items: PickView[]
   }, []);
   const c = NEXT_COPY[locale];
   const earn = items?.find((p) => p.kind === 'earnings') ?? null;
+  const nextPick = items?.find(p => next && p.id === `econ:${next.utcMs}:${next.event}`);
+  const showPick = nextPick && items && canReadWhy(items.indexOf(nextPick), isPro, nextPick.id, legacyIds);
+  const pick = showPick ? nextPick : undefined;
+  const econLine = (pick?.ai ? pick.why : ai?.[locale]) || pick?.why;
   if (!next && !earn) return null;
   return (
     <section className={s.summary} aria-label={SUMMARY_COPY[locale].title}>
@@ -85,7 +90,8 @@ export function TodaySummary({ locale, items }: { locale: Loc; items: PickView[]
           {next.estimate != null && <> · {c.estimate} {fmtVal(next.estimate, next.unit)}</>}
           {next.previous != null && <> · {c.previous} {fmtVal(next.previous, next.unit)}</>}
         </p>
-        {ai?.[locale] && <p className={s.ai} data-testid="today-next-event-ai"><span className={s.badge}>✦ AI</span>{ai[locale]}</p>}
+        {econLine && <p className={s.ai} data-testid="today-next-event-ai">
+          {(pick?.ai || ai?.[locale]) && <span className={s.badge}>✦ AI</span>}{econLine}</p>}
       </div>}
       {earn && <div className={s.block} data-testid="today-earnings-line">
         <div className={s.blockHead}>

@@ -21,6 +21,11 @@ import { useTodayPicks } from '@/components/app/useTodayPicks';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { toWlLocale } from '@/lib/app/watchlistInsights';
 import { cardItems } from '@/lib/todayPicks/cardPick';
+import { FREE_PICK_COUNT } from '@/lib/todayPicks/appList';
+import { ProLockMark } from './watchlist/ProLockMark';
+import { wlCopy } from './watchlist/copy';
+import { WlIcon } from './watchlist/icons';
+import { wlUI } from '@/lib/app/watchlistUI';
 import { todayPicksHref } from '@/lib/todayPicks/navigation';
 import { UI, type UiCopy } from '@/lib/todayPicks/copy';
 import type { PickView } from '@/lib/todayPicks/view';
@@ -45,27 +50,31 @@ export function emph(text: string, cls: string): ReactNode[] {
 }
 
 /** 한 행 — 티커·종류·기준일 / 핵심 숫자 / AI 해설(AI 가 쓴 줄에만 «✦ AI» 표식). 대시보드 카드(상위 2개)와 전체 페이지(5개)가 같은 행을 쓴다 */
-export function TodayPickRow({ p, ui, onOpen }: { p: PickView; ui: UiCopy; onOpen: (ticker: string, id: string) => void }) {
+export function TodayPickRow({ p, ui, onOpen, locked = false, locale }: { locked?: boolean; locale: string; p: PickView; ui: UiCopy; onOpen: (ticker: string, id: string) => void }) {
+  const copy = wlCopy(toWlLocale(locale));
   return (
     <button
       type="button"
       className={s.row}
       data-kind={p.kind}
-      aria-label={`${p.ticker}, ${p.label}. ${p.what}. ${p.why}`}
-      onClick={() => onOpen(p.ticker, p.id)}
+      aria-label={locked ? copy.chipLockAria(`${p.ticker} ${p.label}. ${p.what}`) : `${p.ticker}, ${p.label}. ${p.what}. ${p.why}`}
+      onClick={() => locked ? wlUI.openPaywall() : onOpen(p.ticker, p.id)}
     >
-      <span className={s.logo}><AppTickerLogo symbol={p.ticker} size={26} /></span>
+      <span className={s.logo}>{p.kind === 'econ' ? <WlIcon name="cal" size={24} /> : <AppTickerLogo symbol={p.ticker} size={26} />}</span>
       <span className={s.body}>
         <span className={s.top}>
-          <b className={s.tk}>{p.ticker}</b>
+          {p.ticker && <b className={s.tk}>{p.ticker}</b>}
           <span className={s.chip}>{p.label}</span>
+          {p.watched && <span className={s.chip}>{copy.myList}</span>}
           <span className={`${s.asof} num`}>{p.asOf}</span>
         </span>
         <span className={`${s.what} num`}>{emph(p.what, s.em)}</span>
+        {locked ? <span className={s.why}><ProLockMark /></span> :
         <span className={`${s.why} ${p.ai ? '' : s.whyRule}`}>
           {p.ai && <span className={s.aiTag} role="img" aria-label={ui.aiAria}><i aria-hidden="true">✦</i>AI</span>}
           <span className={s.whyTx}>{emph(p.why, s.em)}</span>
         </span>
+        }
       </span>
     </button>
   );
@@ -75,12 +84,12 @@ export function TodayPickRow({ p, ui, onOpen }: { p: PickView; ui: UiCopy; onOpe
  * 행 + 공유 단추(2026-10-14, 공유 카드) — 단추는 행 «형제»다(버튼 안에 버튼을 넣지 않는다). 오른쪽 위 모서리에 작게 서고, 행 안의 «기준일»만 그만큼 왼쪽으로 비킨다(글자·줄바꿈 그대로).
  * 서버가 끄라고 대답한 때(INVITE_SHARE_OFF=1)만 단추가 없다 — 그때도 틀(.rw)은 같아 행 모양은 그대로다.
  */
-export function TodayPickItem({ p, ui, locale, onOpen }: { p: PickView; ui: UiCopy; locale: string; onOpen: (ticker: string, id: string) => void }) {
+export function TodayPickItem({ p, ui, locale, onOpen, locked = false }: { locked?: boolean; p: PickView; ui: UiCopy; locale: string; onOpen: (ticker: string, id: string) => void }) {
   const on = useInviteShareEnabled();
   return (
-    <div className={s.rw} data-pick-id={p.id} data-share={on ? '1' : undefined}>
-      <TodayPickRow p={p} ui={ui} onOpen={onOpen} />
-      <InviteShareButton kind="pick" ticker={p.ticker} line={p.what} locale={locale} className={s.shareBtn} />
+    <div className={s.rw} data-pick-id={p.id} data-share={on && !locked && p.ticker ? '1' : undefined}>
+      <TodayPickRow p={p} ui={ui} onOpen={onOpen} locale={locale} locked={locked} />
+      {!locked && p.ticker && <InviteShareButton kind="pick" ticker={p.ticker} line={p.what} locale={locale} className={s.shareBtn} />}
     </div>
   );
 }
@@ -144,7 +153,7 @@ export function TodayPicksCard({ locale, classes }: {
     trackFunnel('ai_tap', { src: 'today_picks' });
     router.push(todayPicksHref(loc));
   };
-  const items = cardItems(st.view.items, 2, st.view.sel === 'broad1');
+  const items = st.view.legacyIds ? st.view.items.slice(0, FREE_PICK_COUNT) : cardItems(st.view.items, FREE_PICK_COUNT, st.view.sel === 'broad1');
 
   return (
     <div className={classes.sect} data-testid="today-picks" lang={loc}>

@@ -7,6 +7,7 @@
  *
  * 유사투자자문 금지선: 매수·매도·추천·목표가·예측·전망·기회·강세/약세·베팅 …을 세 언어 모두 막는다(WL_LINE_FORBIDDEN + 아래 추가).
  */
+import { eventNumbersGrounded, consensusWording } from './todayPicksEvent';
 import { checkNumberGrounding } from '@/lib/ai/depthNumbers';
 import { forecastHitsInSentence } from '@/lib/ai/trustLayer';
 import { WL_LINE_FORBIDDEN, normalizeLine, sideClaims } from '@/lib/ai/watchlistLine';
@@ -122,7 +123,7 @@ export interface WhyCheck {
 /**
  * 모델 응답(JSON 문자열) → 세 언어 해설. 한 언어라도 걸리면 ok=false(세 언어가 함께 나가거나 규칙 해설이 나간다 — 언어마다 AI·규칙이 섞이지 않게).
  */
-export function checkPickWhy(raw: string, ticker: string, f: PickFacts, currentYear: number, todayEt?: string): WhyCheck {
+export function checkPickWhy(raw: string, ticker: string, f: PickFacts, currentYear: number, todayEt?: string, eventGuard = false): WhyCheck {
     let obj: any;
     try {
         const s = String(raw || '').replace(/```(?:json)?/g, '').trim();
@@ -143,18 +144,23 @@ export function checkPickWhy(raw: string, ticker: string, f: PickFacts, currentY
         if ([...t].length > TP_WHY_MAX[loc]) r.push(`${loc}:too-long:${[...t].length}`);
         if (!scriptOk(t, loc)) r.push(`${loc}:script`);
         if (REFUSAL.test(t)) r.push(`${loc}:refusal`);
-        for (const re of WL_LINE_FORBIDDEN) { const m = t.match(re); if (m) r.push(`${loc}:forbidden:${m[0]}`); }
-        const bh = bannedHit(t);
+        // A calendar month in a dated fact is distinct from the modal verb "may".
+        const guardLine = eventGuard ? t.normalize('NFKC').replace(/\bMay(?=\s+\d{1,2}\b)/gi, 'month') : t;
+        const wording = eventGuard && f.kind === 'econ' && f.estimate != null ? consensusWording(guardLine) : guardLine;
+        for (const re of WL_LINE_FORBIDDEN) { const m = wording.match(re); if (m) r.push(`${loc}:forbidden:${m[0]}`); }
+        const bh = bannedHit(wording);
         if (bh) r.push(`${loc}:banned:${bh}`);
         for (const re of INTENT) { const m = t.match(re); if (m) r.push(`${loc}:intent:${m[0]}`); }
-        for (const re of HEDGE) { const m = t.match(re); if (m) r.push(`${loc}:hedge:${m[0]}`); }
-        const fc = forecastHitsInSentence(t, loc);
+        for (const re of HEDGE) { const m = wording.match(re); if (m) r.push(`${loc}:hedge:${m[0]}`); }
+        const fc = forecastHitsInSentence(wording, loc);
         if (fc.length) r.push(`${loc}:forecast:${fc[0].id}`);
-        if (foreignYear(t, currentYear)) r.push(`${loc}:year`);
+        if (!eventGuard && foreignYear(t, currentYear)) r.push(`${loc}:year`);
         if (/…|\.\.\./.test(t) || /[{}]/.test(t)) r.push(`${loc}:ellipsis-or-brace`);
         if (loc !== 'en' && UNIT_AMOUNT.test(t)) r.push(`${loc}:unit-amount`);
         // 숫자 — 작은 정수도 사실 글에 있어야 한다(exemptSmallInts:false). «10/16 만기»의 «16 만»을 160,000 으로 읽지 않게 만기는 영어로 바꿔 대조한다
-        for (const u of checkNumberGrounding(t.replace(COUNTER_ONE, '').replace(/만기/g, 'expiry'), facts, { exemptSmallInts: false }).ungrounded) r.push(`${loc}:number:${u.raw}`);
+        if (eventGuard) {
+            if (!eventNumbersGrounded(t, facts)) r.push(`${loc}:v2:numeric-event-line`);
+        } else for (const u of checkNumberGrounding(t.replace(COUNTER_ONE, '').replace(/만기/g, 'expiry'), facts, { exemptSmallInts: false }).ungrounded) r.push(`${loc}:number:${u.raw}`);
         for (const m of t.matchAll(DOLLAR_RE)) if (!okDollars.has(Number(m[1].replace(/,/g, '')))) r.push(`${loc}:price:$${m[1]}`);
         // 쪽 — 가격이 레벨의 위/아래·양/음 감마 구간 주장은 사실과 같아야 한다(주지 않은 레벨 이야기는 금지)
         for (const c of sideClaims(t, loc)) {

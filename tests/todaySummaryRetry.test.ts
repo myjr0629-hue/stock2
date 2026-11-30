@@ -4,7 +4,7 @@ import Module from 'node:module';
 const loader = (Module as any)._load;
 let effect: () => () => void;
 (Module as any)._load = function(request: string, ...args: any[]) {
-  if (request === 'react') return { useEffect: (fn: any) => { effect = fn; }, useState: (v: any) => [typeof v === 'function' ? v() : v, () => {}] };
+  if (request === 'react') return { ...loader.call(this, request, ...args), useEffect: (fn: any) => { effect = fn; }, useState: (v: any) => [typeof v === 'function' ? v() : v, () => {}] };
   if (request === 'next/navigation') return { useRouter: () => ({ push() {} }) };
   if (request.endsWith('.module.css')) return { __esModule: true, default: {} };
   return loader.call(this, request, ...args);

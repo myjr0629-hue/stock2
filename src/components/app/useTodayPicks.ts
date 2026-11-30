@@ -9,6 +9,8 @@
 //   · 갱신: 앱 복귀·화면 복귀 때 5분이 지났으면 · 10분 간격.
 // ============================================================================
 import { useEffect, useState } from 'react';
+import { useAppWatchlist } from '@/lib/app/watchlist';
+import { appPickList } from '@/lib/todayPicks/appList';
 import type { PicksView } from '@/lib/todayPicks/view';
 import type { Loc } from '@/lib/todayPicks/types';
 
@@ -25,7 +27,9 @@ const mem = new Map<Loc, CacheEntry>();
 const isFresh = (entry: CacheEntry) => Number.isFinite(entry.at) && Date.now() - entry.at <= LS_MAX_AGE_MS;
 
 function isView(x: any): x is PicksView {
-  return !!x && typeof x === 'object' && Array.isArray(x.items) && x.items.every((i: any) => i && typeof i.ticker === 'string' && typeof i.what === 'string' && typeof i.why === 'string');
+  const rows = (v: unknown) => Array.isArray(v) && v.every(i => i && typeof i.ticker === 'string'
+    && typeof i.id === 'string' && typeof i.what === 'string' && typeof i.why === 'string');
+  return !!x && typeof x === 'object' && rows(x.items) && (x.alternates == null || rows(x.alternates));
 }
 
 function readLocal(loc: Loc): CacheEntry | null {
@@ -33,16 +37,17 @@ function readLocal(loc: Loc): CacheEntry | null {
     const raw = localStorage.getItem(LS_KEY(loc));
     if (!raw) return null;
     const j = JSON.parse(raw);
-    if (!j || typeof j.at !== 'number' || !isFresh(j) || !isView(j.view) || !j.view.items.length) return null;
+    if (!j || typeof j.at !== 'number' || !isFresh(j) || !isView(j.view) || j.view.legacyIds || !j.view.items.length) return null;
     return j;
   } catch { return null; }
 }
 function readCached(loc: Loc): CacheEntry | null {
   const hit = mem.get(loc);
-  return hit && isFresh(hit) ? hit : readLocal(loc);
+  return hit && !hit.view?.legacyIds && isFresh(hit) ? hit : readLocal(loc);
 }
 function writeLocal(loc: Loc, view: PicksView | null) {
   try {
+    if (view?.legacyIds) return; // A future read must recheck the serving switch. Keep the last legacy fallback.
     if (view && view.items.length) localStorage.setItem(LS_KEY(loc), JSON.stringify({ at: Date.now(), view }));
     else localStorage.removeItem(LS_KEY(loc));
   } catch { /* 저장 불가 환경 — 무해 */ }
@@ -52,7 +57,7 @@ async function fetchView(loc: Loc): Promise<PicksView | null> {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const tid = setTimeout(() => ctl?.abort(), TIMEOUT_MS);
   try {
-    const r = await fetch(`/api/today-picks?loc=${loc}`, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' });
+    const r = await fetch(`/api/today-picks?loc=${loc}&app=1`, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' });
     if (!r.ok) throw new Error(String(r.status));
     const j = await r.json();
     if (!isView(j)) throw new Error('shape');
@@ -73,7 +78,7 @@ export function useTodayPicks(loc: Loc): TodayPicksState {
       if (cached) apply(cached.view);
       else if (alive) setState({ status: 'loading' });
       const m = mem.get(loc);
-      if (!force && m && Date.now() - m.at < TP_CACHE_MS) { apply(m.view); return; }
+      if (!force && m && !m.view?.legacyIds && Date.now() - m.at < TP_CACHE_MS) { apply(m.view); return; }
       fetchView(loc)
         .then((v) => { mem.set(loc, { at: Date.now(), view: v }); writeLocal(loc, v); apply(v); })
         .catch(() => {
@@ -96,5 +101,18 @@ export function useTodayPicks(loc: Loc): TodayPicksState {
     };
   }, [loc]);
 
-  return state;
+  // Re-evaluate a scheduled release even when a cached page stays open offline.
+  const [, setClock] = useState(0);
+  const now = Date.now();
+  const nextExpiry = state.status === 'ready' ? Math.min(...state.view.items
+    .map(p => p.expiresAt ?? Infinity).filter(t => t > now)) : Infinity;
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => setClock(t => t + 1), Math.max(0, nextExpiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextExpiry]);
+  const { tickers } = useAppWatchlist();
+  if (state.status !== 'ready') return state;
+  const view = appPickList(state.view, tickers, Date.now());
+  return view.items.length ? { status: 'ready', view } : { status: 'empty' };
 }

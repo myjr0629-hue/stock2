@@ -56,7 +56,13 @@ function caseReading(f: PickFacts, today: string): string {
             return f.level === 'maxPain'
                 ? 'The price sits near Max Pain, the expiry payoff reference. Describe only that proximity, in one short clause.'
                 : `The supplied price-side reading is ${f.side === 'at' ? 'AT the boundary: write only that the price is at the switch point (전환점·転換点) — no above/below/위/아래/上/下, no dampen/amplify, no can/could/수 있/可能' : f.side === 'a' ? 'ABOVE: dampening side' : 'BELOW: amplifying side'}. Describe only this side (do not explain both sides), not a price destination.`;
+        case 'econ':
+            return f.previous != null && f.estimate != null
+                ? `Consensus is ${f.estimate === f.previous ? 'unchanged from' : f.estimate > f.previous ? 'above' : 'below'} the previous reading. Describe this comparison, not a result or a market reaction.`
+                : 'Use the scheduled time and any simultaneous releases only. No reading or reaction is known.';
         case 'earnings':
+            if (f.lastFour) return 'Compare the four historical reactions with their own pre-report priced ranges; do not predict the next result.';
+            if (f.impliedPct == null) return 'Only the announced timing is known. Relate this announcement to regular trading hours. No options comparison available.';
             return `The supplied report timing is ${f.hour === 'bmo' ? 'before the open' : f.hour === 'amc' ? 'after the close' : 'unannounced'}. The supplied expiry contains the report. Explain that priced-in magnitude is separate from direction. No historical implied-move comparison or actual report result supplied.`;
         case 'mover':
             return `The move is ${f.changePct >= 0 ? 'UP (rose)' : 'DOWN (fell)'} in the finished ${f.session} session. ${f.earnings ? `Event: the company had announced its earnings date ${f.earnings.hour === 'bmo' ? 'for before that session opened' : 'for after the prior close'} (a schedule, not a confirmed release) — say the move came in the session of/after the announced earnings date (e.g. «실적 발표일 다음 정규장에서», «決算発表日の翌取引で», "in the session after its earnings date"); never say the company reported/발표했/発表しました, and never call it the cause.` : f.news ? 'Confirmed event: a news report tagged to this stock — restate its plain meaning as a report, without calling it the cause.' : 'No event supplied: state only the move itself; do not claim that no report exists.'} No actual earnings figures are supplied; do not invent results.`;
@@ -67,7 +73,9 @@ export function buildPickV2Prompt(ticker: string, f: PickFacts, today: string, c
     // 배경 시세·선물·뉴스를 항목의 인과 근거로 승격하지 않는다. 공통 프리 입력/다른 호출자는 변경하지 않는다.
     const facts = factsForAi(ticker, f, today).replace(/, confirmed by OCC| \(FINRA\)/g, '')
         .replace(/ \(a brand-new line\)/g, f.kind === 'whale' && f.best.oi - f.best.added !== 0 ? ' (prior comparison unavailable)' : ' (a brand-new line)');
-    const mechanism = f.kind === 'mover' ? 'A change from the prior regular close to this finished session\'s close; a same-window report is a confirmed event, not proof of the cause.'
+    const mechanism = f.kind === 'econ' ? 'Only the scheduled event and supplied prior/consensus are evidence.'
+        : f.kind === 'earnings' && f.impliedPct == null ? 'Only the confirmed calendar is available.'
+        : f.kind === 'mover' ? 'A change from the prior regular close to this finished session\'s close; a same-window report is a confirmed event, not proof of the cause.'
         : f.kind === 'gamma' ? (f.level === 'gammaFlip'
         ? 'Gamma Flip: above cushions swings; below amplifies swings. These are conditional structures, not price predictions.'
         : 'Max Pain: expiry strike minimizing aggregate intrinsic option payout; proximity is not evidence of a price path.')
@@ -80,8 +88,8 @@ export function buildPickV2Prompt(ticker: string, f: PickFacts, today: string, c
 
 const INTERNAL = /\b(?:FINRA|OCC|Intrinio|Polygon|Redis|Bedrock|Haiku|Upstash)\b|지연\s*(?:시세|가격|데이터|자료)|(?:시세|가격|데이터|자료)\s*(?:가\s*|이\s*)?지연|\bdelayed\s+(?:\w+\s+)?(?:quotes?|prices?|pricing|data|feed)\b|遅延\s*の?\s*(?:データ|相場|気配|価格)|(?:データ|相場|気配|価格)\s*(?:の|が)?\s*遅延/i;
 
-export function checkPickV2Why(raw: string, ticker: string, f: PickFacts, year: number, today?: string): WhyCheck {
-    const original = checkPickWhy(raw, ticker, f, year, today);
+export function checkPickV2Why(raw: string, ticker: string, f: PickFacts, year: number, today?: string, expanded = true): WhyCheck {
+    const original = checkPickWhy(raw, ticker, f, year, today, expanded && (f.kind === 'econ' || f.kind === 'earnings'));
     if (original.reasons.includes('json')) return original;
     let obj: Record<string, unknown>;
     try {
@@ -95,6 +103,11 @@ export function checkPickV2Why(raw: string, ticker: string, f: PickFacts, year: 
     if (f.kind === 'mover' && f.news && /\bAI\b/.test(f.news.headline)) reasons = reasons.filter((r) => !/^(?:ko|en|ja):forbidden:AI$/.test(r));
     for (const l of TP_LOCALES) {
         const t = text[l];
+        if (expanded && (/지표입니다[.!。]?$/i.test(t) || /指標です[。.]?$/.test(t) || /^(?:measures|tracks|counts|gauges)\b/i.test(t) || /\b(?:is defined as|refers to|is (?:a|an|the) (?:measure|indicator)|measures (?:the |how ))|(?:이?란|이?라는 것은).*(?:지표|뜻)|(?:나타내는|측정하는) 지표|(?:とは.*(?:指標|意味)|を(?:測る|示す)指標)/i.test(t))) reasons.push(`${l}:v2:definition`);
+        if (expanded && (f.kind === 'econ' || f.kind === 'earnings')) {
+            if (f.kind === 'earnings' && !f.lastFour && /지난.{0,8}(?:발표|실적)|과거|historically|last (?:four|quarter)|過去|前回の決算/i.test(t))
+                reasons.push(`${l}:v2:no-earnings-history`);
+        }
         if (INTERNAL.test(t)) reasons.push(`${l}:v2:internal-or-freshness`);
         // 원인(연준·관세 등)·역사 비교(«평소보다·unusually») 새 검사는 거절하지 않는다 — 부정·유보 문형(«no evidence links…»·«불명확»·«unconfirmed»)을
         // 단정으로 오독하는 오탈락이 관문마다 재현됐고(10242104~10242126) 운영엔 없던 검사다. 운영 모델 225건 실측 해당 0 — 프롬프트 3항으로 다룬다.
@@ -130,4 +143,14 @@ export function moverReasons(t: string | undefined, changePct: number): string[]
 }
 
 /** 이 종류의 지시문 — 큰 폭 등락만 전용, 나머지는 기존 그대로 */
-export const systemFor = (f: PickFacts): string => (f.kind === 'mover' ? TP_V2_MOVER_SYSTEM : TP_V2_SYSTEM);
+const EVENT_SYSTEM = `Write one case-specific reason this scheduled event matters to a US stock reader.
+Use only FACTS and CASE. For a calendar-only item, explain the timing relative to regular trading or simultaneous scheduled releases.
+Where provided, compare consensus with the prior reading, or past earnings reactions with their own priced ranges.
+Never define a term, recommend action, claim an outcome, attribute a cause, invent numbers or predict a reaction.
+Use a number only when it makes the point clearer. Copy its value, unit and date from this item’s FACTS; local date formats are fine.
+For a supplied market estimate, prefer 시장 합의치 / the consensus / 市場コンセンサス.
+Do not make an option instrument (straddle, call, put, 스트래들, 콜, 풋, ストラドル, コール, プット) the subject or name it at all.
+Return only JSON {"ko":"…","en":"…","ja":"…"} with the same point in three languages. Make ONE point in one short sentence; at most two brief sentences in total. Across both, ko/ja ≤ 40 characters, en ≤ 85. Stop after the comparison.`;
+
+export const systemFor = (f: PickFacts): string => f.kind === 'mover' ? TP_V2_MOVER_SYSTEM
+    : f.kind === 'econ' || f.kind === 'earnings' ? EVENT_SYSTEM : TP_V2_SYSTEM;
