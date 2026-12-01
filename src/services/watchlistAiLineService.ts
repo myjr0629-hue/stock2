@@ -1,3 +1,6 @@
+import { buildWhyFacts } from '@/lib/ai/watchlistWhy';
+import { getSectorForTicker } from '@/services/universePolicy';
+import { generateWhy, shadowView, WHY_SWITCH, whyKey, type WhyShadow } from './watchlistWhyShadow';
 import { WL_V3_SYSTEM, buildWatchlistV3Prompt, checkWatchlistV3Output, checkWatchlistV3Insight, factChips } from '@/lib/ai/watchlistV3';
 import { quoteSessionLive, quoteSessionValidUntil } from '@/lib/ai/watchlistStockFacts';
 import { cachedEvidence } from '@/lib/ai/tacticalPrompt';
@@ -125,23 +128,28 @@ export function storedMatchesFacts(s: StoredLine | null | undefined, f: LineFact
     return aiLineState(e, { price: f.spot, maxPain: f.lv.mp, callWall: f.lv.cw, putFloor: f.lv.pf, gammaFlipLevel: f.lv.gf, chainDate: f.chain }) === 'ok';
 }
 
-export interface ReadResult { lines: Record<string, StoredLine | null>; failed: Set<string>; off: boolean }
+export interface ReadResult { lines: Record<string, StoredLine | null>; failed: Set<string>; off: boolean; whyOn: boolean; shadows: Record<string, WhyShadow | null> }
 
 /** 글·«쉬는 중» 표식·끄기 스위치를 한 번에(mget 한 번) */
-export async function readLines(tickers: string[]): Promise<ReadResult> {
+export async function readLines(tickers: string[], loc?: AiLineLocale, now = Date.now()): Promise<ReadResult> {
     const lines: Record<string, StoredLine | null> = {};
     const failed = new Set<string>();
     const keys = [OFF_KEY, ...tickers.map(lineKey), ...tickers.map(failKey), ...tickers.map(legacyLineKey)];
+    const offset = keys.length;
+    const day = etDateOf(now);
+    const shadows: ReadResult['shadows'] = {};
+    if (loc) keys.push(WHY_SWITCH, ...tickers.map(t => whyKey(loc, t, day)));
     const vals = await mgetFromCache<any>(keys).catch(() => keys.map(() => null));
     const off = !!vals[0];
     tickers.forEach((t, i) => {
+        if (loc) shadows[t] = shadowView(vals[offset + 1 + i], t, loc, day, now);
         const current = vals[1 + i];
         // 옛 저장본은 복구용으로만 읽는다. 새 키로 승격하거나 현재 사실로 재검사하지 않는다.
         const v = current?.revision === 3 && WL_LINE_LOCALES.every(loc => entryOf(current, loc)) ? current : vals[1 + tickers.length * 2 + i] || current;
         lines[t] = v && typeof v === 'object' && v.v === 1 ? (v as StoredLine) : null;
         if (vals[1 + tickers.length + i]) failed.add(t);
     });
-    return { lines, failed, off };
+    return { lines, failed, off, shadows, whyOn: vals[offset] === 1 || vals[offset] === '1' };
 }
 
 /**
@@ -299,32 +307,42 @@ export interface GenSummary {
  * 여러 종목 생성 — 잠금·쉬기·하루 상한·«같은 지형이면 그대로»를 지난 종목만 AI 를 부른다.
  * opts.force = 같은 지형이어도 다시(점검용 — 크론 ?force=1 에서만).
  */
-export async function generateLines(tickers: string[], opts: { deadline?: number; force?: boolean; detail?: boolean; cachedContextOnly?: string[] } = {}): Promise<GenSummary> {
+export async function generateLines(tickers: string[], opts: { deadline?: number; force?: boolean; detail?: boolean; cachedContextOnly?: string[]; whyTickers?: string[]; loc?: AiLineLocale } = {}): Promise<GenSummary> {
     const t0 = Date.now();
     const deadline = opts.deadline ?? t0 + 45_000;
     const out: Record<string, GenOutcome> = {};
     const reasons: Record<string, string[]> = {};
     const detail: NonNullable<GenSummary['detail']> = {};
-    const uniq = [...new Set(tickers.map((t) => String(t || '').toUpperCase()).filter(Boolean))];
+    const normalize = (ts: string[]) => ts.map(t => String(t || '').toUpperCase()).filter(Boolean);
+    const legacy = new Set(normalize(tickers));
+    const whyRequested = new Set(normalize(opts.whyTickers ?? []));
+    const uniq = [...new Set([...legacy, ...whyRequested])];
     if (aiLineOff()) { uniq.forEach((t) => { out[t] = 'off'; }); return { asked: uniq.length, out, reasons, ms: 0 }; }
 
-    const { lines, failed, off } = await readLines(uniq);
+    const { lines, failed, off, shadows } = await readLines(uniq, whyRequested.size ? opts.loc ?? 'ko' : undefined, t0);
+    const whyDue = new Set([...whyRequested].filter(t => !(shadows[t] && shadows[t]!.retryAt > t0)));
     if (off) { uniq.forEach((t) => { out[t] = 'off'; }); return { asked: uniq.length, out, reasons, ms: Date.now() - t0 }; }
-    const locks = await mgetFromCache<any>(uniq.map(lockKey)).catch(() => uniq.map(() => null));
-    const todo: string[] = [];
-    uniq.forEach((t, i) => {
-        if (locks[i]) { out[t] = 'locked'; return; }
-        if (failed.has(t) && !opts.force) { out[t] = 'cooling'; return; }
-        todo.push(t);
-    });
+    const whyLock = (t: string) => 'wl-ai:lock:' + t;
+    const keys = [...uniq.map(lockKey), ...uniq.filter(t => whyDue.has(t)).map(whyLock)];
+    const locks = await mgetFromCache<unknown>(keys).catch(() => keys.map(() => null));
+    const busy = new Set(keys.filter((_, i) => locks[i]));
+    for (const t of uniq) {
+        if (legacy.has(t) && (busy.has(lockKey(t)) || (failed.has(t) && !opts.force))) {
+            out[t] = busy.has(lockKey(t)) ? 'locked' : 'cooling';
+            legacy.delete(t);
+        }
+        if (busy.has(whyLock(t))) whyDue.delete(t);
+    }
+    const todo = uniq.filter(t => legacy.has(t) || whyDue.has(t));
     if (!todo.length) return { asked: uniq.length, out, reasons, ms: Date.now() - t0 };
-    await Promise.all(todo.map((t) => setInCache(lockKey(t), { at: Date.now() }, LOCK_SEC).catch(() => false)));
+    const claims = [...Array.from(legacy, lockKey), ...Array.from(whyDue, whyLock)];
+    await Promise.all(claims.map(k => setInCache(k, { at: t0 }, LOCK_SEC).catch(() => false)));
 
     // 화면이 이미 쓰는 캐시만 읽는다. 이 경로에서 뉴스/캘린더/흐름/내부자를 새로 만들지 않는다(공급사 호출 0).
     //   근거 우선순위(watchlistDepth.rankStockContext): ① 실적 D-5 ② 종목 뉴스 ③ 옵션 흐름(고래 마감 집계 보관본) ④ 내부자(랭킹 캐시) ⑤ 감마·맥스페인
     const evidenceValues = await mgetFromCache<any>(['guardian:news:digest:v2', 'fmp:econ-calendar', 'market:earnings-calendar:v4', INSIDER_CACHE_KEY]).catch(() => []);
     const evidence = cachedEvidence(evidenceValues[0], evidenceValues[1], evidenceValues[2], new Date(Date.now()), { stockDays: 5 });
-    const flows = await readSessionArchiveMany<any>('whale', todo, { lookback: 1 }).catch(() => new Map());
+    const flows = await readSessionArchiveMany<any>('whale', [...legacy], { lookback: 1 }).catch(() => new Map());
     const insiderBuys: any[] = Array.isArray(evidenceValues[3]?.buys) ? evidenceValues[3].buys : [];
     const stockInput = (t: string): StockContextInput => ({
         ticker: t,
@@ -341,16 +359,23 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
         const saved = lines[t];
         // 지형 변경 힌트가 없는 정기 확인은 기존 뉴스/일정 캐시만 비교한다(옛 판과 같다 — 배치 호출 0).
         // v3 는 세션 표현이 있으므로 세션이 아직 맞을 때만(insightExpired 가 세션 경과를 본다). 세션이 바뀌었으면 배치로 다시 확인한다.
-        if (!opts.force && opts.cachedContextOnly?.includes(t) && saved?.revision === 3 && saved.inputHash && saved.cachedContextHash === contextHashFor(t) && !insightExpired(saved) && WL_LINE_LOCALES.every(loc => entryOf(saved, loc))) {
+        if (legacy.has(t) && !opts.force && opts.cachedContextOnly?.includes(t) && saved?.revision === 3 && saved.inputHash && saved.cachedContextHash === contextHashFor(t) && !insightExpired(saved) && WL_LINE_LOCALES.every(loc => entryOf(saved, loc))) {
             await setInCache(lineKey(t), { ...saved, checkedAt: Date.now() }, WL_AI_TTL_SEC);
             out[t] = 'fresh';
+            legacy.delete(t);
+            if (whyDue.has(t)) batchTodo.push(t);
         } else batchTodo.push(t);
     }
-    for (let c = 0; c < batchTodo.length && Date.now() < deadline; c += BATCH_CHUNK) {
-        const chunk = batchTodo.slice(c, c + BATCH_CHUNK);
+    const chunkSize = whyDue.size ? 20 : BATCH_CHUNK;
+    for (let c = 0; c < batchTodo.length && Date.now() < deadline; c += chunkSize) {
+        const chunk = batchTodo.slice(c, c + chunkSize);
         let rows: Record<string, any> = {};
+        const batchAt = Date.now();
         try {
-            const payload = await processWatchlistBatch(chunk, 'price');
+            const whyTickers = chunk.filter(t => whyDue.has(t));
+            const sectorEtfs = whyTickers.map(getSectorForTicker).filter((s): s is string => !!s && !s.includes('_'));
+            const symbols = whyTickers.length ? [...new Set([...chunk, 'SPY', ...sectorEtfs])].slice(0, BATCH_CHUNK) : chunk;
+            const payload = await processWatchlistBatch(symbols, 'price');
             for (const r of (payload?.results || []) as any[]) if (r?.ticker && r.realtime) rows[String(r.ticker).toUpperCase()] = r.realtime;
         } catch (e) {
             chunk.forEach((t) => { out[t] = 'error'; reasons[t] = [`batch:${String((e as Error)?.message || e).slice(0, 80)}`]; });
@@ -358,6 +383,7 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
         }
         const work: LineFacts[] = [];
         for (const t of chunk) {
+            if (!legacy.has(t)) continue;
             const f = buildLineFacts(t, rows[t]);
             if (!f) {
                 out[t] = 'nodata';
@@ -386,6 +412,15 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
             out[f.ticker] = r.outcome;
             if (r.reasons?.length) reasons[f.ticker] = r.reasons;
             if (opts.detail) detail[f.ticker] = { facts: f.factsText, text: r.line?.text, ms: r.line?.ms, provider: r.line?.provider };
+        });
+        // Leave the existing cron/after enough time for all three credit rungs and the shadow writes.
+        await pool(chunk.filter(t => whyDue.has(t)), GEN_CONCURRENCY, deadline - 34_000, async t => {
+            try {
+                const facts = buildWhyFacts(t, rows[t], evidenceValues[0], evidence.stockEvents, evidenceValues[1], getSectorForTicker(t), rows, batchAt);
+                await generateWhy(t, etDateOf(batchAt), facts, reserveCall);
+            } catch {
+                (reasons[t] ??= []).push('shadow-unavailable');
+            }
         });
     }
     return { asked: uniq.length, out, reasons, ms: Date.now() - t0, ...(opts.detail ? { detail } : {}) };

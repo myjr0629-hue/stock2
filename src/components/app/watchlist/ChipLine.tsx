@@ -61,8 +61,9 @@ function Segs({ segs }: { segs: Seg[] }) {
   return <>{segs.map((x, i) => (typeof x === 'string' ? <span key={i}>{x}</span> : <b key={i}>{x.b}</b>))}</>;
 }
 
-export function ChipLine({ chips, locked = null, onLockTap }: {
+export function ChipLine({ chips, locked = null, next = null, onLockTap }: {
   chips: InsightChip[];
+  next?: { text: string } | { locked: true } | null;
   /** 무료 행에 «실제로 있는» 두 번째 칩의 종류(없으면 null — 아무것도 더하지 않는다) */
   locked?: LockedChip | null;
   /** 잠금 칩을 눌렀다(PRO 안내 시트). 행 누르기(종목 화면 이동)로 번지지 않게 여기서 전파를 끊는다 */
@@ -100,13 +101,13 @@ export function ChipLine({ chips, locked = null, onLockTap }: {
     };
   }, []);
 
-  const showLock = !!locked && !lockOff && level === 0;
+  const showLock = !!locked && (!!next || (!lockOff && level === 0));
 
   // 그리기 «전에» 넘침을 재서 맞는 모양을 고른다(한 프레임이라도 잘린 숫자·들썩이는 줄이 보이면 안 된다)
   useLayoutEffect(() => {
     const el = ref.current;
     // 마지막 단계(4)는 칩 안에서 줄을 바꾼다 — 말줄임이 없어 더 잴 것이 없다(잠금 칩은 0단계에서만 선다)
-    if (!el || level >= 4) return;
+    if (!el || next || level >= 4) return;
     if (!lineOverflows(el)) return;
     if (showLock) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 레이아웃 측정: 잠금 칩이 먼저 물러난다(첫 칩은 긴 문장 그대로)
@@ -115,14 +116,14 @@ export function ChipLine({ chips, locked = null, onLockTap }: {
     }
     // 레이아웃 측정: 칠하기 전에 맞는 모양으로 바꾼다. 칩이 하나면 두 줄로 나눌 것이 없다 → 칩 안 줄바꿈(4)
     setLevel(level === 1 && chips.length < 2 ? 4 : level + 1);
-  }, [level, width, chips.length, showLock, fontsTick]);
+  }, [level, width, chips.length, showLock, fontsTick, next]);
 
-  if (!chips.length) return null;
+  if (!chips.length && !next) return null;
   // ★2026-09-29 20시 — 화면 문구는 «늘 짧은 문장» 하나(행마다 긴/짧은 문장이 섞이면 같은 목록에서 «콜 월 345까지 +1.9%»와
   //   «콜 월 360 · +0.7%»가 나란히 보여 조잡하다 — 대표 원칙 «조잡하지 않게»). 긴 문장은 스크린리더(aria-label)가 읽는다.
   //   넘침 단계(두 줄·칩 안 줄바꿈)는 그대로 — 단계 1·3 은 짧은 문장이 이미 쓰여 바로 다음 단계로 넘어간다.
   const useShort = true;
-  const cls = [s.chips, showLock ? s.chipsLk : '', level >= 2 ? s.chipsWrap : '', level >= 4 ? s.chipsFlow : ''].filter(Boolean).join(' ');
+  const cls = [s.chips, next ? s.whyChips : '', showLock ? s.chipsLk : '', level >= 2 ? s.chipsWrap : '', level >= 4 ? s.chipsFlow : ''].filter(Boolean).join(' ');
 
   return (
     <span ref={ref} className={cls}>
@@ -142,6 +143,11 @@ export function ChipLine({ chips, locked = null, onLockTap }: {
           <ProLockMark label={locked.label} />
         </button>
       )}
+      {next && ('text' in next ? <span className={s.chip}>{next.text}</span> :
+        <button type="button" className={`${s.chip} ${s.chipLock}`} aria-label={wlCopy(loc).chipLockAria('AI')}
+          onClick={e => { e.stopPropagation(); onLockTap?.(e.currentTarget); }}>
+          <ProLockMark />
+        </button>)}
     </span>
   );
 }

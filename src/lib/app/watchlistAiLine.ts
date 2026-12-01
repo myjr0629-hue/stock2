@@ -131,3 +131,12 @@ export function liveInsight(e: Pick<AiLineEntry, 'insight' | 'insightUntil'> | n
   if (typeof e.insightUntil === 'number' && nowMs >= e.insightUntil) return null;
   return e.insight;
 }
+
+/** 사용자 응답에는 현재 세션 문장만 싣고, 근거 자료와 탈락 사유는 관리자에게만 준다. */
+export interface WatchlistWhyLine {
+  why: string;
+  next: string | null;
+  until: number;
+  session: 'pre' | 'reg' | 'post' | 'closed';
+  change: number;
+}

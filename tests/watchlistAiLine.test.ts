@@ -263,7 +263,8 @@ t('채우기: 값이 없는 레벨의 자리표·모르는 중괄호가 남으�
 // ━━━ 4. 저장(캐시)·생성·실패 폴백 ━━━
 t('사다리: WatchlistLine 은 추적·허용 목록에 있고 사고 끔·시간 12초·가드 실패 시 크레딧 한 번 더', () => {
   assert.ok(TRACKED_PURPOSES.includes('WatchlistLine'));
-  assert.deepEqual(LADDER_PURPOSES.WatchlistLine, { effort: 'low', thinking: 'disabled', timeoutMs: 12_000, retries: 1 });
+  assert.deepEqual(LADDER_PURPOSES.WatchlistLine, { effort: 'low', thinking: 'disabled', timeoutMs: 12_000, retries: 1,
+    openai: { model: 'gpt-6.1-terra', effort: 'none', timeoutMs: 8_000 } });
 });
 t('측정: 퍼널 닫힌 목록에 ai_seen·ai_tap·wl_ai', () => {
   assert.ok(FUNNEL_STAGES.includes('ai_seen' as any) && FUNNEL_STAGES.includes('ai_tap' as any));
@@ -419,10 +420,12 @@ async function asyncTests() {
   });
 
   await at('관문 회귀(10/20 4차): 08:30 실적 «예정» 근거로 만든 해석은 08:30부터 안 나가고 재생성 — 여름·겨울·경계 · 해석의 일정 언급은 생성 단계에서 탈락', async () => {
+    // 공지 일정 정본에 없는 합성 종목으로 DST와 08:30 경계만 고정한다.
+    batchRows.WLTEST = NVDA;
     const clock = Date.now;
     // 해석은 날짜·시각을 말하지 않는다(fail-closed) — 그래도 «예정» 근거로 만든 해석은 그 예정 시각에 기한이 끝난다
     //   10/21 v2: 자기 실적이 최상위 근거면 해석은 실적을 다뤄야 한다(실적을 무시한 일반론 탈락)
-    const SCHED = JSON.stringify({ ...JSON.parse(SERVICE_GOOD), insight: { ko: 'NVDA 장전 실적 앞 예상 변동 ±3.2%, 양감마가 완충', en: 'NVDA pre-market earnings: implied move ±3.2%, positive gamma dampens swings', ja: 'NVDA 寄り前の決算、想定変動幅±3.2%を正ガンマが緩和' } });
+    const SCHED = JSON.stringify({ ...JSON.parse(SERVICE_GOOD), insight: { ko: 'WLTEST 장전 실적 앞 예상 변동 ±3.2%, 양감마가 완충', en: 'WLTEST pre-market earnings: implied move ±3.2%, positive gamma dampens swings', ja: 'WLTEST 寄り前の決算、想定変動幅±3.2%を正ガンマが緩和' } });
     try {
       for (const [day, utcRelease] of [['2026-10-20', '12:30'], ['2026-12-01', '13:30']]) {
         const releaseMs = Date.parse(`${day}T${utcRelease}:00Z`);   // 08:30 ET (EDT +4 · EST +5)
@@ -430,24 +433,24 @@ async function asyncTests() {
         Date.now = () => now;
         store.clear();
         store.set('fmp:econ-calendar', { updatedAt: new Date(now).toISOString(), events: [{ date: day, time: utcRelease, event: 'Macro release' }] });
-        store.set('market:earnings-calendar:v4', { generatedAt: new Date(now).toISOString(), rows: [{ ticker: 'NVDA', date: day, hour: 'bmo', etTime: '08:30' }] });
+        store.set('market:earnings-calendar:v4', { generatedAt: new Date(now).toISOString(), rows: [{ ticker: 'WLTEST', date: day, hour: 'bmo', etTime: '08:30' }] });
         // 일정을 말하는 후보는 생성 단계에서 전체 거절
         script.push({ text: JSON.stringify({ ...JSON.parse(SERVICE_GOOD), insight: { ko: '08:30 실적 발표 예정, 옵션 벽 반응이 관건', en: 'Earnings scheduled 08:30 ET, Call Wall test', ja: '08:30決算発表予定、オプション壁の反応が焦点' } }) });
-        assert.equal((await generateLines(['NVDA'])).out.NVDA, 'guard');
+        assert.equal((await generateLines(['WLTEST'])).out.WLTEST, 'guard');
         // 저장본이 없으면 사실 그대로의 칩 줄만 저장(해석 없음) — 지도 설명은 바로 보이고 해석은 30분 뒤 다시
-        const only = store.get(lineKey('NVDA')) as any;
+        const only = store.get(lineKey('WLTEST')) as any;
         assert.equal(only.revision, 3); assert.equal(only.chipFallback, true); assert.equal(only.insight, undefined);
         assert.equal(entryOf(only, 'ko', now)!.insight, undefined);
         assert.ok(entryOf(only, 'ko', now)!.text.includes('{'), '칩 줄(자리표)');
-        assert.ok(store.get(failKey('NVDA')), '30분 쉬기');
-        store.delete(failKey('NVDA'));
-        store.delete('wlai:lock:NVDA');
+        assert.ok(store.get(failKey('WLTEST')), '30분 쉬기');
+        store.delete(failKey('WLTEST'));
+        store.delete('wlai:lock:WLTEST');
         script.push({ text: SCHED });
-        const g0 = await generateLines(['NVDA'], { force: true });
-        assert.equal(g0.out.NVDA, 'generated', JSON.stringify(g0.reasons));
-        assert.match(lastPrompt, new RegExp(`\\[earnings calendar; ${day}; 08:30 ET\\] NVDA \\(estimated schedule; scheduled; not a released result\\)`));
+        const g0 = await generateLines(['WLTEST'], { force: true });
+        assert.equal(g0.out.WLTEST, 'generated', JSON.stringify(g0.reasons));
+        assert.match(lastPrompt, new RegExp(`\\[earnings calendar; ${day}; 08:30 ET\\] WLTEST \\(estimated schedule; scheduled; not a released result\\)`));
         assert.doesNotMatch(lastPrompt, /Macro release/);
-        const saved = store.get(lineKey('NVDA')) as any;
+        const saved = store.get(lineKey('WLTEST')) as any;
         for (const loc of ['ko', 'en', 'ja'] as const) {
           assert.equal(entryOf(saved, loc, now)?.insight, JSON.parse(SCHED).insight[loc]);
           assert.equal(entryOf(saved, loc, now)?.insightUntil, releaseMs, '응답에 해석 기한(화면 캐시 만료용)');
@@ -458,18 +461,18 @@ async function asyncTests() {
           const e = entryOf(saved, loc, now);
           assert.ok(e && e.text, '칩 줄은 유지');
           assert.equal(e!.insight, undefined, `${day} ${loc} 지난 예정 해석 미표시`);
-          const j = await (await route.GET(new Request(`http://x/api/watchlist/ai-line?t=NVDA&loc=${loc}`))).json();
-          assert.equal(j.lines.NVDA.insight, undefined);
-          assert.deepEqual(j.pending, ['NVDA'], '기한 지난 해석은 15분을 기다리지 않고 다시 만든다');
+          const j = await (await route.GET(new Request(`http://x/api/watchlist/ai-line?t=WLTEST&loc=${loc}`))).json();
+          assert.equal(j.lines.WLTEST.insight, undefined);
+          assert.deepEqual(j.pending, ['WLTEST'], '기한 지난 해석은 15분을 기다리지 않고 다시 만든다');
         }
         assert.equal(insightExpired(saved, now), true);
         assert.equal(insightExpired(saved, releaseMs - 1), false);
         now = releaseMs + 60_000;
-        store.delete('wlai:lock:NVDA');
+        store.delete('wlai:lock:WLTEST');
         script.push({ text: SERVICE_GOOD });
-        assert.equal((await generateLines(['NVDA'], { cachedContextOnly: ['NVDA'] })).out.NVDA, 'generated');
-        assert.match(lastPrompt, /08:30 ET\] NVDA \(released; actuals unavailable\)/);
-        assert.doesNotMatch(lastPrompt, /NVDA \(.*scheduled/);
+        assert.equal((await generateLines(['WLTEST'], { cachedContextOnly: ['WLTEST'] })).out.WLTEST, 'generated');
+        assert.match(lastPrompt, /08:30 ET\] WLTEST \(released; actuals unavailable\)/);
+        assert.doesNotMatch(lastPrompt, /WLTEST \(.*scheduled/);
       }
     } finally { Date.now = clock; }
   });

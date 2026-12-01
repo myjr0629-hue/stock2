@@ -9,7 +9,7 @@
 // ============================================================================
 import { NextResponse, after } from 'next/server';
 import { aiLineOff, entryOf, generateLines, insightRecheckDue, readLines, WL_AI_REGEN_MIN_AGE_MS } from '@/services/watchlistAiLineService';
-import type { AiLineEntry, AiLineLocale } from '@/lib/app/watchlistAiLine';
+import type { AiLineEntry, AiLineLocale, WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     const now = Date.now();
     // 저장소가 멈춰도 응답을 붙잡지 않는다 — 2.5초 안에 못 읽으면 빈 응답(줄 없음 · 생성도 걸지 않는다)
     const read = await Promise.race([
-        readLines(tickers),
+        readLines(tickers, loc, now),
         new Promise<null>((r) => setTimeout(() => r(null), READ_BUDGET_MS)),
     ]);
     if (!read) return NextResponse.json({ lines: {}, pending: [], slow: true }, { headers });
@@ -49,13 +49,19 @@ export async function GET(request: Request) {
         if (!s || !lines[t] || s.revision !== 3 || !s.inputHash || insightRecheckDue(s, now) || now - (s.checkedAt || s.at) >= 15 * 60_000 || (staleHint.has(t) && now - s.at > WL_AI_REGEN_MIN_AGE_MS)) need.push(t);
     }
     const bg = need.slice(0, MAX_BG);
-    if (bg.length) {
+    const why: Record<string, WatchlistWhyLine> = {};
+    const whyDue = tickers.filter(t => {
+        const shadow = read.shadows[t];
+        if (read.whyOn && (shadow?.status === 'ai' || shadow?.status === 'rule') && shadow.line && shadow.line.until > now) why[t] = shadow.line;
+        return !shadow || shadow.retryAt <= now;
+    }).slice(0, MAX_BG);
+    if (bg.length || whyDue.length) {
         after(async () => {
             try {
-                const r = await generateLines(bg, { deadline: Date.now() + 45_000, cachedContextOnly: bg.filter(t => !staleHint.has(t)) });
+                const r = await generateLines(bg, { whyTickers: whyDue, loc, deadline: Date.now() + 45_000, cachedContextOnly: bg.filter(t => !staleHint.has(t)) });
                 console.log(`[watchlist/ai-line] 뒤에서 생성 ${bg.length}종목 ${r.ms}ms ${JSON.stringify(r.out)}`);
             } catch (e) { console.warn('[watchlist/ai-line] 생성 실패:', (e as Error)?.message); }
         });
     }
-    return NextResponse.json({ lines, pending: bg }, { headers });
+    return NextResponse.json({ lines, pending: read.whyOn ? [...new Set([...bg, ...whyDue])] : bg, ...(read.whyOn ? { why } : {}) }, { headers });
 }

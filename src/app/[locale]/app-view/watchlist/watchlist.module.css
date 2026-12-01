@@ -280,3 +280,5 @@
   .r2w { transition: none; }
   .pr b, .pr small { transition: none; }
 }
+
+.whyText { min-width: 0; overflow-wrap: anywhere; }

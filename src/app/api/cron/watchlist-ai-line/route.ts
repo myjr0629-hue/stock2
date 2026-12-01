@@ -37,7 +37,8 @@ export async function GET(req: NextRequest) {
     const tickers = PREWARM_TICKERS.slice(0, n);
     const detail = q.get('detail') === '1';
     const only = (q.get('t') || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z][A-Z0-9.]{0,6}$/.test(x));
-    const r = await generateLines(only.length ? only.slice(0, 30) : tickers, { deadline: t0 + BUDGET_MS, force, detail });
+    const targets = only.length ? only.slice(0, 30) : tickers;
+    const r = await generateLines(targets, { whyTickers: targets, deadline: t0 + BUDGET_MS, force, detail });
     const count: Record<string, number> = {};
     for (const v of Object.values(r.out)) count[v] = (count[v] || 0) + 1;
     const calls = await callsToday();

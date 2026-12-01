@@ -43,7 +43,7 @@ import p from './watchlist.module.css';
 import { levelOutOfRangeText } from '@/lib/optionLevelGate';
 import { useWatchlistAiLines, firstSeen } from '@/components/app/watchlist/useWatchlistAiLines';
 import { InviteShareButton } from '@/components/app/InviteShareButton';
-import { aiLineState, fillAiLine, liveInsight, type AiLineEntry } from '@/lib/app/watchlistAiLine';
+import { aiLineState, fillAiLine, liveInsight, type WatchlistWhyLine, type AiLineEntry } from '@/lib/app/watchlistAiLine';
 import { SessionErrorMark } from '@/components/app/SessionErrorMark';
 import { noteTrialValueMoment, WL_AI_ATTR } from '@/lib/app/trialPushOptIn';
 
@@ -176,6 +176,7 @@ interface RowModel {
   basisShort: string;
   /** AI 한 줄(자리표를 지금 가격으로 채운 글) — 지도가 서고 글이 지금 지형과 맞을 때만, 아니면 null */
   aiText: string | null;
+  why: WatchlistWhyLine | null;
   aiInsight: string | null;
   /** 해석 기한(epoch ms) — 화면이 그 순간 다시 그려 해석을 내린다 */
   aiInsightUntil: number | null;
@@ -193,6 +194,7 @@ function buildRows(
   tickers: readonly string[], loc: WlLocale, now: number, isPro: boolean, lock: boolean,
   data: { rows: Record<string, BatchRealtime>; earnings: Record<string, EarningsInfo>; darkPool: Record<string, DarkPoolInfo>; whales: Record<string, WhaleInfo> },
   aiOf: (t: string) => AiLineEntry | null = () => null,
+  whyOf?: (t: string) => WatchlistWhyLine | undefined,
 ): RowModel[] {
   return tickers.map((t) => {
     const rt = data.rows[t];
@@ -222,7 +224,11 @@ function buildRows(
     // AI 한 줄 — 지도와 같은 가격·레벨(levels.S·mp·cw·pf·gf)로만 채운다. 지도가 안 서면 줄도 없다(무료·PRO 같음)
     const aiE = levels.ok ? aiOf(t) : null;
     const aiRow = levels.ok ? { price: levels.S, maxPain: levels.mp, callWall: levels.cw, putFloor: levels.pf, gammaFlipLevel: levels.gf, chainDate: levels.chainDate } : null;
-    const aiText = aiRow ? fillAiLine(aiE, aiRow) : null;
+    const candidate = whyOf?.(t);
+    const session = rt?.session === 'pre' || rt?.session === 'post' ? (rt.ext ? rt.session : 'closed') : rt?.session;
+    const why = candidate && candidate.until > Date.now() && session === candidate.session &&
+      rt?.changePct != null && Math.sign(rt.changePct) === Math.sign(candidate.change) ? candidate : null;
+    const aiText = why?.why ?? (aiRow ? fillAiLine(aiE, aiRow) : null);
     const aiStale = !!aiRow && aiLineState(aiE, aiRow) === 'stale';
     return {
       t,
@@ -238,10 +244,10 @@ function buildRows(
       locked,
       chipSig: chips.map((c) => `${c.kind}:${segText(c.long)}`).join('|') + (locked ? `|lock:${locked.kind}:${locked.label}` : ''),
       basisShort,
-      aiText,
+      aiText, why,
       // 기한(근거 속 예정 시각)이 지나면 캐시 안에서도 그리지 않는다 — 판정은 실제 시각(분 단위 화면 시계가 아니라), 다시 그리기는 기한 타이머
-      aiInsight: aiText ? liveInsight(aiE, Date.now()) : null,
-      aiInsightUntil: aiText && liveInsight(aiE, Date.now()) && typeof aiE?.insightUntil === 'number' ? aiE.insightUntil : null,
+      aiInsight: !why && aiText ? liveInsight(aiE, Date.now()) : null,
+      aiInsightUntil: why ? why.until : aiText && liveInsight(aiE, Date.now()) && typeof aiE?.insightUntil === 'number' ? aiE.insightUntil : null,
       aiStale,
     };
   });
@@ -346,9 +352,9 @@ function WatchlistInner() {
   // 해석 기한 타이머 — 가장 이른 기한에 한 번 다시 계산(분 단위 시계를 기다리지 않는다)
   const [insightTick, setInsightTick] = useState(0);
   const rows = useMemo(
-    () => (now ? buildRows(wl.tickers, loc, now, isPro, proKnown && !isPro, data, aiGet) : []),
+    () => (now ? buildRows(wl.tickers, loc, now, isPro, proKnown && !isPro, data, aiGet, ai.getWhy) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [wl.tickers, loc, now, isPro, proKnown, data, aiGet, insightTick],
+    [wl.tickers, loc, now, isPro, proKnown, data, aiGet, ai.getWhy, insightTick],
   );
 
   // AI 한 줄 — 지형이 바뀐 글은 서버에 다시 써 달라고(종목당 10분에 한 번) · 처음 보인 줄은 한 번 센다(하루 합계만, 종목은 싣지 않는다)
@@ -449,7 +455,7 @@ function WatchlistInner() {
     </div>
   ));
 
-  const renderRow = (r: RowModel, interactive = true) => {
+  const renderRow = (r: RowModel, index: number, interactive = true) => {
     const src = interactive ? data : preview;
     const rt = r.rt;
     const loadingRow = !rt && src.pending;
@@ -463,7 +469,9 @@ function WatchlistInner() {
     // 칩 줄은 값이 오는 동안만 26px 자리를 잡는다. 다 받았는데 세울 칩이 없으면(벨도 없으면) 접는다.
     //   «칩이 하나라도 서는가»는 구독 여부와 무관하다(1개 한도에서 0개면 2개 한도에서도 0개) — 구독 확인을 기다리지 않는다.
     //   기억해 둔 값으로 그리는 재방문은 첫 그림부터 접힌 채(움직임 없음) · 처음 받는 경우에만 부드럽게 접힌다.
-    const noLine = !factsWait && r.chips.length === 0;
+    const next = !r.why?.next ? null : index === 0 || isPro ? { text: r.why.next } :
+      proKnown ? { locked: true as const } : null;
+    const noLine = !factsWait && !next && r.chips.length === 0;
     const ch = rt?.changePct ?? null;
     const dir = ch == null ? ws.flat : ch > 0 ? ws.up : ch < 0 ? ws.dn : ws.flat;
     const alertOn = alertTickers.has(r.t);
@@ -525,9 +533,9 @@ function WatchlistInner() {
         {/* 접힐 때는 뼈대가 같이 흐려지며 사라지고, 나중에 칩이 서면 같은 길로 펼쳐진다(움직임 줄이기면 즉시) */}
         <div className={`${p.r2w} ${noLine ? p.r2wOff : ''}`} aria-hidden={noLine || undefined}>
           {/* 잠금 칩이 설 수 있는 줄은 자르지 않는다(벨처럼 누름 영역이 줄 밖으로 나간다) — 칩이 있는 줄은 접히지 않으므로 안전 */}
-          <div className={`${p.r2} ${r.locked ? '' : p.r2Clip}`}>
+          <div className={`${p.r2} ${r.locked || next ? '' : p.r2Clip}`}>
             {chipsWait || noLine ? chipSkel
-              : r.chips.length > 0 ? <ChipLine key={r.chipSig} chips={r.chips} locked={interactive ? r.locked : null} onLockTap={onLockTap} />
+              : r.chips.length > 0 || next ? <ChipLine key={r.chipSig} chips={r.chips} next={next} locked={interactive ? r.locked : null} onLockTap={onLockTap} />
               : <span className={p.chipSlot} />}
           </div>
         </div>
@@ -540,8 +548,8 @@ function WatchlistInner() {
             <div className={p.aiRows}>
               <p className={p.ai}>
                 <span className={p.aiTag} role="img" aria-label={t.aiAria}><i aria-hidden="true">✦</i>AI</span>
-                <span className={p.aiTx}>
-                  {r.aiText.split(' · ').map((seg, i, all) => <span key={i}>{i > 0 && ' '}<span className={p.aiSeg}>{aiEmph(seg, p.aiEm)}{i < all.length - 1 && ' ·'}</span></span>)}
+                <span className={r.why ? p.whyText : p.aiTx}>
+                  {r.why ? r.aiText : r.aiText.split(' · ').map((seg, i, all) => <span key={i}>{i > 0 && ' '}<span className={p.aiSeg}>{aiEmph(seg, p.aiEm)}{i < all.length - 1 && ' ·'}</span></span>)}
                 </span>
               </p>
               {r.aiInsight && <p className={p.ai}><span className={`${p.aiTag} invisible`} aria-hidden="true"><i>✦</i>AI</span><span className={p.aiTx}>{r.aiInsight}</span></p>}
@@ -687,7 +695,7 @@ function WatchlistInner() {
             {legend(true)}
 
             <div className={`${p.list} ${data.stale ? p.stale : ''}`} role="list" aria-busy={data.loading || undefined}>
-              {data.loading || !rows.length ? skeletonRows(Math.min(Math.max(wl.count, 1), 6)) : sorted.map((r) => renderRow(r))}
+              {data.loading || !rows.length ? skeletonRows(Math.min(Math.max(wl.count, 1), 6)) : sorted.map((r, index) => renderRow(r, index))}
             </div>
             {/* 다시 시도 — 값이 하나도 없거나, 실패했는데 목록이 오래됐거나 값이 빠진 행이 있을 때(E5 — 부분 실패에도 뜬다) */}
             {(data.error || (data.failed && (data.stale || rows.some((r) => !r.rt)))) && (
@@ -720,7 +728,7 @@ function WatchlistInner() {
               {previewRows.length > 0 ? (
                 <>
                   <div className={p.emPv}>{t.emPv}</div>
-                  <div className={p.emList} role="list">{previewRows.map((r) => renderRow(r, false))}</div>
+                  <div className={p.emList} role="list">{previewRows.map((r, index) => renderRow(r, index, false))}</div>
                 </>
               ) : preview.pending ? (
                 <>

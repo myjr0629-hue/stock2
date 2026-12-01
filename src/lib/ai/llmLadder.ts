@@ -205,6 +205,8 @@ export interface LadderRequest {
     jsonPrefill?: boolean;
     /** JSON 응답을 기대하지만 예전에도 프리필은 쓰지 않던 호출 — ①② 에서 JSON 으로 읽히는지 검사하고 형식 지시를 붙인다 */
     expectJson?: boolean | 'array';
+    /** WatchlistLine 그림자 계약 전용. 기존 retry 대신 품질 탈락 때만 Sonnet 1회. */
+    watchlistWhy?: boolean;
     /** 현행 호출의 temperature — 캡처(재생)용 기록. ①② 에는 절대 보내지 않는다 */
     temperature?: number;
     locale?: 'ko' | 'en' | 'ja' | 'multi';
@@ -875,7 +877,11 @@ export async function runLadder(
 
     const trail: string[] = [];
     let spent = 0, spentCredit = 0;
-    const cfg = d.allowlist()[req.purpose];
+    const base = d.allowlist()[req.purpose];
+    const whyRetry = req.purpose === 'WatchlistLine' && req.watchlistWhy === true && fresh && freshTierAllowsSonnet();
+    const cfg = base && whyRetry ? { ...base, retries: 0, sonnet: {
+        ...LADDER_PURPOSES.DeepAnalysis.sonnet!, timeoutMs: 12_000, thinking: 'disabled' as const,
+    } } : base;
     const laddered = !!cfg && !(await killSwitch(req.purpose, d));
     if (fresh && !laddered) throw new FreshTierSkipped([cfg ? 'kill' : 'noallow']);   // 허용 목록 밖·킬 스위치 = 증가분 정지(③ 으로 가지 않는다)
 
@@ -892,8 +898,10 @@ export async function runLadder(
         const oaFirst = !!cfg!.openai?.primary && (!cfg!.openai.primaryWhen || req.userPrompt.includes(cfg!.openai.primaryWhen));
         const head: RungId[] = oaFirst ? oa : [];
         const mid: RungId[] = oaFirst ? [] : oa;
-        const rungs: RungId[] = [...head, ...(useSonnet ? ['a55s' as const] : []), 'a55', ...mid, ...(fresh ? [] : ['b55i' as const, 'b55m' as const])];
+        const rungs: RungId[] = [...head, ...(useSonnet && !whyRetry ? ['a55s' as const] : []), 'a55', ...(whyRetry ? ['a55s' as const] : []), ...mid, ...(fresh ? [] : ['b55i' as const, 'b55m' as const])];
+        let haikuQualityFailed = false;
         for (const id of rungs) {
+            if (id === 'a55s' && whyRetry && !haikuQualityFailed) continue;
             if ((id === 'b55i' || id === 'b55m') && skipB55) continue;
             const rungStart = d.now();
             let attemptStart = rungStart;
@@ -928,6 +936,7 @@ export async function runLadder(
                 }, d);
                 return out;
             }
+            if (whyRetry && id === 'a55') haikuQualityFailed = !r.skip && /^(json|truncated|empty|guard)/.test(r.why);
             trail.push(`${id}:${r.why}`);
             if (r.cost) { spent += r.cost; if (id === 'a55' || id === 'a55s') spentCredit += r.cost; }
             // 같은 5.5 분류기 — 거절이면 Bedrock 5.5 도 같은 결과다. 시간 초과도 같은 모델이라 건너뛴다. (Sonnet 단의 실패는 Haiku 단을 막지 않는다)
