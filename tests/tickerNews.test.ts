@@ -39,9 +39,12 @@ const fakeIntrinio = { getTickerDetails: async (tk: string) => ({ results: { nam
 // ── 가짜 Bedrock(호출 수·받은 제목 수를 센다) ─────────────────────────────
 const bedrockLog: number[] = [];
 let bedrockFails = false;
+let novaAttempts = 0;
+const modelFailures: string[] = [];
 class ConverseCommand { input: any; constructor(i: any) { this.input = i; } }
 class BedrockRuntimeClient {
     async send(cmd: any) {
+        novaAttempts++;
         if (bedrockFails) throw new Error('ThrottlingException');
         const text: string = cmd.input.messages[0].content[0].text;
         const list = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
@@ -85,6 +88,11 @@ const GOOGLE: Record<string, string[]> = {
 };
 const fetched: string[] = [];
 (globalThis as any).fetch = async (url: string) => {
+    const host = new URL(url).hostname;
+    if (host === 'api.anthropic.com' || host === 'api.openai.com') {
+        modelFailures.push(host);
+        return new Response('', { status: 503 });
+    }
     const u = String(url);
     fetched.push(u);
     const rss = (items: string[] = []) => new Response(`<rss><channel>${items.join('')}</channel></rss>`, { status: 200 });
@@ -107,6 +115,9 @@ stub('../src/services/fmpNewsAdapter', fakeFmp);
 stub('../src/services/intrinioClient', fakeIntrinio);
 stub('@aws-sdk/client-bedrock-runtime', { BedrockRuntimeClient, ConverseCommand });
 
+// These fixtures exercise the old Converse callback under explicit emergency opt-in.
+const emergencyStore = require('../src/lib/ai/llmStore').upstashStore;
+emergencyStore.get = async (key: string) => key === 'bedrock:off' ? '0' : null;
 const { GET } = require('../src/app/api/live/ticker-news/route');
 const { isAboutTicker, newsNamesFor, cleanCompanyName, isTrustedNewsHost } = require('../src/lib/news/company');
 const { parsePubDate, parseRssItems } = require('../src/lib/news/rss');
@@ -252,10 +263,16 @@ const call = async (tk: string) => (await GET(new Request(`https://www.signumhq.
     });
 
     console.log('━━━ 6. 실패·이름·검색어 ━━━');
+    emergencyStore.get = async () => null;
+    process.env.ANTHROPIC_API_KEY_CREDITS = 'fixture';
+    process.env.OPENAI_API_KEY = 'fixture';
+    const previousNova = novaAttempts;
     bedrockFails = true;
     YAHOO.NVDA = [item('Nvidia Stock Is Closing In on a Record High', 'https://finance.yahoo.com/n1', 'Tue, 29 Sep 2026 22:40:00 +0000')];
     const r5 = await call('NVDA');
     await t('번역 실패여도 원문은 보이고(ko 빈칸) 1분 뒤 다시 시도', () => {
+        assert.deepEqual(modelFailures, ['api.anthropic.com', 'api.openai.com']);
+        assert.equal(novaAttempts, previousNova);
         assert.equal(r5.items.length, 1);
         assert.equal(r5.items[0].ko, '');
         assert.equal(r5.translate.failed, true);

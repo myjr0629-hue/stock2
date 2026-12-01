@@ -413,7 +413,7 @@ t('측정: news_page 가 닫힌 목록에 있고 구독 퍼널 표에서는 빠�
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const mf = require('../scripts/mkt-funnel.js');
   assert.deepEqual(mf.SRCS, [...FUNNEL_SRCS]);
-  assert.ok(/NON_FUNNEL_SRCS = new Set\([^)]*'news_page'/.test(read('scripts/mkt-funnel.js')));
+  assert.ok(/NON_FUNNEL_SRCS = new Set\(\[[^\]]*'news_page'/.test(read('scripts/mkt-funnel.js')));
 });
 
 (async () => {

@@ -10,6 +10,7 @@
  * All AI routes should use callBedrock() instead of direct InvokeModelCommand.
  */
 
+import { bedrockFallbackAllowed } from '@/lib/ai/bedrockPolicy';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { reserveBedrockSlot, BEDROCK_CLIENT_RETRY } from '@/services/bedrockRateLimit';
 import { financeTermsRule } from '@/lib/ai/commonTerms';
@@ -426,6 +427,7 @@ async function callWithRetry(
             
             // 분당 한도(10)에 맞춰 «간격»을 벌린다. 줄이 길면 그냥 통과한다.
             await reserveBedrockSlot(label);
+            if (!(await bedrockFallbackAllowed())) throw new Error('Bedrock disabled');
 
             const result = await Promise.race([
                 client.send(command),

@@ -4,6 +4,7 @@
 // GET:  Retrieve latest or specific-date snapshot
 // ============================================================================
 
+import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { NextResponse } from 'next/server';
 import { reportDate } from '@/lib/app/reportLink';
 import { getETOffset } from '@/services/timezoneUtils';
@@ -608,7 +609,7 @@ export async function POST(request: Request) {
 
             if (uniqueNews.length > 0) {
                 // Generate AI insights via Bedrock Claude Sonnet 4
-                if (process.env.AWS_ACCESS_KEY_ID) {
+                if (hasModelCredentials()) {
                     try {
                         const newsForPrompt = uniqueNews.map((n, i) => ({
                             id: i,

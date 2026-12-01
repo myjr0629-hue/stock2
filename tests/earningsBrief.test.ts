@@ -45,6 +45,9 @@ bedrockMod.BedrockRuntimeClient.prototype.send = async function (cmd: any) {
 };
 
 const B = require('../src/lib/earnings/earningsBrief') as typeof import('../src/lib/earnings/earningsBrief');
+// These fixtures exercise the old Converse callback under explicit emergency opt-in.
+const emergencyStore = require('../src/lib/ai/llmStore').upstashStore;
+emergencyStore.get = async (key: string) => key === 'bedrock:off' ? '0' : null;
 const { GET } = require('../src/app/api/market/earnings-calendar/route') as typeof import('../src/app/api/market/earnings-calendar/route');
 const CRON = require('../src/app/api/cron/earnings-brief/route') as typeof import('../src/app/api/cron/earnings-brief/route');
 const CAL = require('../src/services/earningsCalendarService') as typeof import('../src/services/earningsCalendarService');

@@ -1,3 +1,4 @@
+import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { reservePostTacticalRefresh, finishPostTacticalRefresh } from '@/lib/ai/postTacticalRefreshBudget';
 import { buildIndexFacts, promptHasFuturesFacts, promptFuturesPct, tacticalFuturesDrifted, tacticalSessionAt, isFuturesRefreshSession, type TacticalFuturesPct, type TacticalSession } from '@/lib/ai/tacticalIndexFacts';
 import { textIntegrityReasons } from '@/lib/ai/textIntegrity';
@@ -936,7 +937,7 @@ async function lastValidInsight(type: InsightType, locale: Locale, storedChecked
 
 /** 다른 언어의 «검사를 통과한» 문구를 번역해 채운다. 번역도 검사하고(화면 숫자 포함), 통과한 것만 저장한다. */
 async function translatedInsight(type: InsightType, locale: Locale, nums?: GNums | null, tacticalPrompts?: TacticalPrompts): Promise<InsightOut | null> {
-    if (!process.env.AWS_ACCESS_KEY_ID) return null;
+    if (!hasModelCredentials()) return null;
     for (const src of TRANSLATE_SOURCES[locale]) {
         const m = _mem[type][src];
         // 번역 원본은 세션이 달라도 된다(관문 10241248) — Tactical 번역 글은 아래에서 «지금 세션» 새 생성 계약(INDEX_FACTS·세션 문구 포함)으로 다시 검사한다
@@ -1007,7 +1008,7 @@ export class IntelligenceNode {
         const now = Date.now();
         // ★2026-11-02 장외(CLOSED)도 선물이 열려 있으면 같은 경로(Tactical 한 칸·전용 예산) — tacticalIndexFacts.isFuturesRefreshSession
         const session = tacticalSessionAt(now);
-        if (!isFuturesRefreshSession(session, now) || !process.env.AWS_ACCESS_KEY_ID) return { text: null };
+        if (!isFuturesRefreshSession(session, now) || !hasModelCredentials()) return { text: null };
         const current = { ...ctx, asOf: new Date(now).toISOString(), session,
             ...(ctx.indexBasis ? { indexFacts: buildIndexFacts(ctx.indexBasis, session, now) } : {}) };
         const locale = ctx.locale || 'ko';
@@ -1202,8 +1203,8 @@ export class IntelligenceNode {
             return IntelligenceNode.recoverInsightOut(type, locale, { storedChecked: true, nums, tacticalPrompts });
         }
 
-        if (!process.env.AWS_ACCESS_KEY_ID) {
-            console.error(`[IntelligenceNode] AWS_ACCESS_KEY_ID missing — ${type}/${locale} serves last valid text or placeholder`);
+        if (!hasModelCredentials()) {
+            console.error(`[IntelligenceNode] Model credentials missing — ${type}/${locale} serves last valid text or placeholder`);
             return IntelligenceNode.recoverInsightOut(type, locale, { translate: false, storedChecked: true, nums, tacticalPrompts });
         }
 
@@ -1480,7 +1481,7 @@ export class IntelligenceNode {
                 return out;
             }
             const redis = getRedis();
-            if (!redis || !process.env.AWS_ACCESS_KEY_ID) return null;
+            if (!redis || !hasModelCredentials()) return null;
             const locked = await redis.set(OFF_HOURS_UPGRADE_LOCK, String(Date.now()), { nx: true, ex: OFF_HOURS_UPGRADE_LOCK_SEC });
             if (locked !== 'OK') return null;
             const job = async () => {

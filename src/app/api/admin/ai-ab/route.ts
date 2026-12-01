@@ -15,6 +15,7 @@
  * 응답: 건별 { locale, legacy:{ms,usage,costUsd,chars,gate,text}, h55:{…, provider} } — 가드는 lib/ai/ladderGates.evaluateOutput 하나(두 모델에 같은 잣대).
  * 인증: Authorization: Bearer <CRON_SECRET>. 키 값은 응답·로그에 없다.
  */
+import { bedrockFallbackAllowed } from '@/lib/ai/bedrockPolicy';
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { BedrockRuntimeClient, InvokeModelCommand, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
@@ -57,6 +58,7 @@ async function runLegacy(c: Captured) {
     let lastErr = '';
     for (let k = 0; k < profiles.length; k++) {
         try {
+            if (!(await bedrockFallbackAllowed())) return { ok: false as const, ms: 0, error: 'skipped' };
             const messages: any[] = [{ role: 'user', content: c.userPrompt }];
             if (c.jsonPrefill) messages.push({ role: 'assistant', content: '{' });
             await reserveBedrockSlot('ai-ab');
@@ -91,6 +93,7 @@ const novaClient = () => (_nova ||= new BedrockRuntimeClient({
 async function runNova(c: Captured) {
     const t0 = Date.now();
     try {
+        if (!(await bedrockFallbackAllowed())) return { ok: false as const, ms: 0, error: 'skipped' };
         const r = await Promise.race([
             novaClient().send(new ConverseCommand({
                 modelId: 'us.amazon.nova-lite-v1:0',

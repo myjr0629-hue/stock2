@@ -327,6 +327,7 @@ function state(over: Partial<PacingState> & { now: number }): PacingState {
         assert.equal(m.c.b, 0, 'Bedrock 5.5 안 부름'); assert.equal(m.c.legacy, 0, '현행(AWS) 안 부름');
         const r = m.recs()[0]; assert.equal(r.fr, 1); assert.equal(r.ok, 0); assert.ok(r.tr.includes('fresh:skip'));
         const normal = mkL({ a: fail });
+        normal.store.data.set('bedrock:off', '0');
         const o = await runLadder(normal.rq, normal.legacy, normal.deps);
         assert.equal(o.provider, 'b55', '일반 호출은 ② 로'); assert.equal(normal.c.legacy, 0);
     });

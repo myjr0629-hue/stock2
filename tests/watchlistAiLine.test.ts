@@ -427,7 +427,7 @@ async function asyncTests() {
     //   10/21 v2: 자기 실적이 최상위 근거면 해석은 실적을 다뤄야 한다(실적을 무시한 일반론 탈락)
     const SCHED = JSON.stringify({ ...JSON.parse(SERVICE_GOOD), insight: { ko: 'WLTEST 장전 실적 앞 예상 변동 ±3.2%, 양감마가 완충', en: 'WLTEST pre-market earnings: implied move ±3.2%, positive gamma dampens swings', ja: 'WLTEST 寄り前の決算、想定変動幅±3.2%を正ガンマが緩和' } });
     try {
-      for (const [day, utcRelease] of [['2026-10-20', '12:30'], ['2026-12-01', '13:30']]) {
+      for (const [day, utcRelease] of [['2027-10-20', '12:30'], ['2027-12-01', '13:30']]) {
         const releaseMs = Date.parse(`${day}T${utcRelease}:00Z`);   // 08:30 ET (EDT +4 · EST +5)
         let now = releaseMs - 60_000;                                 // 08:29 ET
         Date.now = () => now;

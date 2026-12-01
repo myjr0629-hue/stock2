@@ -1,19 +1,8 @@
 /**
- * 제공자 사다리 — 모든 Claude 호출의 «입구 아래» 한 층 (2026-10-10, 대표: «1차적으로 엔트로픽 크레딧을 사용하고 AWS 도 5.5»).
- *
- *   ① Anthropic API  claude-haiku-5-5            (Max 구독 월 API 크레딧 — 크레딧 키 ANTHROPIC_API_KEY_CREDITS)
- *   ② Bedrock        Haiku 5.5                   (AWS — 모델 접근이 열려 있을 때만)
- *   ③ 현행(legacy)                               (Bedrock Haiku 4.5 …, 호출 지점이 넘겨준 함수 — 마지막 안전망)
- *
- * 다음 단으로 넘어가는 조건: 키 없음 · 크레딧 정지선(용도 등급별, lib/ai/creditCycle) · 서킷 열림 · 401/403/404 · 429 · 5xx · 시간 초과 · 네트워크 ·
- *   stop_reason:'refusal' · 잘림(max_tokens) · 빈 응답 · JSON 불가 · 출구 품질 가드(validate) 실패.
- *
- * 안전 원칙 («최악이 현재 상태»):
- *   · 허용 목록(LADDER_PURPOSES)에 없는 용도, 허용 목록이 비어 있을 때, 킬 스위치가 켜졌을 때 = ③ 만 부른다(예전과 같은 코드·같은 순서).
- *   · 저장소(Upstash)가 죽어도 호출은 그대로 간다(원장을 못 읽으면 «한도 미만»으로 본다).
- *   · ③ 은 예외를 그대로 던진다 — 호출 지점이 기대하던 실패 모양이 바뀌지 않는다.
- *   · 키 값은 어디에도 기록하지 않는다(로그·응답·원장 모두).
+ * 기존 용도는 검증된 직접 모델 순서를 유지한다. Bedrock이 주 경로였던 용도는 Anthropic → OpenAI로 대체한다.
+ * 명시적인 Redis bedrock:off=0 에서만 일반 호출의 Bedrock 5.5·legacy 비상 경로가 열리며, 신선도 증가분은 계속 건너뛴다.
  */
+import { bedrockFallbackAllowed } from './bedrockPolicy';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { signV4 } from '@/lib/ai/awsSigV4';
 import {
@@ -37,25 +26,8 @@ import {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * 측정·캡처 대상 용도 — 사용자에게 나가는 AI 화면/크론만. 여기에 없는 label(마케팅·관리자 등)은
- * 사다리·기록·캡처 어디에도 걸리지 않고 곧장 ③(예전 코드)으로 간다.
- */
-export const TRACKED_PURPOSES: readonly string[] = [
-    'FlowAI', 'DeepAnalysis',
-    'Guardian', 'GuardianTranslate',
-    'NewsDigest', 'UC', 'UCTranslate', 'WIM', 'Disclosures',
-    'SectorHeadlines', 'CrossSector', 'EarningsBrief',
-    'IntelAnalysis', 'IntelSnapshot', 'MorningBriefing',
-    'TickerNews',   // 종목 뉴스(커맨드 화면) 번역 — 현행 Amazon Nova Lite (2026-10-10 대표 결정으로 사다리에 연결)
-    'WatchlistLine', // «내 종목» AI 한 줄(2026-10-12) — 크레딧 전용(withFreshTier): 현행(③) 없음, 크레딧이 안 되면 건너뛴다
-    'TodayPicks', // «✦ AI 오늘 볼 것» 항목별 해설 한 줄(2026-10-13) — WatchlistLine 과 같은 방식(크레딧 전용 · 가드 실패 시 크레딧 한 번 더 · 안 되면 규칙 문장)
-    'TodaySummaryEcon', // «오늘 요약» 다음 주요 지표 AI 한 줄(2026-10-18 대표 지시) — 지표당 3개 언어 한 호출·48h 캐시, 크레딧 전용(withFreshTier)
-    'IntelAnalysisLegacy', // aiq55 꺼짐(Redis aiq55:off) 때 인텔 종목 분석이 쓰는 이름 — 추적만, 허용 목록 밖 = 예전 그대로 Bedrock Haiku 4.5
-];
-
-/**
  * callBedrock 의 label → 사다리 용도. label 은 호출 지점마다 제각각이라(`Guardian/TACTICAL_ko`, `Translate/…`) 한 곳에서 묶는다.
- * 여기서 못 알아본 label(마케팅·관리자 등)은 그대로 돌려줘 TRACKED 밖 = 예전 그대로가 된다.
+ * 마케팅은 종목·채널과 무관한 고정 용도로 원장에 기록한다.
  */
 export function purposeOfLabel(label: string): string {
     const l = String(label || '');
@@ -68,6 +40,9 @@ export function purposeOfLabel(label: string): string {
     if (/^CrossSectorBrief/.test(l)) return 'CrossSector';
     if (/^IntelAI/.test(l)) return 'IntelAnalysis';
     if (/^Snapshot\/News/.test(l)) return 'IntelSnapshot';
+    for (const prefix of ['ContentCenter', 'Reddit', 'ContentEngine', 'MktV2-Event', 'MktV2-Spotlight']) {
+        if (l.startsWith(prefix + '-')) return prefix;
+    }
     return l;
 }
 
@@ -107,11 +82,26 @@ export interface LadderConfig {
     openai?: { model: string; effort?: OaEffort; timeoutMs: number; primary?: boolean; primaryWhen?: string; primaryModel?: string; primaryTimeoutMs?: number };
 }
 
-/**
- * ★ 허용 목록 — 여기에 올라간 용도만 ①② 를 시도한다. 비어 있으면 모든 용도가 예전 그대로 ③ 만 쓴다.
- * 용도를 올리는 기준: tests·품질 비교(HAIKU55-AB-2026-10-10.md)에서 가드 통과율이 현행 이상. 못 미친 용도는 올리지 않는다.
- * 되돌리기: 이 객체를 비우거나, 관리자 엔드포인트로 킬 스위치(`llm:ladder:off`)를 켠다(재배포 없이 즉시).
- */
+const defaultOpenai = { model: 'gpt-6-luna', timeoutMs: 20_000 };
+
+const shortGeneration: LadderConfig = { thinking: 'disabled', timeoutMs: 12_000, openai: defaultOpenai };
+// These may contain portfolio data or unpublished drafts. Keep them outside prompt capture.
+const adminPurposes: Record<string, LadderConfig> = {
+    'ContentCenter': shortGeneration,
+    'Reddit': shortGeneration,
+    'trade-xray': shortGeneration,
+    'SpaceX-Content-Gen': shortGeneration,
+    'VideoInsights': shortGeneration,
+    'mkt-generate': shortGeneration,
+    'mkt-generate-repair': shortGeneration,
+    'mkt-x-reply': shortGeneration,
+    'MktV2-SpaceX-Translate': shortGeneration,
+    'MktV2-Event': shortGeneration,
+    'MktV2-Spotlight': shortGeneration,
+    'ContentEngine': shortGeneration,
+};
+
+/** 용도별 시간·모델. 아래 날짜가 붙은 비교 결과는 당시의 운영 순서로 측정했다. */
 export const LADDER_PURPOSES: Record<string, LadderConfig> = {
     // ── 2026-10-10 품질 비교(운영 실입력 재생, HAIKU55-AB-2026-10-10.md)에서 가드 통과율이 현행 이상이었던 용도만 ──
     //   UC 카드(뉴스×자금 한 줄 읽기): 사고 끔 14/14 vs 현행 10/14 · p50 5.6s vs 12.1s · 호출당 $0.0010 vs $0.0090
@@ -122,27 +112,27 @@ export const LADDER_PURPOSES: Record<string, LadderConfig> = {
     //   가드 9/9 vs Haiku 9/9 · p50 1.9s vs 1.4s · 호출당 $0.00022 vs $0.00059. 못 넘으면 예전 순서(Haiku 5.5 → …). 근거 QUALITY.md(signum-work/2026-11-07/openai)
     UC: { effort: 'low', thinking: 'disabled', timeoutMs: 20_000, depth: true, depthWhen: 'HOW TO READ THE MONEY SIGNALS', openai: { model: 'gpt-6-luna', effort: 'none', timeoutMs: 12_000, primary: true } },
     //   UC 번역 보정(enforceLanguage): 8/8 vs 8/8 · p50 1.5s vs 5.9s
-    UCTranslate: { effort: 'low', timeoutMs: 12_000 },
+    UCTranslate: { effort: 'low', timeoutMs: 12_000, openai: defaultOpenai },
     //   뉴스 다이제스트(5건×3개 언어): 운영 가드(newsDigestGate) 8/8 vs 8/8 · 사고 끔 p50 13s vs 26s.
     //   라우트 한도 60초: ① 26초 + 현행 나머지(45−26=19초). 사고를 켜면 p95 22초로 ① 시간 초과가 잦아 끈다.
-    NewsDigest: { effort: 'low', thinking: 'disabled', timeoutMs: 26_000 },
+    NewsDigest: { effort: 'low', thinking: 'disabled', timeoutMs: 26_000, openai: defaultOpenai },
     //   종목 뉴스 번역(커맨드 화면, 종목마다 새 헤드라인 ≤5건을 묶어 한 번): 대표 결정(10/10) «Nova Lite 는 그대로 쓰되 여유가 있으면 이쪽도 변경».
     //   정보 비교(실제 헤드라인 75건): Haiku 5.5 74/75 vs Nova Lite 70/75 · 뜻 오역(Quote→인용·법률사무소→«신뢰받는 투자자 자문»·1인칭 권유 직역)은 Nova 쪽.
     //   ① 14초(사고 끔) 안에 못 끝나거나 묶음의 40% 넘게 검사(checked)를 못 넘으면 곧바로 현행 Nova Lite(대체로 남겨 둠).
-    TickerNews: { effort: 'low', thinking: 'disabled', timeoutMs: 14_000 },
+    TickerNews: { effort: 'low', thinking: 'disabled', timeoutMs: 14_000, openai: defaultOpenai },
     // ── 2026-10-10 저녁: 금요일(10/9 미국장) 실데이터로 라우트를 그대로 돌려 만든 표본(scripts/ai-sample-ab — 용도당 10건 이상, 한·일·영 칸 각각)에서
     //    가드 통과율이 현행 이상이었던 용도. 근거 표: HAIKU55-AB-2026-10-10.md «13절». 전부 사고 끔(응답 p50 6~8초) · ① 시간은 «현행이 이어받을 시간»을 남기도록 잡았다.
     //   섹터 헤드라인(10섹터×3언어 한 호출): 운영 가드 5.5 10/10 vs 현행 0/10(현행은 근거 없는 bp 환산 숫자) · p50 6.8s vs 10.2s
-    SectorHeadlines: { effort: 'low', thinking: 'disabled', timeoutMs: 20_000 },
+    SectorHeadlines: { effort: 'low', thinking: 'disabled', timeoutMs: 20_000, openai: defaultOpenai },
     //   모닝 브리핑: 10/10 vs 10/10(음차는 출구 복원) · p50 6.9s vs 10.7s · 호출당 $0.0014 vs $0.0098
     //   ★10/11 «해석의 깊이»: 지시문은 라우트가 직접 붙인다(EC2 워커도 같은 프롬프트) — 짝 비교 Haiku 5.5 +28.9 · Sonnet 4.6(EC2 경로) +8.8
     //   ★2026-10-25 v2(사실 계약 검사, TRACKER T7): 크레딧 1회 재시도 — 실모델 1회 통과율이 100% 가 아니라(3언어 숫자 일치·지표 주어) Bedrock 로 내려가기 전 한 번 더(생성 p50 5초)
     //   ★2026-11-07 OpenAI 단(① 실패 뒤): gpt-5.4-mini — 실입력 5회 가드 5/5 vs Haiku 3/5 · sol 2/5 · terra 2/5 · luna 3/5 · p50 3.0s · $0.0035. 근거 QUALITY.md(signum-work/2026-11-07/openai)
     MorningBriefing: { effort: 'low', thinking: 'disabled', timeoutMs: 25_000, depth: true, retries: 1, openai: { model: 'gpt-5.4-mini', effort: 'none', timeoutMs: 20_000 } },
     //   실적 브리핑(8종목×3언어 배치): 10/10 vs 10/10 · p50 13s 동률 · 호출당 $0.0015 vs $0.0108. 라우트 40초 중 ① 22초 + 현행 이어받기 18초
-    EarningsBrief: { effort: 'low', thinking: 'disabled', timeoutMs: 22_000 },
+    EarningsBrief: { effort: 'low', thinking: 'disabled', timeoutMs: 22_000, openai: defaultOpenai },
     //   인텔 섹터 스냅샷(뉴스 인사이트): 규칙(회사명은 라틴 철자·한국어 칸에 가나 금지)을 넣고 30/30 vs 현행 10/10 · p50 7.5s vs 10.8s. 라우트 30초 중 ① 14초
-    IntelSnapshot: { effort: 'low', thinking: 'disabled', timeoutMs: 14_000 },
+    IntelSnapshot: { effort: 'low', thinking: 'disabled', timeoutMs: 14_000, openai: defaultOpenai },
     //   가디언 인사이트(한 호출이 ko·en·ja): 입력의 한국어 섹터명을 영어로(+출력에서 한국어/일본어 이름 복원) 12/12 vs 현행 11/12 · p50 7.2s vs 11.7s · 호출당 $0.0018 vs $0.014
     //   ★2026-11-07 OpenAI 단(① 실패 뒤): gpt-6-luna — Tactical 3개 언어·ko 단독 실입력 6회 가드 6/6 vs Haiku 4/6 · sol 5/6 · terra 4/6 · p50 2.2s · $0.0006. 근거 QUALITY.md(signum-work/2026-11-07/openai)
     //   ★2026-11-10 Tactical(3개 언어 한 호출)만 gpt-6.1-terra 먼저(primaryWhen) — 대표 «지표 설명은 있는데 왜? 스토리가 부족». 평일 장중 실입력(11/9 나스닥 +2.6%)·운영 생성 검사(gateText strict):
@@ -151,7 +141,7 @@ export const LADDER_PURPOSES: Record<string, LadderConfig> = {
     //   ★관문 11100248: 순환매·감마의 대체 단은 예전 luna·12s 그대로. Tactical terra 상한 13s(실측 p50 8.2s·최대 10.9s) — 시간 초과 뒤 Haiku(~5s)까지 TRI_RETRY_BUDGET 20s 안이라 교정 재생성 기회가 남는다.
     Guardian: { effort: 'low', thinking: 'disabled', timeoutMs: 14_000, openai: { model: 'gpt-6-luna', effort: 'none', timeoutMs: 12_000, primary: true, primaryWhen: 'Write a SIGNUM Tactical Insight', primaryModel: 'gpt-6.1-terra', primaryTimeoutMs: 13_000 } },
     //   가디언 번역 대체(다른 언어의 정상 문구 → 이 언어, 18건: 3종 × 3대상언어 × 2방향): 18/18 vs 18/18 · p50 2.3s vs 3.5s · 호출당 $0.0003 vs $0.0027. ① 8초(p95 3.5초)
-    GuardianTranslate: { effort: 'low', thinking: 'disabled', timeoutMs: 8_000 },
+    GuardianTranslate: { effort: 'low', thinking: 'disabled', timeoutMs: 8_000, openai: defaultOpenai },
     //   크로스섹터 브리핑(8천 토큰 3개 언어 JSON): 5.5 9/10(언어 규칙 문장 포함) · p50 20s — 현행 Haiku 4.5 는 호출 하나가 54초(라우트 한도 60초 바로 아래)이고 두 번째 호출은 55초 시간 초과 3회로 실패했다.
     //   ① 30초: 5.5 p95 24~27초
     //   JSON 이 가끔 깨진다(구조 괄호 한 개 어긋남 — 25회 중 2회). 현행으로 넘기면 어차피 시간 초과라서 크레딧으로 한 번 더(retries 1)
@@ -164,13 +154,13 @@ export const LADDER_PURPOSES: Record<string, LadderConfig> = {
     CrossSector: { effort: 'low', thinking: 'disabled', timeoutMs: 90_000, retries: 2, openai: { model: 'gpt-6.1-sol', effort: 'low', timeoutMs: 150_000 } },
     //   플로우 AI(전 종목 3개 언어 JSON): 신뢰 경로는 진짜 출구 게이트(gateFlowAnalysis, 자리표 값을 프롬프트에서 복원)로, 음차 복원 적용 후 2회 합산 23/28 vs 현행 19/28
     //   (현행 실패 = 4096 토큰 상한 잘림·JSON 깨짐·일본어 한글 혼입·종합점수 숫자 / 5.5 실패 = 종합점수 숫자 — ① 가 못 넘으면 현행이 이어받는다). 사고 끔이 낫다(적응형 18/28). p50 8.7s vs 16.3s · 호출당 $0.0015 vs $0.0164
-    FlowAI: { effort: 'low', thinking: 'disabled', timeoutMs: 20_000 },
+    FlowAI: { effort: 'low', thinking: 'disabled', timeoutMs: 20_000, openai: defaultOpenai },
     //   딥 분석(종목별 3개 언어 JSON): 프롬프트 규칙(금융 공통어 원문 유지) + 파서 음차 복원 후, 진짜 출구 게이트(gateDeepAnalysis, 신뢰 경로) 2회 합산 25/28 vs 현행 22/28
     //   (공통 가드 12건: 11/12 vs 11/12) · p50 13.5s vs 32.7s · 호출당 $0.0024 vs $0.0270. 사고 끔 25/28 · 적응형 24/28 · 중간 9/12(7천 토큰까지 늘어 잘림) → 사고 끔. ① 24초(p95 17초)
     //   ★10/11 «해석의 깊이» (PRO): 첫 단 = Sonnet 5.5(적응형 사고 low) + 깊이 지시문 → 실패·시간 초과·가드 불통과·일일 상한이면 Haiku 5.5(깊이 지시문) → ②③.
     //   10종목 × 2회 짝 비교(금요일 실입력, 판정 2회): 깊이 종합 Haiku 현행 36.8 → Sonnet+깊이 60.1 (+23.0, CI [15.7, 31.2], 17/19) · Haiku+깊이 44.1 (+7.6 n.s. → Haiku 단에는 안 붙인다) · Sonnet 만 +2.1 n.s.
     //   숫자 불일치 런 1/20(현행도 1/20) · 호출당 $0.0025 → $0.054 · p50 14.2s → 23.9s. 일일 상한 $3.5(약 65건) — 넘으면 Haiku 5.5 가 예전 프롬프트로 이어받는다. Sonnet ① 32초(p95 26초) + Haiku 이어받기 23초 = 라우트 55초.
-    DeepAnalysis: { effort: 'low', thinking: 'disabled', timeoutMs: 24_000, depth: 'sonnet-only', sonnet: { timeoutMs: 32_000, effort: 'low', thinking: 'adaptive', dailyCapUsd: 3.5, warmDailyCapUsd: 0.7 } },
+    DeepAnalysis: { effort: 'low', thinking: 'disabled', timeoutMs: 24_000, depth: 'sonnet-only', sonnet: { timeoutMs: 32_000, effort: 'low', thinking: 'adaptive', dailyCapUsd: 3.5, warmDailyCapUsd: 0.7 }, openai: defaultOpenai },
     //   «내 종목» AI 한 줄(2026-10-12 신설 — 예전 경로가 없는 새 용도): 종목당 3개 언어 한 호출(입력 ~1k·출력 ~0.2k 토큰). 늘 withFreshTier 로 불러
     //   ① 만 시도한다(AWS 로 넘기지 않음). 출구 가드(lib/ai/watchlistLine.checkLineOutput — 숫자 대조·금지어·자리표·언어·길이)를 못 넘으면 크레딧으로 한 번 더(retries 1).
     //   ★2026-11-07 OpenAI 단(① 재시도까지 실패 뒤 — 지금은 «건너뜀=옛 줄 유지», 7일 66%): gpt-6.1-terra — 실입력 6회 가드 6/6 vs Haiku 4/6 · luna 5/6 · mini 3/6 · p50 2.8s · $0.001. 근거 QUALITY.md(signum-work/2026-11-07/openai)
@@ -180,13 +170,18 @@ export const LADDER_PURPOSES: Record<string, LadderConfig> = {
     //   ★2026-11-07 OpenAI 단(① 재시도까지 실패 뒤 — 오늘 볼 것·이상신호 푸시 글): gpt-6.1-terra — 실입력 6회 가드 6/6 vs Haiku 6/6 · luna 5/6 · p50 2.0s · $0.0005. 근거 QUALITY.md(signum-work/2026-11-07/openai)
     TodayPicks: { effort: 'low', thinking: 'disabled', timeoutMs: 12_000, retries: 1, openai: { model: 'gpt-6.1-terra', effort: 'none', timeoutMs: 8_000 } },
     //   «오늘 요약» 다음 주요 지표 설명 한 줄(2026-10-18): 지표당 한 번(48h 캐시), 비교 해석은 허용 ID만 선택(lib/ai/econInterpretations).
-    TodaySummaryEcon: { effort: 'low', thinking: 'disabled', timeoutMs: 12_000, retries: 1 },
+    TodaySummaryEcon: { effort: 'low', thinking: 'disabled', timeoutMs: 12_000, retries: 1, openai: defaultOpenai },
     //   인텔 종목 분석(종목 ≤3개 × 한·일·영 JSON 한 호출): 2026-10-12 aiq55 — 전환 전 24h 실측 legacy p50 25.1s(p95 56.3s)·가드 82%·호출당 $0.0189. 근거 표: IMPL-5-ai-quality.md.
     //   출구 가드 intelAnalysesGate(요청 종목 전부·언어 순도·거절·연도) · ① 28초(사고 끔) 안에 못 끝나면 현행이 남은 시간에 이어받는다.
     //   retries 1: 가끔 3종목 중 1종목만 돌려주고 끝낸다(10/12 시험 16묶음 중 2건 `guard:missing:2`) — 현행으로 넘기면 29초가 더 드는데, 크레딧으로 한 번 더 부르면 14초다(남은 시간이 모자라면 현행).
-    IntelAnalysis: { effort: 'low', thinking: 'disabled', timeoutMs: 28_000, retries: 1 },
-    // 못 올린 용도(표본 부족·통과율 미달)와 이유는 HAIKU55-AB-2026-10-10.md «전환 판정» 표. 그 용도들은 예전 그대로 Bedrock Haiku 4.5.
+    IntelAnalysis: { effort: 'low', thinking: 'disabled', timeoutMs: 28_000, retries: 1, openai: defaultOpenai },
+    'WIM': { thinking: 'disabled', timeoutMs: 25_000, openai: defaultOpenai },
+    'Disclosures': { thinking: 'disabled', timeoutMs: 12_000, openai: defaultOpenai },
+    'IntelAnalysisLegacy': { thinking: 'disabled', timeoutMs: 25_000, openai: defaultOpenai },
+    ...adminPurposes,
 };
+
+export const TRACKED_PURPOSES: readonly string[] = Object.keys(LADDER_PURPOSES);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 2) 타입
@@ -328,6 +323,7 @@ function bedrockErrorToRung(e: any): LadderRungError {
 }
 
 export async function defaultCallBedrock55(variant: B55Variant, c: RungCall): Promise<RungResult> {
+    if (!(await bedrockFallbackAllowed())) throw new Error('Bedrock disabled');
     if (variant === 'invoke') {
         // InvokeModel 은 model 을 본문이 아니라 modelId 로 받는다
         const { model: _m, ...rest } = c.body as Record<string, unknown>;
@@ -599,7 +595,7 @@ function runGate(req: LadderRequest, text: string, d: LadderDeps): { ok: boolean
 export interface CallRecord {
     t: number;            // epoch ms
     p: string;            // 용도
-    v: ProviderId;        // 최종 응답 제공자
+    v: ProviderId | 'none';        // 최종 응답 제공자
     m: string;            // 모델
     ms: number;           // 사용자가 기다린 총 시간
     tr: string;           // 시도 기록 'a55:rate,legacy:ok'
@@ -807,13 +803,12 @@ async function tryOaRung(req: LadderRequest, cfg: LadderConfig, d: LadderDeps, s
     const spentNow = await oaMonthSpent(d);
     if (spentNow >= cap) {
         oaAlert('cap', `[SIGNUM] OpenAI 단 월 상한 도달 — ${usd(spentNow)} / ${usd(cap)}`,
-            `OpenAI 원장(${OA_KEYS.cost(oaMonthId(d.now()))})이 연성 상한에 닿았다. 이번 달 남은 기간 OpenAI 단을 건너뛴다(① 뒤 바로 Bedrock).\n상한 조정: Vercel OPENAI_MONTHLY_CAP_USD.`, d);
+            `OpenAI 원장(${OA_KEYS.cost(oaMonthId(d.now()))})이 연성 상한에 닿았다. 이번 달 남은 기간 OpenAI 단을 건너뛴다.\n상한 조정: Vercel OPENAI_MONTHLY_CAP_USD.`, d);
         return { ok: false, why: 'cap', skip: true };
     }
-    const now = d.now();
-    if (await breakerOpenUntil('oa', d) > now) return { ok: false, why: 'breaker', skip: true };
+    if (await breakerOpenUntil('oa', d) > d.now()) return { ok: false, why: 'breaker', skip: true };
     // 호출 지점의 시간 예산을 넘기지 않는다(①② 의 «최소 5초» 규칙을 쓰지 않는다) — 3초도 안 남았으면 건너뛴다(예전처럼 다음 단·건너뜀)
-    const left = (req.timeoutMs ?? 55_000) - (now - started);
+    const left = (req.timeoutMs ?? 55_000) - (d.now() - started);
     if (left < OA_MIN_LEFT_MS) return { ok: false, why: 'notime', skip: true };
     const prim = !!oc.primaryWhen && req.userPrompt.includes(oc.primaryWhen);
     const model = prim && oc.primaryModel ? oc.primaryModel : oc.model;
@@ -829,7 +824,7 @@ async function tryOaRung(req: LadderRequest, cfg: LadderConfig, d: LadderDeps, s
         await openBreaker('oa', re.closeSec, `${re.kind} ${re.detail}`, d);
         if (re.kind === 'credit' || re.kind === 'auth' || re.kind === 'access') {
             oaAlert(re.kind, `[SIGNUM] OpenAI 단 ${re.kind === 'credit' ? '크레딧 소진·만료' : re.kind === 'auth' ? '키 거절' : '모델 접근 거절'} — ${re.closeSec / 3600}시간 닫음`,
-                `OpenAI API 가 거절했다(${re.detail.slice(0, 200)}). OpenAI 단을 ${re.closeSec}초 닫고 Bedrock 으로 넘긴다.\n이번 달 원장 ${usd(spentNow)} / 연성 상한 ${usd(cap)}. 크레딧·키를 확인한다.`, d);
+                `OpenAI API 가 거절했다(${re.detail.slice(0, 200)}). OpenAI 단을 ${re.closeSec}초 닫는다.\n이번 달 원장 ${usd(spentNow)} / 연성 상한 ${usd(cap)}. 크레딧·키를 확인한다.`, d);
         }
         return { ok: false, why: re.kind };
     }
@@ -855,7 +850,7 @@ async function tryOaRung(req: LadderRequest, cfg: LadderConfig, d: LadderDeps, s
 }
 
 /**
- * 사다리 실행. legacy 는 «예전 코드 그대로» — 허용 목록 밖이면 이것만 실행한다.
+ * 일반 호출은 용도별 직접 모델을 소진하고 비상 스위치가 열렸을 때만 AWS로 진행한다.
  */
 export async function runLadder(
     req: LadderRequest, legacy: (ctx: LegacyCtx) => Promise<LegacyResult>, deps?: Partial<LadderDeps>,
@@ -869,11 +864,12 @@ export async function runLadder(
     const fresh = inFreshTier();
     if (fresh && !tracked) throw new FreshTierSkipped(['untracked']);
     if (!tracked) {
+        if (!(await bedrockFallbackAllowed(d.store))) throw new Error('AI providers unavailable');
         const r = await legacy({ elapsedMs: 0 });
         return { text: r.text, model: r.model, provider: 'legacy', usedFallback: false, elapsedMs: d.now() - started, usage: r.usage ?? null, costUsd: 0, trail: ['legacy:ok'] };
     }
 
-    await maybeCapture(req, d);
+    if (!Object.hasOwn(adminPurposes, req.purpose)) await maybeCapture(req, d);
 
     const trail: string[] = [];
     let spent = 0, spentCredit = 0;
@@ -885,6 +881,7 @@ export async function runLadder(
     const laddered = !!cfg && !(await killSwitch(req.purpose, d));
     if (fresh && !laddered) throw new FreshTierSkipped([cfg ? 'kill' : 'noallow']);   // 허용 목록 밖·킬 스위치 = 증가분 정지(③ 으로 가지 않는다)
 
+    let bedrockBlocked = false;
     if (laddered) {
         let skipB55 = false;
         // 깊이 지시문은 ①②(Anthropic·Bedrock 5.5)에만 — ③ 현행은 호출 지점의 예전 프롬프트 그대로
@@ -902,7 +899,11 @@ export async function runLadder(
         let haikuQualityFailed = false;
         for (const id of rungs) {
             if (id === 'a55s' && whyRetry && !haikuQualityFailed) continue;
-            if ((id === 'b55i' || id === 'b55m') && skipB55) continue;
+            if (id === 'b55i' || id === 'b55m') {
+                if (skipB55) break;
+                bedrockBlocked = !(await bedrockFallbackAllowed(d.store));
+                if (bedrockBlocked) break;
+            }
             const rungStart = d.now();
             let attemptStart = rungStart;
             const reqHere = depthHere(id) ? reqDepth : req;
@@ -947,8 +948,14 @@ export async function runLadder(
     if (fresh) {
         // 증가분은 AWS 로 넘기지 않는다 — 기록만 남기고(실패한 시도 비용 포함) 건너뛴다. 호출 지점은 옛 사본을 그대로 쓴다.
         trail.push('fresh:skip');
-        await recordCall({ t: d.now(), p: req.purpose, v: 'legacy', m: 'fresh-skip', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0, fr: 1 }, d);
+        await recordCall({ t: d.now(), p: req.purpose, v: 'none', m: 'fresh-skip', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0, fr: 1 }, d);
         throw new FreshTierSkipped(trail);
+    }
+
+    if (bedrockBlocked || !(await bedrockFallbackAllowed(d.store))) {
+        trail.push('bedrock:off');
+        await recordCall({ t: d.now(), p: req.purpose, v: 'none', m: 'unavailable', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0 }, d);
+        throw new Error('AI providers unavailable');
     }
 
     // ③ 현행 — 예외는 그대로 던진다(호출 지점이 기대하던 실패 모양)

@@ -29,6 +29,7 @@ function mk(o: {
     allow?: Record<string, any>; a?: () => RungResult; oa?: () => OaParsed; b?: () => RungResult; oaKey?: string | undefined;
 }) {
     const store = memoryStore();
+    store.data.set('bedrock:off', '0');  // Emergency fallback scenarios below.
     const calls: string[] = [];
     const alerts: string[] = [];
     const oaBodies: any[] = [];
@@ -135,8 +136,9 @@ const req = (over: Record<string, unknown> = {}) => ({ purpose: 'CrossSector', s
         await runLadder(req({ purpose: 'Guardian', userPrompt: 'Write the SIGNUM sector-rotation read …', timeoutMs: 32_000 }), legacy(m1.calls), m1.deps);
         assert.deepEqual(m1.calls, ['a55', 'oa']);
         assert.equal(m1.oaBodies[0].model, 'gpt-6-luna'); assert.equal(m1.oaBodies[0].timeoutMs, 12_000);
-        const m2 = mk({ allow: LADDER_PURPOSES, a: () => a55ok('{"ko":"A"}'), oa: () => oaOk('{"ko":"O"}') });
+        const m2 = mk({ allow: LADDER_PURPOSES, a: () => a55ok('{}'), oa: () => oaOk('{}') });
         await runLadder(req({ purpose: 'Guardian', userPrompt: 'Write a SIGNUM Tactical Insight entirely in English.', expectJson: true, timeoutMs: 32_000 }), legacy(m2.calls), m2.deps);
+        assert.deepEqual(m2.calls, ['oa']);
         assert.equal(m2.oaBodies[0].model, 'gpt-6.1-terra'); assert.equal(m2.oaBodies[0].timeoutMs, 13_000);
     });
     await t('설정 없는 용도는 예전과 같다(OpenAI 안 부름)', async () => {
@@ -261,13 +263,54 @@ const req = (over: Record<string, unknown> = {}) => ({ purpose: 'CrossSector', s
         assert.equal(m2.oaBodies[0].timeoutMs, 6_000);
     });
 
-    // ───────────── 운영 설정(2026-11-07 품질 측정으로 켠 것만) ─────────────
-    await t('운영 설정: 측정을 통과한 용도만 OpenAI — UC·Tactical(primaryWhen)만 primary · 모델은 단가표에 있다 · sol 은 effort none 금지', () => {
-        const on = Object.fromEntries(Object.entries(LADDER_PURPOSES).filter(([, c]) => c.openai).map(([k, c]) => [k, `${c.openai!.model}${c.openai!.primary ? '!' : ''}`]));
-        assert.deepEqual(on, {
-            UC: 'gpt-6-luna!', MorningBriefing: 'gpt-5.4-mini', Guardian: 'gpt-6-luna!', CrossSector: 'gpt-6.1-sol',
-            WatchlistLine: 'gpt-6.1-terra', TodayPicks: 'gpt-6.1-terra',
-        });
+    await t('GuardianTranslate는 Haiku 8초를 모두 쓰고 차단 상태 조회 뒤 남은 3초부터 luna를 시도한다', async () => {
+        for (const readMs of [4_000, 4_001]) {
+            _resetLadderStateForTest();
+            let clock = NOW;
+            const m = mk({ allow: LADDER_PURPOSES });
+            m.store.data.delete('bedrock:off');
+            m.deps.now = () => clock;
+            m.deps.callAnthropic = async ({ timeoutMs }) => {
+                m.calls.push('a55');
+                assert.equal(timeoutMs, 8_000);
+                clock += timeoutMs;
+                throw new LadderRungError('timeout', 0, 'fixture');
+            };
+            const read = m.store.get;
+            m.store.get = key => {
+                if (key === LLM_KEYS.breaker('oa')) clock += readMs;
+                return read(key);
+            };
+            const call = () => runLadder(req({ purpose: 'GuardianTranslate', timeoutMs: 15_000 }), legacy(m.calls), m.deps);
+            if (readMs === 4_000) {
+                assert.equal((await call()).provider, 'oa');
+                assert.deepEqual(m.calls, ['a55', 'oa']);
+                assert.equal(m.oaBodies[0].timeoutMs, 3_000);
+            } else {
+                await assert.rejects(call, /AI providers unavailable/);
+                assert.deepEqual(m.calls, ['a55']);
+            }
+        }
+    });
+    await t('IntelAnalysis의 기존 Haiku 가드 재시도가 성공하면 luna 호출과 지출은 0이다', async () => {
+        let clock = NOW;
+        const m = mk({ allow: LADDER_PURPOSES });
+        const budgets: number[] = [];
+        m.deps.now = () => clock;
+        m.deps.callAnthropic = async ({ timeoutMs }) => {
+            budgets.push(timeoutMs);
+            clock += 18_000;
+            return a55ok(budgets.length === 1 ? 'incomplete' : 'complete');
+        };
+        const out = await runLadder(req({ purpose: 'IntelAnalysis', timeoutMs: 42_000, validate: (s: string) => s === 'complete' }), legacy(m.calls), m.deps);
+        assert.equal(out.provider, 'a55');
+        assert.deepEqual(budgets, [28_000, 24_000]);
+        assert.deepEqual(m.calls, []);
+        assert.equal(await m.store.get(OA_KEYS.cost(oaMonthId(NOW))), null);
+    });
+
+    // ───────────── 운영 설정 ─────────────
+    await t('운영 설정: 모든 OpenAI 대체 모델은 단가표에 있다', () => {
         for (const [k, c] of Object.entries(LADDER_PURPOSES)) {
             if (!c.openai) continue;
             assert.ok(OA_PRICES[c.openai.model], k);
@@ -276,10 +319,11 @@ const req = (over: Record<string, unknown> = {}) => ({ purpose: 'CrossSector', s
         }
         assert.ok((V4_SERVE_PROVIDERS as readonly string[]).includes('oa'), '장마감 리포트: OpenAI 결과도 서빙');
     });
-    await t('운영 설정: UC 는 OpenAI 먼저, 실패하면 Haiku 5.5 · 장마감 리포트는 Haiku 다음 OpenAI', async () => {
+    await t('운영 설정: UC 는 OpenAI 먼저 · 장마감 리포트는 Haiku 다음 OpenAI', async () => {
         const m1 = mk({ allow: LADDER_PURPOSES, a: () => a55ok('{"a":1}'), oa: () => oaOk('{"o":1}') });
         const o1 = await runLadder(req({ purpose: 'UC', jsonPrefill: true }), legacy(m1.calls), m1.deps);
-        assert.equal(o1.provider, 'oa'); assert.equal(m1.oaBodies[0].model, 'gpt-6-luna');
+        assert.equal(o1.provider, 'oa'); assert.deepEqual(m1.calls, ['oa']);
+        assert.equal(m1.oaBodies[0].model, 'gpt-6-luna'); assert.equal(m1.oaBodies[0].timeoutMs, 12_000);
         _resetLadderStateForTest();
         const m2 = mk({ allow: LADDER_PURPOSES, a: () => { throw new LadderRungError('credit', 3600, 'cap'); } });
         const o2 = await runLadder(req({ purpose: 'CrossSector' }), legacy(m2.calls), m2.deps);

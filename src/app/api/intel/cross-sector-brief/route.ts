@@ -6,6 +6,7 @@
 //       Response carries `source: v4|v3|v2` (lib/ai/crossBriefServe).
 // ==========================================================================
 
+import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { dryClock, replaySnapshotAllowed } from '@/lib/ai/crossBriefDryClock';
 import { NextResponse } from 'next/server';
 import { getLatestSnapshot, getSnapshotByDate } from '@/lib/supabase/snapshot';
@@ -386,7 +387,7 @@ export async function POST(req: Request) {
         ].filter(Boolean).join(' | ');
 
         const upcomingEvents = CLOSING.calendarEvidence(fmpCalendar, now);
-        if (!process.env.AWS_ACCESS_KEY_ID) {
+        if (!hasModelCredentials()) {
             return NextResponse.json({ error: 'AWS credentials not configured' }, { status: 500 });
         }
 

@@ -247,7 +247,6 @@ export async function GET(request: Request) {
         if (!b) { b = []; batches.push(b); }
         b.push(r);
     }
-    const client = bedrock();
     let made = 0, calls = 0, bumped = 0;
     const rejected: string[] = [];
     // 생성이 실패해도 오염된 옛 글을 되살리지 않는다 — 무효화는 모델 호출 전에 먼저 저장한다.
@@ -284,6 +283,7 @@ export async function GET(request: Request) {
                     validate: batchGate(slice),
                 },
                 async () => {
+                    const client = bedrock();
                     const r = await client.send(new ConverseCommand({
                         modelId: LIGHT_MODEL,
                         system: [{ text: financeTermsRule() + SYSTEM }],   // ★2026-10-08 금융 공통어는 번역하지 않는다(lib/ai/commonTerms)

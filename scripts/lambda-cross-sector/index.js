@@ -1,4 +1,5 @@
 const { BedrockRuntimeClient, InvokeModelCommand } = require('@aws-sdk/client-bedrock-runtime');
+const { runLadder } = require('./ladder.generated.cjs');
 const https = require('https');
 const KEYLEVELS = require('./keyLevels');
 const INDEXLEVELS = require('./indexLevels');
@@ -282,8 +283,7 @@ exports.handler = async (event, context) => {
         const prompt = CLOSING.buildClosingPrompt({ sessionDate: todayDate, macroStr, levelsSection: INDEXLEVELS.levelsPromptSection(levelsBlock.block),
             evidence: reportEvidence, sectorSummaries, keyLevelsSchema: KEYLEVELS.SCHEMA_EXAMPLE, keyLevelsRequirement: KEYLEVELS.REQUIREMENT });
 
-        console.log(`Calling Bedrock Claude with ${sectorSummaries.length} sectors + 13 macro indicators...`);
-        const bedrockClient = new BedrockRuntimeClient({ region: 'us-east-1' });
+        let emergencyClient;
 
         const requestBody = {
             anthropic_version: "bedrock-2023-05-31",
@@ -293,23 +293,27 @@ exports.handler = async (event, context) => {
             messages: [{ role: "user", content: prompt }]
         };
 
-        const command = new InvokeModelCommand({
-            // ★ 2026-09-14: 구 모델 claude-sonnet-4-20250514 는 AWS 공지상 2026-10-14 EOL.
-            //   그날 이후 호출이 통째로 실패하므로 만료 전에 4.6 으로 올렸다.
-            modelId: "us.anthropic.claude-sonnet-4-6",
-            contentType: "application/json",
-            accept: "application/json",
-            body: JSON.stringify(requestBody),
-        });
-
-        // ★ 2026-09-16: 9/15 21:50 실행이 «JSON parse failed» 로 죽어 그날 브리프가 비었다(원문은 `{`
-        //   로 시작 — 펜스 문제가 아니라 잘림(max_tokens) 또는 문자열 안 제어문자·후행 콤마).
-        //   처방은 사례가 아니라 종류: ① 바깥 중괄호만 추출 ② 후행 콤마·제어문자 복구 ③ stop_reason 기록
-        //   ④ 잘림(max_tokens)이면 «같은 JSON 을 더 짧게» 1회 재요청. 그래도 안 되면 그때 500.
         const invokeOnce = async (body) => {
-            const raw = await bedrockClient.send(new InvokeModelCommand({ modelId: command.input.modelId, contentType: 'application/json', accept: 'application/json', body: JSON.stringify(body) }));
-            const parsed = JSON.parse(new TextDecoder().decode(raw.body));
-            return { text: parsed.content?.[0]?.text || '', stopReason: parsed.stop_reason || null, usage: parsed.usage || null };
+            let legacyUsage;
+            const result = await runLadder({
+                purpose: 'CrossSector', system: body.system, userPrompt: body.messages[0].content,
+                maxTokens: body.max_tokens, temperature: body.temperature, expectJson: true,
+                locale: 'multi', timeoutMs: Math.min(240_000, context?.getRemainingTimeInMillis?.() ?? 240_000),
+            }, async () => {
+                emergencyClient ||= new BedrockRuntimeClient({ region: 'us-east-1' });
+                const model = 'us.anthropic.claude-sonnet-4-6';
+                const raw = await emergencyClient.send(new InvokeModelCommand({
+                    modelId: model, contentType: 'application/json', accept: 'application/json', body: JSON.stringify(body),
+                }));
+                const parsed = JSON.parse(new TextDecoder().decode(raw.body));
+                legacyUsage = parsed.usage;
+                return { text: parsed.content?.[0]?.text || '', truncated: parsed.stop_reason === 'max_tokens', model };
+            });
+            return {
+                text: result.text, stopReason: result.truncated ? 'max_tokens' : 'end_turn',
+                provider: result.provider === 'legacy' ? 'bedrock' : result.provider, model: result.model,
+                usage: legacyUsage ?? { input_tokens: result.usage?.input, output_tokens: result.usage?.output },
+            };
         };
         const extractJson = (txt) => {
             let t = String(txt || '').replace(/```json/gi, '').replace(/```/g, '').trim();
@@ -338,7 +342,7 @@ exports.handler = async (event, context) => {
             console.error(`JSON parse failed (stop_reason=${attempt.stopReason}, len=${responseText.length}, usage=${JSON.stringify(attempt.usage)}). Head:`, responseText.substring(0, 300), '| Tail:', responseText.slice(-200));
             return { statusCode: 500, body: 'Bedrock returned invalid JSON' };
         }
-        console.log(`[CrossSector] Bedrock JSON ok (stop_reason=${attempt.stopReason}, len=${responseText.length})`);
+        console.log(`[CrossSector] Model JSON ok (stop_reason=${attempt.stopReason}, len=${responseText.length})`);
 
         if (!structured.marketOverview) {
             return { statusCode: 500, body: 'Bedrock response missing required sections' };
@@ -406,8 +410,8 @@ exports.handler = async (event, context) => {
             reportEvidence,
             sectorInputs: sectorSummaries,
             reportSource: prompt,
-            provider: 'bedrock',
-            model: command.input.modelId,
+            provider: attempt.provider,
+            model: attempt.model,
             usage: attempt.usage,
             generatedAt: new Date().toISOString(),
             date: today,
@@ -426,7 +430,7 @@ exports.handler = async (event, context) => {
         // 확인용 실행(event.dryRun === true, 수동 호출만) — 저장하지 않고 결과(keyLevels·입력 블록)만 돌려준다. 예약 실행(EventBridge)의 이벤트에는 이 값이 없다.
         if (event && event.dryRun === true) {
             return { statusCode: 200, body: JSON.stringify({ success: true, dryRun: true, cacheKey, elapsedMs: Date.now() - startTime, ...briefData,
-                model: command.input.modelId, provider: 'bedrock', usage: attempt.usage, levelsBlock: levelsBlock.block }) };
+                model: attempt.model, provider: attempt.provider, usage: attempt.usage, levelsBlock: levelsBlock.block }) };
         }
         await redisSet(cacheKey, briefData, 259200); // 72h TTL
 

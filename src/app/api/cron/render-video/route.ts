@@ -427,6 +427,7 @@ RULES:
       fallbackModel: null,
       jsonPrefill: true,
       maxRetries: 1,
+      expectJson: 'array',
       label: 'VideoInsights',
     });
 

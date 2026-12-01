@@ -29,6 +29,9 @@ require('@aws-sdk/client-bedrock-runtime').BedrockRuntimeClient.prototype.send =
   return { output: { message: { content: [{ text: JSON.stringify(typeof reply === 'function' ? reply() : reply) }] } } };
 };
 const B = require('../src/lib/earnings/earningsBrief') as typeof import('../src/lib/earnings/earningsBrief');
+// These fixtures exercise the old Converse callback under explicit emergency opt-in.
+const emergencyStore = require('../src/lib/ai/llmStore').upstashStore;
+emergencyStore.get = async (key: string) => key === 'bedrock:off' ? '0' : null;
 const { GET } = require('../src/app/api/cron/earnings-brief/route');
 const call = async (query = '') => (await GET(new Request(`http://localhost/api/cron/earnings-brief${query}`))).json();
 const row = (ticker: string, date = '2026-10-27') => ({ ticker, date, epsEstimate: 1, revenueEstimate: 1e9 });

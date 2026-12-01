@@ -51,11 +51,13 @@ function mk(opts: {
     now?: () => number;
 } = {}): Spy {
     const store = (opts.store as any) || memoryStore();
+    store.data?.set('bedrock:off', '0');  // Exercise the explicitly enabled emergency path.
     const spy: Spy = { a: 0, b: 0, bodies: [], keys: [], store, deps: {} };
     spy.deps = {
         store,
         now: opts.now ?? (() => Date.UTC(2026, 9, 10, 12, 0, 0)),
         anthropicKey: () => ('key' in opts ? opts.key : 'sk-test'),
+        openaiKey: () => undefined,
         hasAws: () => opts.aws !== false,
         allowlist: () => opts.allow ?? { FlowAI: {} },
         log: () => undefined,
@@ -168,18 +170,19 @@ const records = (s: Spy): CallRecord[] => {
         assert.equal(o.text, 'OLD'); assert.equal(o.provider, 'legacy'); assert.equal(s.a, 0); assert.equal(s.b, 0);
         assert.equal(records(s)[0].v, 'legacy'); assert.equal(records(s)[0].p, 'FlowAI');
     });
-    await t('실제 허용 목록 상수: 마케팅·관리자 label 은 추적 대상에도 없다 · 종목 뉴스(TickerNews, 현행 Nova Lite)는 10/10 대표 결정으로 올라 있다', () => {
-        for (const bad of ['MarketingContent', 'RedditComment', 'ContentGen', 'XRay', 'DailyContent', 'RenderVideo', 'Bedrock']) assert.ok(!TRACKED_PURPOSES.includes(bad), bad);
-        assert.ok(TRACKED_PURPOSES.includes('TickerNews'));
-        // 10/10 오전 품질 비교(UC·번역 보정·뉴스 다이제스트) + 대표 결정(종목 뉴스) + 10/10 저녁 금요일 실데이터 표본 비교(나머지 8개 중 통과한 용도) —
-        // 통과율 미달·표본 부족 용도는 예전 그대로(목록에 없다). 근거: HAIKU55-AB-2026-10-10.md 13절
-        assert.deepEqual(Object.keys(LADDER_PURPOSES).sort(), ['CrossSector', 'DeepAnalysis', 'EarningsBrief', 'FlowAI', 'Guardian', 'GuardianTranslate', 'IntelAnalysis', 'IntelSnapshot', 'MorningBriefing', 'NewsDigest', 'SectorHeadlines', 'TickerNews', 'TodayPicks', 'TodaySummaryEcon', 'UC', 'UCTranslate', 'WatchlistLine']);
+    await t('운영 목록에서 UC와 Guardian Tactical만 OpenAI 우선이다', () => {
+        assert.deepEqual(Object.keys(LADDER_PURPOSES), TRACKED_PURPOSES);
+        assert.deepEqual(Object.keys(LADDER_PURPOSES).filter(k => LADDER_PURPOSES[k].openai?.primary).sort(), ['Guardian', 'UC']);
+        assert.equal(LADDER_PURPOSES.UC.openai?.model, 'gpt-6-luna');
+        assert.equal(LADDER_PURPOSES.UC.openai?.primaryWhen, undefined);
+        assert.equal(LADDER_PURPOSES.Guardian.openai?.primaryWhen, 'Write a SIGNUM Tactical Insight');
+        assert.equal(LADDER_PURPOSES.Guardian.openai?.primaryModel, 'gpt-6.1-terra');
         assert.equal(LADDER_PURPOSES.TickerNews.thinking, 'disabled');
         assert.ok(LADDER_PURPOSES.TickerNews.timeoutMs! <= 15_000, '종목 뉴스: ① 시간(14초) + Nova 가 라우트 한도(45초) 안');
-        for (const off of ['WIM', 'Disclosures', 'IntelAnalysisLegacy']) assert.ok(!(off in LADDER_PURPOSES), off);   // IntelAnalysis 는 2026-10-12 aiq55 로 올라갔다(IntelAnalysisLegacy = aiq55:off 때 예전 그대로)
+        for (const off of ['WIM', 'Disclosures', 'IntelAnalysisLegacy']) assert.ok(off in LADDER_PURPOSES, off);   // IntelAnalysis 는 2026-10-12 aiq55 로 올라갔다(IntelAnalysisLegacy = aiq55:off 때 예전 그대로)
         assert.ok(TRACKED_PURPOSES.includes('IntelAnalysisLegacy') && LADDER_PURPOSES.IntelAnalysis.thinking === 'disabled' && LADDER_PURPOSES.IntelAnalysis.timeoutMs! <= 30_000);
         // CrossSector 만 예외(2026-10-24 장마감 리포트 v2, 출력 약 8천 토큰): 라우트 한도 300초·모델 예산 240초 안에서 ① 2회 + 현행 이어받기 60초
-        for (const [k, v] of Object.entries(LADDER_PURPOSES)) assert.ok((v.timeoutMs ?? 30000) <= (k === 'CrossSector' ? 90_000 : 30000) && v.effort === 'low', k);
+        for (const [k, v] of Object.entries(LADDER_PURPOSES)) assert.ok((v.timeoutMs ?? 30000) <= (k === 'CrossSector' ? 90_000 : 30000) && (v.effort ?? 'low') === 'low', k);
         assert.ok(LADDER_PURPOSES.CrossSector.timeoutMs! * 2 + 60_000 <= 240_000, '크로스섹터: ① 두 번 + 현행이 모델 예산 240초 안');
         { const r = fs.readFileSync('src/app/api/intel/cross-sector-brief/route.ts', 'utf8'); assert.match(r, /export const maxDuration = 300;/); assert.match(r, /timeoutMs: 240_000/); }
         assert.equal(LADDER_PURPOSES.UC.thinking, 'disabled'); assert.equal(LADDER_PURPOSES.NewsDigest.thinking, 'disabled'); assert.equal(LADDER_PURPOSES.UCTranslate.thinking, undefined);

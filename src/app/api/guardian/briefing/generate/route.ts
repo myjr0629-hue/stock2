@@ -12,6 +12,7 @@
  * POLICY: Observation-only language. No investment advice.
  */
 
+import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { NextResponse } from 'next/server';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { financeTermsRule, restoreCommonTermNames } from '@/lib/ai/commonTerms';
@@ -429,7 +430,7 @@ export async function POST(req: Request) {
         }
         snapshotForFallback = snapshot;
 
-        if (!process.env.AWS_ACCESS_KEY_ID) {
+        if (!hasModelCredentials()) {
             return NextResponse.json({ error: 'AWS credentials not configured' }, { status: 500 });
         }
 

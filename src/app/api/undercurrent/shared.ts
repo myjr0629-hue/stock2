@@ -4,6 +4,7 @@ import { readOptionMetrics } from '@/services/optionMetricsService';
 // Isolated to /api/undercurrent/*; not imported by any existing SIGNUM code.
 // ============================================================================
 
+import { bedrockFallbackAllowed } from '@/lib/ai/bedrockPolicy';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { financeTermsRule } from '@/lib/ai/commonTerms';
 import { runLadder, type GateResult } from '@/lib/ai/llmLadder';
@@ -25,7 +26,7 @@ export const BEDROCK_MODEL = 'global.anthropic.claude-haiku-4-5-20251001-v1:0';
 export const BEDROCK_MODEL_ALT = 'us.anthropic.claude-haiku-4-5-20251001-v1:0';
 
 let _bedrock: BedrockRuntimeClient | null = null;
-export function getBedrock(): BedrockRuntimeClient {
+function getBedrock(): BedrockRuntimeClient {
   if (_bedrock) return _bedrock;
   _bedrock = new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'us-east-1', ...BEDROCK_CLIENT_RETRY });
   return _bedrock;
@@ -560,6 +561,7 @@ async function invokeJSONOn(model: string, system: string, user: string, maxToke
     }),
   });
   await reserveBedrockSlot('uc');
+  if (!(await bedrockFallbackAllowed())) throw new Error('Bedrock disabled');
   const result = await Promise.race([
     getBedrock().send(command),
     new Promise<never>((_, rej) => setTimeout(() => rej(new Error('bedrock timeout')), timeoutMs)),

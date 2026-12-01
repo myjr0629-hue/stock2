@@ -10,6 +10,7 @@
  * COMPLIANCE: Observation-only language. No investment advice.
  */
 
+import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { NextResponse } from 'next/server';
 import { callBedrock } from '@/services/bedrockClient';
 import { jsonKeysGate } from '@/lib/ai/ladderGates';
@@ -191,7 +192,7 @@ const SYSTEM_PROMPT_AIQ = `${SYSTEM_PROMPT.replace(RULE4_OLD, RULE4_NEW)}\n\n${A
 
 export async function POST(req: Request) {
     try {
-        if (!process.env.AWS_ACCESS_KEY_ID) {
+        if (!hasModelCredentials()) {
             return NextResponse.json({ error: 'AWS credentials not configured' }, { status: 500 });
         }
 
