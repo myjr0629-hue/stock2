@@ -1,4 +1,4 @@
-import { buildWhyFacts } from '@/lib/ai/watchlistWhy';
+import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
 import { getSectorForTicker } from '@/services/universePolicy';
 import { generateWhy, shadowView, WHY_SWITCH, whyKey, type WhyShadow } from './watchlistWhyShadow';
 import { WL_V3_SYSTEM, buildWatchlistV3Prompt, checkWatchlistV3Output, checkWatchlistV3Insight, factChips } from '@/lib/ai/watchlistV3';
@@ -340,7 +340,10 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
 
     // 화면이 이미 쓰는 캐시만 읽는다. 이 경로에서 뉴스/캘린더/흐름/내부자를 새로 만들지 않는다(공급사 호출 0).
     //   근거 우선순위(watchlistDepth.rankStockContext): ① 실적 D-5 ② 종목 뉴스 ③ 옵션 흐름(고래 마감 집계 보관본) ④ 내부자(랭킹 캐시) ⑤ 감마·맥스페인
-    const evidenceValues = await mgetFromCache<any>(['guardian:news:digest:v2', 'fmp:econ-calendar', 'market:earnings-calendar:v4', INSIDER_CACHE_KEY]).catch(() => []);
+    const whySymbols = [...whyDue];
+    const newsKeys = whySymbols.map(t => 'ticker-news:v10:' + t);
+    const evidenceValues = await mgetFromCache<any>(['guardian:news:digest:v2', 'fmp:econ-calendar', 'market:earnings-calendar:v4', INSIDER_CACHE_KEY, ...newsKeys]).catch(() => []);
+    const tickerNews = new Map(whySymbols.map((t, i) => [t, evidenceValues[4 + i] as WhyTickerNews | null]));
     const evidence = cachedEvidence(evidenceValues[0], evidenceValues[1], evidenceValues[2], new Date(Date.now()), { stockDays: 5 });
     const flows = await readSessionArchiveMany<any>('whale', [...legacy], { lookback: 1 }).catch(() => new Map());
     const insiderBuys: any[] = Array.isArray(evidenceValues[3]?.buys) ? evidenceValues[3].buys : [];
@@ -416,7 +419,7 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
         // Leave the existing cron/after enough time for all three credit rungs and the shadow writes.
         await pool(chunk.filter(t => whyDue.has(t)), GEN_CONCURRENCY, deadline - 34_000, async t => {
             try {
-                const facts = buildWhyFacts(t, rows[t], evidenceValues[0], evidence.stockEvents, evidenceValues[1], getSectorForTicker(t), rows, batchAt);
+                const facts = buildWhyFacts(t, rows[t], evidenceValues[0], evidence.stockEvents, evidenceValues[1], getSectorForTicker(t), rows, batchAt, tickerNews.get(t));
                 await generateWhy(t, etDateOf(batchAt), facts, reserveCall);
             } catch {
                 (reasons[t] ??= []).push('shadow-unavailable');

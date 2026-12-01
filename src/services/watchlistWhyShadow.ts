@@ -27,7 +27,7 @@ export async function generateWhy(ticker: string, day: string, facts: WhyFacts |
         let raw = '{"id":null,"topic":null}';
         status = 'rule';
         try {
-            if (facts.causes.length) {
+            if (facts.causes.some(c => c.kind !== 'peer')) {
                 if (!await reserve()) throw new FreshTierSkipped(['daily-cap']);
                 const res = await withFreshTier(() => runLadder({
                     purpose: 'WatchlistLine', watchlistWhy: true, locale: 'multi', system: WHY_SYSTEM,

@@ -24,17 +24,94 @@ test('세 언어 한 문장, 같은 종목·세션의 실제 근거와 확인된
         assert.match(c.lines![loc], /^NVDA/); assert.ok(c.lines![loc].includes('+1%')); assert.ok(c.lines![loc].includes(topic[loc]));
     }
     assert.equal(f.next, null);
-    for (const patch of [{ id: '' }, { tickers: ['TSLA'] }, { publishedAt: '2026-12-01T14:20:00Z' }, { publishedAt: '2026-12-01T16:00:00Z' }]) {
+    for (const patch of [{ id: '' }, { tickers: ['TSLA'] }, { publishedAt: '2026-12-01T08:59:59Z' }, { publishedAt: '2026-12-01T16:00:00Z' }]) {
         assert.equal(facts({}, [{ ...article, ...patch }])!.causes.length, 0);
     }
     assert.equal(facts({ missingFields: ['changePct'] }), null);
     assert.equal(facts({ session: 'pre', extendedPrice: 103, extendedChangePct: 2 }), null);
-    assert.equal(facts({}, [], [], null, { SPY: { ...rt, changePct: -2 } })!.causes.length, 0);
+    assert.equal(facts({}, [], [], null, { SPY: { ...rt, changePct: -2 } })!.causes[0].id, 'peer:SPY');
     const peer = facts({}, [], [], null, { XLK: rt })!;
     assert.ok(select(peer, 'peer:XLK').lines!.en.includes('XLK'));
     assert.match(select(facts({}, [])!, null).lines!.ko, /뚜렷한 단일 원인/);
     assert.equal(select(f, 'news:other', topic).ok, false);
     assert.equal(select(f, null, topic).ok, false);
+});
+
+const tickerItem = { id: 1, headline: article.headline, published: '2026-12-01T12:00:00Z', url: 'https://example.invalid/nvda-supply', ko: '', ja: '' };
+const tickerCache = { ticker: 'NVDA', items: [tickerItem] };
+
+test('영어만 있는 종목 캐시와 다이제스트는 세 언어 topic의 근거가 된다', () => {
+    const build = (cache: typeof tickerCache) => buildWhyFacts('NVDA', rt, null, [], null, null, {}, at, cache)!;
+    const f = build(tickerCache);
+    const id = f.causes[0].id;
+    assert.match(id, /^ticker-news:/);
+    assert.equal(build({ ...tickerCache, items: [{ ...tickerItem, id: 2 }] }).causes[0].id, id);
+    assert.equal(build({ ...tickerCache, ticker: 'AMD' }).causes.length, 0);
+    for (const patch of [{ url: '' }, { published: '' }, { published: '2026-12-01T16:00:00Z' }]) {
+        assert.equal(build({ ...tickerCache, items: [{ ...tickerItem, ...patch }] }).causes.length, 0);
+    }
+    assert.deepEqual(select(f, id, topic).reasons, []);
+    assert.ok(select(f, id, { ...topic, en: 'a new factory' }).reasons.includes('en:source'));
+    assert.ok(select(f, id, { ...topic, ja: '供給契約が85%増加' }).reasons.includes('ja:number'));
+    assert.ok(select(f, id, { ...topic, ko: '지금 매수하세요' }).reasons.includes('ko:advice-or-integrity'));
+    assert.ok(select(f, id, { ...topic, ko: topic.en }).reasons.includes('ko:topic-language'));
+    assert.equal(select(f, id, { en: topic.en, ko: topic.ko }).ok, false);
+    const partial = facts({}, [{ ...article, summaryJP: '', summaryEN: '' }])!;
+    assert.equal(select(partial, 'news:article', topic).ok, true);
+    assert.ok(select(partial, 'news:article', { ...topic, ko: '공장 건설' }).reasons.includes('ko:source'));
+    assert.equal(facts({}, [{ ...article, id: 'digest-0' }])!.causes.length, 0);
+});
+
+test('정규장·장전·직전 종가의 기사 창은 직전 거래일 시간외와 당일 장전을 포함하고 경계 밖을 제외한다', () => {
+    const count = (publishedAt: string, now: string, session: string) => buildWhyFacts('NVDA',
+        { ...rt, session, extendedPrice: 102, extendedChangePct: 2 }, { items: [{ ...article, publishedAt }] } as any,
+        [], null, null, {}, Date.parse(now))!.causes.length;
+    const pre = '2026-12-01T13:37:00Z', reg = '2026-12-01T15:30:00Z';
+    for (const [now, session] of [[pre, 'pre'], [reg, 'reg']]) {
+        for (const time of ['2026-11-30T21:00:00Z', '2026-12-01T00:59:59Z', '2026-12-01T09:00:00Z', pre]) assert.equal(count(time, now, session), 1);
+        for (const time of ['2026-11-30T20:59:59Z', '2026-12-01T01:00:00Z', '2026-12-01T08:59:59Z', '2026-12-01T16:00:00Z', '2026-12-01', 'bad']) assert.equal(count(time, now, session), 0);
+    }
+    // Monday follows an early-close Friday. Do not treat the weekend as a continuous session.
+    for (const [time, expected] of [['2026-11-27T18:00:00Z', 1], ['2026-11-27T17:59:59Z', 0], ['2026-11-29T19:00:00Z', 0]] as const)
+        assert.equal(count(time, '2026-11-30T13:37:00Z', 'pre'), expected);
+    assert.equal(count('2026-11-30T21:01:00Z', pre, 'closed'), 0);
+    assert.equal(count('2026-11-30T20:59:00Z', pre, 'closed'), 1);
+});
+
+test('상대 강도는 같은 세션 FACTS의 두 ETF 수익률만 쓰며 강·약·보합을 구분한다', () => {
+    const f = facts({}, [], [], null, { XLK: { ...rt, changePct: 1.5 }, SPY: { ...rt, changePct: -0.25 } })!;
+    const r = select(f, null);
+    assert.deepEqual(r.reasons, []);
+    assert.match(r.lines!.ko, /XLK\(\+1.5%\)보다 약했고 SPY\(-0.25%\)보다 강했습니다/);
+    assert.match(r.lines!.en, /underperforming XLK .*outperforming SPY/);
+    assert.match(r.lines!.ja, /XLK.*を下回り、SPY.*を上回りました/);
+    assert.doesNotMatch(r.lines!.en, /0.5%|1.25%/); // No calculated percentage-point spreads in FACTS.
+    const altered = { ...f, causes: f.causes.map(c => c.kind === 'peer' ? { ...c, change: -9.99 } : c) };
+    assert.ok(select(altered, null).reasons.includes('ko:number'));
+    const forged = { ...topic, ko: 'SPY보다 1.25% 강세' };
+    const articleAndPeers = facts({}, [article], [], null, { SPY: rt })!;
+    assert.ok(select(articleAndPeers, 'news:article', forged).reasons.includes('ko:number'));
+    const tie = select(facts({ changePct: 0 }, [], [], null, { SPY: { ...rt, changePct: 0 } })!, null);
+    assert.match(tie.lines!.en, /matching SPY \(0%\)/);
+    for (const row of [{ ...rt, changePct: null }, { ...rt, missingFields: ['price'] }, { ...rt, session: 'closed' }]) {
+        assert.doesNotMatch(select(facts({}, [], [], null, { SPY: row })!, null).lines!.ko, /SPY/);
+    }
+});
+
+test('뉴스·섹터·실적·비교·근거 없음의 ko와 ja 종결은 앱 경어체다', () => {
+    const sector = facts({}, [{ ...article, tickers: ['XLK'], category: 'SECTOR' }])!;
+    assert.equal(sector.causes[0].kind, 'sector');
+    const results = [select(facts()!, 'news:article', topic), select(sector, 'news:article', topic),
+        select(facts({}, [])!, null), select(facts({}, [], [], null, { XLK: rt })!, null)];
+    for (const field of ['epsActual=2', 'revenueActual=100']) {
+        const f = facts({}, [], [{ ticker: 'NVDA', date: day, text: '[earnings calendar; 2026-12-01; 10:00 ET] NVDA (released; ' + field + ')' }])!;
+        results.push(select(f, f.causes[0].id));
+    }
+    for (const r of results) {
+        assert.deepEqual(r.reasons, []);
+        assert.match(r.lines!.ko, /습니다\.$/);
+        assert.match(r.lines!.ja, /(?:ました|でした|ません)。$/);
+    }
 });
 
 test('근거에 없는 숫자·옵션 주어·권유·단정 예측·추가 문장 차단', () => {
@@ -169,22 +246,25 @@ test('근거 선택 모델부터 언어별 저장까지 검증하고, 품질 탈
     try {
         Date.now = () => at;
         process.env.WL_AI_LINE_DAILY_CAP = '2';
-        cache.set('guardian:news:digest:v2', { items: [article] });
+        cache.set('ticker-news:v10:NVDA', tickerCache);
         cache.set(lineKey('NVDA'), { marker: 'legacy' });
         let calls = 0;
         let words = topic;
         ladder.runLadder = async (request: any) => {
             calls++;
             assert.equal(request.watchlistWhy, true);
-            assert.equal(JSON.parse(request.userPrompt).ticker, 'NVDA');
-            const text = JSON.stringify({ id: 'news:article', topic: words });
+            const prompt = JSON.parse(request.userPrompt);
+            assert.equal(prompt.ticker, 'NVDA');
+            const id = prompt.causes.find((c: any) => c.kind === 'news')?.id;
+            assert.match(id, /^ticker-news:/);
+            const text = JSON.stringify({ id, topic: words });
             const gate = request.validate(text);
             if (!gate.ok) throw Error('guard');
             return { text, provider: 'a55' };
         };
         const good = await write();
         assert.equal(good.status, 'ai');
-        assert.equal(good.evidenceId, 'news:article');
+        assert.match(good.evidenceId, /^ticker-news:/);
         for (const loc of ['ko','en','ja'] as const) assert.ok(cache.get(whyKey(loc,'NVDA',day)).line.why.includes(topic[loc]));
         words = { ...topic, ko: '새로운 계약 85%' };
         const bad = await write();
