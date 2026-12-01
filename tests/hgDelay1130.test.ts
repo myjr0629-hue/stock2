@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { HARD_GATE_RUNS_KEY, createHardGateRuns, hardGateDelay, hardGateDue, hardGateRunSrc } from '../src/lib/app/hardGateDelay';
 import { HARD_GATE_KEY } from '../src/lib/app/hardGate';
 import { ONB_DRAFT_SESSION_KEY } from '../src/lib/app/onboardingConfig';
+import { ONBOARDED_KEY } from '../src/lib/app/trialAnnounce';
 
 const start = Date.UTC(2026, 10, 30);
 const minute = 60_000;
@@ -17,6 +18,7 @@ function memory() {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => { values.set(key, value); },
     removeItem: (key: string) => { values.delete(key); },
+    clear: () => values.clear(),
   };
 }
 
@@ -27,9 +29,12 @@ test('콜드 스타트·재마운트·정확히 30분·중복 복귀·3번째 �
   const second = secondWebView.enter(store, false, start + 1);
   assert.deepEqual([first.count, second.count], [1, 2]);
   for (const run of [first, second]) assert.equal(hardGateDue(run, 3), 'pass');
+  secondWebView.leave(second.at);
   assert.equal(secondWebView.enter(store, true, second.at + 30 * minute), second);
-  assert.equal(secondWebView.enter(store, false, second.at + 31 * minute), second);
-  const third = secondWebView.enter(store, true, second.at + 30 * minute + 1);
+  secondWebView.leave(second.at + 31 * minute);
+  secondWebView.leave(second.at + 32 * minute);
+  assert.equal(secondWebView.enter(store, false, second.at + 33 * minute), second);
+  const third = secondWebView.enter(store, true, second.at + 61 * minute + 1);
   assert.equal(third.count, 3);
   assert.equal(secondWebView.enter(store, true, third.at + 1), third);
   assert.equal(hardGateDue(third, 3), 'runs');
@@ -81,7 +86,7 @@ test('GET 설정 1~5·누락·오류 기본 3, delay 읽기 실패에도 on 독�
   }
 });
 
-test('실제 첫 실행 페이월 → 30분 초과 복귀 → 닫기 없는 관문 · delay=1 HTML 일치', async t => {
+test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복귀', async t => {
   const { DOMImplementation } = require('@xmldom/xmldom');
   const doc = new DOMImplementation().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
   const target = new EventTarget();
@@ -96,7 +101,8 @@ test('실제 첫 실행 페이월 → 30분 초과 복귀 → 닫기 없는 관�
   element.style = {};
   const storage = memory();
   const session = memory();
-  const cap = { isNativePlatform: () => true, getPlatform: () => 'android' };
+  let platform = 'android';
+  const cap = { isNativePlatform: () => true, getPlatform: () => platform };
   const win = { document: doc, localStorage: storage, sessionStorage: session, Capacitor: cap,
     HTMLIFrameElement: class {}, location: { hostname: 'app.test', pathname: '/ko/app-view/dash' }, setTimeout, clearTimeout };
   doc.defaultView = win;
@@ -112,13 +118,19 @@ test('실제 첫 실행 페이월 → 30분 초과 복귀 → 닫기 없는 관�
   let now = start;
   let delay = 3;
   let enabled = true;
+  let hasOffers = true;
+  let purchasePending = false;
   let checks = 0;
+  let configReads = 0;
   const events: string[] = [];
   const trackFunnel = (st: string, { src }: { src: string }) => events.push(st + '/' + src);
   const offers = ['monthly', 'annual'].map(plan => ({ plan, priceString: '₩100', trialDays: 7, pkg: { product: { identifier: plan } } }));
   t.mock.method(Date, 'now', () => now);
+  t.mock.method(performance, 'now', () => now - start);
   t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === '/api/app/hard-gate-adpass') return Response.json({ required: 0 });
     assert.equal(url, '/api/app/hard-gate');
+    configReads++;
     return Response.json({ on: enabled, delay });
   });
   require.extensions['.css'] = m => { m.exports = {}; };
@@ -138,7 +150,7 @@ test('실제 첫 실행 페이월 → 30분 초과 복귀 → 닫기 없는 관�
   mockModule('../src/hooks/useProStatus', { useProStatus: () => ({ ready: true, trialsReady: true, isPro: false, iapAvailable: true, offers }) });
   mockModule('../src/lib/app/annualTrialDefault', { ...require('../src/lib/app/annualTrialDefault'), readAnnualTrialSwitch: async () => true });
   mockModule('../src/services/revenueCat', { fetchProStatus: async () => false, initRevenueCat: async () => true,
-    isProFromCustomerInfo: () => false, isStoreFlowActive: () => false, getProOffers: async () => { checks++; return offers; } });
+    isProFromCustomerInfo: () => false, isStoreFlowActive: () => purchasePending, getProOffers: async () => { checks++; return hasOffers ? offers : []; } });
   mockModule('@capacitor/core', { Capacitor: cap });
   mockModule('@revenuecat/purchases-capacitor', { Purchases: { getCustomerInfo: async () => ({ customerInfo: { entitlements: { active: {} } } }) } });
   let finish!: () => void;
@@ -153,10 +165,23 @@ test('실제 첫 실행 페이월 → 30분 초과 복귀 → 닫기 없는 관�
       onExistingGateSwitch() {}, onNewGatePaywalls: (v: string) => { policy = v; },
     }))));
   };
-  const resume = async () => act(async () => {
-    doc.dispatchEvent(new Event('visibilitychange'));
-    doc.dispatchEvent(new Event('app:resume'));
-  });
+  const backgroundTrip = async (duration: number, source: 'both' | 'native' | 'visibility' = 'both') => {
+    await act(async () => {
+      if (source !== 'visibility') doc.dispatchEvent(new Event('app:pause'));
+      if (source !== 'native') {
+        doc.visibilityState = 'hidden';
+        doc.dispatchEvent(new Event('visibilitychange'));
+      }
+    });
+    now += duration;
+    await act(async () => {
+      if (source !== 'visibility') doc.dispatchEvent(new Event('app:resume'));
+      if (source !== 'native') {
+        doc.visibilityState = 'visible';
+        doc.dispatchEvent(new Event('visibilitychange'));
+      }
+    });
+  };
   // 언어 이동 직후의 실제 알림 단계에서 [나중에]를 선택한다.
   session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
   await renderCold();
@@ -172,16 +197,13 @@ test('실제 첫 실행 페이월 → 30분 초과 복귀 → 닫기 없는 관�
   const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.getAttribute('aria-label') === '닫기')!;
   const props = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
   await act(async () => (button as unknown as Record<string, { onClick(): void }>)[props].onClick());
-  now += 30 * minute;
-  await resume();
+  await backgroundTrip(30 * minute);
   assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '1');
-  now++;
-  await resume();
+  await backgroundTrip(30 * minute + 1);
   assert.equal(policy, 'daily');
   assert.doesNotMatch(container.toString(), /role="dialog"/);
   assert.equal(checks, 0);
-  now += 31 * minute;
-  await resume();
+  await backgroundTrip(31 * minute);
   assert.equal(checks, 1);
   const gateHtml = container.toString();
   assert.match(gateHtml, /data-hard-gate/);
@@ -206,6 +228,78 @@ test('실제 첫 실행 페이월 → 30분 초과 복귀 → 닫기 없는 관�
   await renderCold();
   assert.equal(policy, 'normal');
   assert.doesNotMatch(container.toString(), /role="dialog"/);
+
+  for (const scenario of ['콜드 스타트 2', '31분 복귀', '29분 복귀', '실패 안전 후 다음 회차'] as const) {
+    await t.test('delay=2 · ' + scenario, async () => {
+      await act(async () => root.render(null));
+      storage.clear();
+      session.clear();
+      events.length = 0;
+      checks = configReads = 0;
+      platform = scenario === '콜드 스타트 2' ? 'ios' : 'android';
+      delay = 2;
+      enabled = true;
+      hasOffers = true;
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
+      await renderCold();
+      await act(async () => finish());
+      assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '1');
+      assert.equal(storage.getItem(ONBOARDED_KEY), 'accepted');
+      assert.equal(checks, 0);
+      assert.deepEqual(events.filter(e => e.endsWith('/hg_pass12')), ['fr_judge/hg_pass12']);
+      if (scenario === '콜드 스타트 2') {
+        session.clear(); // 새 JS 실행에는 같은 origin의 localStorage만 남는다.
+        await renderCold();
+      } else if (scenario === '29분 복귀') {
+        now += 2 * 60 * minute; // 앞에서 쓴 시간이 길어도 백그라운드는 29분뿐이다.
+        await backgroundTrip(29 * minute);
+        assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '1');
+        assert.equal(configReads, 1);
+        assert.equal(checks, 0);
+        assert.ok(!events.includes('fr_judge/hg_reach3'));
+        assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+        return;
+      } else {
+        hasOffers = scenario !== '실패 안전 후 다음 회차';
+        await backgroundTrip(31 * minute, scenario === '31분 복귀' ? 'native' : 'visibility');
+      }
+      assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '2');
+      assert.equal(configReads, 2);
+      assert.equal(checks, 1);
+      assert.deepEqual(events.filter(e => e.endsWith('/hg_reach3')), ['fr_judge/hg_reach3']);
+      if (scenario === '실패 안전 후 다음 회차') {
+        assert.ok(events.includes('fr_judge/hg_nooffer'));
+        assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+        hasOffers = true;
+        await backgroundTrip(31 * minute);
+        assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '3');
+        assert.equal(checks, 2);
+        assert.ok(events.includes('fr_judge/hg_run3'));
+      } else {
+        assert.ok(events.includes('fr_judge/hg_run2'));
+      }
+      assert.ok(events.includes('open/hard_gate'));
+      assert.match(container.toString(), /data-hard-gate=/);
+      assert.doesNotMatch(container.toString(), /aria-label="닫기"/);
+      if (scenario === '31분 복귀') {
+        const sheet = container.getElementsByTagName('button')[0];
+        purchasePending = true;
+        await backgroundTrip(31 * minute);
+        assert.equal(container.getElementsByTagName('button')[0], sheet, '진행 중 결제 화면을 유지한다');
+        purchasePending = false;
+        await backgroundTrip(31 * minute);
+        assert.equal(checks, 2, '이미 관문 회차를 넘겼어도 스토어를 다시 확인한다');
+        assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+        enabled = false;
+        await backgroundTrip(31 * minute);
+        assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+        enabled = true;
+        await backgroundTrip(31 * minute);
+        assert.equal(checks, 3);
+        assert.ok(events.includes('fr_judge/hg_run4p'));
+      }
+    });
+  }
 });
 
 test('1·2회차에 시작한 실제 스토어 체험만 기록 · 일반 구매·공유·복원·3회차 제외', async t => {

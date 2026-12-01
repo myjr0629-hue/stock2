@@ -15,10 +15,14 @@ export type HardGateRun = { count: number | null; at: number; markedAt: number }
 // 인스턴스 하나가 WebView 콜드 스타트 하나다. React 재마운트와 두 종류의 복귀 알림을 합친다.
 export function createHardGateRuns() {
   let current: HardGateRun | null = null;
+  let backgroundAt: number | null = null;
   return {
     get current() { return current; },
+    leave(now = Date.now()) { backgroundAt ??= now; },
     enter(store: MiniStore | null, resume: boolean, now = Date.now()): HardGateRun {
-      if (current && (!resume || now - current.at <= RESUME_MS)) return current;
+      const longResume = resume && backgroundAt !== null && now - backgroundAt > RESUME_MS;
+      if (resume) backgroundAt = null;
+      if (current && !longResume) return current;
       let markedAt = current?.markedAt ?? now;
       let count: number | null = null;
       if (store) {

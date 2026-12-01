@@ -24,13 +24,22 @@ function readSwitch(url: string): Promise<boolean> {
 }
 
 type GateConfig = { on: boolean; delay: number };
+let switchRead: { run: typeof hardGateRuns.current; result: Promise<GateConfig> } | undefined;
 let config: GateConfig | undefined;
-let switchRead: Promise<GateConfig> | undefined;
 export function hardGateConfig(): Promise<GateConfig> {
-  return switchRead ??= fetchResponseWithDeadline('/api/app/hard-gate', 2000, { cache: 'no-store' })
+  const run = hardGateRuns.current;
+  if (switchRead && switchRead.run === run) return switchRead.result;
+  config = undefined;
+  const result = fetchResponseWithDeadline('/api/app/hard-gate', 2000, { cache: 'no-store' })
     .then(async response => response.ok ? await response.json() : null)
     .catch(() => null)
-    .then(data => config = { on: data?.on === true, delay: hardGateDelay(data?.delay) });
+    .then(data => {
+      const settings = { on: data?.on === true, delay: hardGateDelay(data?.delay) };
+      if (run === hardGateRuns.current) config = settings;
+      return settings;
+    });
+  switchRead = { run, result };
+  return result;
 }
 
 export function hardGateSwitch(): Promise<boolean> {
@@ -40,7 +49,7 @@ export function hardGateSwitch(): Promise<boolean> {
 // 열림 및 구매 시점의 신규 설치 회차. 다른 설치·꺼진 스위치는 계측하지 않는다.
 export function activeHardGateRun() {
   const run = hardGateRuns.current;
-  return config?.on && run ? { count: run.count, due: hardGateDue(run, config.delay) } : null;
+  return config?.on && run && switchRead?.run === run ? { count: run.count, due: hardGateDue(run, config.delay) } : null;
 }
 
 // 같은 복귀에서 visibilitychange·app:resume이 연달아 와도 스위치 GET은 공유한다.

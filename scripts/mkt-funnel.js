@@ -332,7 +332,7 @@ async function main() {
       console.log(`${p}  ${diag[0]} · 열림 ${r.open || 0} · 버튼 ${r.cta || 0} · 결제 ${r.buy_ok || 0} · 복원 ${r.restore_ok || 0} · 코드 열기 ${r.code_open || 0} · 코드 PRO ${r.code_pro || 0} · 실패 안전 ${diag.slice(1).join(' · ')}`);
       printAdPass(p, 'hard_gate');
       const c = counts[p];
-      console.log(`     실행 1~2 무료 통과 ${c.hg_pass12} · 3번째 도달 ${c.hg_reach3} · 72시간 경과 관문 ${c.hg_age72} · 2번째 실행까지 체험 시작 ${c.hg_trial12} · 열림 1/2/3/4+/미상 ${c.hg_run1}/${c.hg_run2}/${c.hg_run3}/${c.hg_run4p}/${c.hg_run_unknown}`);
+      console.log(`     1~2회차 중 무료 통과 ${c.hg_pass12} · 관문 회차 도달 ${c.hg_reach3} · 72시간 경과 관문 ${c.hg_age72} · 2번째 실행까지 체험 시작 ${c.hg_trial12} · 열림 1/2/3/4+/미상 ${c.hg_run1}/${c.hg_run2}/${c.hg_run3}/${c.hg_run4p}/${c.hg_run_unknown}`);
       let optionText = '';
       if (p === 'android') {
         const otherFree = c.hg_opt_base_free + c.hg_opt_other_free;

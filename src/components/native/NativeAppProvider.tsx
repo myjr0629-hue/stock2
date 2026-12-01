@@ -172,6 +172,8 @@ export function NativeAppProvider({ children }: { children: React.ReactNode }) {
           if (isActive) {
             // 포그라운드 복귀 시 데이터 리프레시
             document.dispatchEvent(new CustomEvent('app:resume'));
+          } else {
+            document.dispatchEvent(new CustomEvent('app:pause'));
           }
         });
 

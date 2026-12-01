@@ -59,8 +59,8 @@ type OnboardingCopy = {
 
 const STORAGE_KEY = 'signumhq.app.onboarding.v1';
 
-// 실패 안전 또는 PRO 확인은 이 WebView 실행 동안 유지한다. 다음 콜드 스타트에서는 다시 판정한다.
-let hardGateDone = false;
+// 같은 회차의 React 재마운트에서도 실패 안전·권한 확인 결과를 유지한다.
+let finishedHardGateRun: HardGateRun | null = null;
 const reportedRuns = new WeakSet<HardGateRun>();
 export type NewGatePaywalls = 'normal' | 'daily' | 'none';
 type GateSheet = { Sheet: typeof HardGatePaywall; offers: PlanOffer[]; annualOn: boolean };
@@ -271,9 +271,11 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const agreeRef = useRef<HTMLButtonElement | null>(null);
   // ★11/16 첫 실행을 «이번에» 마쳤다(네이티브) → 체험 페이월 판정 1회. 이미 마친 기기·문서 경로는 켜지지 않는다
   const [trialPaywall, setTrialPaywall] = useState(false);
-  const [gateFinished, setGateFinished] = useState(hardGateDone);
+  const [finishedRun, setFinishedRun] = useState(finishedHardGateRun);
   const [run, setRun] = useState<HardGateRun | null>(null);
-  const [config, setConfig] = useState<Awaited<ReturnType<typeof hardGateConfig>> | null>(null);
+  const gateFinished = !!run && run === finishedRun;
+  const [settings, setSettings] = useState<{ run: HardGateRun; config: Awaited<ReturnType<typeof hardGateConfig>> } | null>(null);
+  const config = settings && settings.run === run ? settings.config : null;
   const delayedCohort = !!run && config?.on === true;
   const due = run && config ? hardGateDue(run, config.delay) : 'pass';
   const gateSwitch = run && !config ? null : delayedCohort && !gateFinished && due !== 'pass';
@@ -281,9 +283,11 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const [onboarded, setOnboarded] = useState(false);
   const gateStarted = useRef<number | null>(null);
   const [gateSheet, setGateSheet] = useState<GateSheet | null>(null);
+  const sheetOpen = useRef(false);
+  useLayoutEffect(() => { sheetOpen.current = gateSheet !== null; }, [gateSheet]);
   const finishGate = useCallback(() => {
-    hardGateDone = true;
-    setGateFinished(true);
+    finishedHardGateRun = hardGateRuns.current;
+    setFinishedRun(finishedHardGateRun);
     setGateSheet(null);
     setTrialPaywall(false);
   }, []);
@@ -315,7 +319,6 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   useEffect(() => {
     setMounted(true);
-    let alive = true;
     let show = false;
     let marked = false;
     let classified = false;
@@ -326,7 +329,6 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
         marked = cohort !== 'existing';
         setExisting(!marked);
         if (cohort === 'new') trackFunnel('fr_judge', { src: 'hg_mark' });
-        if (marked) void hardGateConfig().then(settings => { if (alive) setConfig(settings); });
       }
       if (marked) setRun(hardGateRuns.enter(localStore(), resume));
     };
@@ -338,11 +340,15 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     } catch {
       show = false;
     }
-    const foreground = () => { if (document.visibilityState === 'visible') detect(true); };
+    const foreground = () => detect(true);
+    const background = () => { if (marked) hardGateRuns.leave(); };
+    const visibility = () => { if (document.visibilityState === 'hidden') background(); else foreground(); };
+    if (document.visibilityState === 'hidden') background();
     // 늦게 주입되는 네이티브 브리지와 중복 복귀 이벤트를 모두 처리한다.
     const retry = !classified ? window.setTimeout(() => detect(), 2000) : undefined;
     document.addEventListener('app:resume', foreground);
-    document.addEventListener('visibilitychange', foreground);
+    document.addEventListener('app:pause', background);
+    document.addEventListener('visibilitychange', visibility);
     setOneTap(legalOneTapOn(shellPlatform()));
     setVisible(show);
     // 언어 자가 이동(/en → /ko·/ja)으로 다시 마운트됐으면 직전 언어에서의 진행(동의 체크·단계)을 이어 간다(onboardingConfig 의 draft 주석)
@@ -355,12 +361,22 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       }
     }
     return () => {
-      alive = false;
       if (retry !== undefined) window.clearTimeout(retry);
       document.removeEventListener('app:resume', foreground);
-      document.removeEventListener('visibilitychange', foreground);
+      document.removeEventListener('app:pause', background);
+      document.removeEventListener('visibilitychange', visibility);
     };
   }, [isDocumentRoute, locale]);
+
+  useEffect(() => {
+    if (!run) return;
+    let alive = true;
+    gateStarted.current = null;
+    void hardGateConfig().then(config => {
+      if (alive && run === hardGateRuns.current) setSettings({ run, config });
+    });
+    return () => { alive = false; };
+  }, [run]);
 
   // 네이티브 첫 실행에서 URL 언어(/en)가 아직 기기 언어(/ko·/ja)가 아니면 법적 고지 대신 중립 로딩을 그린다(onbLocalePending 주석)
   const localePending = mounted && visible && !isDocumentRoute && !localeWaitOver
@@ -586,13 +602,15 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   useEffect(() => {
     if (!delayedCohort || !run || reportedRuns.has(run)) return;
     reportedRuns.add(run);
-    if (run.count === 3) trackFunnel('fr_judge', { src: 'hg_reach3' });
+    if (run.count === config?.delay) trackFunnel('fr_judge', { src: 'hg_reach3' });
     if (due === 'pass' && (run.count === 1 || run.count === 2)) trackFunnel('fr_judge', { src: 'hg_pass12' });
-  }, [delayedCohort, run, due]);
+  }, [delayedCohort, run, due, config]);
 
   // 신규 관문을 준비하거나 웹 PRO인 동안 자동 페이월이 그 위에 열리지 않게 한다.
   // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
-  const adPass = useHardGateAdPass(gateSwitch === true && afterOnboarding);
+  // 다음 회차의 설정을 읽는 동안 이미 열린 결제 화면은 유지한다.
+  const gateActive = afterOnboarding && (gateSwitch ?? (gateSheet !== null));
+  const adPass = useHardGateAdPass(gateActive);
   const paywalls: NewGatePaywalls = adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
     : due === 'pass' && config && tierDecision === 'revenuecat' && (run.count ?? 0) > 1 ? 'daily' : 'none';
   useEffect(() => {
@@ -603,7 +621,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const checkGate = gateSwitch === true && afterOnboarding && !adPass.passed;
   useEffect(() => {
     if (adPass.passed || !afterOnboarding || gateSwitch === false) {
-      if (adPass.passed) setGateSheet(null);
+      setGateSheet(null);
       gateStarted.current = null;
       return;
     }
@@ -622,21 +640,22 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       if (!alive) return null;
       return { Sheet, ...await prepareHardGate(started) };
     }, remaining).then(result => {
-      if (!alive || !result) return;
+      if (!alive || !result || run !== hardGateRuns.current) return;
       if (result.decision === 'gate') {
         setGateSheet(result);
         return;
       }
+      if (result.pending && sheetOpen.current) return;
       if (result.decision !== 'off' && result.decision !== 'entitled') trackFunnel('fr_judge', { src: result.decision });
       finishGate();
     }).catch(error => {
-      if (!alive) return;
+      if (!alive || run !== hardGateRuns.current) return;
       alive = false; // 시간 초과 뒤 도착한 스토어 응답으로 다시 열지 않는다.
       trackFunnel('fr_judge', { src: error?.name === 'AbortError' ? 'hg_timeout' : 'hg_error' });
       finishGate();
     });
     return () => { alive = false; };
-  }, [afterOnboarding, checkGate, gateSwitch, finishGate, webEntitled, adPass.passed]);
+  }, [run, afterOnboarding, checkGate, gateSwitch, finishGate, webEntitled, adPass.passed]);
 
   const legalDoc = /\/app-view\/(terms|privacy)\/?$/.test(pathname ?? '');
   if (mounted && existing && afterOnboarding) {
@@ -646,7 +665,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     </ExistingHardGate>;
   }
 
-  if (mounted && checkGate) {
+  if (mounted && gateActive && !adPass.passed) {
     if (webEntitled) return null;
     // 문서는 기존 경로에서 읽고, 돌아오면 같은 구매 화면·선택으로 복귀한다.
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>
