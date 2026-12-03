@@ -104,8 +104,15 @@ export function checkDepthLine(text: unknown, loc: AiLineLocale, source: string,
 /** 쉼표 뒤에서 다음 시험대로 레벨 하나만 지목하는 절은 현재 가격의 쪽·근접 주장이 아니다.
  * 가격·방향·거리 수식어나 다른 주장이 붙으면 원문 전체를 검사한다. */
 export function currentPositionClause(text: string): string {
-    const role = /[,，、]\s*(?:(?:so )?(?:the )?next test is |다음 시험대는\s*|次の節目は)\s*(?:Call Wall|Put Floor|Max Pain|Gamma Flip)\s*\$[\d,]+(?:\.\d+)?\s*(?:자리|구간)?[.。]?$/i;
-    const at = text.search(role);
+    // 12/4 운영 시험 생성(B 판): «…구간이고 다음 시험대는 Call Wall $145»·«…; the next test is Call Wall $145»·«…で次の節目はCall Wall $145の局面»·
+    //   «…with Call Wall $125 as the next test» 도 같은 역할 절 — 이음말(이고·이며·에서·;·で·with)만 넓혔다. 레벨 하나·가격만 있는 절일 때만.
+    const LV = '(?:Call Wall|Put Floor|Max Pain|Gamma Flip)\\s*\\$[\\d,]+(?:\\.\\d+)?';
+    const role = new RegExp('(?:[,，、;；]\\s*|\\s*(?:이고|이며|에서|이라|라)\\s+|で|\\s+(?:and|so|while)\\s+)'
+        + '(?:(?:so\\s+)?(?:the\\s+)?next test is\\s+|다음 시험대는\\s*|次の(?:節目|試練)は\\s*)' + LV
+        + '(?:\\s*(?:자리|구간)|の(?:局面|水準|位置))?[.。]?$', 'i');
+    const roleWith = new RegExp('(?:,\\s*|\\s+)with\\s+(?:the\\s+)?' + LV + '\\s+as the next test[.]?$', 'i');
+    const hit = text.search(role);
+    const at = hit >= 0 ? hit : text.search(roleWith);
     if (at < 0) return text;
     const first = text.slice(0, at);
     return /Call Wall|Put Floor|Max Pain|Gamma Flip/i.test(first) ? first : text;
