@@ -9,6 +9,7 @@
 //     (새 체인·레벨 변경·가격이 레벨을 건넘) 그 글을 그리지 않고 서버에 «다시 써 달라»고 알린다(aiLineState 'stale').
 // 지어내지 않는다: 이 파일은 글을 만들지 않는다. 숫자를 채우는 것은 «화면이 이미 가진 가격·레벨»뿐이다.
 // ============================================================================
+import { formatLevelPrice } from '@/lib/optionLevelGate';
 
 export type AiLevelKey = 'mp' | 'cw' | 'pf' | 'gf';
 export const AI_LEVEL_KEYS: readonly AiLevelKey[] = ['mp', 'cw', 'pf', 'gf'];
@@ -139,4 +140,46 @@ export interface WatchlistWhyLine {
   until: number;
   session: 'pre' | 'reg' | 'post' | 'closed';
   change: number;
+}
+
+const LV_NAME: Record<AiLevelKey, string> = { mp: 'Max Pain', cw: 'Call Wall', pf: 'Put Floor', gf: 'Gamma Flip' };
+
+/**
+ * 저장된 글이 «지금 지형»과 맞지 않을 때(가격이 레벨을 건넜다·새 체인·아직 글이 없다) 화면이 바로 그리는 사실 줄
+ * (12/4 대표 «내 종목 AI 분석이 나오는 것과 안 나오는 것이 있다»).
+ *   · 서버 칩 조각(lib/ai/watchlistV3.chipFragments)과 같은 문구·같은 순서(가까운 레벨부터) — 가까운 둘만, 거리 %는 지금 가격으로.
+ *   · 지어내는 말 없음: 지금 화면 가격과 지도 레벨에서만 만든다. 서버가 새 글을 쓰면(reportStale) 다음 읽기부터 그 글로 바뀐다.
+ *   · 해석 줄(insight)은 붙이지 않는다 — 해석은 그 글을 쓸 때의 지형에 묶여 있다.
+ */
+export function localChipLine(row: AiLineRow, loc: AiLineLocale, max = 2): string | null {
+  const p = pos(row.price);
+  if (p == null || !row.chainDate) return null;
+  const lv = rowLevels(row);
+  const order = AI_LEVEL_KEYS.filter((k) => lv[k] != null).sort((a, b) => distPct(p, lv[a]!) - distPct(p, lv[b]!));
+  if (!order.length) return null;
+  const parts: string[] = [];
+  for (const k of order.slice(0, max)) {
+    const l = lv[k]!;
+    const s = sideOf(p, l)!;
+    const name = LV_NAME[k];
+    const lvl = '$' + formatLevelPrice(l);
+    const d = fmtDistPct(distPct(p, l));
+    if (s === 'at') { parts.push(loc === 'ko' ? `${name} ${lvl} 부근` : loc === 'ja' ? `${name} ${lvl}付近` : `at ${name} ${lvl}`); continue; }
+    const up = s === 'a';
+    const zone = k === 'gf'
+      ? (loc === 'ko' ? (up ? ', 양(+) 감마 구간' : ', 음(−) 감마 구간') : loc === 'ja' ? (up ? '、正ガンマ圏' : '、負ガンマ圏') : (up ? ', positive gamma zone' : ', negative gamma zone'))
+      : '';
+    if (loc === 'ko') parts.push(`${name} ${lvl}${k === 'cw' && !up ? '까지' : up ? ' 위' : ' 아래'} ${d}${zone}`);
+    else if (loc === 'ja') parts.push(`${name} ${lvl}${k === 'cw' && !up ? `まで${d}` : `の${d}${up ? '上' : '下'}`}${zone}`);
+    else parts.push(`${d} ${up ? 'above' : 'below'} ${name} ${lvl}${zone}`);
+  }
+  return parts.join(' · ');
+}
+
+/** 그릴 줄 — 저장된 글이 지금 지형에 맞으면 그 글, 아니면 지금 가격으로 만든 사실 줄. 둘 다 안 되면 null. */
+export function aiLineOrLocal(entry: AiLineEntry | null | undefined, row: AiLineRow, loc: AiLineLocale): { text: string; local: boolean } | null {
+  const t = fillAiLine(entry, row);
+  if (t) return { text: t, local: false };
+  const l = localChipLine(row, loc);
+  return l ? { text: l, local: true } : null;
 }

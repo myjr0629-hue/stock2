@@ -43,7 +43,7 @@ import p from './watchlist.module.css';
 import { levelOutOfRangeText } from '@/lib/optionLevelGate';
 import { useWatchlistAiLines, firstSeen } from '@/components/app/watchlist/useWatchlistAiLines';
 import { InviteShareButton } from '@/components/app/InviteShareButton';
-import { aiLineState, fillAiLine, liveInsight, type WatchlistWhyLine, type AiLineEntry } from '@/lib/app/watchlistAiLine';
+import { aiLineOrLocal, aiLineState, liveInsight, type WatchlistWhyLine, type AiLineEntry } from '@/lib/app/watchlistAiLine';
 import { SessionErrorMark } from '@/components/app/SessionErrorMark';
 import { noteTrialValueMoment, WL_AI_ATTR } from '@/lib/app/trialPushOptIn';
 
@@ -228,7 +228,9 @@ function buildRows(
     const session = rt?.session === 'pre' || rt?.session === 'post' ? (rt.ext ? rt.session : 'closed') : rt?.session;
     const why = candidate && candidate.until > Date.now() && session === candidate.session &&
       rt?.changePct != null && Math.sign(rt.changePct) === Math.sign(candidate.change) ? candidate : null;
-    const aiText = why?.why ?? (aiRow ? fillAiLine(aiE, aiRow) : null);
+    // 저장된 글이 지금 지형과 다르면(가격이 레벨을 건넘 등) 지금 가격으로 만든 사실 줄을 그린다 — 줄이 빠지는 행이 없게(12/4)
+    const aiLine = aiRow ? aiLineOrLocal(aiE, aiRow, loc) : null;
+    const aiText = why?.why ?? aiLine?.text ?? null;
     const aiStale = !!aiRow && aiLineState(aiE, aiRow) === 'stale';
     return {
       t,
@@ -246,8 +248,8 @@ function buildRows(
       basisShort,
       aiText, why,
       // 기한(근거 속 예정 시각)이 지나면 캐시 안에서도 그리지 않는다 — 판정은 실제 시각(분 단위 화면 시계가 아니라), 다시 그리기는 기한 타이머
-      aiInsight: !why && aiText ? liveInsight(aiE, Date.now()) : null,
-      aiInsightUntil: why ? why.until : aiText && liveInsight(aiE, Date.now()) && typeof aiE?.insightUntil === 'number' ? aiE.insightUntil : null,
+      aiInsight: !why && aiLine && !aiLine.local ? liveInsight(aiE, Date.now()) : null,
+      aiInsightUntil: why ? why.until : aiLine && !aiLine.local && liveInsight(aiE, Date.now()) && typeof aiE?.insightUntil === 'number' ? aiE.insightUntil : null,
       aiStale,
     };
   });
