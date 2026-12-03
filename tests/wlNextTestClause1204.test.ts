@@ -11,4 +11,15 @@ const cases: Array<[string, string]> = [
 for (const [t, want] of cases) assert.equal(currentPositionClause(t), want, t);
 // 역할 절에 방향·돌파 같은 주장이 붙으면 원문 전체 검사
 for (const t of ['X 정규장, Call Wall $50 아래, 다음 시험대는 Call Wall $50 돌파', 'X regular session: below Call Wall $50; the next test is Call Wall $50 breakout', 'X 정규장 다음 시험대는 Call Wall $50']) assert.equal(currentPositionClause(t), t, t);
+// B 판 중복 검사: 숫자까지 같을 때만 중복, A 판은 옛 규칙(숫자 무시)
+import { dedupeInsights } from '../src/services/watchlistAiLineService';
+{
+  const seen: Record<string, string> = {};
+  dedupeInsights('SOXL', { ko: 'SOXL 정규장, Gamma Flip $44 위라 딜러 헤지가 변동을 누르는 구간' }, seen, true);
+  assert.equal(dedupeInsights('SKHY', { ko: 'SKHY 정규장, Gamma Flip $127 위라 딜러 헤지가 변동을 누르는 구간' }, seen, true).reasons.length, 0);
+  assert.equal(dedupeInsights('ABC', { ko: 'ABC 정규장, Gamma Flip $44 위라 딜러 헤지가 변동을 누르는 구간' }, seen, true).reasons.length, 1);
+  const seenA: Record<string, string> = {};
+  dedupeInsights('SOXL', { ko: 'SOXL 정규장, Gamma Flip $44 위라 딜러 헤지가 변동을 누르는 구간' }, seenA);
+  assert.equal(dedupeInsights('SKHY', { ko: 'SKHY 정규장, Gamma Flip $127 위라 딜러 헤지가 변동을 누르는 구간' }, seenA).reasons.length, 1);
+}
 console.log('wlNextTestClause1204 ok');

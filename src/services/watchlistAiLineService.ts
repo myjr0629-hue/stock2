@@ -216,7 +216,7 @@ export async function generateOne(f: LineFacts, cachedContextHash?: string, prev
             const line = await chipsOnly(c.reasons, res.provider);
             return { outcome: 'guard', reasons: c.reasons, ...(line ? { line } : {}) };
         }
-        const dup = await dropDuplicateInsights(f.ticker, c.insight);
+        const dup = await dropDuplicateInsights(f.ticker, c.insight, f.insightVariant === 'b');
         if (dup.length) {
             await setInCache(failKey(f.ticker), { at: Date.now(), why: dup.reasons }, FAIL_SEC).catch(() => false);
             const line = await chipsOnly(dup.reasons, res.provider);
@@ -261,14 +261,14 @@ export function insiderLineFor(t: string, buys: any[], nowMs: number): string | 
  */
 const insKey = (d: string) => `wlai:ins:v2:${d}`;
 let insChain: Promise<unknown> = Promise.resolve();
-export function dropDuplicateInsights(ticker: string, insight: Partial<Record<AiLineLocale, string>> | undefined):
+export function dropDuplicateInsights(ticker: string, insight: Partial<Record<AiLineLocale, string>> | undefined, keepNumbers = false):
     Promise<{ length: number; kept: Partial<Record<AiLineLocale, string>> | undefined; reasons: string[] }> {
     const p = insChain.then(async () => {
         if (!insight || !Object.keys(insight).length) return { length: 0, kept: insight, reasons: [] };
         const k = insKey(etDateOf(Date.now()));
         const seen: Record<string, string> = (await getFromCache<Record<string, string>>(k).catch(() => null)) || {};
         const draft = { ...seen };
-        const { kept, reasons } = dedupeInsights(ticker, insight, draft);
+        const { kept, reasons } = dedupeInsights(ticker, insight, draft, keepNumbers);
         if (reasons.length) return { length: reasons.length, kept: undefined, reasons };
         await setInCache(k, draft, 30 * 3600).catch(() => false);
         return { length: reasons.length, kept, reasons };
@@ -278,10 +278,11 @@ export function dropDuplicateInsights(ticker: string, insight: Partial<Record<Ai
 }
 
 /** 순수 — seen(정규화 문장→종목)을 갱신하고, 다른 종목이 이미 쓴 문장은 뺀다 */
-export function dedupeInsights(ticker: string, insight: Partial<Record<AiLineLocale, string>>, seen: Record<string, string>):
+export function dedupeInsights(ticker: string, insight: Partial<Record<AiLineLocale, string>>, seen: Record<string, string>, keepNumbers = false):
     { kept: Partial<Record<AiLineLocale, string>> | undefined; reasons: string[] } {
     // 숫자·기호를 지운 «틀»로 비교 — «예상 변동 ±3.1%가 음감마…»와 «±2.2%가 음감마…»는 같은 일반론이다(10/21 실제 모델 NVDA·AAPL)
-    const norm = (x: string) => x.replace(/^[A-Z][A-Z0-9.]{0,6}(?:(?:은|는|이|가|は|が)\s*|\s+)/, '').replace(/[\s.,、。·!?！？±+\-−$%\d]/g, '').toLowerCase();
+    // B 판(12/4): 문장이 그 종목의 레벨 가격에 묶여 있다 — 숫자까지 같은 문장만 중복(«Gamma Flip $44 위…»와 «$127 위…»는 다른 해석)
+    const norm = (x: string) => (keepNumbers ? 'n:' : '') + x.replace(/^[A-Z][A-Z0-9.]{0,6}(?:(?:은|는|이|가|は|が)\s*|\s+)/, '').replace(keepNumbers ? /[\s,、。·!?！？±+\-−$%]/g : /[\s.,、。·!?！？±+\-−$%\d]/g, '').toLowerCase();
     const kept: Partial<Record<AiLineLocale, string>> = {};
     const reasons: string[] = [];
     for (const [loc, text] of Object.entries(insight) as Array<[AiLineLocale, string]>) {
