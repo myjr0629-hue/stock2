@@ -302,4 +302,12 @@ test('B 판: «다음 시험대»가 앞에서 말한 레벨과 같으면 거절
     assert.ok(!checkWatchlistV3Insight(diff, 'ko', fb, now).includes('insight:repeat-level'));
     assert.ok(!checkWatchlistV3Insight(rep, 'ko', f, now).includes('insight:repeat-level'));
 });
+test('B 판: 해석에 장외 비중 금지(칩 줄은 허용) · 옛 판은 해당 없음', () => {
+    const fb = { ...f, insightVariant: 'b' as const };
+    const t = 'NVDA 장전, 장외 비중 38.5%라 현물 쪽 매물이 많은 구간, 다음 시험대는 Put Floor $135';
+    assert.ok(checkWatchlistV3Insight(t, 'ko', fb, now).includes('insight:offex'));
+    assert.ok(checkWatchlistV3Insight('NVDA pre-market: off-exchange 38.5% keeps spot demand firm', 'en', fb, now).includes('insight:offex'));
+    assert.ok(!checkWatchlistV3Insight(t, 'ko', f, now).includes('insight:offex'));
+    assert.doesNotMatch(WL_V3_SYSTEM_B, /calls\/puts share or off-exchange share/);
+});
 console.log(`${n} passed`);
