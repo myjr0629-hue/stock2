@@ -58,9 +58,21 @@ export function useHardGateReward(offer: AdPassOffer | null, visible: boolean, s
     if (result === 'granted') trackFunnel('hg_adpass_ok', { src });
     setBusy(false);
   }
+  function startBlock() {
+    if (attempt.current) return 'blocked_attempt';
+    if (!eligible) return 'blocked_ineligible';
+    if (day !== adPassDay()) return 'blocked_day';
+    if (!canOfferAdPass(day)) return 'blocked_offer';
+    if (proPurchaseState.getSnapshot()) return 'blocked_pending';
+    if (isStoreFlowActive()) return 'blocked_store_flow';
+    return null;
+  }
   async function start() {
-    if (attempt.current || !eligible || day !== adPassDay() || !canOfferAdPass(day) ||
-        proPurchaseState.getSnapshot() || isStoreFlowActive()) return;
+    const code = startBlock();
+    if (code) {
+      trackFunnel('hg_adpass_fail', { src, code });
+      return;
+    }
     const id = {};
     attempt.current = id;
     setBusy(true);

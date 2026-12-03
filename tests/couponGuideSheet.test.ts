@@ -69,9 +69,9 @@ mock('../src/lib/app/funnel', { trackFunnel: () => {} });
 const { CouponGuideSheet } = require('../src/components/app/CouponGuideSheet');
 const { couponGuideCopy } = require('../src/lib/app/couponGuide');
 const { renderToStaticMarkup } = require('react-dom/server');
-function render(locale = 'ko') {
+function render(locale = 'ko', src = 'settings') {
   cursor = 0;
-  return CouponGuideSheet({ req: { id: 1, locale, src: 'settings', trigger: null }, onClose: () => { closed++; } });
+  return CouponGuideSheet({ req: { id: 1, locale, src, trigger: null }, onClose: () => { closed++; } });
 }
 function elements(tree: any): any[] {
   if (!tree || typeof tree !== 'object') return [];
@@ -184,6 +184,16 @@ async function test(name: string, fn: () => Promise<void> | void) {
     assert.equal(subscribe(render()).props.disabled, true);
     assert.equal(closed, 0);
   });
+  for (const src of ['hard_gate', 'hard_gate_all']) {
+    await test(`${src} 쿠폰 결제 취소 뒤 위에 남은 안내 시트를 닫는다`, async () => {
+      const gate = () => render('ko', src);
+      await redeem(gate()).props.onClick();
+      checkbox(gate()).props.onChange({ target: { checked: true } });
+      await subscribe(gate()).props.onClick();
+      assert.deepEqual(purchases, [['monthly', src]]);
+      assert.equal(closed, 1);
+    });
+  }
   for (const locale of ['ko', 'en', 'ja']) {
     for (const fallback of ['null', 'object', 'throw'] as const) {
       await test(`${locale}: 실제 URL 함수의 네이티브 실패 + 폴백 ${fallback} → 지정 안내 · 구독 비활성 · 구매 0`, async () => {

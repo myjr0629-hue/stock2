@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { HARD_GATE_KEY } from '../src/lib/app/hardGate';
 import { adPassDay, adPassGranted, completedAdPassAds, confirmReducedRequirement, recordAdPassReward, nextAdPassMidnight, recordGateCancel } from '../src/lib/app/hardGateAdPass';
 import { ONBOARDED_KEY } from '../src/lib/app/trialAnnounce';
+import { proPurchaseState } from '../src/lib/app/proPurchaseState';
 
 function mockModule(path: string, exports: unknown) {
   const id = require.resolve(path);
@@ -43,12 +44,13 @@ test('ET 자정은 서머타임 시작일 23시간·종료일 25시간을 따른
   assert.equal(nextAdPassMidnight(Date.parse('2026-11-01T04:00:00Z')), Date.parse('2026-11-02T05:00:00Z'));
 });
 
-const offers = [{ plan: 'monthly', priceString: '₩100', trialDays: 7, pkg: { product: { identifier: 'monthly' } } }];
+const offers = [{ plan: 'monthly', priceString: '₩100', trialDays: 7, pkg: { packageType: 'MONTHLY', product: { identifier: 'monthly' } } }];
 const events: { stage: string; src: string; code?: string }[] = [];
 const trackFunnel = (stage: string, opts: { src: string; code?: string }) => events.push({ stage, ...opts });
 const cap = { isNativePlatform: () => true, getPlatform: () => 'android' };
 let reward: () => Promise<string>;
 let calls = 0;
+let cancelPurchase: (reason: unknown) => void;
 require.extensions['.css'] = m => { m.exports = { link: 'link' }; };
 mockModule('@capacitor/core', { Capacitor: cap });
 mockModule('next-intl', { useLocale: () => 'ko' });
@@ -62,15 +64,20 @@ mockModule('../src/hooks/useBannerSuppression', { useBannerSuppression() {} });
 mockModule('../src/lib/app/funnelBeacon', { trackFunnel });
 mockModule('../src/lib/app/funnel', { trackFunnel, noteFunnelSrc() {} });
 mockModule('../src/lib/app/annualTrialDefault', { ...require('../src/lib/app/annualTrialDefault'), readAnnualTrialSwitch: async () => false });
-mockModule('../src/hooks/useProStatus', { useProStatus: () => ({ offers, ready: true, isPro: false }) });
-mockModule('../src/services/revenueCat', { initRevenueCat: async () => true, isStoreFlowActive: () => false,
-  isProFromCustomerInfo: () => false, getProOffers: async () => offers });
-mockModule('@revenuecat/purchases-capacitor', { Purchases: { invalidateCustomerInfoCache() {},
+mockModule('../src/config/iap', { ...require('../src/config/iap'), RC_API_KEY_ANDROID: 'fixture', RC_API_KEY_IOS: 'fixture' });
+const revenueCat = { ...require('../src/services/revenueCat'), getProOffers: async () => offers,
+  rawProOffers: async () => offers, withTrials: async () => offers };
+mockModule('../src/services/revenueCat', revenueCat);
+mockModule('@revenuecat/purchases-capacitor', { LOG_LEVEL: {}, Purchases: { invalidateCustomerInfoCache() {},
+  async configure() {}, async setLogLevel() {}, async addCustomerInfoUpdateListener() { return null; },
+  purchasePackage: () => new Promise((_, reject) => { cancelPurchase = reject; }),
   getCustomerInfo: async () => ({ customerInfo: { entitlements: { active: {}, all: {} } } }) } });
 mockModule('../src/services/adManager', { adManager: { setBannerSuppressed() {}, showGateRewarded() { calls++; return reward(); } } });
 
 for (const required of [1, 2, 3] as const) for (const src of ['hard_gate', 'hard_gate_all'] as const)
-test(`${src} ${required}편 실제 호스트·시트·보상·ET 만료·off 복원`, async t => {
+for (const platform of required === 1 ? ['android', 'ios'] : ['android'])
+test(`${platform} ${src} ${required}편 실제 호스트·시트·보상·ET 만료·off 복원`, async t => {
+  t.mock.method(cap, 'getPlatform', () => platform);
   const doc = new (require('@xmldom/xmldom').DOMImplementation)().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
   const target = new EventTarget();
   doc.addEventListener = target.addEventListener.bind(target);
@@ -134,13 +141,29 @@ test(`${src} ${required}편 실제 호스트·시트·보상·ET 만료·off 복
   await resume();
   await resume();
   assert.equal(html(), original, '첫 실제 노출·중복 복귀의 HTML은 off와 같다');
-  if (src === 'hard_gate') await act(async () => recordGateCancel());
+  if (required === 1) {
+    let purchase!: Promise<void>;
+    await act(async () => { purchase = handler('7일 무료로 시작')(); });
+    assert.equal(revenueCat.isStoreFlowActive(), true);
+    assert.equal(proPurchaseState.getSnapshot(), true);
+    await resume();
+    await act(async () => {
+      cancelPurchase(platform === 'android' ? { data: { userCancelled: true } } : { code: '1' });
+      await purchase;
+    });
+    assert.equal(revenueCat.isStoreFlowActive(), false);
+    assert.equal(proPurchaseState.getSnapshot(), false);
+  } else if (src === 'hard_gate') await act(async () => recordGateCancel());
   else { await unmount(); await render(); }
   assert.ok(button(label));
+  assert.equal(button(label)!.hasAttribute('disabled'), false);
+  assert.doesNotMatch(html(), /\sinert(?:=|\s|>)/);
   const count = (stage: string) => events.filter(e => e.stage === stage && e.src === src).length;
   assert.equal(count('hg_adpass_show'), 1);
-  reward = async () => 'dismissed';
+  let startsAtAdLoad = 0;
+  reward = async () => { startsAtAdLoad = count('hg_adpass_start'); return 'dismissed'; };
   await act(async () => handler(label)());
+  assert.equal(startsAtAdLoad, 1, '광고 호출 전에 시작을 한 번 기록한다');
   assert.match(html(), /data-hard-gate-notice/);
   assert.equal(count('hg_adpass_fail'), 1);
   assert.ok(!button('계속'));
@@ -150,6 +173,7 @@ test(`${src} ${required}편 실제 호스트·시트·보상·ET 만료·off 복
   const tap = handler(label);
   await act(async () => { void tap(); void tap(); });
   assert.equal(calls, before + 1);
+  assert.deepEqual(events.at(-1), { stage: 'hg_adpass_fail', src, code: 'blocked_attempt' });
   await act(async () => settle('earned'));
   reward = async () => 'earned';
   for (let completed = 1; completed < required; completed++) {
@@ -186,7 +210,7 @@ test(`${src} ${required}편 실제 호스트·시트·보상·ET 만료·off 복
   await resume();
   await act(async () => settle('earned'));
   assert.equal(adPassGranted(adPassDay()), false, '꺼진 뒤 도착한 보상은 무효');
-  assert.equal(count('hg_adpass_fail'), 2);
+  assert.equal(count('hg_adpass_fail'), 3);
   on = true;
   await resume();
   for (let completed = 0; completed < required; completed++) {
@@ -228,6 +252,32 @@ test(`${src} ${required}편 실제 호스트·시트·보상·ET 만료·off 복
   }
   assert.equal(values.has('signum_ad_unlock'), false);
   assert.equal(values.has('signum_ad_unlock_scoped'), false);
+  if (required === 1 && platform === 'android') {
+    now += 86_400_000;
+    await resume();
+    await act(async () => recordGateCancel());
+    const press = handler(label);
+    const starts = count('hg_adpass_start');
+    const ads = calls;
+    const blocked = async (code: string) => {
+      const failures = count('hg_adpass_fail');
+      await act(async () => press());
+      assert.equal(count('hg_adpass_fail'), failures + 1);
+      assert.deepEqual(events.at(-1), { stage: 'hg_adpass_fail', src, code });
+    };
+    const pending = t.mock.method(proPurchaseState, 'getSnapshot', () => true);
+    await blocked('blocked_pending');
+    pending.mock.restore();
+    const storeFlow = t.mock.method(revenueCat, 'isStoreFlowActive', () => true);
+    await blocked('blocked_store_flow');
+    storeFlow.mock.restore();
+    values.set('signumhq.app.hardGate.adPass.granted', adPassDay());
+    await blocked('blocked_offer');
+    now += 86_400_000;
+    await blocked('blocked_day');
+    assert.equal(count('hg_adpass_start'), starts);
+    assert.equal(calls, ads);
+  }
 });
 
 test('당일 필요 편수가 내려가면 마지막 보상의 출처로 한 번 확정하고 기존 이용권은 보존한다', t => {
@@ -331,6 +381,8 @@ test('mkt-funnel 실제 출력은 출처·플랫폼별 광고 완료 옆에 해�
       const keys = new URL(url).searchParams.get('keys')!.split(',');
       return { ok: true, json: async () => ({ results: keys.map(k => {
         const [, stage, src, platform] = k.split(':');
+        if (stage === 'c') return { 'hg_adpass_fail|android|blocked_pending': 4, 'hg_adpass_fail|ios|unavailable': 2, 'buy_err|ios|rc11': 7 };
+        if (stage === 'v') return { 'hg_adpass_fail|android|1.2': 6 };
         const index = stages.indexOf(stage);
         if (index < 0) return null;
         const group = (src === 'hard_gate_all' ? 20 : 0) + (platform === 'android' ? 10 : 0);
@@ -341,9 +393,12 @@ test('mkt-funnel 실제 출력은 출처·플랫폼별 광고 완료 옆에 해�
   const rows = lines.filter(l => l.includes('광고 하루 이용 보임→시작'));
   assert.deepEqual(rows, [0, 10, 20, 30].map(n =>
     `     광고 하루 이용 보임→시작 ${n + 6}→${n + 5} · 광고 편 완료 ${n + 4} · 하루 이용 확정 ${n + 3} · 실패 ${n + 2} · 체험 시작 ${n + 1}`));
+  assert.deepEqual(lines.filter(l => l.startsWith('광고 하루 이용 실패 코드')), [
+    '광고 하루 이용 실패 코드 (신규·기존 합계)  android/blocked_pending 4 · ios/unavailable 2',
+  ]);
 });
 
-test('미공급 사유는 비콘과 수집기를 거쳐 관문 실패의 코드별 합계에 남는다', async t => {
+test('미공급·차단 사유는 비콘과 수집기를 거쳐 관문 실패의 코드별 합계에 남는다', async t => {
   const { NextRequest, NextResponse } = require('next/server');
   const cache = new Map<string, unknown>();
   let collect!: () => Promise<void>;
@@ -359,13 +414,16 @@ test('미공급 사유는 비콘과 수집기를 거쳐 관문 실패의 코드�
   t.after(() => { Reflect.deleteProperty(globalThis, 'window'); });
   const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string) => { requests.push(url); return new Response(); });
-  trackFunnel('hg_adpass_fail', { src: 'hard_gate', code: 'unavailable' });
-  await new Promise(r => setImmediate(r));
-  assert.equal(requests.length, 1);
-  const req = new NextRequest(new URL(requests[0], 'http://localhost'));
-  assert.equal(req.nextUrl.searchParams.get('c'), 'unavailable');
-  assert.equal((await POST(req)).status, 204);
-  await collect();
-  const codeEntry = [...cache].find(([key]) => key.includes(':c:'));
-  assert.deepEqual(codeEntry?.[1], { 'hg_adpass_fail|web|unavailable': 1 });
+  for (const code of ['unavailable', 'blocked_attempt', 'blocked_ineligible', 'blocked_day', 'blocked_offer', 'blocked_pending', 'blocked_store_flow']) {
+    trackFunnel('hg_adpass_fail', { src: 'hard_gate', code });
+    await new Promise(r => setImmediate(r));
+    assert.equal(requests.length, 1);
+    const req = new NextRequest(new URL(requests.shift()!, 'http://localhost'));
+    assert.equal(req.nextUrl.searchParams.get('c'), code);
+    assert.equal((await POST(req)).status, 204);
+    await collect();
+    const codeEntry = [...cache].find(([key]) => key.includes(':c:'));
+    assert.equal((codeEntry?.[1] as Record<string, number>)[`hg_adpass_fail|web|${code}`], 1);
+    assert.equal(require('../src/lib/app/funnelSchema').normalizeCode(code, 'buy_err'), 'x');
+  }
 });

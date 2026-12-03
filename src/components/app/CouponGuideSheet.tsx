@@ -132,11 +132,15 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
     });
     busyRef.current = false;
     setBusy(false);
-    if (r === 'pro') { onClose(); return; }
+    // 관문에서 연 Play 결제를 취소하면 아래 페이월의 하루 이용 버튼을 다시 누를 수 있게 한다.
+    if (r === 'pro' || (r === 'cancelled' && (req.src === 'hard_gate' || req.src === 'hard_gate_all'))) {
+      onClose();
+      return;
+    }
     setCodeAppliedConfirmed(false);
     if (r === 'pending') setNote(t.pending);
     else if (r === 'error') { markSessionError(); setNote(t.failed); }
-    // 'cancelled' — 사용자가 구글 결제 창을 직접 닫았다. 실패가 아니다(페이월과 같이 조용히 둔다)
+    // 다른 진입점의 취소는 같은 안내에서 다시 확인할 수 있다.
   }, [purchase, req.src, onClose, t.pending, t.failed, redeemOpened, codeAppliedConfirmed, monthly, preview]);
 
   const after = monthly

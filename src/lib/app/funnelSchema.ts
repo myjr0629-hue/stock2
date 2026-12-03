@@ -147,6 +147,10 @@ export function normalizeVersion(v: unknown): string {
   return s.length <= 15 && /^\d{1,3}(\.\d{1,3}){0,3}$/.test(s) ? s : 'na';
 }
 
+const adPassFailureCodes = new Set([
+  'unavailable', 'blocked_attempt', 'blocked_ineligible', 'blocked_day', 'blocked_offer', 'blocked_pending', 'blocked_store_flow',
+]);
+
 /**
  * 오류 코드 — RevenueCat PURCHASES_ERROR_CODE("0"~"42") → rc<숫자>, 우리 서비스의 사유 → 짧은 이름.
  *   rc1 = 사용자 취소 · rc2 = 스토어 문제 · rc3 = 결제 불가 기기 · rc5 = 상품 없음 · rc10 = 네트워크
@@ -155,7 +159,7 @@ export function normalizeVersion(v: unknown): string {
  */
 export function normalizeCode(c: unknown, stage?: FunnelStage): string {
   const s = String(c ?? '').trim().toLowerCase();
-  if (stage === 'hg_adpass_fail' && s === 'unavailable') return s;
+  if (stage === 'hg_adpass_fail' && adPassFailureCodes.has(s)) return s;
   if (/^rc\d{1,2}$/.test(s)) return s;
   if (s === 'iap' || s === 'nooffer' || s === 'noent') return s;
   return 'x';

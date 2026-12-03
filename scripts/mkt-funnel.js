@@ -197,10 +197,19 @@ async function main() {
   const blobKeys = dates.flatMap((d) => [`${ns}:v:${d}`, `${ns}:c:${d}`]);
   const blobs = await mget(blobKeys, KEY, miss);
   const ver = {}, code = {};
+  const adPassCodes = {};
   blobs.forEach((b, i) => {
     if (!b || typeof b !== 'object') return;
     const into = blobKeys[i].includes(':v:') ? ver : code;
-    for (const [k, n] of Object.entries(b)) { if (NON_FUNNEL_STAGES.has(k.split('|')[0])) continue; into[k] = (into[k] || 0) + (Number(n) || 0); }
+    for (const [k, n] of Object.entries(b)) {
+      const [stage, platform, reason] = k.split('|');
+      if (into === code && stage === 'hg_adpass_fail') {
+        const name = `${platform}/${reason}`;
+        adPassCodes[name] = (adPassCodes[name] || 0) + (Number(n) || 0);
+      }
+      if (NON_FUNNEL_STAGES.has(stage)) continue;
+      into[k] = (into[k] || 0) + (Number(n) || 0);
+    }
   });
   const verRows = Object.entries(ver).sort((a, b) => b[1] - a[1]);
   if (verRows.length) {
@@ -351,6 +360,8 @@ async function main() {
       console.log(`${p}  판정 시작 ${counts[p].hg_all_check || 0} · 열림 ${r.open || 0} · 버튼 ${r.cta || 0} · 결제 ${r.buy_ok || 0} · 복원 ${r.restore_ok || 0} · 코드 열기 ${r.code_open || 0} · 코드 PRO ${r.code_pro || 0} · 건너뜀 ${skips.join(' · ')}`);
       printAdPass(p, 'hard_gate_all');
     }
+    const reasons = Object.entries(adPassCodes).sort(([a], [b]) => a.localeCompare(b));
+    console.log('광고 하루 이용 실패 코드 (신규·기존 합계)  ' + (reasons.map(([k, n]) => `${k} ${n}`).join(' · ') || '기록 없음'));
   }
 
   // ★11/26 웜 블프 카드 준비(lib/app/warmBf warmBfWhy · WarmBfGate loadWarm) — 준비 시작 대비 카드 준비됨·안 된 이유(iOS 운영만)
