@@ -7,6 +7,7 @@ const cases: Array<[string, string]> = [
   ['SKHY 通常取引、Gamma Flip $127の上で次の節目はCall Wall $145の局面', 'SKHY 通常取引、Gamma Flip $127の上'],
   ['ANT regular session: above Gamma Flip $115, dealer hedging can dampen swings with Call Wall $125 as the next test', 'ANT regular session: above Gamma Flip $115, dealer hedging can dampen swings'],
   ['SOXL 정규장, Gamma Flip $44 위인데, 다음 시험대는 Call Wall $50 자리', 'SOXL 정규장, Gamma Flip $44 위인데'],
+  ['NVDA after-hours: above Gamma Flip $150 in positive gamma, so dealer hedging can dampen swings, with Call Wall $160 the next test', 'NVDA after-hours: above Gamma Flip $150 in positive gamma, so dealer hedging can dampen swings'],
 ];
 for (const [t, want] of cases) assert.equal(currentPositionClause(t), want, t);
 // 역할 절에 방향·돌파 같은 주장이 붙으면 원문 전체 검사

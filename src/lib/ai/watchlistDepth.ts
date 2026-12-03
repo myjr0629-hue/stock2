@@ -110,7 +110,7 @@ export function currentPositionClause(text: string): string {
     const role = new RegExp('(?:[,，、;；]\\s*|\\s*(?:이고|이며|에서|이라|라|고)\\s+|で|\\s+(?:and|so|while)\\s+)'
         + '(?:(?:so\\s+)?(?:the\\s+)?next test is\\s+|다음 시험대는\\s*|次の(?:節目|試練)は\\s*)' + LV
         + '(?:\\s*(?:자리|구간)|の(?:局面|水準|位置))?[.。]?$', 'i');
-    const roleWith = new RegExp('(?:,\\s*|\\s+)with\\s+(?:the\\s+)?' + LV + '\\s+as the next test[.]?$', 'i');
+    const roleWith = new RegExp('(?:,\\s*|\\s+)with\\s+(?:the\\s+)?' + LV + '\\s+(?:as\\s+)?the next test[.]?$', 'i');   // «with Call Wall $160 the next test»(as 없음, 12/4 06시 NVDA)
     const hit = text.search(role);
     const at = hit >= 0 ? hit : text.search(roleWith);
     if (at < 0) return text;
