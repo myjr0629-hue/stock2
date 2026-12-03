@@ -17,7 +17,7 @@ import { financeTermsRule } from '@/lib/ai/commonTerms';
 import { FreshTierSkipped, freshTierAllowsSonnet, inFreshTier } from '@/lib/ai/freshTier';
 import { depthDirectiveFor } from '@/lib/ai/depthDirective';
 import {
-    defaultCallOpenAI, oaCost, oaMonthId, oaMonthlyCapUsd, openaiKeyFromEnv, OaCallError, OA_KEYS,
+    defaultCallOpenAI, oaCost, oaMonthId, oaMonthlyCapUsd, oaPacedAllowanceUsd, openaiKeyFromEnv, OaCallError, OA_KEYS,
     type OaCall, type OaEffort, type OaParsed,
 } from '@/lib/ai/openaiTier';
 
@@ -806,6 +806,8 @@ async function tryOaRung(req: LadderRequest, cfg: LadderConfig, d: LadderDeps, s
             `OpenAI 원장(${OA_KEYS.cost(oaMonthId(d.now()))})이 연성 상한에 닿았다. 이번 달 남은 기간 OpenAI 단을 건너뛴다.\n상한 조정: Vercel OPENAI_MONTHLY_CAP_USD.`, d);
         return { ok: false, why: 'cap', skip: true };
     }
+    // ★12/3 고르게 쓰기(openaiTier.oaPacedAllowanceUsd) — 월 진도보다 앞서 있으면 증가분 호출만 다음 단으로
+    if (tierOfCall(req.purpose) === 'extra' && spentNow > oaPacedAllowanceUsd(cap, d.now())) return { ok: false, why: 'oa-pace', skip: true };
     if (await breakerOpenUntil('oa', d) > d.now()) return { ok: false, why: 'breaker', skip: true };
     // 호출 지점의 시간 예산을 넘기지 않는다(①② 의 «최소 5초» 규칙을 쓰지 않는다) — 3초도 안 남았으면 건너뛴다(예전처럼 다음 단·건너뜀)
     const left = (req.timeoutMs ?? 55_000) - (d.now() - started);

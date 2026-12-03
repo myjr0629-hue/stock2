@@ -44,6 +44,20 @@ export function oaMonthlyCapUsd(): number {
     const n = Number(process.env.OPENAI_MONTHLY_CAP_USD);
     return Number.isFinite(n) && n > 0 ? n : OA_DEFAULT_MONTHLY_CAP_USD;
 }
+/**
+ * ★12/3 고르게 쓰기 — 12월 사흘 $17.3(지난 24시간 약 $10/일)로 월 상한 $170 에 12/17 무렵 닿는 속도였다. 상한에 닿으면 남은 보름은
+ *   Tactical·내 종목 AI 줄 같은 필수 용도까지 OpenAI 를 못 쓴다. 그래서 «이번 달 경과 비율만큼의 몫 + 여유»를 넘은 동안에는
+ *   증가분(extra — 예열·재생성) 호출만 이 단을 건너뛴다(다음 단 Anthropic 으로). 필수·일반 용도는 상한까지 그대로 쓴다.
+ *   몫은 달 끝에 상한과 같아진다 — 한 달 크레딧을 남기지도, 앞당겨 다 쓰지도 않는다.
+ */
+export const OA_PACE_SLACK_USD = 5;
+export function oaPacedAllowanceUsd(cap: number, nowMs: number): number {
+    const d = new Date(nowMs);
+    const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+    const end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+    const frac = Math.min(1, Math.max(0, (nowMs - start) / (end - start)));
+    return cap * frac + OA_PACE_SLACK_USD;
+}
 /** 원장 달 id(UTC) — 예: 202611 */
 export const oaMonthId = (ms: number): string => new Date(ms).toISOString().slice(0, 7).replace('-', '');
 export const OA_KEYS = {

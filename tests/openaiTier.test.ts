@@ -15,7 +15,7 @@ import {
     classifyOaFailure, oaCost, oaMonthId, OA_KEYS, OA_DEFAULT_MONTHLY_CAP_USD, OaCallError, parseOaResponse, shapeOaBody, type OaParsed,
 } from '@/lib/ai/openaiTier';
 import { JSON_ONLY_INSTRUCTION } from '@/lib/ai/llmRequest';
-import { OA_PRICES } from '@/lib/ai/openaiTier';
+import { OA_PRICES, OA_PACE_SLACK_USD, oaPacedAllowanceUsd } from '@/lib/ai/openaiTier';
 import { V4_SERVE_PROVIDERS } from '@/lib/ai/crossBriefServe';
 
 let n = 0;
@@ -215,6 +215,28 @@ const req = (over: Record<string, unknown> = {}) => ({ purpose: 'CrossSector', s
         assert.ok(!m.calls.includes('oa')); assert.ok(o.trail.includes('oa:cap'));
         await _flushCreditAlertsForTest();
         assert.equal(m.alerts.length, 1);
+    });
+    await t('12/3 고르게 쓰기 — 월 진도 몫(상한×경과 비율 + $5)', async () => {
+        assert.equal(oaPacedAllowanceUsd(170, Date.UTC(2026, 11, 1)), OA_PACE_SLACK_USD);
+        assert.ok(Math.abs(oaPacedAllowanceUsd(170, Date.UTC(2027, 0, 1) - 1) - (170 + OA_PACE_SLACK_USD)) < 0.01);
+        assert.ok(Math.abs(oaPacedAllowanceUsd(170, NOW) - (170 * 6.5 / 30 + OA_PACE_SLACK_USD)) < 1e-9);   // 11/7 12:00Z
+    });
+    await t('12/3 고르게 쓰기 — 진도 앞이면 증가분(UC 예열)만 OpenAI 를 건너뛰고, 필수(내 종목 AI 줄)·사용자 호출은 그대로', async () => {
+        const spent = String(oaPacedAllowanceUsd(OA_DEFAULT_MONTHLY_CAP_USD, NOW) + 1);   // 상한($170)보다는 아래
+        const m1 = mk({ allow: LADDER_PURPOSES, a: () => a55ok('A55') });
+        await m1.store.setEx(OA_KEYS.cost(oaMonthId(NOW)), spent, 3600);
+        const o1 = await withFreshTier(() => runLadder(req({ purpose: 'UC' }), legacy(m1.calls), m1.deps));
+        assert.ok(!m1.calls.includes('oa')); assert.ok(o1.trail.includes('oa:oa-pace')); assert.equal(o1.text, 'A55');
+        _resetLadderStateForTest();
+        const m2 = mk({ allow: LADDER_PURPOSES, a: () => a55ok('A55') });
+        await m2.store.setEx(OA_KEYS.cost(oaMonthId(NOW)), spent, 3600);
+        await runLadder(req({ purpose: 'UC' }), legacy(m2.calls), m2.deps);
+        assert.ok(m2.calls.includes('oa'), '사용자 호출(증가분 아님)은 OpenAI 를 쓴다');
+        _resetLadderStateForTest();
+        const m3 = mk({ allow: LADDER_PURPOSES, a: () => { throw new LadderRungError('server', 60, '500'); } });
+        await m3.store.setEx(OA_KEYS.cost(oaMonthId(NOW)), spent, 3600);
+        await withFreshTier(() => runLadder(req({ purpose: 'WatchlistLine' }), legacy(m3.calls), m3.deps)).catch(() => null);
+        assert.ok(m3.calls.includes('oa'), '필수(크레딧 전용 필수) 용도는 증가분이어도 OpenAI 를 쓴다');
     });
     await t('환경변수 OPENAI_MONTHLY_CAP_USD 가 상한을 바꾼다', async () => {
         process.env.OPENAI_MONTHLY_CAP_USD = '5';
