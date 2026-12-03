@@ -54,7 +54,15 @@ test('① 가치 3줄 · 머리 설명 없음 · 옵션 앞세우지 않음', ()
   offers = [];
   const h = html({ trialHead: true, src: 'first_run', offers: TRIAL });
   assert.ok(h.includes('PRO 7일 무료 체험'));
-  assert.ok(h.includes('잠긴 AI 종목 분석이 광고 보기 없이 바로 열림') && h.includes('미국 주식 시세·장마감 리포트·실적 일정을 광고\u00a0없이') && h.includes('내 종목 100개'));
+  const expected = {
+    ko: ['주가가 움직인 이유와 위험 요인을 AI가 바로 해설', '대가 투자 기준별 종목 순위 4~10위는 PRO 전용', '관심 종목 100개까지 한곳에서 추적'],
+    en: ['AI explains why a stock moved, and the risks', 'Investor Lenses ranks 4–10: PRO only', 'Track up to 100 stocks in one watchlist'],
+    ja: ['株価が動いた理由とリスクをAIがすぐ解説', '巨匠の基準別ランキング4〜10位はPRO限定', '気になる株を最大100銘柄まとめてチェック'],
+  };
+  for (const [locale, rows] of Object.entries(expected)) {
+    const values = html({ locale, trialHead: true, offers: TRIAL }).split('data-trial-vals')[1].split('</ul>')[0];
+    assert.deepEqual(Array.from(values.matchAll(/<li[^>]*>([^<]*)<\/li>/g), m => m[1]), rows, locale);
+  }
   assert.equal((h.match(/class="val[ "]/g) || []).length, 3, '가치 3줄');
   assert.ok(!/옵션|감마|다크풀|퀀트|대가 렌즈/.test(h), '옵션·고급 지표 앞세우지 않음');
   assert.ok(!h.includes('class="lede"'), '머리 설명 문단 없음');

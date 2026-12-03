@@ -127,8 +127,9 @@ const COPY: Record<PaywallLocale, {
   trialHeadLede: string;
   /** ★11/16 밤 기존 무료 사용자 1회 안내(trial_announce) — 머리 위 한 줄(눈썹 자리). 체험이 적용될 때만 */
   trialAnnounceEyebrow: string;
-  /** ★11/19 체험 머리 화면(trialHead · 체험 적용 시)의 가치 2줄 — 미국 주식 앱 핵심(옵션 앞세우지 않음). 셋째 줄은 watchlist */
+  /** 체험 화면의 가치 3줄. 다른 페이월의 짧은 watchlist 라벨과 별도로 번역한다. */
   trialVals: [string, string];
+  trialWatchlist: string;
   /** ★11/19 체험 일정 3단(오늘 · 종료 24시간 전까지 해지 · N일 뒤 결제) — 버튼 바로 위. place = 해지하는 곳(스토어별) */
   trialSteps: (days: number, price: string, plan: PlanId, place: string) => [string, string][];
   /** 해지하는 곳 — iOS·안드·모름(웹 미리보기) */
@@ -192,7 +193,8 @@ const COPY: Record<PaywallLocale, {
     trialHeadTitle: (d) => `PRO ${d}일 무료 체험`,
     trialHeadLede: '광고 없이 AI 종목 분석이 바로 열립니다. 체험 종료 24시간 전까지 해지하면 결제되지 않습니다.',
     trialAnnounceEyebrow: '새로 생긴 무료 체험',
-    trialVals: ['잠긴 AI 종목 분석이 광고 보기 없이 바로 열림', '미국 주식 시세·장마감 리포트·실적 일정을 광고\u00a0없이'],
+    trialVals: ['주가가 움직인 이유와 위험 요인을 AI가 바로 해설', '대가 투자 기준별 종목 순위 4~10위는 PRO 전용'],
+    trialWatchlist: `관심 종목 ${MAX_ITEMS}개까지 한곳에서 추적`,
     trialSteps: (d, price, plan, place) => [
       ['오늘', 'PRO 전부 무료로 열림'],
       ['종료 24시간 전까지', `${place}에서 해지하면 결제\u00a0없음`],
@@ -257,7 +259,8 @@ const COPY: Record<PaywallLocale, {
     trialHeadTitle: (d) => `Try PRO free for ${d} days`,
     trialHeadLede: 'AI stock analysis opens at once, with no ads. Cancel at least 24 hours before the trial ends and you pay nothing.',
     trialAnnounceEyebrow: 'New · Free trial',
-    trialVals: ['Locked AI stock analysis opens instantly, no ads to watch', 'US stock quotes, closing report and earnings calendar, ad-free'],
+    trialVals: ['AI explains why a stock moved, and the risks', 'Investor Lenses ranks 4–10: PRO only'],
+    trialWatchlist: `Track up to ${MAX_ITEMS} stocks in one watchlist`,
     trialSteps: (d, price, plan, place) => [
       ['Today', 'Full PRO access, free'],
       ['Until 24h before end', `Cancel in ${place}, no charge`],
@@ -322,7 +325,8 @@ const COPY: Record<PaywallLocale, {
     trialHeadTitle: (d) => `PRO ${d}日間無料体験`,
     trialHeadLede: '広告なしでAIの銘柄分析がすぐ開きます。体験終了の24時間前までに解約すれば請求されません。',
     trialAnnounceEyebrow: '新しい無料体験',
-    trialVals: ['ロック中のAI銘柄分析が広告視聴なしですぐ開く', '米国株の株価・引け後レポート・決算日程を広告なしで'],
+    trialVals: ['株価が動いた理由とリスクをAIがすぐ解説', '巨匠の基準別ランキング4〜10位はPRO限定'],
+    trialWatchlist: `気になる株を最大${MAX_ITEMS}銘柄まとめてチェック`,
     trialSteps: (d, price, plan, place) => [
       ['今日', 'PROのすべてが無料で開く'],
       ['終了24時間前まで', `${place}で解約すれば請求なし`],
@@ -335,7 +339,7 @@ const COPY: Record<PaywallLocale, {
 /** 칩은 칩 차등(WATCHLIST_CHIP_TIERING)이 켜졌을 때만 PRO 혜택이다 — 꺼져 있으면(기본) «내 종목 100개 · 광고 없음»만 판다.
  *  모듈에서 한 번 고른다(렌더마다 새 객체를 만들지 않게). */
 const SHOWN: typeof COPY = WATCHLIST_CHIP_TIERING
-  ? (Object.fromEntries(Object.entries(COPY).map(([k, v]) => [k, { ...v, watchlist: v.watchlistChips }])) as typeof COPY)
+  ? (Object.fromEntries(Object.entries(COPY).map(([k, v]) => [k, { ...v, watchlist: v.watchlistChips, trialWatchlist: v.watchlistChips }])) as typeof COPY)
   : COPY;
 
 /** 자동 갱신·해지 안내 한 단락 — 일본어는 문장 사이에 띄어쓰기를 두지 않는다(«…いただけます。 解約は…»가 되지 않게) */
@@ -724,7 +728,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, adPass, previewP
         )) : trialScreen ? (
         /* ★11/19 체험 화면 — 미국 주식 앱 핵심 가치 3줄(체크). 셋째 줄은 «내 종목» 한도(PRO 실제 혜택) */
         <ul className={loc === 'ko' ? `${s.vals} ${s.ko}` : s.vals} data-trial-vals="">
-          {[...t.trialVals, t.watchlist].map((b, i) => (
+          {[...t.trialVals, t.trialWatchlist].map((b, i) => (
             <li key={b} className={i === 0 ? `${s.val} ${s.valLead}` : s.val}>{b}</li>
           ))}
         </ul>
