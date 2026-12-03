@@ -107,7 +107,7 @@ export function currentPositionClause(text: string): string {
     // 12/4 운영 시험 생성(B 판): «…구간이고 다음 시험대는 Call Wall $145»·«…; the next test is Call Wall $145»·«…で次の節目はCall Wall $145の局面»·
     //   «…with Call Wall $125 as the next test» 도 같은 역할 절 — 이음말(이고·이며·에서·;·で·with)만 넓혔다. 레벨 하나·가격만 있는 절일 때만.
     const LV = '(?:Call Wall|Put Floor|Max Pain|Gamma Flip)\\s*\\$[\\d,]+(?:\\.\\d+)?';
-    const role = new RegExp('(?:[,，、;；]\\s*|\\s*(?:이고|이며|에서|이라|라)\\s+|で|\\s+(?:and|so|while)\\s+)'
+    const role = new RegExp('(?:[,，、;；]\\s*|\\s*(?:이고|이며|에서|이라|라|고)\\s+|で|\\s+(?:and|so|while)\\s+)'
         + '(?:(?:so\\s+)?(?:the\\s+)?next test is\\s+|다음 시험대는\\s*|次の(?:節目|試練)は\\s*)' + LV
         + '(?:\\s*(?:자리|구간)|の(?:局面|水準|位置))?[.。]?$', 'i');
     const roleWith = new RegExp('(?:,\\s*|\\s+)with\\s+(?:the\\s+)?' + LV + '\\s+as the next test[.]?$', 'i');

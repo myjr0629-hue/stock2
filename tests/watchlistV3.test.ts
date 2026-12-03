@@ -170,7 +170,7 @@ test('해석만 세 줄 허용(B 판), 네 줄과 글자 상한 초과 거절 ·
         assert.ok(!checkWatchlistV3Insight(atCap, loc, fb, now).includes('v3:too-long'));
         assert.ok(checkWatchlistV3Insight(atCap + 'a', loc, fb, now).includes('v3:too-long'));
     }
-    assert.match(buildWatchlistV3Prompt(fb), /INSIGHT BUDGET[^\n]*ko ≤ 58[^\n]*en ≤ 100[^\n]*ja ≤ 58/);
+    assert.match(buildWatchlistV3Prompt(fb), /INSIGHT BUDGET[^\n]*ko ≤ 48[^\n]*en ≤ 85[^\n]*ja ≤ 48/);
     // 옛 판: 세 줄 글은 too-long, 예산 38·64·38, 지시문은 옛 것
     assert.ok(checkWatchlistV3Insight(three, 'ko', f, now).includes('v3:too-long'));
     assert.match(buildWatchlistV3Prompt(f), /INSIGHT BUDGET[^\n]*ko ≤ 38[^\n]*en ≤ 64[^\n]*ja ≤ 38/);
