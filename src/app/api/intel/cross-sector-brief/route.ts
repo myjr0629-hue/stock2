@@ -26,7 +26,7 @@ import { levelsForExit } from '@/services/structureService';
 import * as CLOSING from '../../../../../scripts/lambda-cross-sector/closingReport';
 import { sessionCloseMinutes } from '@/lib/marketCalendar';
 import type { ClosingNarrative } from '@/lib/ai/closingReport';
-import { closingReportProblems } from '@/lib/ai/closingReport';
+import { closingReportProblems, closingWordingProblems } from '@/lib/ai/closingReport';
 import { reportDate } from '@/lib/app/reportLink';
 
 // ★2026-10-24 장마감 리포트 v2 — 5단 서사×3언어가 더해져 출력이 약 8천 토큰(옛 5.3~5.5천, a55 23초)이다. 60초 한도·① 30초로는
@@ -438,7 +438,9 @@ export async function POST(req: Request) {
 
         // 서사 고침 요청(최대 2회) — 탈락한 검사 이름을 그대로 보여 주고 closingNarrative 만 다시 받는다. 나아진 경우에만 바꾼다.
         const providers = [String(bedrockResult.provider || 'legacy')];
-        const firstNarrativeReasons = closingReportProblems({ structured, reportEvidence, date: todayDate });
+        // 12/4 문장 결함(영어 낱말·엇갈림 부호)은 생성 고침에만 — 서빙 재검사에는 넣지 않는다
+        const narrativeCheck = (st: any) => { const b = { structured: st, reportEvidence, date: todayDate }; return [...closingReportProblems(b), ...closingWordingProblems(b)]; };
+        const firstNarrativeReasons = narrativeCheck(structured);
         let narrativeReasons = firstNarrativeReasons;
         let repairs = 0;
         // 고침은 최대 4회 — 한 번에 6~10초라 모델 예산(240초) 안이고, 남은 시간이 30초 미만이면 멈춘다(10/24 18차 실측: 2회로는 일본어 見通し·일정 시각 고침이 모자랐다)
@@ -459,7 +461,7 @@ export async function POST(req: Request) {
                 repairs++;
                 const candidate = CLOSING.alignSummary({ ...structured, marketOverview: { ...structured.marketOverview },
                     closingNarrative: restoreCommonTermsDeep(JSON.parse(fix.text).closingNarrative) }, reportEvidence) as CrossSectorBriefV3;
-                const reasons = closingReportProblems({ structured: candidate, reportEvidence, date: todayDate });
+                const reasons = narrativeCheck(candidate);
                 if (reasons.length < narrativeReasons.length) { structured = candidate; narrativeReasons = reasons; providers.push(String(fix.provider || 'legacy')); }
             } catch (e: any) {
                 console.warn('[CrossSectorBrief V4] 서사 고침 요청 실패:', e?.message);
