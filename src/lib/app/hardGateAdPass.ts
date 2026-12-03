@@ -87,3 +87,9 @@ export function nextAdPassMidnight(now: number) {
   }
   return utcStart + 48 * 3_600_000;
 }
+
+// ★12/3 관문 광고 하루 이용 스위치의 마지막 판독값(동기) — 쿠폰 안내 시트가 관문 결제 취소 뒤
+//   «아래 페이월의 하루 이용 버튼으로 돌려보낼지»(켜짐) «같은 시트에서 재시도하게 둘지»(꺼짐) 고를 때 쓴다.
+let adPassSwitchSeen = false;
+export function noteAdPassSwitch(required: number): void { adPassSwitchSeen = required > 0; }
+export function adPassSwitchOn(): boolean { return adPassSwitchSeen; }

@@ -20,6 +20,7 @@ import { useProStatus } from '@/hooks/useProStatus';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { useBackToClose, useLayer } from '@/components/app/watchlist/BottomSheet';
 import { couponGuideCopy, runCouponPurchase, type CouponGuideRequest } from '@/lib/app/couponGuide';
+import { adPassSwitchOn } from '@/lib/app/hardGateAdPass';
 import { PLAY_REDEEM_URL, refreshProAfterRedeem } from '@/lib/app/redeem';
 import { openExternalUrl } from '@/lib/native/capacitorBridge';
 import { isPreviewHost, notifyProPurchased } from '@/lib/app/proEntitlement';
@@ -132,8 +133,9 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
     });
     busyRef.current = false;
     setBusy(false);
-    // 관문에서 연 Play 결제를 취소하면 아래 페이월의 하루 이용 버튼을 다시 누를 수 있게 한다.
-    if (r === 'pro' || (r === 'cancelled' && (req.src === 'hard_gate' || req.src === 'hard_gate_all'))) {
+    // 관문에서 연 Play 결제를 취소하면 — 광고 하루 이용이 켜져 있을 때만 — 아래 페이월의 하루 이용 버튼을 다시 누를 수 있게 닫는다.
+    //   스위치가 꺼져 있으면 예전처럼 같은 안내에서 확인란을 다시 체크해 재시도한다(12/3 검토 지적).
+    if (r === 'pro' || (r === 'cancelled' && (req.src === 'hard_gate' || req.src === 'hard_gate_all') && adPassSwitchOn())) {
       onClose();
       return;
     }

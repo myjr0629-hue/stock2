@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AD_PASS_CHANGE, adPassDay, adPassGranted, confirmReducedRequirement, nextAdPassMidnight, type AdPassOffer, type AdPassRequired } from '@/lib/app/hardGateAdPass';
+import { AD_PASS_CHANGE, adPassDay, adPassGranted, confirmReducedRequirement, nextAdPassMidnight, noteAdPassSwitch, type AdPassOffer, type AdPassRequired } from '@/lib/app/hardGateAdPass';
 import { fetchResponseWithDeadline } from '@/lib/app/requestDeadline';
 
 import { trackFunnel } from '@/lib/app/funnelBeacon';
@@ -45,6 +45,7 @@ export function useHardGateAdPass(active: boolean) {
       clearTimeout(timer);
       const today = adPassDay();
       required = count;
+      noteAdPassSwitch(count);
       const offer = count ? { day: today, required: count } : null;
       const src = offer && confirmReducedRequirement(offer);
       if (src) trackFunnel('hg_adpass_ok', { src });

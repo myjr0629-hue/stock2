@@ -185,13 +185,26 @@ async function test(name: string, fn: () => Promise<void> | void) {
     assert.equal(closed, 0);
   });
   for (const src of ['hard_gate', 'hard_gate_all']) {
-    await test(`${src} 쿠폰 결제 취소 뒤 위에 남은 안내 시트를 닫는다`, async () => {
+    await test(`${src} 광고 하루 이용 켜짐 · 쿠폰 결제 취소 뒤 위에 남은 안내 시트를 닫는다`, async () => {
+      require('../src/lib/app/hardGateAdPass').noteAdPassSwitch(2);
       const gate = () => render('ko', src);
       await redeem(gate()).props.onClick();
       checkbox(gate()).props.onChange({ target: { checked: true } });
       await subscribe(gate()).props.onClick();
       assert.deepEqual(purchases, [['monthly', src]]);
       assert.equal(closed, 1);
+    });
+    await test(`${src} 광고 하루 이용 꺼짐 · 쿠폰 결제 취소 뒤 같은 안내에서 다시 확인해 재시도`, async () => {
+      require('../src/lib/app/hardGateAdPass').noteAdPassSwitch(0);
+      const gate = () => render('ko', src);
+      await redeem(gate()).props.onClick();
+      checkbox(gate()).props.onChange({ target: { checked: true } });
+      await subscribe(gate()).props.onClick();
+      assert.deepEqual(purchases, [['monthly', src]]);
+      assert.equal(closed, 0);
+      assert.equal(subscribe(gate()).props.disabled, true);
+      checkbox(gate()).props.onChange({ target: { checked: true } });
+      assert.equal(subscribe(gate()).props.disabled, false);
     });
   }
   for (const locale of ['ko', 'en', 'ja']) {
