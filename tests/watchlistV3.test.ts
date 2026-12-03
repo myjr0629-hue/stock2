@@ -292,4 +292,14 @@ test('관문 10242151 ①: «주가는 Put Floor $135와 같은» 류 가격=레
     assert.equal(atF.sides.pf, 'at');
     assert.deepEqual(quoteLevelClaimReasons('NVDA 장전 주가는 Put Floor $135와 같은 자리', atF), []);
 });
+test('B 판: «다음 시험대»가 앞에서 말한 레벨과 같으면 거절(12/4 COIN), 다른 레벨·옛 판은 해당 없음', () => {
+    const fb = { ...f, insightVariant: 'b' as const };
+    const rep = 'NVDA 장전, Gamma Flip $140 위라 다음 시험대는 Gamma Flip $140';
+    const repEn = 'NVDA pre-market: above Gamma Flip $140, so the next test is Gamma Flip $140';
+    const diff = 'NVDA 장전, Gamma Flip $140 위라 딜러 헤지가 변동을 누르는 구간, 다음 시험대는 Put Floor $135';
+    assert.ok(checkWatchlistV3Insight(rep, 'ko', fb, now).includes('insight:repeat-level'));
+    assert.ok(checkWatchlistV3Insight(repEn, 'en', fb, now).includes('insight:repeat-level'));
+    assert.ok(!checkWatchlistV3Insight(diff, 'ko', fb, now).includes('insight:repeat-level'));
+    assert.ok(!checkWatchlistV3Insight(rep, 'ko', f, now).includes('insight:repeat-level'));
+});
 console.log(`${n} passed`);
