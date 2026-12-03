@@ -192,6 +192,7 @@
   -webkit-line-clamp: 2;
   line-clamp: 2;
 }
+.aiTx3 { -webkit-line-clamp: 3; line-clamp: 3; }
 .aiSeg { white-space: nowrap; }
 /* 숫자·레벨 이름 — 더 밝게·굵게 */
 .aiEm { font-weight: 700; color: #e0f2fe; }

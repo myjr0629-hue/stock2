@@ -554,7 +554,7 @@ function WatchlistInner() {
                   {r.why ? r.aiText : r.aiText.split(' · ').map((seg, i, all) => <span key={i}>{i > 0 && ' '}<span className={p.aiSeg}>{aiEmph(seg, p.aiEm)}{i < all.length - 1 && ' ·'}</span></span>)}
                 </span>
               </p>
-              {r.aiInsight && <p className={p.ai}><span className={`${p.aiTag} invisible`} aria-hidden="true"><i>✦</i>AI</span><span className={p.aiTx}>{r.aiInsight}</span></p>}
+              {r.aiInsight && <p className={p.ai}><span className={`${p.aiTag} invisible`} aria-hidden="true"><i>✦</i>AI</span><span className={`${p.aiTx} ${p.aiTx3}`}>{r.aiInsight}</span></p>}
             </div>
           </div>
         )}

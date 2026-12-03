@@ -44,6 +44,8 @@ const LEVEL_NAME: Record<AiLevelKey, string> = { mp: 'Max Pain', cw: 'Call Wall'
 
 export interface LineFacts {
     ticker: string;
+    /** 해석 판(12/4) — 'b' = «근거→의미» 세 줄 판(레디스 wlai:insight:b 스위치). 없으면 옛 판(두 줄). */
+    insightVariant?: 'b';
     quote: StockQuoteFact;
     /** 이 글을 쓰는 가격(행의 화면 현물 — rowSpot: 정규장·마감은 표시 가격, 프리·애프터는 시간외 가격) */
     spot: number;

@@ -311,7 +311,8 @@ test('관심종목 전체 HTML. off 기준본과 동일, 무료 첫 표시 행·
         const Page = require('../src/app/[locale]/app-view/watchlist/page').default;
         const render = () => renderToStaticMarkup(React.createElement(Page));
         // Hashes from origin/main bc290d5e1 using the identical fixture, style names and stubs.
-        const baseline = ['7b4d788a029b7b5562fe630e894684818a63ffb385b9af0550c374ba6f65b308', '68333873bdb493a8d81a51aaebf44967853928517697a6d1ca4c8f3a80a297a9', '910961c9ed254a94e9f54109a8053e5d2a5eb111c56fd3113305ba0781c5816b'];
+        // 12/4: 해석 줄 span 에 세 줄 클래스(aiTx3) 하나 추가 — 그 밖의 마크업은 같다(옛 해시 7b4d78…·683338…·910961…)
+        const baseline = ['134fa31bbbdb6cb9ebbabd5c4f31222a931d0e4b4bac2a99571dc546191aef78', '7bbad5083da18e3103f9d2109a7deb08d3e1ba13a64af25affd6d5ce37c73556', 'a40f9ef25418128b60e88afc574cc4317c2d3250350c8976b22913e689d10886'];
         for (const [i, l] of ['ko','en','ja'].entries()) {
             loc = l;
             const html = render();

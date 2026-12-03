@@ -14,7 +14,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PREWARM_TICKERS } from '@/lib/ai/creditPacing';
 import { etDateOf, isNonTradingDay } from '@/lib/marketCalendar';
-import { generateLines, callsToday, dailyCap } from '@/services/watchlistAiLineService';
+import { generateLines, callsToday, dailyCap, readWatchlistEvidence } from '@/services/watchlistAiLineService';
+import { measure } from '@/services/watchlistInsightMeasure';
+import { processWatchlistBatch } from '@/services/watchlistBatchService';
+import { callBedrock } from '@/services/bedrockClient';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -28,6 +31,14 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     const q = new URL(req.url).searchParams;
+    // 시험 생성(12/4) — ?dry=1&t=A,B[&v=b]: 운영 재료로 모델을 부르고 검사 결과만 돌려준다(저장·잠금·하루 상한 키 쓰기 0). 해석 판 실측용
+    if (q.get('dry') === '1') {
+        const ts = (q.get('t') || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z][A-Z0-9.]{0,6}$/.test(x)).slice(0, 12);
+        if (!ts.length) return NextResponse.json({ error: 't required' }, { status: 400 });
+        const rows: object[] = [];
+        await measure(ts, { batch: processWatchlistBatch, evidence: readWatchlistEvidence, model: callBedrock }, (row) => { rows.push(row); }, { variant: q.get('v') === 'b' ? 'b' : undefined });
+        return NextResponse.json({ success: true, dry: true, variant: q.get('v') === 'b' ? 'b' : 'a', rows }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     const force = q.get('force') === '1';
     const t0 = Date.now();
     const today = etDateOf(t0);

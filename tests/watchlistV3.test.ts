@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { buildLineFacts, checkLineOutput } from '../src/lib/ai/watchlistLine';
+import { buildLineFacts, checkLineOutput, fitsLine, lineWidthEm, WL_LINE_MAX_EM } from '../src/lib/ai/watchlistLine';
 import { stockFactsOf, quoteSessionValidUntil, quoteSessionLive } from '../src/lib/ai/watchlistStockFacts';
-import { checkWatchlistV3Output, checkWatchlistV3Insight, watchlistMetricReasons, watchlistInternalReasons, buildWatchlistV3Prompt, chipFragments, factChips, quoteLevelClaimReasons } from '../src/lib/ai/watchlistV3';
+import { checkWatchlistV3Output, checkWatchlistV3Insight, watchlistMetricReasons, watchlistInternalReasons, buildWatchlistV3Prompt, chipFragments, factChips, quoteLevelClaimReasons, WL_INSIGHT_MAX_EM, WL_V3_SYSTEM, WL_V3_SYSTEM_B, wlV3System } from '../src/lib/ai/watchlistV3';
 const row = { price: 145, changePct: -1.2, session: 'pre', extendedPrice: 146, extendedChangePct: 0.69, maxPain: 155, callWall: 160, putFloor: 135, gammaFlipLevel: 140, levelsChainDate: '2026-10-20', levelsExpiration: '2026-10-30', levelsSource: 'structure', darkPoolPct: 40, darkPoolDate: '2026-10-20', impliedMovePct: 3.2, impliedMoveDef: 'atm-straddle-mid/1', impliedMoveExpiry: '2026-10-30' };
 const now = Date.parse('2026-10-21T12:00:00Z');
 const f = buildLineFacts('NVDA', row, now)!;
@@ -155,15 +155,64 @@ test('칩 조각: 쪽을 사실로 미리 만든다 · 모델 칩 줄이 틀리�
     // 지형이 정상인 모델 칩 줄은 그대로(대체 표식 없음)
     assert.equal((check(good) as any).chipFallback, undefined);
 });
-test('해석 길이 = 화면 폭 46em(360폭 두 줄, 첫머리 포함) — 라틴 이름이 섞인 64자는 통과, 한글만 긴 글은 탈락', () => {
-    const long = 'NVDA 장전 예상 변동 ±3.2%가 양감마 구간에서 완충되며 풋 플로어 위에서 움직임이 눌리고 변동이 줄어드는 자리';
-    assert.ok(checkWatchlistV3Insight(long, 'ko', f, now).includes('v3:too-long'));
-    const latin = 'NVDA 장전 예상 변동 ±3.2%가 Put Floor $135와 Gamma Flip $140 사이 양감마 자리';
-    assert.ok([...latin].length > 48);
-    assert.ok(!checkWatchlistV3Insight(latin, 'ko', f, now).some(r => /too-long|insight:format/.test(r)), checkWatchlistV3Insight(latin, 'ko', f, now).join(','));
-    assert.ok(!checkWatchlistV3Insight(insight.ko, 'ko', f, now).includes('v3:too-long'));
-    assert.ok(checkWatchlistV3Insight('NVDA 장전 예상 변동 ±3.2% · 양감마 완충 자리', 'ko', f, now).includes('insight:format'), '형식 문자는 계속 막는다');
-    assert.match(buildWatchlistV3Prompt(f), /INSIGHT BUDGET[^\n]*ko ≤ 38/);
+test('해석만 세 줄 허용(B 판), 네 줄과 글자 상한 초과 거절 · 옛 판(A)은 두 줄 그대로', () => {
+    const fb = { ...f, insightVariant: 'b' as const };
+    const three = 'NVDA 장전, 예상 변동 ±3.2%가 양감마 구간에 걸쳐 있어 움직임이 커질 때 딜러 헤지가 변동을 누르기 쉬운 자리';
+    const four = three.replace('쉬운 자리', '쉬워 옵션 만기까지 헤지 수요가 추가 움직임을 완충하는 구조');
+    assert.ok(lineWidthEm(three) > WL_LINE_MAX_EM && lineWidthEm(three) <= WL_INSIGHT_MAX_EM);
+    assert.ok(lineWidthEm(four) > WL_INSIGHT_MAX_EM && [...four].length <= 96);
+    assert.deepEqual(checkWatchlistV3Insight(three, 'ko', fb, now), []);
+    assert.ok(checkWatchlistV3Insight(four, 'ko', fb, now).includes('v3:too-long'));
+    assert.equal(fitsLine(three, 'ko'), false);
+    for (const [loc, cap] of [['ko', 96], ['en', 150], ['ja', 96]] as const) {
+        const atCap = insight[loc].padEnd(cap, ' ');
+        assert.ok(lineWidthEm(atCap + 'a') < WL_INSIGHT_MAX_EM);
+        assert.ok(!checkWatchlistV3Insight(atCap, loc, fb, now).includes('v3:too-long'));
+        assert.ok(checkWatchlistV3Insight(atCap + 'a', loc, fb, now).includes('v3:too-long'));
+    }
+    assert.match(buildWatchlistV3Prompt(fb), /INSIGHT BUDGET[^\n]*ko ≤ 58[^\n]*en ≤ 100[^\n]*ja ≤ 58/);
+    // 옛 판: 세 줄 글은 too-long, 예산 38·64·38, 지시문은 옛 것
+    assert.ok(checkWatchlistV3Insight(three, 'ko', f, now).includes('v3:too-long'));
+    assert.match(buildWatchlistV3Prompt(f), /INSIGHT BUDGET[^\n]*ko ≤ 38[^\n]*en ≤ 64[^\n]*ja ≤ 38/);
+    assert.equal(wlV3System(f), WL_V3_SYSTEM);
+    assert.equal(wlV3System(fb), WL_V3_SYSTEM_B);
+    assert.notEqual(WL_V3_SYSTEM, WL_V3_SYSTEM_B);
+});
+test('두 절의 근거와 기제는 통과, 구분자·말줄임·권유·단정은 거절', () => {
+    const t = {
+        ko: 'NVDA 장전, Gamma Flip $140 위라 딜러 헤지가 추가 변동을 누르기 쉬운 구간',
+        en: 'NVDA pre-market: above Gamma Flip $140, dealer hedging can dampen further swings',
+        ja: 'NVDA 寄り前、Gamma Flip $140の上にあり、ディーラーのヘッジが値動きを抑えやすい局面',
+    };
+    assert.deepEqual(check({ ...chips, insight: t }).reasons, []);
+    for (const separator of [' · ', '…', '...']) {
+        assert.ok(checkWatchlistV3Insight(t.ko.replace('라 ', '라' + separator), 'ko', f, now).includes('insight:format'));
+    }
+    assert.ok(checkWatchlistV3Insight(t.ko.replace('딜러 헤지가 추가 변동을 누르기 쉬운 구간', '매수하세요'), 'ko', f, now).includes('insight:advice'));
+    assert.ok(checkWatchlistV3Insight(t.en.replace('can dampen', 'will dampen'), 'en', f, now).includes('insight:forecast'));
+});
+test('12/3 레벨 모의: 현재 위치와 별도 절의 다음 시험대, 잘못된 쪽·근접·숫자 구분', () => {
+    const soxl = buildLineFacts('SOXL', { ...row, session: 'reg', price: 47.7, maxPain: 40, callWall: 50, putFloor: 40, gammaFlipLevel: 44 }, now)!;
+    const ant = buildLineFacts('ANT', { ...row, session: 'reg', price: 120, maxPain: 99, callWall: 125, putFloor: 100, gammaFlipLevel: 120 }, now)!;
+    assert.deepEqual(soxl.sides, { mp: 'a', cw: 'b', pf: 'a', gf: 'a' });
+    assert.equal(ant.sides.gf, 'at');
+    const side = {
+        ko: 'SOXL 정규장, Gamma Flip $44 위인데, 다음 시험대는 Call Wall $50 자리',
+        en: 'SOXL regular session: above Gamma Flip $44, the next test is Call Wall $50',
+        ja: 'SOXL 通常取引、Gamma Flip $44の上にあり、次の節目はCall Wall $50',
+    };
+    const near = {
+        ko: 'ANT 정규장, Gamma Flip $120 부근인데, 다음 시험대는 Call Wall $125 자리',
+        en: 'ANT regular session: near Gamma Flip $120, the next test is Call Wall $125',
+        ja: 'ANT 通常取引、Gamma Flip $120付近にあり、次の節目はCall Wall $125',
+    };
+    for (const [facts, insight] of [[soxl, side], [ant, near]] as const)
+        assert.deepEqual(checkWatchlistV3Output(JSON.stringify({ ...factChips(facts), insight }), facts).reasons, []);
+    for (const [loc, t] of [['ko', side.ko.replace('위인데', '아래인데')], ['en', side.en.replace('above', 'below')], ['ko', side.ko.replace('$50 자리', '$50 위')]] as const)
+        assert.ok(checkWatchlistV3Insight(t, loc, soxl, now).includes('insight:level-side'));
+    for (const t of [near.ko + ' 부근', near.ko.replace('Gamma Flip $120', 'Put Floor $100')])
+        assert.ok(checkWatchlistV3Insight(t, 'ko', ant, now).includes('v3:metric:quote-level-near'));
+    assert.ok(checkWatchlistV3Insight(near.ko.replace('$125', '$120'), 'ko', ant, now).includes('v3:metric:cw'));
 });
 test('칩 줄 언어 간 숫자가 다르면 사실 칩 줄(세 언어 같은 조각 수)', () => {
     const r = check({ ko: chips.ko + ' · 장외 비중 40.0%', en: chips.en, ja: chips.ja, insight });

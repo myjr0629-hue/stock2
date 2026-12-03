@@ -101,6 +101,16 @@ export function checkDepthLine(text: unknown, loc: AiLineLocale, source: string,
     return reasons;
 }
 
+/** 쉼표 뒤에서 다음 시험대로 레벨 하나만 지목하는 절은 현재 가격의 쪽·근접 주장이 아니다.
+ * 가격·방향·거리 수식어나 다른 주장이 붙으면 원문 전체를 검사한다. */
+export function currentPositionClause(text: string): string {
+    const role = /[,，、]\s*(?:(?:so )?(?:the )?next test is |다음 시험대는\s*|次の節目は)\s*(?:Call Wall|Put Floor|Max Pain|Gamma Flip)\s*\$[\d,]+(?:\.\d+)?\s*(?:자리|구간)?[.。]?$/i;
+    const at = text.search(role);
+    if (at < 0) return text;
+    const first = text.slice(0, at);
+    return /Call Wall|Put Floor|Max Pain|Gamma Flip/i.test(first) ? first : text;
+}
+
 /**
  * 해석이 말하는 «자리»가 사실과 맞는가 — 감마 부호·Max Pain 위/아래(관문 10/20 5차: 양감마 근거에 «음감마라…» 통과).
  * 사실 글(factsText)의 sideText 문구와 대조한다. 말하지 않은 자리는 보지 않는다.
@@ -123,6 +133,7 @@ export function positioningSideReasons(text: string, source: string): string[] {
         { re: /call\s*wall|콜\s*월|コール\s*ウォール/i, above: /price is ABOVE the Call Wall/, below: /the Call Wall is above the price/ },
         { re: /gamma\s*flip|감마\s*플립|ガンマ\s*フリップ/i, above: /price is ABOVE the Gamma Flip/, below: /price is BELOW the Gamma Flip/ },
     ];
+    text = currentPositionClause(text);
     // 주어가 분명한 꼴만 판정한다(fail-closed):
     //   가격이 주어 — «콜월 아래»·«Call Wall $160 위»·«below the Call Wall»·«コールウォールの下»
     //   레벨이 주어 — «콜월이 위»·«Call Wall (is|sits) above (the) price/spot»·«コールウォールが上»(가격 기준 반대 방향)

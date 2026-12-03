@@ -1,7 +1,7 @@
 import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
 import { getSectorForTicker } from '@/services/universePolicy';
 import { generateWhy, shadowView, WHY_SWITCH, whyKey, type WhyShadow } from './watchlistWhyShadow';
-import { WL_V3_SYSTEM, buildWatchlistV3Prompt, checkWatchlistV3Output, checkWatchlistV3Insight, factChips } from '@/lib/ai/watchlistV3';
+import { WL_V3_SYSTEM, wlV3System, buildWatchlistV3Prompt, checkWatchlistV3Output, checkWatchlistV3Insight, factChips } from '@/lib/ai/watchlistV3';
 import { quoteSessionLive, quoteSessionValidUntil } from '@/lib/ai/watchlistStockFacts';
 import { cachedEvidence } from '@/lib/ai/tacticalPrompt';
 import { evidenceValidUntil } from '@/lib/ai/evidenceTime';
@@ -50,6 +50,12 @@ export const failKey = (t: string) => `wlai:fail:v2:${t}`;
 const dayKey = (d: string) => `wlai:n:${d}`;
 /** 끄기 스위치 — 값이 있으면 읽기는 빈 응답, 생성은 0(재배포 없이) */
 export const OFF_KEY = 'wlai:off';
+/** 해석 B 판 스위치(12/4) — 값이 1 이면 새로 만드는 글은 «근거→의미» 세 줄 판. 지우면 옛 판(입력 해시가 달라 다음 확인에서 다시 만든다) */
+export const INSIGHT_B_KEY = 'wlai:insight:b';
+export async function insightVariantOn(): Promise<'b' | undefined> {
+    const v = await getFromCache<unknown>(INSIGHT_B_KEY).catch(() => null);
+    return v === 1 || v === '1' ? 'b' : undefined;
+}
 
 export function aiLineOff(): boolean { return process.env.WL_AI_LINE_OFF === '1'; }
 export function dailyCap(): number {
@@ -174,7 +180,7 @@ export async function callsToday(): Promise<number> {
 
 export type GenOutcome = 'generated' | 'fresh' | 'nodata' | 'guard' | 'skipped' | 'error' | 'locked' | 'cooling' | 'capped' | 'off' | 'session-lag';
 /** 모델 입력 그대로의 해시 — 시세 가격·등락·수집 시각은 입력에 없다(세션·지형·근거가 바뀔 때만 다시 만든다 = 옛 판과 같은 호출 수 + 세션 전환). */
-export const inputHashOf = (f: LineFacts) => createHash('sha256').update(WL_V3_SYSTEM).update('\0').update(buildWatchlistV3Prompt(f)).digest('hex');
+export const inputHashOf = (f: LineFacts) => createHash('sha256').update(wlV3System(f)).update('\0').update(buildWatchlistV3Prompt(f)).digest('hex');
 
 /** 한 종목 생성 — 사실이 이미 있을 때. 저장까지. */
 export async function generateOne(f: LineFacts, cachedContextHash?: string, prev?: StoredLine | null): Promise<{ outcome: GenOutcome; line?: StoredLine; reasons?: string[] }> {
@@ -193,7 +199,7 @@ export async function generateOne(f: LineFacts, cachedContextHash?: string, prev
     };
     try {
         const res = await withFreshTier(() => callBedrock({
-            system: WL_V3_SYSTEM,
+            system: wlV3System(f),
             userPrompt: buildWatchlistV3Prompt(f),
             maxTokens: 700,
             temperature: 0.2,
@@ -303,6 +309,24 @@ export interface GenSummary {
     detail?: Record<string, { facts: string; text?: Record<AiLineLocale, string>; ms?: number; provider?: string }>;
 }
 
+/** 생성과 측정이 함께 쓰는 읽기 경로. 뉴스·일정·흐름·내부자의 저장 근거만 가져온다. */
+export async function readWatchlistEvidence(tickers: string[], whySymbols: string[] = []) {
+    const newsKeys = whySymbols.map(t => 'ticker-news:v10:' + t);
+    const evidenceValues = await mgetFromCache<any>(['guardian:news:digest:v2', 'fmp:econ-calendar', 'market:earnings-calendar:v4', INSIDER_CACHE_KEY, ...newsKeys]).catch(() => []);
+    const tickerNews = new Map(whySymbols.map((t, i) => [t, evidenceValues[4 + i] as WhyTickerNews | null]));
+    const evidence = cachedEvidence(evidenceValues[0], evidenceValues[1], evidenceValues[2], new Date(Date.now()), { stockDays: 5 });
+    const flows = await readSessionArchiveMany<any>('whale', tickers, { lookback: 1 }).catch(() => new Map());
+    const insiderBuys: any[] = Array.isArray(evidenceValues[3]?.buys) ? evidenceValues[3].buys : [];
+    const stockInput = (t: string): StockContextInput => ({
+        ticker: t,
+        earnings: evidence.stockEvents.filter(e => e.ticker === t).map(e => e.text),
+        news: evidence.stockNews.filter(n => newsForStock(n, t)).slice(0, 6).map(n => n.text),
+        flow: flowSummary(t, flows.get(t)?.value),
+        insider: insiderLineFor(t, insiderBuys, Date.now()),
+    });
+    return { stockInput, tickerNews, evidence, evidenceValues };
+}
+
 /**
  * 여러 종목 생성 — 잠금·쉬기·하루 상한·«같은 지형이면 그대로»를 지난 종목만 AI 를 부른다.
  * opts.force = 같은 지형이어도 다시(점검용 — 크론 ?force=1 에서만).
@@ -340,20 +364,8 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
 
     // 화면이 이미 쓰는 캐시만 읽는다. 이 경로에서 뉴스/캘린더/흐름/내부자를 새로 만들지 않는다(공급사 호출 0).
     //   근거 우선순위(watchlistDepth.rankStockContext): ① 실적 D-5 ② 종목 뉴스 ③ 옵션 흐름(고래 마감 집계 보관본) ④ 내부자(랭킹 캐시) ⑤ 감마·맥스페인
-    const whySymbols = [...whyDue];
-    const newsKeys = whySymbols.map(t => 'ticker-news:v10:' + t);
-    const evidenceValues = await mgetFromCache<any>(['guardian:news:digest:v2', 'fmp:econ-calendar', 'market:earnings-calendar:v4', INSIDER_CACHE_KEY, ...newsKeys]).catch(() => []);
-    const tickerNews = new Map(whySymbols.map((t, i) => [t, evidenceValues[4 + i] as WhyTickerNews | null]));
-    const evidence = cachedEvidence(evidenceValues[0], evidenceValues[1], evidenceValues[2], new Date(Date.now()), { stockDays: 5 });
-    const flows = await readSessionArchiveMany<any>('whale', [...legacy], { lookback: 1 }).catch(() => new Map());
-    const insiderBuys: any[] = Array.isArray(evidenceValues[3]?.buys) ? evidenceValues[3].buys : [];
-    const stockInput = (t: string): StockContextInput => ({
-        ticker: t,
-        earnings: evidence.stockEvents.filter(e => e.ticker === t).map(e => e.text),
-        news: evidence.stockNews.filter(n => newsForStock(n, t)).slice(0, 6).map(n => n.text),
-        flow: flowSummary(t, flows.get(t)?.value),
-        insider: insiderLineFor(t, insiderBuys, Date.now()),
-    });
+    const { stockInput, tickerNews, evidence, evidenceValues } = await readWatchlistEvidence([...legacy], [...whyDue]);
+    const variant = await insightVariantOn();
     const contextFor = (t: string) => { const i = stockInput(t); return [...i.earnings, ...i.news, i.flow?.line ?? '', i.insider ?? ''].filter(Boolean); };
     // 시장 전체 일정은 넣지 않는다 — 종목 근거가 아니고, 일정이 지날 때마다 모든 종목을 다시 만들게 된다(호출 수).
     const contextHashFor = (t: string) => createHash('sha256').update(WL_V3_SYSTEM).update(JSON.stringify(contextFor(t))).digest('hex');
@@ -388,6 +400,7 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
         for (const t of chunk) {
             if (!legacy.has(t)) continue;
             const f = buildLineFacts(t, rows[t]);
+            if (f && variant) f.insightVariant = variant;
             if (!f) {
                 out[t] = 'nodata';
                 await setInCache(failKey(t), { at: Date.now(), why: ['nodata'] }, FAIL_SEC).catch(() => false);
