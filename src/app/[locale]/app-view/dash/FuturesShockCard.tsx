@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { CardData, Locale } from '@/lib/futuresShock/event';
+import { Capacitor } from '@capacitor/core';
+import { rcAppUserId } from '@/lib/app/watchlistAlerts';
+import { maskedText, type CardData, type Locale } from '@/lib/futuresShock/event';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import styles from './futuresShock.module.css';
 
@@ -25,8 +27,8 @@ const etTime = (at: number, locale: Locale) => new Intl.DateTimeFormat(locale, {
 }).format(new Date(at)) + ' ET';
 
 /** 공개 GET 을 1분마다 다시 읽는다(화면이 보일 때만). 만료·꺼짐·실패면 null. */
-export function useFuturesShock(locale: Locale): ActiveShock | null {
-  const [edition, setEdition] = useState<{ locale: Locale; data: CardData }>();
+export function useFuturesShock(locale: Locale, isPro: boolean): ActiveShock | null {
+  const [edition, setEdition] = useState<{ locale: Locale; isPro: boolean; data: CardData }>();
   const [, tick] = useState(0);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -35,9 +37,12 @@ export function useFuturesShock(locale: Locale): ActiveShock | null {
       if (busy || document.hidden) return;
       busy = true;
       try {
-        const res = await fetch('/api/market/futures-shock?locale=' + locale, { cache: 'no-store', signal: ctrl.signal });
+        const uid = isPro ? await rcAppUserId() : null;
+        const res = await fetch('/api/market/futures-shock?locale=' + locale + (uid ? '&access=pro' : ''), {
+          cache: 'no-store', signal: ctrl.signal, headers: uid ? { 'x-rc-app-user-id': uid, 'x-rc-platform': Capacitor.getPlatform() } : undefined,
+        });
         const data: CardData = res.ok ? await res.json() : { active: false };
-        if (!ctrl.signal.aborted) setEdition({ locale, data });
+        if (!ctrl.signal.aborted) setEdition({ locale, isPro, data });
       } catch { if (!ctrl.signal.aborted) setEdition(undefined); }
       finally { busy = false; }
     };
@@ -45,8 +50,8 @@ export function useFuturesShock(locale: Locale): ActiveShock | null {
     const timer = setInterval(update, 60_000);
     document.addEventListener('visibilitychange', update);
     return () => { ctrl.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', update); };
-  }, [locale]);
-  const data = edition?.locale === locale && edition.data.active && edition.data.expiresAt > Date.now() ? edition.data : null;
+  }, [locale, isPro]);
+  const data = edition?.locale === locale && edition.isPro === isPro && edition.data.active && edition.data.expiresAt > Date.now() ? edition.data : null;
   useEffect(() => {
     if (!data) return;
     const timer = setTimeout(() => tick(n => n + 1), Math.max(0, data.expiresAt - Date.now()) + 50);
@@ -61,7 +66,7 @@ type ViewProps = { data: CardData; locale: Locale; isPro: boolean; expanded: boo
 export function ShockView({ data, locale, isPro, expanded, toggle, onPaywall }: ViewProps) {
   if (!data.active) return null;
   const t = COPY[locale], x = data.text, down = data.direction === 'down';
-  const chips = data.chips?.length ? data.chips : [{ name: 'NQ', pct: data.pct }];
+  const chips = data.chips?.length ? data.chips : [{ name: 'NQ', pct: data.move }];
   return <section id="futures-shock" className={styles.wrap}>
     <div className={`${styles.card} ${down ? styles.down : styles.up}`}>
       <button type="button" className={styles.head} aria-expanded={expanded} onClick={toggle}>
@@ -76,10 +81,10 @@ export function ShockView({ data, locale, isPro, expanded, toggle, onPaywall }: 
       {expanded && <div className={styles.body} lang={locale}>
         <p><span className={styles.label}>{t.what}</span> {x.what}</p>
         <p><span className={styles.label}>{t.bg}</span> {x.why}</p>
-        {isPro
+        {isPro && data.proText
           ? <><p><span className={styles.label}>{t.read}</span> {x.read}</p><p><span className={styles.label}>{t.watch}</span> {x.watch}</p></>
           : <button type="button" className={styles.lock} onClick={onPaywall}>
-              <span aria-hidden="true" className={styles.blur}>{x.read} {x.watch}</span><b>{t.pro}</b>
+              <span aria-hidden="true" className={styles.blur}>{maskedText(x.read)} {maskedText(x.watch)}</span><b>{t.pro}</b>
             </button>}
         {data.sources.length > 0 && <small className={styles.src}>{data.sources.map(n => <span key={n.id}>{n.source} · {etTime(Date.parse(n.publishedAt), locale)}</span>)}</small>}
         <button type="button" className={styles.less} onClick={toggle}>{t.less} <i className={`${styles.chev} ${styles.flip}`} aria-hidden="true" /></button>

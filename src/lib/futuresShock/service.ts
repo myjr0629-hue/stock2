@@ -11,8 +11,13 @@ const PENDING = 'futures:shock:pending';
 
 // The short lease avoids paying twice during overlapping cron runs. Publication rechecks stage atomically.
 const RESERVE = `
-if tonumber(redis.call('GET',KEYS[1]) or 0) >= tonumber(ARGV[1]) then return 0 end
+if tonumber(redis.call('GET',KEYS[3]) or 0) >= 3 or tonumber(redis.call('GET',KEYS[1]) or 0) >= tonumber(ARGV[1]) then return 0 end
 return redis.call('SET',KEYS[2],1,'EX',150,'NX') and 1 or 0`;
+const TAKE_ATTEMPT = `
+local used = tonumber(redis.call('GET',KEYS[1]) or 0)
+if used >= 3 then return 0 end
+redis.call('SET',KEYS[1],used+1,'EX',172800)
+return 1`;
 export const PUBLISH = `
 local event = cjson.decode(ARGV[1])
 if tonumber(redis.call('GET',KEYS[1]) or 0) >= event.stage then return 0 end
@@ -38,7 +43,8 @@ export async function processShock(dry: boolean) {
         const rows = await redis().hgetall<Record<string, Shock>>(PENDING);
         for (const e of Object.values(rows || {}).sort((a, b) => a.at - b.at)) {
             if (e.at >= Date.now() - LIMITS.fresh && e.expiresAt > Date.now()) {
-                await pushShock(redis(), e, pushEnabled, async items => (await import('../push/sendSignal')).sendSignalPushes(items));
+                const complete = await pushShock(redis(), e, pushEnabled, async items => (await import('../push/sendSignal')).sendSignalPushes(items));
+                if (!complete) continue;
             }
             await redis().hdel(PENDING, e.id);
         }
@@ -47,13 +53,14 @@ export async function processShock(dry: boolean) {
         now: Date.now, enabled, backdrop: storedBackdrop, context: storedContext,
         async samples(session, sample, readOnly) {
             const bucket = Math.floor(sample.at / LIMITS.interval);
-            const key = (slot: number) => 'futures:shock:sample:' + session + ':' + slot;
+            const key = (slot: number) => 'futures:shock:sample:trade:' + session + ':' + slot;
             const keys = Array.from({ length: LIMITS.window / LIMITS.interval + 1 }, (_, i) => key(bucket - i));
             const rows = await redis().mget<(Sample | null)[]>(...keys);
             if (!readOnly) await redis().set(key(bucket), sample, { nx: true, ex: 75 * 60 });
             return rows.filter((s): s is Sample => !!s);
         },
-        async reserve(e) { return !!await redis().eval(RESERVE, [state(e), 'futures:shock:lease:' + e.id], [e.stage]); },
+        async reserve(e) { return !!await redis().eval(RESERVE, [state(e), 'futures:shock:lease:' + e.id, 'futures:shock:attempts:' + e.id], [e.stage]); },
+        async takeAttempt(e) { return !!await redis().eval(TAKE_ATTEMPT, ['futures:shock:attempts:' + e.id], []); },
         async generate(f, e, dryRun, retry) {
             const out = await runLadder({ purpose: 'FuturesShock', dryRun, system: SYSTEM, userPrompt: JSON.stringify({ facts: f, trigger: e, repair: retry ? 'Previous draft failed. Match supporting headline words and IDs. No literal numbers; use only listed fact references. Keep translations aligned.' : undefined }),
                 expectJson: true, locale: 'multi', maxTokens: 2100, timeoutMs: 50_000 }, async () => { throw Error('credit providers unavailable'); });

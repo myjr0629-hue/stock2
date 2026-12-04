@@ -76,6 +76,7 @@ export interface NewsDigestItem {
     publishedAt: string;
     publishedAtET: string;
     ageMinutes: number;
+    original?: { headline: string; body: string };
     _rawTitleKey?: string;  // Original article title key for accurate dedup
     _srcYears?: string[];   // 원문(제목·요약)에 있던 연도 — 캐시에서 나갈 때도 연도 검사를 하려고 저장
 }
@@ -487,6 +488,8 @@ async function analyzeWithClaude(articles: any[], macroContext: string, marketFa
                 publishedAt: matchedArticle?.published_utc || new Date().toISOString(),
                 publishedAtET: formatET(matchedArticle?.published_utc || new Date().toISOString()),
                 ageMinutes: getAgeMinutes(matchedArticle?.published_utc || new Date().toISOString()),
+                original: matchedArticle && String(matchedArticle.id) === String(item.id)
+                    ? { headline: matchedArticle.title || '', body: matchedArticle.description || '' } : undefined,
                 _rawTitleKey: titleKey(matchedArticle?.title || ''),  // Store original for dedup
                 _srcYears: yearsIn(`${matchedArticle?.title || ''} ${matchedArticle?.description || ''}`),
             };
@@ -516,6 +519,7 @@ async function analyzeWithClaude(articles: any[], macroContext: string, marketFa
             publishedAt: a.published_utc || new Date().toISOString(),
             publishedAtET: formatET(a.published_utc || new Date().toISOString()),
             ageMinutes: getAgeMinutes(a.published_utc || new Date().toISOString()),
+            original: { headline: a.title || '', body: a.description || '' },
             _rawTitleKey: titleKey(a.title || ''),
         }));
     }
@@ -545,8 +549,12 @@ function readableIn(it: NewsDigestItem, locale: string): boolean {
     return !!(it.summaryEN || '').trim();
 }
 
+function publicItem({ original, ...item }: NewsDigestItem) {
+    return repairStoredFuturesBasis(item);
+}
+
 function forLocale(items: NewsDigestItem[], locale: string): NewsDigestItem[] {
-    return items.filter(it => readableIn(it, locale)).map(repairStoredFuturesBasis);
+    return items.filter(it => readableIn(it, locale)).map(publicItem);
 }
 
 // ===== Main API Handler =====
@@ -651,7 +659,7 @@ export async function GET(req: NextRequest) {
     if (paceExtra && freshArticles.length > 0) {
         const prevSig = await getFromCache<{ keys: string[] }>(SIG_KEY).catch(() => null);
         if (prevSig && Array.isArray(prevSig.keys) && topKeys.every(k => prevSig.keys.includes(k))) {
-            return NextResponse.json({ items: (existingDigest?.items || []).map(repairStoredFuturesBasis), _source: 'cached', _pace: 'no-new-article', generatedAt: existingDigest?.generatedAt });
+            return NextResponse.json({ items: (existingDigest?.items || []).map(publicItem), _source: 'cached', _pace: 'no-new-article', generatedAt: existingDigest?.generatedAt });
         }
     }
 
@@ -666,7 +674,7 @@ export async function GET(req: NextRequest) {
         } catch (e) {
             if (!isFreshTierSkipped(e)) throw e;
             console.warn('[NewsDigest] 신선도 증가분 건너뜀(크레딧 불가) — 기존 캐시 유지, AWS 로 넘기지 않음');
-            return NextResponse.json({ items: (existingDigest?.items || []).map(repairStoredFuturesBasis), _source: 'cached', _pace: 'skipped', generatedAt: existingDigest?.generatedAt });
+            return NextResponse.json({ items: (existingDigest?.items || []).map(publicItem), _source: 'cached', _pace: 'skipped', generatedAt: existingDigest?.generatedAt });
         }
         console.log(`[NewsDigest] AI done in ${Date.now() - t1}ms: ${newItems.length} new items`);
         await setInCache(SIG_KEY, { keys: topKeys, at: Date.now() }, 6 * 3600).catch(() => { /* 서명 저장 실패 = 다음 증가분이 한 번 더 부를 뿐 */ });

@@ -628,7 +628,6 @@ export default function AppDashPage() {
   const [macroReady, setMacroReady] = useState(false);
   const [selloff, setSelloff] = useState<SelloffBrief | null>(null);
   const [selloffPreview, setSelloffPreview] = useState<string | null>(null);
-  const shock = useFuturesShock(locale === 'ko' || locale === 'ja' ? locale : 'en');
   const [shockOpen, setShockOpen] = useState(false);
   useEffect(() => { setSelloffPreview(selloffPreviewParam(window.location.search, process.env.NODE_ENV)); }, []);
   /* 9차: 매크로 8칸이 항상 2줄을 차지했다. 4칸만 보이고 나머지는 그 자리에서 펼친다.
@@ -1258,6 +1257,7 @@ export default function AppDashPage() {
   })();
 
   const adGate = useAdUnlockGate(locale, undefined, 'dash_gate'); // ★11/20 광고 한 편은 이 게이트만 1시간(lib/app/adUnlockScope)
+  const shock = useFuturesShock(locale === 'ko' || locale === 'ja' ? locale : 'en', adGate.isPro);
   // «내 종목» — 행 길게 누르기 시트 · 담긴 종목 로고 하트 배지(행 전체가 이미 버튼이라 버튼을 더 넣지 않는다)
   const starLp = useStarLongPress();
   const myList = useAppWatchlist();

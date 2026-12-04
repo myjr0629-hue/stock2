@@ -1,15 +1,15 @@
 import { cashSessionPhaseAt } from '../marketCalendar';
-import type { MarketBackdrop } from '../marketBackdrop';
-import { triggersFor, sampleOf, sessionAt, type Facts, type Sample, type Shock, type Trigger } from './event';
+import { factsAtEvent, type ShockBackdrop, triggersFor, sampleOf, sessionAt, type Facts, type Sample, type Shock, type Trigger } from './event';
 import { checkedShock } from './commentary';
 
 export interface ShockDeps {
     now(): number;
     enabled(): Promise<boolean>;
-    backdrop(now: number): Promise<MarketBackdrop>;
+    backdrop(now: number): Promise<ShockBackdrop>;
     samples(session: string, sample: Sample, dry: boolean): Promise<Sample[]>;
     reserve(e: Trigger): Promise<boolean>;
-    context(b: MarketBackdrop, at: number): Promise<Facts>;
+    takeAttempt(e: Trigger): Promise<boolean>;
+    context(b: ShockBackdrop, at: number): Promise<Facts>;
     generate(f: Facts, e: Trigger, dry: boolean, retry: boolean): Promise<string>;
     publish(shock: Shock): Promise<boolean>;
     push(shock: Shock): Promise<void>;
@@ -30,10 +30,11 @@ export async function runShock(d: ShockDeps, dry = false) {
         }
     }
     if (!e) return { status: events.length ? 'already-seen' : 'below-threshold' };
-    const f = await d.context(b, now);
+    const f = factsAtEvent(await d.context(b, e.at), e.at);
     // A provider/JSON failure is handled by the ladder. A rejected factual draft gets one rewrite.
     const drafts: { raw: string; reasons: string[] }[] = [];
     for (let i = 0; i < 2; i++) {
+        if (!dry && !await d.takeAttempt(e)) break;
         const raw = await d.generate(f, e, dry, i > 0);
         const reasons: string[] = [];
         const shock = checkedShock(f, e, raw, reasons);
