@@ -32,9 +32,12 @@ export async function runShock(d: ShockDeps, dry = false) {
     if (!e) return { status: events.length ? 'already-seen' : 'below-threshold' };
     const f = await d.context(b, now);
     // A provider/JSON failure is handled by the ladder. A rejected factual draft gets one rewrite.
+    const drafts: { raw: string; reasons: string[] }[] = [];
     for (let i = 0; i < 2; i++) {
         const raw = await d.generate(f, e, dry, i > 0);
-        const shock = checkedShock(f, e, raw);
+        const reasons: string[] = [];
+        const shock = checkedShock(f, e, raw, reasons);
+        if (dry) drafts.push({ raw: raw.slice(0, 6000), reasons });
         if (!shock) continue;
         if (dry) return { status: 'dry', qualified: events.length > 0, shock };
         if (!sampleOf(b, d.now()) || !await d.enabled()) return { status: 'inactive' };
@@ -42,5 +45,5 @@ export async function runShock(d: ShockDeps, dry = false) {
         await d.push(shock);
         return { status: 'published', id: e.id };
     }
-    return { status: 'rejected' };
+    return dry ? { status: 'rejected', trigger: e, drafts } : { status: 'rejected' };
 }

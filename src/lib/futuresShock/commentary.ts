@@ -49,46 +49,47 @@ Never imply constituent moves you did not observe. Read: use available dated dea
 No investment instructions, promises, unsupported levels or unseen news. Do not output any digits or number words for quantities.
 Use {{NQ_LEVEL}}, {{ES_LEVEL}}, {{US_YIELD}}, {{FED_HIKE}} or {{ES_MOVE}} for a measured level or ES move if available, identically across languages. Do not write a calculation or change the basis. Keep cause under 120 characters, each other field under 450.`;
 
-export function checkedShock(f: Facts, e: Trigger, raw: string): Shock | null {
+export function checkedShock(f: Facts, e: Trigger, raw: string, reasons?: string[]): Shock | null {
+    const fail = (r: string): null => { reasons?.push(r); return null; };
     try {
         const nq = f.backdrop.futures.nq;
-        if (!nq || nq.changePct !== e.pct || (e.basis === 'settlement' && e.move !== e.pct)) return null;
+        if (!nq || nq.changePct !== e.pct || (e.basis === 'settlement' && e.move !== e.pct)) return fail('c4');
         const obj = JSON.parse(raw);
-        if (Object.keys(obj).some(k => !['evidenceIds', ...locales].includes(k))) return null;
+        if (Object.keys(obj).some(k => !['evidenceIds', ...locales].includes(k))) return fail('c6');
         const ids = obj.evidenceIds;
-        if (!Array.isArray(ids) || ids.length > 3 || new Set(ids).size !== ids.length || ids.some(id => !f.news.some(n => n.id === id))) return null;
+        if (!Array.isArray(ids) || ids.length > 3 || new Set(ids).size !== ids.length || ids.some(id => !f.news.some(n => n.id === id))) return fail('c8');
         const enCause = String(obj.en?.cause || '') + ' ' + String(obj.en?.why || '');
         const generic = new Set(['about','after','amid','before','drops','drop','falls','fall','futures','gains','index','markets','market','nasdaq','rallies','rally','report','reportedly','reports','shares','slide','soar','stock','stocks','that','their','this','with']);
         if (ids.some(id => {
             const words = f.news.find(n => n.id === id)!.headline.toLowerCase().match(/[a-z]{3,}/g) || [];
             const wordsInCopy = new Set(enCause.toLowerCase().match(/[a-z]{3,}/g));
             return !words.some(w => !generic.has(w) && wordsInCopy.has(w));
-        })) return null;
+        })) return fail('c15');
         const copies = {} as Record<Locale, Copy>;
         const tokens = new Map<string, string>();
         for (const loc of locales) {
             const row = obj[loc], refs = references(f, loc);
-            if (Object.keys(row).some(k => !['cause', 'why', 'read', 'watch'].includes(k))) return null;
+            if (Object.keys(row).some(k => !['cause', 'why', 'read', 'watch'].includes(k))) return fail('c20:' + loc);
             const strings: string[] = [];
             for (const field of ['cause', 'why', 'read', 'watch'] as const) {
                 const text = typeof row[field] === 'string' ? row[field].normalize('NFKC') : null;
-                if (typeof text !== 'string' || text.length > (field === 'cause' ? 120 : 450) || text.includes('\n')) return null;
+                if (typeof text !== 'string' || text.length > (field === 'cause' ? 120 : 450) || text.includes('\n')) return fail('c24:' + loc + ':' + field);
                 const empty = !ids.length && (field === 'cause' || field === 'why');
-                if (empty !== !text.trim()) return null;
+                if (empty !== !text.trim()) return fail('c26:' + loc + ':' + field);
                 const clean = text.normalize('NFKC').replace(/\{\{([A-Z_]+)\}\}/g, (_, k: string) => {
                     if (!refs[k]) throw Error('unknown fact');
                     return '';
                 });
                 if (/[{}\p{N}]/u.test(clean) || valueTokens(clean).length || adviceHit(clean)
                     || /\b(?:percent|per cent|basis points?|bps?)\b|퍼센트|베이시스포인트|パーセント|ベーシスポイント/i.test(clean)
-                    || /guaranteed (profit|return)|수익\s*보장|利益保証/i.test(clean)) return null;
+                    || /guaranteed (profit|return)|수익\s*보장|利益保証/i.test(clean)) return fail('c33:' + loc + ':' + field);
                 const signature = (text.match(/\{\{[A-Z_]+\}\}/g) || []).sort().join(',');
-                if (loc !== 'ko' && tokens.get(field) !== signature) return null;
+                if (loc !== 'ko' && tokens.get(field) !== signature) return fail('c35:' + loc + ':' + field);
                 tokens.set(field, signature);
-                if (text && !(loc === 'ko' ? /[가-힣]/ : loc === 'ja' ? /[ぁ-ヿ]/ : /[a-z]/i).test(clean)) return null;
-                if (text && scriptPurityReasons(clean, loc).length) return null;
+                if (text && !(loc === 'ko' ? /[가-힣]/ : loc === 'ja' ? /[ぁ-ヿ]/ : /[a-z]/i).test(clean)) return fail('c37:' + loc + ':' + field);
+                if (text && scriptPurityReasons(clean, loc).length) return fail('c38:' + loc + ':' + field);
                 const rendered = text.trim().replace(/\{\{([A-Z_]+)\}\}/g, (_, k: string) => refs[k]);
-                if (directionSignReasons(rendered).length) return null;
+                if (directionSignReasons(rendered).length) return fail('c40:' + loc + ':' + field);
                 strings.push(rendered);
             }
             const [cause, why, read, watch] = strings;
@@ -100,8 +101,8 @@ export function checkedShock(f: Facts, e: Trigger, raw: string): Shock | null {
         const es = f.backdrop.futures.es;
         if (es?.changePct != null) marketFacts.push('S&P 500 futures ' + signed(es.changePct) + ' vs prior settlement');
         for (const field of ['what', 'cause', 'why', 'read', 'watch'] as const) {
-            if (!futuresBasisMatches(locales.map(l => copies[l][field]), '', marketFacts)) return null;
+            if (!futuresBasisMatches(locales.map(l => copies[l][field]), '', marketFacts)) return fail('c52:' + field);
         }
         return { ...e, copy: copies, evidenceIds: ids, sources: f.news.filter(n => ids.includes(n.id)) };
-    } catch { return null; }
+    } catch { return fail('c55'); }
 }
