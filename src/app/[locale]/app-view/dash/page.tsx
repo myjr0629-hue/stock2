@@ -2059,8 +2059,10 @@ export default function AppDashPage() {
 
           {/* 급락 브리핑 — 조건(직전 정규장 급락)일 때만 로고 아래에 그린다. 평상시엔 렌더 없음 = 배치 변화 0. */}
           {/* ★12/4 장외 나스닥 선물 급변 브리핑 — 사건이 있을 때만(급락 브리핑과 같은 자리·결). 평상시 렌더 0. */}
-          <FuturesShockCard data={shock} locale={shockLoc} isPro={adGate.isPro} expanded={shockOpen} setExpanded={setShockOpen} onPaywall={() => adGate.openPaywall('dash_gate')} />
+          {/* ★12/5 대표: 두 브리핑이 함께 뜨면 급락 브리핑을 위에, 선물 브리핑은 그 아래 한 줄로 접는다(누르면 펼침).
+              선물 카드는 늘 같은 자리(급락 브리핑 다음)에 둔다 — 브리핑이 늦게 와도 다시 마운트되지 않아 노출이 두 번 세지지 않는다. */}
           {shownSelloff && <SelloffCard brief={shownSelloff} locale={locale} />}
+          <FuturesShockCard data={shock} locale={shockLoc} isPro={adGate.isPro} expanded={shockOpen} setExpanded={setShockOpen} onPaywall={() => adGate.openPaywall('dash_gate')} compact={!!shownSelloff} />
 
           {/* TOP SIGNAL — 실제 뉴스 티커. 뉴스가 없으면 줄 자체를 안 그린다. */}
           {topNews && (

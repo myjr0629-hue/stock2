@@ -57,3 +57,10 @@
 .less { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 6px 0 0; font: inherit; font-size: 11px; font-weight: 700; color: #93c5fd; background: transparent; border: 0; border-top: 1px solid rgba(148, 163, 184, .16); cursor: pointer; }
 .chev { display: inline-block; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
 .chev.flip { transform: translateY(2px) rotate(-135deg); }
+/* ★12/5 급락 브리핑과 동시 노출 — 한 줄 축소형(누르면 펼침) */
+.mini { box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px 12px; border-radius: 10px; color: #e2e8f0; font: inherit; text-align: left; cursor: pointer; }
+.mini .alert { font-size: 12px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini .chip { font-size: 11px; font-weight: 700; color: #a9bcd6; }
+.mini .time { margin-left: auto; }
+.mini.down { background: linear-gradient(90deg, rgba(248, 113, 113, .10), rgba(23, 34, 54, .9) 60%); border: 1px solid rgba(248, 113, 113, .22); border-left: 3px solid #f87171; }
+.mini.up { background: linear-gradient(90deg, rgba(52, 211, 153, .09), rgba(23, 34, 54, .9) 60%); border: 1px solid rgba(52, 211, 153, .2); border-left: 3px solid #34d399; }

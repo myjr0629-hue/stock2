@@ -60,13 +60,24 @@ export function useFuturesShock(locale: Locale, isPro: boolean): ActiveShock | n
   return data;
 }
 
-type ViewProps = { data: CardData; locale: Locale; isPro: boolean; expanded: boolean; toggle(): void; onPaywall(): void };
+type ViewProps = { data: CardData; locale: Locale; isPro: boolean; expanded: boolean; toggle(): void; onPaywall(): void; compact?: boolean };
 
 /** 히어로 브리핑 한 장 — 접힘: 제목·칩·«왜» 두 줄 · 펼침: 배경·해석·관찰점(무료는 해석·관찰점 흐림 → PRO) */
-export function ShockView({ data, locale, isPro, expanded, toggle, onPaywall }: ViewProps) {
+export function ShockView({ data, locale, isPro, expanded, toggle, onPaywall, compact }: ViewProps) {
   if (!data.active) return null;
   const t = COPY[locale], x = data.text, down = data.direction === 'down';
   const chips = data.chips?.length ? data.chips : [{ name: 'NQ', pct: data.move }];
+  // ★12/5 대표 «급락 브리핑과 같이 뜨면 메인을 다 덮는다 — 급락 브리핑 위주, 하나는 작게»: 급락 브리핑이 있으면 한 줄로 접어 그 아래에 둔다. 누르면 원래 카드로 펼친다.
+  if (compact && !expanded) {
+    const nq = chips.find(c => c.name === 'NQ') ?? chips[0];
+    return <section id="futures-shock" className={styles.wrap}>
+      <button type="button" className={`${styles.mini} ${down ? styles.down : styles.up}`} aria-expanded={false} onClick={toggle}>
+        <span className={styles.alert}><i className={styles.dot} aria-hidden="true" />{down ? t.down : t.up}</span>
+        {nq && <span className={styles.chip}>{nq.name} <b className={nq.pct < 0 ? styles.bad : styles.ok}>{signed(nq.pct)}</b></span>}
+        <span className={styles.time}>{etTime(data.at, locale)} ›</span>
+      </button>
+    </section>;
+  }
   return <section id="futures-shock" className={styles.wrap}>
     <div className={`${styles.card} ${down ? styles.down : styles.up}`}>
       <button type="button" className={styles.head} aria-expanded={expanded} onClick={toggle}>
@@ -94,8 +105,8 @@ export function ShockView({ data, locale, isPro, expanded, toggle, onPaywall }: 
 }
 
 /** 히어로 슬롯 — 계측(노출·펼침·페이월)과 푸시 딥링크(#futures-shock) 스크롤을 맡는다. */
-export function FuturesShockCard({ data, locale, isPro, expanded, setExpanded, onPaywall }: {
-  data: ActiveShock | null; locale: Locale; isPro: boolean; expanded: boolean; setExpanded(v: boolean): void; onPaywall(): void;
+export function FuturesShockCard({ data, locale, isPro, expanded, setExpanded, onPaywall, compact }: {
+  data: ActiveShock | null; locale: Locale; isPro: boolean; expanded: boolean; setExpanded(v: boolean): void; onPaywall(): void; compact?: boolean;
 }) {
   const shown = useRef('');
   useEffect(() => {
@@ -105,7 +116,7 @@ export function FuturesShockCard({ data, locale, isPro, expanded, setExpanded, o
     if (location.hash === '#futures-shock') { setExpanded(true); document.getElementById('futures-shock')?.scrollIntoView(); }
   }, [data, setExpanded]);
   if (!data) return null;
-  return <ShockView data={data} locale={locale} isPro={isPro} expanded={expanded}
+  return <ShockView data={data} locale={locale} isPro={isPro} expanded={expanded} compact={compact}
     toggle={() => { if (!expanded) trackFunnel('shock_card_expand', { src: 'dash' }); setExpanded(!expanded); }}
     onPaywall={() => { trackFunnel('shock_card_paywall', { src: 'dash' }); onPaywall(); }} />;
 }
