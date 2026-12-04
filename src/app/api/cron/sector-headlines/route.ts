@@ -181,7 +181,9 @@ async function generateHeadlines(request: Request, now: number, todayET: string,
         sectors: out,
     };
     // 2시간 보관 — 갱신이 멈춰도 «두 시간 지난 해석»까지만 나간다.
-    await setInCache(HEADLINE_KEY, payload, 2 * 3600);
+    // ★12/4 2h → 72h: 마지막 회차(16:50 ET) 뒤 2시간이면 한국·일본 낮(08:50 KST~) 내내 섹터 지도 «왜»가 비었다(감사 ai-audit-1204: 16섹터 중 why 0).
+    //   섹터 지도는 whyAt 날짜를 함께 그리므로 직전 장 해석을 날짜와 함께 남긴다. 인텔 스냅샷 덮어쓰기는 자체 120분·당일 검사로 그대로.
+    await setInCache(HEADLINE_KEY, payload, 72 * 3600);
 
     return NextResponse.json({
         success: true, kept, asked: facts.length, rejected, missing, session, model,
