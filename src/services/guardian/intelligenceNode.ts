@@ -28,6 +28,25 @@ type TacticalPrompts = (locale: Locale) => string;
  *   reality  = verdict.realityInsight (RLSI INSIGHT › TACTICAL)
  *   gamma    = verdict.gammaInsight   (감마 쉴드 AI 브리프)
  */
+
+/**
+ * ★12/4 감마 백분위 문장 — 백분위 0 은 «최근 N거래일 중 가장 낮음»이다. 예전 «상위 (100−p)%»는 p=0 일 때 «상위 100%»가 되어
+ *   모델이 «21거래일 최고(パーセンタイル0)»로 거꾸로 읽었다(12/4 en·ja gammaInsight). 낮음·높음을 말로 고정한다.
+ */
+export function gexRankLine(pct: number, samples: number, loc: 'ko' | 'en' | 'ja'): string {
+    const p = Math.max(0, Math.min(100, Math.round(pct)));
+    const band = p <= 10 ? 'low' : p >= 90 ? 'high' : 'mid';
+    if (loc === 'ko') return band === 'low' ? `오늘 딜러 감마는 최근 ${samples}거래일 중 가장 낮은 쪽(하위 ${Math.max(p, 1)}% · 백분위 ${p}, 0=최저 100=최고)`
+        : band === 'high' ? `오늘 딜러 감마는 최근 ${samples}거래일 중 가장 높은 쪽(상위 ${Math.max(100 - p, 1)}% · 백분위 ${p}, 0=최저 100=최고)`
+        : `오늘 딜러 감마는 최근 ${samples}거래일 중 중간 수준(백분위 ${p}, 0=최저 100=최고)`;
+    if (loc === 'ja') return band === 'low' ? `今日のディーラーガンマは直近${samples}営業日で最も低い側(下位${Math.max(p, 1)}%・パーセンタイル${p}、0=最低 100=最高)`
+        : band === 'high' ? `今日のディーラーガンマは直近${samples}営業日で最も高い側(上位${Math.max(100 - p, 1)}%・パーセンタイル${p}、0=最低 100=最高)`
+        : `今日のディーラーガンマは直近${samples}営業日で中間水準(パーセンタイル${p}、0=最低 100=最高)`;
+    return band === 'low' ? `Today's dealer gamma is at the LOW end of the last ${samples} sessions (bottom ${Math.max(p, 1)}%, percentile ${p}; 0 = lowest, 100 = highest)`
+        : band === 'high' ? `Today's dealer gamma is at the HIGH end of the last ${samples} sessions (top ${Math.max(100 - p, 1)}%, percentile ${p}; 0 = lowest, 100 = highest)`
+        : `Today's dealer gamma is mid-range for the last ${samples} sessions (percentile ${p}; 0 = lowest, 100 = highest)`;
+}
+
 export type InsightType = 'rotation' | 'reality' | 'gamma';
 
 // Redis Keys for persistent cache (per locale)
@@ -704,7 +723,7 @@ const GAMMA_PROMPTS: Record<Locale, (ctx: IntelligenceContext) => string> = {
         - GEX 지수 ${gex >= 0 ? '+' : ''}${gex} (${ctx.gexLevel || 'NEUTRAL'}) / SPY ${ctx.spyGexIndex ?? '—'} · QQQ ${ctx.qqqGexIndex ?? '—'}
         - 변동성 압축 ${squeeze}% (${ctx.squeezeLevel || 'LOW'})
         ${typeof chg === 'number' ? `- 직전 측정 대비 GEX 변화: ${chg >= 0 ? '+' : ''}${chg}` : ''}
-        ${typeof pct === 'number' && samples >= 10 ? `- 오늘 딜러 감마는 최근 ${samples}거래일 중 상위 ${100 - pct}% 수준 (백분위 ${pct})` : ''}
+        ${typeof pct === 'number' && samples >= 10 ? `- ${gexRankLine(pct, samples, 'ko')}` : ''}
         ${ctx.triggerCurrent ? `- S&P500 현재가 ${ctx.triggerCurrent.toLocaleString()} / Put Floor ${ctx.triggerSupport?.toLocaleString() ?? '—'} / Call Wall ${ctx.triggerResistance?.toLocaleString() ?? '—'}${ctx.gammaFlipPoint ? ` / Gamma Flip ${ctx.gammaFlipPoint.toLocaleString()}` : ''}` : ''}
 
         화면이 이미 보여 주는 것 (절대 다시 쓰지 마십시오):
@@ -751,7 +770,7 @@ const GAMMA_PROMPTS: Record<Locale, (ctx: IntelligenceContext) => string> = {
         - GEX ${gex >= 0 ? '+' : ''}${gex} (${ctx.gexLevel || 'NEUTRAL'}) / SPY ${ctx.spyGexIndex ?? '—'} · QQQ ${ctx.qqqGexIndex ?? '—'}
         - Compression ${squeeze}% (${ctx.squeezeLevel || 'LOW'})
         ${typeof ctx.gexChange === 'number' ? `- GEX change vs prior reading: ${ctx.gexChange >= 0 ? '+' : ''}${ctx.gexChange}` : ''}
-        ${typeof ctx.gexPercentile === 'number' && (ctx.gexSamples ?? 0) >= 10 ? `- Today's dealer gamma sits in the top ${100 - ctx.gexPercentile}% of the last ${ctx.gexSamples} sessions (percentile ${ctx.gexPercentile})` : ''}
+        ${typeof ctx.gexPercentile === 'number' && (ctx.gexSamples ?? 0) >= 10 ? `- ${gexRankLine(ctx.gexPercentile, ctx.gexSamples ?? 0, 'en')}` : ''}
         ${ctx.triggerCurrent ? `- S&P 500 ${ctx.triggerCurrent.toLocaleString()} / put floor ${ctx.triggerSupport?.toLocaleString() ?? '—'} / call wall ${ctx.triggerResistance?.toLocaleString() ?? '—'}${ctx.gammaFlipPoint ? ` / gamma flip ${ctx.gammaFlipPoint.toLocaleString()}` : ''}` : ''}
 
         Already on screen (NEVER restate):
@@ -797,7 +816,7 @@ const GAMMA_PROMPTS: Record<Locale, (ctx: IntelligenceContext) => string> = {
         - GEX ${gex >= 0 ? '+' : ''}${gex} (${ctx.gexLevel || 'NEUTRAL'}) / SPY ${ctx.spyGexIndex ?? '—'}・QQQ ${ctx.qqqGexIndex ?? '—'}
         - 圧縮 ${squeeze}% (${ctx.squeezeLevel || 'LOW'})
         ${typeof ctx.gexChange === 'number' ? `- 直前計測比のGEX変化: ${ctx.gexChange >= 0 ? '+' : ''}${ctx.gexChange}` : ''}
-        ${typeof ctx.gexPercentile === 'number' && (ctx.gexSamples ?? 0) >= 10 ? `- 今日のディーラーガンマは直近${ctx.gexSamples}営業日で上位${100 - ctx.gexPercentile}%（パーセンタイル${ctx.gexPercentile}）` : ''}
+        ${typeof ctx.gexPercentile === 'number' && (ctx.gexSamples ?? 0) >= 10 ? `- ${gexRankLine(ctx.gexPercentile, ctx.gexSamples ?? 0, 'ja')}` : ''}
         ${ctx.triggerCurrent ? `- S&P500 ${ctx.triggerCurrent.toLocaleString()} / Put Floor ${ctx.triggerSupport?.toLocaleString() ?? '—'} / Call Wall ${ctx.triggerResistance?.toLocaleString() ?? '—'}${ctx.gammaFlipPoint ? ` / Gamma Flip ${ctx.gammaFlipPoint.toLocaleString()}` : ''}` : ''}
 
         画面が既に表示しているもの（絶対に書き直さないこと）:
