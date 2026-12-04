@@ -6,7 +6,7 @@
 // funnel.ts 가 전부 다시 내보낸다 — 기존 호출부·시험은 그대로.
 // ============================================================================
 
-import { normalizeCode, normalizeVersion, isFunnelSrc, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
 /**
@@ -53,15 +53,18 @@ function appVersion(): Promise<string> {
 }
 
 /** 퍼널 이벤트 하나. 화면·결제 흐름을 절대 막지 않는다(비동기·예외 삼킴). */
-export function trackFunnel(stage: FunnelStage, opts: { src?: FunnelSrc; code?: string } = {}) {
+export function trackFunnel(stage: FunnelStage, opts: { src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant } = {}) {
   if (typeof window === 'undefined') return;
   try {
     const plat = platformNow();
     if (plat === 'android' && !FUNNEL_SEND_ANDROID) return;
     const src = isFunnelSrc(opts.src) ? opts.src : lastSrc; // 핸들러로 잘못 넘어온 클릭 이벤트 등은 버린다
     const code = opts.code ? normalizeCode(opts.code, stage) : '';
+    const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant);
+    if (stage === 'gate_value_shown' && !gate) return;
+    const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}` : '';
     void appVersion().then((v) => {
-      const q = `/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}`;
+      const q = `/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}`;
       try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return; } catch { /* 폴백 */ }
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
     }).catch(() => {});

@@ -20,6 +20,7 @@ import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenB
 import { loadOnbMode, useOnbMode } from './onboardingMode';
 import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig } from '@/lib/app/hardGate';
 import { hardGateDue, hardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
+import { readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
 import { useHardGateAdPass } from './useHardGateAdPass';
@@ -63,7 +64,7 @@ const STORAGE_KEY = 'signumhq.app.onboarding.v1';
 let finishedHardGateRun: HardGateRun | null = null;
 const reportedRuns = new WeakSet<HardGateRun>();
 export type NewGatePaywalls = 'normal' | 'daily' | 'none';
-type GateSheet = { Sheet: typeof HardGatePaywall; offers: PlanOffer[]; annualOn: boolean };
+type GateSheet = { Sheet: typeof HardGatePaywall; gateValue: GateValue | null; offers: PlanOffer[]; annualOn: boolean };
 
 /** sessionStorage — 막혀 있으면 null(진행 상태 보존·노출 가드가 예전 동작으로 돌아간다) */
 function sessionStore(): Storage | null {
@@ -635,14 +636,16 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (!checkGate) return; // 아직 실행 스위치가 도착하지 않아도 8초 예산은 시작됐다.
     let alive = true;
     const remaining = Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started));
+    const value = readGateValue(locale);
     void withinDeadline(async () => {
       const { HardGatePaywall: Sheet, prepareHardGate } = await import('./HardGatePaywall');
       if (!alive) return null;
       return { Sheet, ...await prepareHardGate(started) };
-    }, remaining).then(result => {
+    }, remaining).then(async result => {
       if (!alive || !result || run !== hardGateRuns.current) return;
       if (result.decision === 'gate') {
-        setGateSheet(result);
+        const gateValue = await value;
+        if (alive && run === hardGateRuns.current) setGateSheet({ ...result, gateValue });
         return;
       }
       if (result.pending && sheetOpen.current) return;
@@ -655,7 +658,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       finishGate();
     });
     return () => { alive = false; };
-  }, [run, afterOnboarding, checkGate, gateSwitch, finishGate, webEntitled, adPass.passed]);
+  }, [run, afterOnboarding, checkGate, gateSwitch, locale, finishGate, webEntitled, adPass.passed]);
 
   const legalDoc = /\/app-view\/(terms|privacy)\/?$/.test(pathname ?? '');
   if (mounted && existing && afterOnboarding) {
@@ -670,7 +673,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     // 문서는 기존 경로에서 읽고, 돌아오면 같은 구매 화면·선택으로 복귀한다.
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>
       {gateSheet && !adPass.checkingGrant && tierDecision !== 'loading'
-        ? <gateSheet.Sheet adPassOffer={adPass.offer} visible={!legalDoc} locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
+        ? <gateSheet.Sheet gateValue={gateSheet.gateValue} adPassOffer={adPass.offer} visible={!legalDoc} locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
         : <div className={styles.overlay} role="dialog" aria-modal="true" aria-busy="true">
             <div className={styles.shell}><div className={styles.localeWait} aria-hidden="true" /></div>
           </div>}

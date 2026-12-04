@@ -20,13 +20,16 @@ const React = require('react');
 (globalThis as any).React = React;
 let cursor = 0;
 let slots: any[] = [];
+let collectEffects = false;
+const effects: Array<() => void> = [];
+const events: Array<[string, Record<string, string>]> = [];
 mock('react', {
   ...React,
   useState: (initial: any) => { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], (n: any) => { slots[i] = typeof n === 'function' ? n(slots[i]) : n; }]; },
   useRef: (initial: any) => { const i = cursor++; if (!(i in slots)) slots[i] = { current: initial }; return slots[i]; },
   useCallback: (fn: any) => fn,
   useLayoutEffect: () => {},
-  useEffect: () => { cursor++; },
+  useEffect: (fn: () => void) => { cursor++; if (collectEffects) effects.push(fn); },
 });
 require.extensions['.css'] = (mod) => { mod.exports = { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) }; };
 const win: any = { setTimeout: () => 0, clearTimeout: () => {} };
@@ -36,7 +39,7 @@ const win: any = { setTimeout: () => 0, clearTimeout: () => {} };
 let offers: any[] = [];
 mock('../src/hooks/useProStatus', { useProStatus: () => ({ isPro: false, ready: true, offers, purchasePending: false, iapAvailable: true, refreshOffers: async () => {}, purchase: async () => ({ ok: false, isPro: false, cancelled: true }), purchaseOffer: async () => ({ ok: false }), restore: async () => ({ ok: true, isPro: false }) }) });
 mock('next/navigation', { useRouter: () => ({ push: () => {} }) });
-mock('../src/lib/app/funnel', { noteFunnelSrc: () => {}, trackFunnel: () => {}, trackFunnelOutcome: () => {} });
+mock('../src/lib/app/funnel', { noteFunnelSrc: () => {}, trackFunnel: (stage: string, opts: Record<string, string>) => events.push([stage, opts]), trackFunnelOutcome: () => {} });
 mock('../src/lib/app/ratingMoments', { markSessionError: () => {} });
 mock('../src/components/app/RedeemCodeLink', { RedeemCodeLink: () => null });
 mock('../src/lib/app/watchlist', { FREE_LIMIT: 5, MAX_ITEMS: 100 });
@@ -133,4 +136,34 @@ test('⑥ 체험 없음·다른 화면 = 가치 3줄·일정 없음(예전 화�
   assert.ok(settings.includes('class="trialTerms"') && settings.includes('7일 무료로 시작'), '설정 페이월은 11/16 그대로(한 줄 조건)');
   const ctx = html({ trialHead: true, context: { title: 't', lede: 'l', cta: 'c', sections: [] } });
   assert.ok(!ctx.includes('data-trial-steps'), '만료 페이월(context)은 체험 화면 아님');
+});
+
+test('관문·첫 실행의 실제 카드와 같은 화면의 open/shown/cta · 세 언어', async () => {
+  const { GATE_VALUE_BRIDGE } = require('../src/lib/app/gateValue');
+  const trial = [{ ...M, trialDays: 7, pkg: { product: { identifier: 'monthly' } } }];
+  const doc = (globalThis as any).document;
+  doc.visibilityState = 'visible';
+  for (const locale of ['ko', 'en', 'ja']) for (const src of ['hard_gate', 'hard_gate_all', 'first_run']) {
+    const props = { locale, src, trialHead: true, hardGate: src !== 'first_run', offers: trial, onClose() {} };
+    for (const value of [false, true]) {
+      const gateValue = value ? { locale, why: 'SAMPLE', ticker: 'NVDA' } : null;
+      cursor = 0; slots = []; effects.length = 0; events.length = 0; collectEffects = true;
+      const tree = ProPaywall({ ...props, gateValue } as any);
+      collectEffects = false;
+      const markup = renderToStaticMarkup(tree);
+      assert.equal(markup.includes('data-gate-value'), value);
+      assert.equal(markup.includes(GATE_VALUE_BRIDGE[locale]), value);
+      if (value) assert.ok(markup.indexOf('SAMPLE') < markup.indexOf('data-trial-vals'));
+      for (const effect of effects) effect();
+      const button = tree.props.children.props.children.find((n: any) => n?.props?.className === 'cta');
+      await button.props.onClick();
+      await new Promise<void>(r => setImmediate(r));
+      const relevant = events.filter(([st]) => ['open', 'cta', 'gate_value_shown'].includes(st));
+      assert.deepEqual(relevant.map(([st]) => st), value ? ['open', 'gate_value_shown', 'cta'] : ['open', 'cta']);
+      for (const [, opts] of relevant) assert.deepEqual(opts, { src, locale, variant: value ? 'value' : 'base' });
+    }
+  }
+  const mismatched = { locale: 'ja', why: 'SAMPLE', ticker: 'NVDA' };
+  assert.equal(html({ src: 'first_run', gateValue: mismatched }), html({ src: 'first_run' }));
+  assert.equal(html({ locale: 'ja', src: 'settings', gateValue: mismatched }), html({ locale: 'ja', src: 'settings' }));
 });

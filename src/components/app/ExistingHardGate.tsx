@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { HARD_GATE_WAIT_MS, hardGateAllSwitch } from '@/lib/app/hardGate';
+import { readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { HardGatePaywall, prepareHardGate } from './HardGatePaywall';
 import { useHardGateAdPass } from './useHardGateAdPass';
 import type { useHardGateTier } from './useHardGateTier';
 
-type Sheet = Awaited<ReturnType<typeof prepareHardGate>> & { Paywall: typeof HardGatePaywall };
+type Sheet = Awaited<ReturnType<typeof prepareHardGate>> & { Paywall: typeof HardGatePaywall; gateValue: GateValue | null };
 
 export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision, children }: {
   locale: string; documentRoute: boolean; onSwitch: (on: boolean) => void; children: ReactNode;
@@ -56,6 +57,7 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
           if (!wasOpen) trackFunnel('hg_all_skip', { src: 'hg_entitled' });
           return;
         }
+        const value = wasOpen ? null : readGateValue(locale);
         const result = await withinDeadline(async () => {
           const { HardGatePaywall: Paywall, prepareHardGate } = await import('./HardGatePaywall');
           if (turn !== generation) return null;
@@ -64,7 +66,8 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         if (turn !== generation || !result) return;
         if (result.decision === 'gate') {
           if (!wasOpen || opened.current) {
-            setSheet(result);
+            const gateValue = await value;
+            if (turn === generation) setSheet(current => ({ ...result, gateValue: wasOpen && current ? current.gateValue : gateValue }));
           }
         } else {
           // 이 시트가 연 스토어 창에서 돌아온 경우 진행 중인 구매·코드 흐름을 유지한다.
@@ -89,11 +92,11 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
       document.removeEventListener('visibilitychange', check);
       document.removeEventListener('app:resume', check);
     };
-  }, [documentRoute, onSwitch, close, webEntitled, adPass.passed]);
+  }, [documentRoute, locale, onSwitch, close, webEntitled, adPass.passed]);
 
   if (on === false) return children;
   if (adPass.checkingGrant || adPass.passed || !sheet || tierDecision !== 'revenuecat') return null;
   return <div hidden={documentRoute} data-hard-gate={documentRoute ? undefined : ''}>
-    <sheet.Paywall adPassOffer={adPass.offer} visible={!documentRoute} src="hard_gate_all" locale={locale} offers={sheet.offers} annualOn={sheet.annualOn} onDone={close} />
+    <sheet.Paywall gateValue={sheet.gateValue} adPassOffer={adPass.offer} visible={!documentRoute} src="hard_gate_all" locale={locale} offers={sheet.offers} annualOn={sheet.annualOn} onDone={close} />
   </div>;
 }

@@ -1,0 +1,39 @@
+import { etDay } from './funnelSchema';
+import { fetchResponseWithDeadline } from './requestDeadline';
+import type { Loc } from '@/lib/todayPicks/types';
+import type { PicksView } from '@/lib/todayPicks/view';
+
+export interface GateValue {
+  locale: Loc;
+  ticker: string;
+  why: string;
+}
+
+export const GATE_VALUE_BRIDGE: Record<Loc, string> = {
+  ko: 'PRO에서 내 종목의 해석을 매일 확인하세요.',
+  en: 'Get daily insights on your stocks with PRO.',
+  ja: 'PROで気になる銘柄の解説を毎日チェック。',
+};
+
+export function selectGateValue(view: PicksView, locale: Loc, now = new Date()): GateValue | null {
+  if (view.off || view.etDate !== etDay(now) || !Array.isArray(view.items)) return null;
+  // 선별 순서 안에서 감마·대형 옵션 거래를 우선한다. FINRA 항목은 기준일·출처를 함께 싣는 원래 카드에 둔다.
+  const candidates = view.items.filter(p => p?.ai === true && typeof p.why === 'string' && p.why.trim()
+    && typeof p.ticker === 'string' && p.ticker.trim() && p.kind !== 'darkpool' && p.kind !== 'econ'
+    && (p.expiresAt == null || p.expiresAt > now.getTime()));
+  const pick = candidates.find(p => p.kind === 'gamma' || p.kind === 'whale') ?? candidates[0];
+  return pick ? { locale, ticker: pick.ticker.trim(), why: pick.why.trim() } : null;
+}
+
+/** 자격·가격 조회와 병렬로 시작한다. 읽기 오류·지연은 관문 판정과 독립이다. */
+export async function readGateValue(locale: string): Promise<GateValue | null> {
+  const loc = locale === 'ko' || locale === 'ja' ? locale : 'en';
+  try {
+    const response = await fetchResponseWithDeadline(`/api/today-picks?loc=${loc}&gateValue=1`, 2500, { cache: 'no-store' });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const card = data?.card;
+    return data?.etDate === etDay() && card?.locale === loc && typeof card.ticker === 'string' && card.ticker.trim()
+      && typeof card.why === 'string' && card.why.trim() ? card : null;
+  } catch { return null; }
+}

@@ -7,6 +7,9 @@
 //   · 응답은 그 언어 한 벌(label·asOf·what·why)과 선별 시각뿐 — 내부 사실(facts)은 싣지 않는다.
 // ============================================================================
 import { NextResponse } from 'next/server';
+import { getAuthoritativeCache } from '@/services/redisClient';
+import { withinDeadline } from '@/lib/app/requestDeadline';
+import { selectGateValue } from '@/lib/app/gateValue';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView } from '@/lib/todayPicks/view';
 import type { Loc } from '@/lib/todayPicks/types';
@@ -21,6 +24,20 @@ export async function GET(request: Request) {
     const q = new URL(request.url).searchParams;
     const locRaw = q.get('loc');
     const loc: Loc = locRaw === 'ko' || locRaw === 'ja' ? locRaw : 'en';
+    if (q.get('gateValue') === '1') {
+        let card = null;
+        let etDate;
+        try {
+            const flag = await withinDeadline(() => getAuthoritativeCache<unknown>('gate:value:on'), 1500);
+            if (flag.ok && (flag.value === 1 || flag.value === '1')) {
+                const read = await withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS);
+                const view = buildView(read.doc, loc, read.off);
+                card = selectGateValue(view, loc);
+                etDate = view.etDate;
+            }
+        } catch { /* 스위치·저장본 읽기 실패는 기본 화면 */ }
+        return NextResponse.json({ card, etDate }, { headers: HEADERS });
+    }
     const read = await Promise.race([
         readPicks(Date.now(), q.get('app') === '1' ? 'app' : 'public'),
         new Promise<null>((r) => setTimeout(() => r(null), READ_BUDGET_MS)),

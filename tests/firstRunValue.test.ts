@@ -377,7 +377,7 @@ class MemStorage implements StorageLike {
   });
   t('기존 사용자: 저장 키·판정이 그대로(accepted 면 뜨지 않는다) · 선물 안내가 읽는 키와 같다', () => {
     assert.ok(onbSrc.includes("const STORAGE_KEY = 'signumhq.app.onboarding.v1'"));
-    assert.ok(/getItem\(STORAGE_KEY\) !== 'accepted'/.test(onbSrc));
+    assert.match(onbSrc, /const acceptedBefore = window\.localStorage\.getItem\(STORAGE_KEY\) === 'accepted';\s*show = !isDocumentRoute && !acceptedBefore;/);
     assert.equal(ONBOARDING_DONE_KEY, 'signumhq.app.onboarding.v1');
     assert.ok(/setItem\(STORAGE_KEY, 'accepted'\)/.test(onbSrc));
   });

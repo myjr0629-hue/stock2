@@ -16,6 +16,7 @@ export type ViewScreen = typeof VIEW_SCREENS[number];
 export const FUNNEL_STAGES = [
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다
+  'gate_value_shown',
   'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly',
   'hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price',
   'hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10',
@@ -132,6 +133,17 @@ export type FunnelSrc = (typeof FUNNEL_SRCS)[number];
 
 export const FUNNEL_PLATFORMS = ['ios', 'android', 'web'] as const;
 export type FunnelPlatform = (typeof FUNNEL_PLATFORMS)[number];
+
+export const isGateValueSurface = (src: unknown) => src === 'hard_gate' || src === 'hard_gate_all' || src === 'first_run';
+export type GateVariant = 'value' | 'base';
+export type GateLocale = 'ko' | 'en' | 'ja';
+
+export function gateFunnelDetail(stage: FunnelStage, src: FunnelSrc, locale: unknown, variant: unknown) {
+  if (!isGateValueSurface(src) || (locale !== 'ko' && locale !== 'en' && locale !== 'ja')) return null;
+  if (variant !== 'base' && variant !== 'value') return null;
+  if (stage !== 'open' && stage !== 'cta' && !(stage === 'gate_value_shown' && variant === 'value')) return null;
+  return { locale, variant } as const;
+}
 
 const STAGE_SET = new Set<string>(FUNNEL_STAGES);
 const SRC_SET = new Set<string>(FUNNEL_SRCS);

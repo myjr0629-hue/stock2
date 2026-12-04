@@ -30,7 +30,8 @@ import s from './ProPaywall.module.css';
 import redeemStyles from './RedeemCodeLink.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
 import type { useHardGateReward } from './useHardGateReward';
-import type { FunnelSrc } from '@/lib/app/funnelSchema';
+import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
+import { isGateValueSurface, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
 import { shellPlatform } from '@/lib/app/legalOneTap';
@@ -395,12 +396,14 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ locale, onClose, hardGate = false, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
   locale: string;
   /** 퍼널 측정 — 이 페이월을 연 화면. 없으면 lead 로 짐작한다(«내 종목» 호스트 = wl_paywall · 프리뷰 가격 = preview) */
   src?: FunnelSrc;
   onClose: () => void;
   hardGate?: boolean;
+  gateValue?: GateValue | null;
+  gateVisible?: boolean;
   adPass?: ReturnType<typeof useHardGateReward>;
   /** 닫힐 때 초점을 돌려줄 요소 — 주면 마운트 때의 activeElement 대신 이것을 쓴다. 동적 로드로 늦게 마운트되면 그 사이
       아래 층(시트)이 inert 가 되며 초점이 body 로 빠져, 닫은 뒤 초점이 갈 곳을 잃었다(E6 — «내 종목» 호스트가 먼저 잡아 넘긴다) */
@@ -453,8 +456,29 @@ export function ProPaywall({ locale, onClose, hardGate = false, adPass, previewP
   const oc = expiredOfferCopy(loc);
   // 퍼널: 연 화면 — 열릴 때 한 번 «open», 구매 버튼에 «cta», 결과는 useProStatus 가 이 출처로 센다
   const funnelSrc: FunnelSrc = src ?? (previewPrice ? 'preview' : lead === 'ads' ? 'other' : 'wl_paywall');
+  // 한 시트가 열린 동안 스토어 복귀·오퍼 재조회로 실험군을 바꾸지 않는다.
+  const [initialCard] = useState(gateValue);
+  const card = isGateValueSurface(funnelSrc) && initialCard?.locale === loc ? initialCard : null;
+  const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? 'value' : 'base') : undefined;
+  const opened = useRef(false);
   useEffect(() => {
-    void funnel().then((m) => { m.noteFunnelSrc(funnelSrc); m.trackFunnel('open', { src: funnelSrc }); }).catch(() => {});
+    const record = () => {
+      if (!gateVisible || opened.current || (variant && document.visibilityState === 'hidden')) return;
+      opened.current = true;
+      void funnel().then(m => {
+        const detail = variant ? { locale: loc, variant } : {};
+        m.trackFunnel('open', { src: funnelSrc, ...detail });
+        if (card) m.trackFunnel('gate_value_shown', { src: funnelSrc, ...detail });
+      }).catch(() => {});
+    };
+    record();
+    if (variant && gateVisible && !opened.current) {
+      document.addEventListener('visibilitychange', record);
+      return () => document.removeEventListener('visibilitychange', record);
+    }
+  }, [gateVisible, funnelSrc, variant, card, loc]);
+  useEffect(() => {
+    void funnel().then((m) => m.noteFunnelSrc(funnelSrc)).catch(() => {});
     // ★11/16 밤 «오늘 페이월 봄» 표식 — 기존 사용자 체험 안내(trial_announce)가 같은 날 겹치지 않게(lib/app/trialAnnounce · 화면 영향 없음)
     try { notePaywallOpened(window.localStorage); } catch { /* 저장소 막힘 */ }
     const run = hardGate && funnelSrc === 'hard_gate' ? activeHardGateRun() : null;
@@ -559,7 +583,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, adPass, previewP
     if (bfSelected) {
       // ★11/26 블프 카드 — 코드가 채워진 애플 적용 창(블프 시트와 같은 경로 · lib/app/redeem). 구매 호출(RevenueCat purchase)은 쓰지 않는다.
       //   새로 PRO 가 되면 위 effect 가 닫는다. 체험 중(keepOpenWhilePro)이면 창을 연 뒤 닫는다(돌아와 열린 채 남지 않게)
-      void funnel().then((m) => { m.trackFunnel('cta', { src: funnelSrc }); m.trackFunnel('cta', { src: 'bf_pw' }); }).catch(() => {});
+      void funnel().then((m) => { m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) }); m.trackFunnel('cta', { src: 'bf_pw' }); }).catch(() => {});
       setBusy(true);
       setNote(null);
       const opened = await import('@/lib/app/redeem').then((m) => m.openBlackFridayRedeem('annual', 'bf_pw')).catch(() => false);
@@ -571,7 +595,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, adPass, previewP
     if (offerSelected) {
       // 할인 결제 — 스토어 오퍼가 아니면(미리보기) 아무것도 하지 않는다. 실패해도 정가 결제로 넘기지 않는다
       if (!offerReal) return;
-      void funnel().then((m) => { m.trackFunnel('cta', { src: funnelSrc }); m.trackFunnel('cta', { src: 'trial_expired_offer' }); }).catch(() => {});
+      void funnel().then((m) => { m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) }); m.trackFunnel('cta', { src: 'trial_expired_offer' }); }).catch(() => {});
       setBusy(true);
       setNote(null);
       const r = await purchaseOffer(offerReal, 'trial_expired_offer');
@@ -582,7 +606,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, adPass, previewP
     }
     if (!selectedOffer) return;
     void funnel().then((m) => {
-      m.trackFunnel('cta', { src: funnelSrc });
+      m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) });
       if (hardGate && funnelSrc !== 'hard_gate_all') {
         const event = hardGateOfferEvent(selectedOffer.plan, !!trialDays, shellPlatform(), selectedOffer.pkg.product);
         if (event) m.trackFunnel(event.stage, { src: event.src });
@@ -616,7 +640,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, adPass, previewP
     if (res.ok && res.isPro) { if (onProConfirmed) onProConfirmed(); else if (keepOpenWhilePro) onClose(); return; } // 평소엔 위 effect 가 닫는다
     // 사용자가 스토어 시트를 직접 닫은 경우는 «실패»가 아니다 — 조용히 둔다.
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
-  }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, bfSelected, trialScreen, trialDays, hardGate]);
+  }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, bfSelected, trialScreen, trialDays, hardGate, variant]);
 
   const handleRestore = useCallback(async () => {
     if (busy) return;
@@ -714,6 +738,11 @@ export function ProPaywall({ locale, onClose, hardGate = false, adPass, previewP
           <h1 className={s.title} style={context ? { wordBreak: 'keep-all' } : undefined}>{head.title}</h1>
           {(head.lede || !trialScreen) && <p className={s.lede}>{head.lede}</p>}
         </div>
+
+        {card && <div className={s.gateValue} data-gate-value="">
+          <p className={s.gateInsight}><strong>{card.ticker}</strong> · {card.why}</p>
+          <p className={s.gateBridge}>{GATE_VALUE_BRIDGE[loc]}</p>
+        </div>}
 
         {/* ★11/11 체험 만료 뒤 — «체험 동안»(실제 값만) · «무료 플랜에서 달라지는 것». 없는 값의 줄은 lib/app/trialExpired 가 뺀다 */}
         {context ? context.sections.map((sec, si) => (

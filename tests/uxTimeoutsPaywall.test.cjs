@@ -7,6 +7,8 @@ const { test } = require('node:test');
 const ts = require('typescript');
 // 시작 브랜치와 main의 공통 조상. 최신 origin/main에 추가된 문구를 과거 작업공간의 삭제로 오인하지 않게 고정한다.
 const baselineRef = cp.execFileSync('git', ['rev-parse', '--verify', 'd6c648194118fe0855bceb6b16a51fe208d021a5^{commit}'], { encoding: 'utf8' }).trim();
+// 12/4 실험 직전 승인된 화면. UX_BASELINE의 10월 재현 기준은 별도로 유지한다.
+const beforeGateValue = '185630195';
 const baseline = process.env.UX_BASELINE === '1';
 const read = f => baseline ? cp.execFileSync('git', ['show', `${baselineRef}:${f}`], { encoding: 'utf8' }) : fs.readFileSync(f, 'utf8');
 const compile = s => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React } }).outputText;
@@ -28,6 +30,14 @@ const first = 'src/components/app/FirstRunValueStep.tsx';
 const ranks = 'src/app/[locale]/app-view/rankings/page.tsx';
 const flow = 'src/lib/app/flowEmptyStates.ts';
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+// 현재 구매 함수는 체험 구매 래퍼를 거친다. 실제 구매 대신 호출해 SDK 결과를 그대로 돌려준다.
+const purchaseContext = {
+  mode: 'limit', bfSelected: false, offerSelected: false, selectedOffer: { plan: 'monthly' },
+  hardGate: false, trialScreen: false, trialDays: null, variant: undefined,
+  onProConfirmed: undefined, keepOpenWhilePro: false, alive: { current: true }, closedByUser: { current: false },
+  purchaseWithTrialStart: async ({ purchase, stillOpen }) => stillOpen() ? { res: await purchase(), claimed: false } : null,
+  markSessionError() {},
+};
 for (const [file, name, working] of [[paywall, 'handleSubscribe', 'ctaBusy'], [upsell, 'onStart', 'busy']]) {
   test(`4: ${name} 승인 후 권한 지연에 기존 처리 문구 유지`, async () => {
     const root = ast(file);
@@ -35,7 +45,7 @@ for (const [file, name, working] of [[paywall, 'handleSubscribe', 'ctaBusy'], [u
     const callback = decl.initializer.arguments[0].getText(root);
     let note = null;
     const fn = run(`(${callback})`, {
-      busy: false, purchasePending: false, monthly: {}, funnelSrc: 'other', sheetName: 'limit',
+      ...purchaseContext, busy: false, purchasePending: false, monthly: {}, funnelSrc: 'other', sheetName: 'limit',
       funnel: async () => ({ trackFunnel() {} }), trackWatchlist() {},
       setBusy() {}, setNote: v => { note = v; }, purchase: async () => ({ ok: true, isPro: false }),
       t: { ctaBusy: '처리 중…' }, c: { busy: '처리 중…' },
@@ -50,7 +60,7 @@ for (const [file, name, working] of [[paywall, 'handleSubscribe', 'ctaBusy'], [u
     for (const [result, expected] of [[{ok:true,isPro:true},null], [{ok:false,isPro:false,cancelled:true},null], [{ok:false,isPro:false},'기존 실패 문구']]) {
       let note;
       const fn = run(`(${decl.initializer.arguments[0].getText(root)})`, {
-        busy:false, purchasePending:false, monthly:{}, funnelSrc:'other',sheetName:'limit',
+        ...purchaseContext, busy:false, purchasePending:false, monthly:{}, funnelSrc:'other',sheetName:'limit',
         funnel:async()=>({trackFunnel(){}}),trackWatchlist(){},setBusy(){},setNote:v=>{note=v;},purchase:async()=>result,
         t:{failed:'기존 실패 문구'},c:{purchaseFailed:'기존 실패 문구'},
       });
@@ -139,11 +149,15 @@ if(!baseline) {
   });
   test('화면 JSX 태그·속성 이름·문구 사전·CSS 원본 유지',()=>{
     for(const file of [paywall,upsell,first,ranks]){
-      const before=cp.execFileSync('git',['show',`${baselineRef}:${file}`],{encoding:'utf8'});
-      const signatures=source=>{const root=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);const out=[];function visit(n){if(ts.isJsxOpeningElement(n)||ts.isJsxSelfClosingElement(n))out.push([n.tagName.getText(root),n.attributes.properties.map(p=>p.name?.getText(root))]);ts.forEachChild(n,visit);}visit(root);return out;};
+      const before=cp.execFileSync('git',['show',`${beforeGateValue}:${file}`],{encoding:'utf8'});
+      const signatures=source=>{const root=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);const out=[];function visit(n){
+        // 새 표본 한 장만 별도 렌더 시험에서 검사한다. 기존의 모든 JSX는 이름·속성까지 비교한다.
+        if (file === paywall && ts.isJsxElement(n) && n.openingElement.attributes.properties.some(p => p.name?.getText(root) === 'data-gate-value')) return;
+        if(ts.isJsxOpeningElement(n)||ts.isJsxSelfClosingElement(n))out.push([n.tagName.getText(root),n.attributes.properties.map(p=>p.name?.getText(root))]);ts.forEachChild(n,visit);}visit(root);return out;};
       assert.deepEqual(signatures(read(file)),signatures(before));
       const strings=source=>{const out=[];const root=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);function visit(n){if(ts.isStringLiteral(n))out.push(n.text);ts.forEachChild(n,visit);}visit(root);return out;};
-      for(const s of strings(before)) assert.ok(strings(read(file)).includes(s),`기존 문구 보존: ${file}`);
+      const currentStrings = new Set(strings(read(file)));
+      for(const s of strings(before)) assert.ok(currentStrings.has(s),`기존 문구 보존: ${file}`);
       if (file === paywall || file === ranks) {
         const name = file === paywall ? 'COPY' : 'T';
         const dictionary = source => {
@@ -164,8 +178,15 @@ if(!baseline) {
       'src/components/app/watchlist/copy.ts',
       'src/lib/app/firstRunCopy.ts',
     ]) {
-      const before = cp.execFileSync('git', ['show', `${baselineRef}:${file}`], { encoding: 'utf8' });
-      assert.equal(fs.readFileSync(file, 'utf8'), before, `원본 보존: ${file}`);
+      const before = cp.execFileSync('git', ['show', `${beforeGateValue}:${file}`], { encoding: 'utf8' });
+      const current = fs.readFileSync(file, 'utf8');
+      if (file === 'src/components/app/ProPaywall.module.css') {
+        assert.ok(current.startsWith(before), '기존 페이월 CSS 바이트 보존');
+        const added = require('postcss').parse(current.slice(before.length));
+        assert.deepEqual(added.nodes.map(n => [n.type, n.selector]), [
+          ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'],
+        ]);
+      } else assert.equal(current, before, `원본 보존: ${file}`);
     }
   });
   test('4: 공용 훅 복원 성공은 잠금 해제, 빈 복원·실패는 승인된 구매 잠금 유지',async()=>{
