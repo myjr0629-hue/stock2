@@ -3,7 +3,7 @@ import { inQuietHours } from '../signals/plan';
 import { parseRecord, wantsPush, type PushTokenRecord } from '../push/prefs';
 import type { SignalPushItem, SendOutcome } from '../push/sendSignal';
 import { cashSessionPhaseAt } from '../marketCalendar';
-import { locales, type Locale, type Shock } from './event';
+import { locales, tidyText, type Locale, type Shock } from './event';
 
 // One notification per stage per futures session, even if direction reverses.
 export const PUSH_CLAIM = `
@@ -39,7 +39,7 @@ export function shockTarget(token: string, raw: unknown, shock: Shock, now: numb
     const locale: Locale = r.locale === 'ko' || r.locale === 'ja' ? r.locale : 'en';
     const platform = r.platform === 'ios' || !token.includes(':') ? 'ios' as const : 'android' as const;
     const path = '/app-view/dash#futures-shock';
-    const item: SignalPushItem = { id: token, token, platform, title: shock.copy[locale].title, body: shock.copy[locale].cause,
+    const item: SignalPushItem = { id: token, token, platform, title: shock.copy[locale].title, body: tidyText(shock.copy[locale].cause),
         quiet: inQuietHours(r.tz || null, now), thread: 'futures-shock', data: { type: 'futures_shock', locale, path, url: '/' + locale + path } };
     return { item, locale, platform };
 }

@@ -60,8 +60,23 @@ export function triggersFor(b: MarketBackdrop, history: Sample[], now: number, p
     return events.sort((a, b) => b.stage - a.stage);
 }
 
+/**
+ * ★12/4 운영 첫 사건 — 모델이 이름을 쓰고 바로 자리표시자(이름+값)를 붙여 «VIX VIX 21.07»·«NQ가 NQ 27,050»·«미 10년물 미 10년물 5.08%»가 됐다.
+ *   화면·알림에 내보내기 직전에 «이름(+조사) 이름» 겹침을 하나로 접는다(저장본도 읽을 때 고쳐진다).
+ */
+const LABELS = ['NQ', 'ES', 'VIX', '미 10년물', 'US 10-year yield', '米10年債利回り', 'FedWatch 인상 확률', 'FedWatch hike odds', 'FedWatchの利上げ確率',
+    '달러 지수', 'dollar index', 'ドル指数', '비트코인', 'bitcoin', 'ビットコイン', 'WTI 유가', 'WTI crude', 'WTI原油', '공포·탐욕 지수', 'Fear & Greed', '恐怖・強欲指数'];
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function tidyText(text: string): string {
+    let out = text;
+    for (const l of LABELS) out = out.replace(new RegExp(esc(l) + '(가|이|는|은|의|が|は|の|\\s+at|\\s+is)?\\s*' + esc(l) + '(?=\\s)', 'g'), (_, p: string | undefined) => l + (p ?? ''));
+    return out.replace(/\s{2,}/g, ' ');
+}
+export function tidyCopy(c: Copy): Copy {
+    return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'string' ? tidyText(v) : v])) as unknown as Copy;
+}
 export function cardData(on: boolean, shock: Shock | null, loc: Locale, now: number): CardData {
     if (!on || !shock || now < shock.at || now >= shock.expiresAt) return { active: false };
     const { copy, evidenceIds, ...event } = shock;
-    return { ...event, active: true, text: copy[loc] };
+    return { ...event, active: true, text: tidyCopy(copy[loc]) };
 }
