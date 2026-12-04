@@ -70,6 +70,8 @@ const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function tidyText(text: string): string {
     let out = text;
     for (const l of LABELS) out = out.replace(new RegExp(esc(l) + '(가|이|는|은|의|が|は|の|\\s+at|\\s+is)?\\s*' + esc(l) + '(?=\\s)', 'g'), (_, p: string | undefined) => l + (p ?? ''));
+    out = out.replace(/\b(?:the )?10-year (at|of|near) US 10-year yield/g, 'the US 10-year yield $1')
+        .replace(/10년물(?:은|이|가)?\s*미 10년물/g, '미 10년물').replace(/10年債(?:は|が)?\s*米10年債利回り/g, '米10年債利回り');
     return out.replace(/\s{2,}/g, ' ');
 }
 export function tidyCopy(c: Copy): Copy {
