@@ -52,26 +52,8 @@
 .lock b { color: #fbbf24; }
 .blur { display: block; max-height: 2.8em; overflow: hidden; filter: blur(5px); user-select: none; pointer-events: none; }
 .src { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 10px; color: #8ea3bf; }
-/* 지수 칸 아래 «왜» 한 줄 */
-.line {
-  box-sizing: border-box;
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  margin: 8px 0 0;
-  padding: 7px 10px;
-  text-align: left;
-  font: inherit;
-  font-size: 11px;
-  line-height: 1.4;
-  color: #cbd5e1;
-  background: rgba(23, 34, 54, .9);
-  border: 1px solid rgba(148, 163, 184, .18);
-  border-radius: 10px;
-  cursor: pointer;
-}
-.line.down { border-left: 3px solid #f87171; }
-.line.up { border-left: 3px solid #34d399; }
-.lineText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 펼치기 표시 — 누르면 더 나온다는 것이 보이게 */
+.more { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 2px; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, .16); font-size: 11px; font-weight: 700; color: #93c5fd; }
+.less { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 6px 0 0; font: inherit; font-size: 11px; font-weight: 700; color: #93c5fd; background: transparent; border: 0; border-top: 1px solid rgba(148, 163, 184, .16); cursor: pointer; }
+.chev { display: inline-block; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.chev.flip { transform: translateY(2px) rotate(-135deg); }

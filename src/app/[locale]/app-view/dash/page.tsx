@@ -12,7 +12,7 @@ import { yieldChangeBp, fmtBp } from '@/lib/yieldChange';
 import { marketDownsideRisk, fearGreedScore } from '@/lib/marketIndicators';
 import { useGuardian } from '@/components/guardian/GuardianProvider';
 import n9 from './dash9.module.css';   // 시안(e9) <style> 원본
-import { FuturesShockCard, ShockWhyLine, useFuturesShock } from './FuturesShockCard';
+import { FuturesShockCard, useFuturesShock } from './FuturesShockCard';
 import { CashMarketStatusLabel } from './CashMarketStatusLabel';
 import { AdBanner } from '@/components/app/AdBanner';
 import { useAdUnlockGate } from '@/components/app/ValueWall';
@@ -2192,7 +2192,6 @@ export default function AppDashPage() {
                 );
               })}
         </div>
-        <ShockWhyLine data={shock} locale={shockLoc} open={() => setShockOpen(true)} />
         <div className={n9.e9Note}>
           {/* 프리·애프터에 「현물·ETF는 마감값」이라고 말하던 문구가 틀렸다.
               그 시간대에 ETF 는 실제로 거래된다 — 현물 «지수»만 마감값이다.

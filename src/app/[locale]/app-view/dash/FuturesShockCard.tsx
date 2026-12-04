@@ -8,13 +8,14 @@ import styles from './futuresShock.module.css';
 /**
  * ★12/4 대표 «급락 브리핑처럼 짧게 — 메인 위쪽·지수 옆에 왜» — 장외 나스닥 선물 급변 브리핑.
  *   · 히어로(로고 아래) = 시장 급락 브리핑(SelloffCard)과 같은 한 장: 제목·칩·«왜» 한 줄. 누르면 그 자리에서 펼친다.
- *   · 지수 칸 아래 = «왜» 한 줄(WhyLine). 누르면 위 브리핑으로 올라가 펼친다.
+ *   · (12/4 대표: 지수 칸 «왜» 줄은 뺀다 — 누르면 화면이 위로 튀어 로고가 사라졌다)
+ *   · 접힘 상태에 «해석 자세히 보기 ⌄» 줄 — 눌러서 더 볼 수 있다는 것이 보이게(대표 12/4).
  *   · 사건이 없으면 둘 다 렌더 0 — 평상시 배치 변화 0.
  */
 const COPY = {
-  ko: { down: '나스닥 선물 급락', up: '나스닥 선물 급등', why: '왜', what: '선물 움직임', bg: '배경', read: '시장 해석', watch: '개장 관찰점', pro: 'PRO로 해석 보기', more: '자세히', less: '접기' },
-  en: { down: 'Nasdaq futures selloff', up: 'Nasdaq futures rally', why: 'Why', what: 'What moved', bg: 'Background', read: 'Market read', watch: 'Watch at the open', pro: 'See the read with PRO', more: 'Details', less: 'Less' },
-  ja: { down: 'ナスダック先物 急落', up: 'ナスダック先物 急騰', why: '理由', what: '先物の動き', bg: '背景', read: '市場の読み筋', watch: '寄り付きの注目点', pro: 'PROで読み筋を見る', more: '詳しく', less: '閉じる' },
+  ko: { down: '나스닥 선물 급락', up: '나스닥 선물 급등', why: '왜', what: '선물 움직임', bg: '배경', read: '시장 해석', watch: '개장 관찰점', pro: 'PRO로 해석 보기', more: '해석 자세히 보기', less: '접기' },
+  en: { down: 'Nasdaq futures selloff', up: 'Nasdaq futures rally', why: 'Why', what: 'What moved', bg: 'Background', read: 'Market read', watch: 'Watch at the open', pro: 'See the read with PRO', more: 'See the full read', less: 'Show less' },
+  ja: { down: 'ナスダック先物 急落', up: 'ナスダック先物 急騰', why: '理由', what: '先物の動き', bg: '背景', read: '市場の読み筋', watch: '寄り付きの注目点', pro: 'PROで読み筋を見る', more: '読み筋を詳しく見る', less: '閉じる' },
 } as const;
 
 export type ActiveShock = Extract<CardData, { active: true }>;
@@ -66,10 +67,11 @@ export function ShockView({ data, locale, isPro, expanded, toggle, onPaywall }: 
       <button type="button" className={styles.head} aria-expanded={expanded} onClick={toggle}>
         <span className={styles.title}>
           <span className={styles.alert}><i className={styles.dot} aria-hidden="true" />{down ? t.down : t.up}</span>
-          <span className={styles.time}>{etTime(data.at, locale)} {expanded ? '⌃' : '›'}</span>
+          <span className={styles.time}>{etTime(data.at, locale)}</span>
         </span>
         <span className={styles.chips}>{chips.map(c => <span className={styles.chip} key={c.name}>{c.name} <b className={(c.name === 'VIX' ? c.pct > 0 : c.pct < 0) ? styles.bad : styles.ok}>{signed(c.pct)}</b></span>)}</span>
         <span className={styles.why} lang={locale}><span className={styles.label}>{t.why}</span> {x.cause}</span>
+        {!expanded && <span className={styles.more}>{t.more} <i className={styles.chev} aria-hidden="true" /></span>}
       </button>
       {expanded && <div className={styles.body} lang={locale}>
         <p><span className={styles.label}>{t.what}</span> {x.what}</p>
@@ -80,6 +82,7 @@ export function ShockView({ data, locale, isPro, expanded, toggle, onPaywall }: 
               <span aria-hidden="true" className={styles.blur}>{x.read} {x.watch}</span><b>{t.pro}</b>
             </button>}
         {data.sources.length > 0 && <small className={styles.src}>{data.sources.map(n => <span key={n.id}>{n.source} · {etTime(Date.parse(n.publishedAt), locale)}</span>)}</small>}
+        <button type="button" className={styles.less} onClick={toggle}>{t.less} <i className={`${styles.chev} ${styles.flip}`} aria-hidden="true" /></button>
       </div>}
     </div>
   </section>;
@@ -100,14 +103,4 @@ export function FuturesShockCard({ data, locale, isPro, expanded, setExpanded, o
   return <ShockView data={data} locale={locale} isPro={isPro} expanded={expanded}
     toggle={() => { if (!expanded) trackFunnel('shock_card_expand', { src: 'dash' }); setExpanded(!expanded); }}
     onPaywall={() => { trackFunnel('shock_card_paywall', { src: 'dash' }); onPaywall(); }} />;
-}
-
-/** 지수 칸 아래 «왜» 한 줄 — 누르면 히어로 브리핑으로 올라가 펼친다. */
-export function ShockWhyLine({ data, locale, open }: { data: ActiveShock | null; locale: Locale; open(): void }) {
-  if (!data) return null;
-  const t = COPY[locale];
-  return <button type="button" className={`${styles.line} ${data.direction === 'down' ? styles.down : styles.up}`} lang={locale}
-    onClick={() => { trackFunnel('shock_card_expand', { src: 'dash' }); open(); document.getElementById('futures-shock')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
-    <span className={styles.label}>{t.why}</span> <span className={styles.lineText}>NQ {signed(data.pct)} · {data.text.cause}</span> ›
-  </button>;
 }
