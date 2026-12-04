@@ -27,11 +27,11 @@ function references(f: Facts, l: Locale): Record<string, string> {
     const refs: Record<string, string> = {};
     if (nq) refs.NQ_LEVEL = 'NQ ' + level(nq.level);
     if (es) refs.ES_LEVEL = 'ES ' + level(es.level);
-    if (es?.changePct != null) refs.ES_MOVE = 'ES ' + signed(es.changePct) + ' (' + basis[l] + ')';
+    if (es?.changePct != null) refs.ES_MOVE = 'ES ' + signed(es.changePct);
     const yieldPoint = f.backdrop.us10y;
     if (yieldPoint?.sessionDate && Number.isFinite(yieldPoint.level)) {
         const label = { ko: '미 10년물', en: 'US 10-year yield', ja: '米10年債利回り' };
-        refs.US_YIELD = label[l] + ' ' + yieldPoint.level.toFixed(2) + '% (' + yieldPoint.sessionDate + ')';
+        refs.US_YIELD = label[l] + ' ' + yieldPoint.level.toFixed(2) + '%';
     }
     const fed = f.context.fedWatch as { hike?: number } | undefined;
     if (Number.isFinite(fed?.hike)) {
