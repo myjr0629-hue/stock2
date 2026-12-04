@@ -6,7 +6,7 @@ import { trackFunnel } from '@/lib/app/funnel';
 import { CANCEL_REASON_CODES, cancelReasonCopy, canPresentCancelReason, claimCancelReason, type CancelReasonCode } from '@/lib/app/cancelReason';
 import p from './ProPaywall.module.css';
 
-export function CancelReasonSheet({ locale, preview, onDone }: { locale: string; preview: boolean; onDone: (button: boolean) => void }) {
+export function CancelReasonSheet({ locale, preview, onDone }: { locale: string; preview: boolean; onDone: (button: boolean, code?: CancelReasonCode | 'skip') => void }) {
   const copy = cancelReasonCopy(locale);
   const finished = useRef(false);
   const root = useRef<HTMLDivElement>(null);
@@ -26,7 +26,7 @@ export function CancelReasonSheet({ locale, preview, onDone }: { locale: string;
     if (finished.current) return;
     finished.current = true;
     if (!preview) trackFunnel(`cancel_reason:${code}`, { src: 'other' });
-    onDone(button);
+    onDone(button, code);
   };
   if (!allowed.current) return null;
   return <div ref={root} onClick={e => e.stopPropagation()}>

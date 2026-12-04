@@ -8,7 +8,7 @@ const source = readFileSync('src/app/[locale]/app-view/settings/page.tsx', 'utf8
 const tree = ts.createSourceFile('settings.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let handler = '';
 function visit(node: ts.Node) {
-  if (ts.isJsxAttribute(node) && node.name.getText(tree) === 'onDone' && node.initializer && ts.isJsxExpression(node.initializer) && node.initializer.expression && node.parent.parent.getText(tree).startsWith('<CancelReasonSheet')) {
+  if (ts.isJsxAttribute(node) && node.name.getText(tree) === 'onDone' && node.initializer && ts.isJsxExpression(node.initializer) && node.initializer.expression && node.parent.parent.getText(tree).startsWith('<CancelReasonFlow')) {
     handler = node.initializer.expression.getText(tree);
   }
   ts.forEachChild(node, visit);

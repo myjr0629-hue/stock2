@@ -31,7 +31,7 @@ export function verifyTrialRenewalOff() {
   };
 }
 
-async function readTrialRenewalOff(fresh = false) {
+export async function readTrialRenewalOff(fresh = false) {
   const { Capacitor } = await import('@capacitor/core');
   if (!Capacitor.isNativePlatform()) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;

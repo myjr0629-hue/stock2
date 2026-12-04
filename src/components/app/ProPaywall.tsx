@@ -38,6 +38,8 @@ import { shellPlatform } from '@/lib/app/legalOneTap';
 import { trialDefaultPlan } from '@/lib/app/annualTrialDefault';
 import { annualSavePct, paywallSelection, planFineLine, type PaywallPlan } from '@/lib/app/proPlans';
 import { expiredOfferCopy, type ExpiredOfferView } from '@/lib/app/expiredOffer';
+import { claimPriceOffer } from '@/lib/app/priceOffer';
+import type { PreparedPriceOffer } from '@/services/priceOffer';
 import type { ExpiredOffer, PlanOffer } from '@/services/revenueCat';
 
 export type { PaywallPlan };
@@ -394,7 +396,7 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 }
 
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
-export type PaywallContext = { title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
+export type PaywallContext = { priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
 export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
   locale: string;
@@ -448,7 +450,13 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
   const t = SHOWN[loc];
 
   const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, restore, refreshOffers } = useProStatus();
-  const offers = offersProp && offersProp.length ? offersProp : hookOffers;
+  const priceAnswer = context?.priceAnswer;
+  const available = offersProp && offersProp.length ? offersProp : hookOffers;
+  // 목표 할인과 함께 읽은 실제 월간 패키지는 훅의 별도 오퍼링 요청이 늦어도 표시할 수 있다.
+  const offers: PlanOffer[] = priceAnswer && !available.some(p => p.plan === 'monthly')
+    ? [...available, { plan: 'monthly', pkg: priceAnswer.offer.pkg, priceString: priceAnswer.offer.regularPriceString,
+        price: priceAnswer.offer.pkg.product.price, currencyCode: priceAnswer.offer.pkg.product.currencyCode }]
+    : available;
   // ★11/12 할인 카드는 만료 페이월(context)에서만 — 다른 화면에 실수로 넘어와도 그리지 않는다.
   //   정가 월간 카드(스토어 오퍼링)가 있을 때만 — 할인 결제가 안 되면 같은 화면에서 정가를 고를 수 있어야 한다(관문 11121047)
   const offer = context && discountOffer && (previewPlans ?? offers).some((p) => p.plan === 'monthly') ? discountOffer : null;
@@ -491,11 +499,32 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
   }, []);
   // 할인 카드가 «보였다» — 스토어 오퍼일 때 한 번(정가 오퍼링이 늦게 와 카드가 나중에 생겨도 센다)
   const offerSeen = useRef(false);
+  const priceCard = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!offerReal || offerSeen.current) return;
-    offerSeen.current = true;
-    void funnel().then((m) => m.trackFunnel('open', { src: 'trial_expired_offer' })).catch(() => {});
-  }, [offerReal]);
+    const mark = () => {
+      if (offerSeen.current || (priceAnswer && document.visibilityState !== 'visible')) return;
+      if (priceAnswer && !claimPriceOffer(priceAnswer.key)) { onClose(); return; }
+      offerSeen.current = true;
+      void funnel().then(m => {
+        m.trackFunnel('open', { src: 'trial_expired_offer' });
+        if (priceAnswer) m.trackFunnel('price_offer_shown', { src: 'trial_expired_offer' });
+      }).catch(() => {});
+    };
+    if (!priceAnswer) { mark(); return; }
+    const card = priceCard.current;
+    if (!card) return;
+    // 사유 응답자의 첫 복귀에는 선택된 기존 카드를 스크롤 영역 안에 둔다.
+    const present = () => {
+      if (document.visibilityState !== 'visible') return;
+      card.scrollIntoView({ block: 'nearest' });
+      mark();
+    };
+    present();
+    document.addEventListener('visibilitychange', present);
+    return () => document.removeEventListener('visibilitychange', present);
+  }, [offerReal, priceAnswer, onClose]);
+  const priceBuying = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [picked, setPicked] = useState<PlanId | null>(null);
@@ -595,10 +624,15 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
     if (offerSelected) {
       // 할인 결제 — 스토어 오퍼가 아니면(미리보기) 아무것도 하지 않는다. 실패해도 정가 결제로 넘기지 않는다
       if (!offerReal) return;
+      if (priceAnswer && (!offerSeen.current || priceBuying.current)) return;
+      if (priceAnswer) priceBuying.current = true;
       void funnel().then((m) => { m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) }); m.trackFunnel('cta', { src: 'trial_expired_offer' }); }).catch(() => {});
       setBusy(true);
       setNote(null);
-      const r = await purchaseOffer(offerReal, 'trial_expired_offer');
+      const r = priceAnswer
+        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(priceAnswer, 'trial_expired_offer', purchaseOffer, () => alive.current && !closedByUser.current))
+        : await purchaseOffer(offerReal, 'trial_expired_offer');
+      priceBuying.current = false;
       if (alive.current) setBusy(false);
       if (r.ok && r.isPro) return; // 위 effect 가 닫는다
       if (!r.ok && !r.cancelled) { markSessionError(); setNote(t.failed); }
@@ -640,7 +674,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
     if (res.ok && res.isPro) { if (onProConfirmed) onProConfirmed(); else if (keepOpenWhilePro) onClose(); return; } // 평소엔 위 effect 가 닫는다
     // 사용자가 스토어 시트를 직접 닫은 경우는 «실패»가 아니다 — 조용히 둔다.
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
-  }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, bfSelected, trialScreen, trialDays, hardGate, variant]);
+  }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, priceAnswer, bfSelected, trialScreen, trialDays, hardGate, variant]);
 
   const handleRestore = useCallback(async () => {
     if (busy) return;
@@ -811,6 +845,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
                 type="button"
                 role="radio"
                 aria-checked={offerSelected}
+                ref={priceCard}
                 data-plan="monthly-offer"
                 data-offer="expired"
                 className={offerSelected ? `${s.plan} ${s.planOn}` : s.plan}

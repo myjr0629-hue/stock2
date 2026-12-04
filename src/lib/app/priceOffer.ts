@@ -1,0 +1,35 @@
+import { fetchResponseWithDeadline } from './requestDeadline';
+
+const STATE = 'signumhq.priceOffer.v1';
+export type PriceOfferSrc = 'trial_off' | 'trial_expired_offer';
+
+export function priceOfferState(): string | null {
+  try { return localStorage.getItem(STATE); } catch { return null; }
+}
+
+export function rememberPriceTrial(key: string) {
+  try {
+    if (priceOfferState() !== 'shown|' + key) localStorage.setItem(STATE, 'pending|' + key);
+  } catch { /* 1회 보장이 불가능하면 표시하지 않는다 */ }
+}
+
+export function claimPriceOffer(key: string): boolean {
+  try {
+    if (priceOfferState() !== 'pending|' + key) return false;
+    localStorage.setItem(STATE, 'shown|' + key);
+    return priceOfferState() === 'shown|' + key;
+  } catch { return false; }
+}
+
+export async function priceOfferOn(): Promise<boolean> {
+  try {
+    const r = await fetchResponseWithDeadline('/api/app/price-offer', 2200, { cache: 'no-store' });
+    return r.ok && (await r.json()).on === true;
+  } catch { return false; }
+}
+
+export function priceOfferCta(locale: string, price: string) {
+  if (locale === 'ko') return `첫 달 ${price}에 구독`;
+  if (locale === 'ja') return `初月${price}で登録`;
+  return `Subscribe for ${price} for the first month`;
+}

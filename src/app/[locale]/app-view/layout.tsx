@@ -14,6 +14,7 @@ import { CouponGuideHost } from '@/components/app/CouponGuideHost';
 import { GiftAnnounceHost } from '@/components/app/GiftAnnounceHost';
 import { InviteHost } from '@/components/app/InviteHost';
 import { TrialAnnounceHost } from '@/components/app/TrialAnnounceHost';
+import { PriceOfferReturnHost } from '@/components/app/PriceOfferReturnHost';
 import { TrialPushOptInHost } from '@/components/app/TrialPushOptInHost';
 import { BlackFridayHost } from '@/components/app/BlackFridayHost';
 import { DailyPaywallHost } from '@/components/app/DailyPaywallHost';
@@ -379,6 +380,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
       {newGatePaywalls === 'normal' && <TrialAnnounceHost />}
       {/* ★11/18 체험자 알림 권한 다시 묻기 — 체험 첫 AI 한 줄(또는 다음 날 첫 실행)에 기기당 1회 · OS 권한 미결정만 — lib/app/trialPushOptIn */}
       <TrialPushOptInHost />
+      {!isDocumentRoute && !pathname?.endsWith('/dash') && newGatePaywalls === 'normal' && !existingGateOn && <PriceOfferReturnHost />}
       {/* ★11/22 블랙프라이데이 할인 코드 안내(iOS 앱 · 돈 내는 PRO 아님 · 기기당 자동 1회 + 페이월·설정 블프 줄) — lib/app/blackFriday */}
       <BlackFridayHost />
       {/* ★11/23 무료 네이티브 사용자 «하루 한 번» 앱 열 때 체험 페이월(첫 실행 직후 세션 제외 · 닫기 즉시 · 다른 시트와 같은 날 겹치지 않게 · 끄기 레디스 daily-paywall:off) — lib/app/dailyPaywall */}

@@ -19,6 +19,8 @@ import { TRIAL_EXPIRED_STORAGE_KEY, TRIAL_USAGE_MIN_DAYS, trialExpiredContext, t
 import { scheduleTrialOffExpiry, waitForOtherModal } from '@/lib/app/trialOffLifecycle';
 import { beginTrialRenewalOffEntry, loadFreshTrialRenewalOff, refreshTrialRenewalOffOnResume, verifyTrialRenewalOff } from '@/services/trialRenewalOff';
 import { canPresentCancelReason, canShowCancelReason } from '@/lib/app/cancelReason';
+import { priceOfferState } from '@/lib/app/priceOffer';
+import { returningPriceOffer, type PreparedPriceOffer } from '@/services/priceOffer';
 import { CancelReasonSheet } from './CancelReasonSheet';
 import { TRIAL_SAVE_PUSH_FLAG, trialEndDateText, trialOffLede, trialSaveCopy, trialScorecard, trialWatchlistLine, type TrialScorecard } from '@/lib/app/trialSave';
 import { WATCHLIST_STORAGE_KEY, parseWatchlist } from '@/lib/app/watchlist';
@@ -34,6 +36,9 @@ import s from './GiftAnnounceSheet.module.css';
 const TrialSavePaywall = dynamic(() => import('./TrialSavePaywall'), { ssr: false });
 // ★11/24 블프 기간·iOS App Store 체험의 «PRO 요금제 보기» → 웜 블프 카드(정가 페이월 대신 · 대상 아님/스위치 꺼짐이면 예전 정가 페이월)
 const WarmBfOffer = dynamic(() => import('./WarmBfGate').then((m) => m.WarmBfOffer), { ssr: false, loading: () => null });
+const CancelReasonFlow = dynamic(() => import('./CancelReasonFlow').then(m => m.CancelReasonFlow), { ssr: false });
+const ActivePriceCard = dynamic(() => import('./CancelReasonFlow').then(m => m.ActivePriceCard), { ssr: false });
+
 /** 개발 미리보기(?trialOffPreview=1) 전용 더미 요금 — 실제 앱은 스토어 문자열만 쓴다(paywall-preview 와 같은 값) */
 const PREVIEW_PLANS: Record<string, PaywallPlan[]> = {
   ko: [{ plan: 'monthly', priceString: '₩11,900', price: 11900, currencyCode: 'KRW' }, { plan: 'annual', priceString: '₩89,000', price: 89000, currencyCode: 'KRW', pricePerMonthString: '₩7,417' }],
@@ -128,26 +133,30 @@ function previewWarmView(locale: string, product: 'monthly' | 'annual'): WarmVie
 
 /** bf = 시트 안 블프 줄(블프 기간·iOS App Store 체험·스위치 켜짐·스토어 정가 확인 — 없으면 예전 시트) · known = 검증 읽기로 확인된 웜 대상(요금제 탭 카드가 다시 읽지 않게) */
 type View = TrialOffNotice & { preview: boolean; bf: WarmView | null; known: WarmTarget | null };
-export function TrialRenewalOffNotice({ locale }: { locale: string }) {
+type ExpiredView = TrialExpiredNotice & { preview: boolean; offerEligible: boolean; priceAnswer?: PreparedPriceOffer };
+
+export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: string; priceOnly?: boolean }) {
   const [view, setView] = useState<View | null>(null);
-  const [reason, setReason] = useState(false);
+  const [reason, setReason] = useState<string | null>(null);
+  const [activePrice, setActivePrice] = useState<PreparedPriceOffer | null>(null);
   const [paywall, setPaywall] = useState<{ preview: boolean; kind: TrialOffKind } | null>(null);
   const [warm, setWarm] = useState<{ preview: boolean; kind: TrialOffKind; known: WarmTarget | null } | null>(null);
   const localeRef = useRef(locale);
   localeRef.current = locale;
   // ★11/11 체험 만료 뒤 1회 페이월 — 앱이 잠깐 뒤로 가도(안드 결제 창 = onPause) 닫지 않는다(suspend 대상 아님)
-  const [expired, setExpired] = useState<(TrialExpiredNotice & { preview: boolean; offerEligible: boolean }) | null>(null);
+  const [expired, setExpired] = useState<ExpiredView | null>(null);
   const expiredOpen = useRef(false);
   const current = useRef<View | null>(null);
   useEffect(() => {
     let disposed = false, generation = 0;
     let suspended = document.visibilityState !== 'visible';
     let stopWaiting: (() => void) | undefined;
-    const hp = hostPreview();
+    const hp = priceOnly ? null : hostPreview();
     const previewParam = process.env.NODE_ENV === 'development' ? new URLSearchParams(location.search).get('trialOffPreview') : hp ? (hp.kind === 'window' ? '1' : 'early') : null;
-    const preview = previewParam === '1' || previewParam === 'early' || previewParam === 'expired';
+    const preview = !priceOnly && (previewParam === '1' || previewParam === 'early' || previewParam === 'expired');
     const enter = async () => {
       if (process.env.NODE_ENV === 'development' && new URLSearchParams(location.search).get('cancelReasonPreview') === '1') return;
+      if (priceOnly && !priceOfferState()?.startsWith('pending|')) return;
       const run = ++generation;
       stopWaiting?.(); stopWaiting = undefined;
       if (document.visibilityState !== 'visible' || current.current || expiredOpen.current) return;
@@ -158,8 +167,32 @@ export function TrialRenewalOffNotice({ locale }: { locale: string }) {
       try {
         const snapshot = preview ? null : await loadFreshTrialRenewalOff();
         // ★11/11 D-2 푸시용 체험 상태 보고(같은 SDK 읽기 결과 · 하루 한 번 · 토큰 있을 때만 — lib/app/trialPushReport)
-        if (snapshot) void import('@/lib/app/trialPushReport').then((m) => m.reportTrialPush(snapshot)).catch(() => {});
+        if (snapshot && !priceOnly) void import('@/lib/app/trialPushReport').then((m) => m.reportTrialPush(snapshot)).catch(() => {});
         if (disposed || run !== generation || document.visibilityState !== 'visible') return;
+        const target = !preview && snapshot && priceOfferState()
+          ? await returningPriceOffer(snapshot).catch(() => null) : null;
+        if (disposed || run !== generation || document.visibilityState !== 'visible') return;
+        if (target?.offer && snapshot) {
+          if (document.querySelector('[aria-modal="true"]')) {
+            stopWaiting = waitForOtherModal(document, () => { stopWaiting = undefined; void enter(); });
+            return;
+          }
+          const prepared = { key: target.trial.key, offer: target.offer };
+          // 같은 날 안내를 봤더라도 가격 응답자가 요청한 할인은 첫 복귀에서 먼저 연다.
+          if (target.trial.phase === 'expired') {
+            const expired = trialExpiredNotice(snapshot.customerInfo, snapshot.platform, Date.now(), null);
+            if (expired) {
+              expiredOpen.current = true;
+              setExpired({ ...expired, preview: false, offerEligible: true, priceAnswer: prepared });
+              return;
+            }
+          } else {
+            expiredOpen.current = true;
+            setActivePrice(prepared);
+            return;
+          }
+        }
+        if (priceOnly) return;
         const seen = pushTapped() ? null : readSeen();
         // ★11/27 블프 기간·iOS 면 «블프 이어가기» 1회 표식도 넘긴다(조기 안내를 이미 본 1개월 코드·7일 체험자에게 체험 기간당 한 번 더)
         const early: { early: string | null; bf?: string | null } = { early: readEarly() };
@@ -228,7 +261,7 @@ export function TrialRenewalOffNotice({ locale }: { locale: string }) {
         if (!preview && warmShownTodaySafe()) return;
         if (!notice && lapsed) {
           expiredOpen.current = true;
-          setExpired({ ...lapsed, preview, offerEligible });
+          setExpired({ ...lapsed, preview, offerEligible: offerEligible && !target });
           return;
         }
         if (!notice) return;
@@ -255,7 +288,7 @@ export function TrialRenewalOffNotice({ locale }: { locale: string }) {
       if (isActive) resume(); else suspend();
     })).then((listener) => { if (disposed) void listener.remove(); else removeNative = () => { void listener.remove(); }; }).catch(() => {});
     return () => { disposed = true; ++generation; stopWaiting?.(); removeNative?.(); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('app:resume', resume); };
-  }, []);
+  }, [priceOnly]);
   const close = useCallback((stage: 'trial_off_close' | 'trial_off_manage' | 'trial_off_expired' | 'trial_off_plans') => {
     const active = current.current;
     if (!active) return;
@@ -283,7 +316,24 @@ export function TrialRenewalOffNotice({ locale }: { locale: string }) {
     // 프리뷰 호스트는 openWarmBfRedeem 이 새 탭으로 주소만 연다(결제·계측 없음)
     void import('@/lib/app/redeem').then((m) => m.openWarmBfRedeem(plan, src)).catch(() => {});
   }, [close]);
-  return <>{view && <TrialOffSheet view={view} locale={locale} onClose={() => close('trial_off_close')} onLater={() => { const active = current.current; close('trial_off_close'); if (active && !active.preview && canShowCancelReason()) void afterSheetHistory().then(() => { if (canShowCancelReason() && canPresentCancelReason()) setReason(true); }); }} onManage={() => close('trial_off_manage')} onPlans={() => close('trial_off_plans')} onBf={takeBf} onExpired={() => close('trial_off_expired')} />}<CancelReasonPreview locale={locale} />{reason && <CancelReasonSheet locale={locale} preview={false} onDone={() => setReason(false)} />}{warm && <WarmBfOffer locale={locale} known={warm.known ?? undefined} onClose={() => setWarm(null)} onFallback={() => { const w = warm; setWarm(null); setPaywall({ preview: w.preview, kind: w.kind }); }} />}{paywall && <TrialSavePaywall locale={locale} src={srcOf(paywall.kind)} onClose={() => setPaywall(null)} previewPlans={paywall.preview ? (PREVIEW_PLANS[locale] ?? PREVIEW_PLANS.en) : undefined} />}{expired && <TrialExpiredPaywall notice={expired} locale={locale} onClose={() => { expiredOpen.current = false; setExpired(null); }} />}</>;
+  const later = () => {
+    const active = current.current;
+    close('trial_off_close');
+    if (active && !active.preview && canShowCancelReason()) void afterSheetHistory().then(() => {
+      if (canShowCancelReason() && canPresentCancelReason()) setReason(active.period);
+    });
+  };
+  return <>
+    {view && <TrialOffSheet view={view} locale={locale} onClose={() => close('trial_off_close')} onLater={later}
+      onManage={() => close('trial_off_manage')} onPlans={() => close('trial_off_plans')} onBf={takeBf} onExpired={() => close('trial_off_expired')} />}
+    {!priceOnly && <CancelReasonPreview locale={locale} />}
+    {reason && <CancelReasonFlow locale={locale} preview={false} expectedPeriod={reason} onDone={() => setReason(null)} />}
+    {activePrice && <ActivePriceCard locale={locale} prepared={activePrice} onClose={() => { expiredOpen.current = false; setActivePrice(null); }} />}
+    {warm && <WarmBfOffer locale={locale} known={warm.known ?? undefined} onClose={() => setWarm(null)}
+      onFallback={() => { setWarm(null); setPaywall({ preview: warm.preview, kind: warm.kind }); }} />}
+    {paywall && <TrialSavePaywall locale={locale} src={srcOf(paywall.kind)} onClose={() => setPaywall(null)} previewPlans={paywall.preview ? (PREVIEW_PLANS[locale] ?? PREVIEW_PLANS.en) : undefined} />}
+    {expired && <TrialExpiredPaywall notice={expired} locale={locale} onClose={() => { expiredOpen.current = false; setExpired(null); }} />}
+  </>;
 }
 
 function CancelReasonPreview({ locale }: { locale: string }) {
@@ -315,10 +365,10 @@ function useTrialScorecard(preview: boolean, startedAt: number) {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 실제 값(체험 기간 안의 사용일·체험 마지막 앞 주 운영 실적 채점·지금 담긴 내 종목 수)을 모은 뒤
  *  기존 ProPaywall(연간 기본·구매 복원)을 연다. 채점은 최대 1.5초만 기다린다(못 읽으면 그 줄 없이).
  *  «봤음» 표식은 페이월이 실제로 화면에 그려지고(동적 로드 끝) 앱이 앞에 있을 때만 남긴다(관문 11111805 ① — 뒤로 간 사이 소진 금지) */
-function TrialExpiredPaywall({ notice, locale, onClose }: { notice: TrialExpiredNotice & { preview: boolean; offerEligible: boolean }; locale: string; onClose: () => void }) {
+function TrialExpiredPaywall({ notice, locale, onClose }: { notice: ExpiredView; locale: string; onClose: () => void }) {
   const [score, setScore] = useState<TrialExpiredScore | null | undefined>(undefined);
   // ★11/12 첫 달 할인 오퍼 — 대상이 아니면 바로 null(카드 없음). 대상이면 오퍼링·애플 서명을 최대 2.5초 기다리고, 못 받으면 카드 없이
-  const [offer, setOffer] = useState<ExpiredOffer | ExpiredOfferView | null | undefined>(() => notice.offerEligible ? (notice.preview ? (PREVIEW_OFFER[locale] ?? PREVIEW_OFFER.en) : undefined) : null);
+  const [offer, setOffer] = useState<ExpiredOffer | ExpiredOfferView | null | undefined>(() => notice.offerEligible ? (notice.priceAnswer?.offer ?? (notice.preview ? (PREVIEW_OFFER[locale] ?? PREVIEW_OFFER.en) : undefined)) : null);
   useEffect(() => {
     if (offer !== undefined) return;
     let alive = true;
@@ -365,7 +415,7 @@ function TrialExpiredPaywall({ notice, locale, onClose }: { notice: TrialExpired
     return done;
   }, [ready, notice]);
   if (!ready) return null;
-  const context = trialExpiredContext(locale, { expiresAt: notice.expiresAt, usageDays, watchCount, score: score ?? null });
+  const context = { ...trialExpiredContext(locale, { expiresAt: notice.expiresAt, usageDays, watchCount, score: score ?? null }), priceAnswer: notice.priceAnswer };
   return <TrialSavePaywall locale={locale} src="trial_expired" context={context} onClose={onClose} previewPlans={notice.preview ? (PREVIEW_PLANS[locale] ?? PREVIEW_PLANS.en) : undefined} discountOffer={offer ?? null} />;
 }
 

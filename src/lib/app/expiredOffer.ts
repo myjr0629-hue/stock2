@@ -43,6 +43,10 @@ export function expiredOfferEligible(info: Info | null | undefined): boolean {
   if (!Array.isArray(info.activeSubscriptions) || info.activeSubscriptions.length > 0) return false;
   const pro = info.entitlements?.all?.[PRO_ENTITLEMENT_ID];
   if (!pro || pro.isActive !== false || pro.periodType !== 'TRIAL' || pro.willRenew !== false || pro.isSandbox === true) return false;
+  return hasOnlyTrialPurchases(info, pro);
+}
+
+export function hasOnlyTrialPurchases(info: Info, pro: CustomerInfo['entitlements']['all'][string]): boolean {
   // 평생(1회 결제) 등 구독 아닌 결제가 하나라도 있으면 «결제 이력 있음»
   if (!Array.isArray(info.nonSubscriptionTransactions) || info.nonSubscriptionTransactions.length > 0) return false;
   // 산 적 있는 상품 = 이번 체험 상품 하나뿐(월간 또는 연간). 다른 상품이 있으면 그 상품을 유료로 썼을 수 있다

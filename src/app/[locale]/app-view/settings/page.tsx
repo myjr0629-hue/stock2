@@ -8,7 +8,8 @@ import { AdFreeIcon } from '@/components/app/AdFreeIcon';
 import { useProStatus } from '@/hooks/useProStatus';
 import { openRedeem, redeemCopy, redeemIsAndroid, showRedeemEntry } from '@/lib/app/redeem';
 import { canPresentCancelReason, canShowCancelReason } from '@/lib/app/cancelReason';
-import { CancelReasonSheet, openAfterCancelReason } from '@/components/app/CancelReasonSheet';
+import { CancelReasonFlow } from '@/components/app/CancelReasonFlow';
+import { openAfterCancelReason } from '@/components/app/CancelReasonSheet';
 import { openSubscriptionManagement } from '@/lib/app/subscriptionManagement';
 import { couponGuideCopy } from '@/lib/app/couponGuide';
 import { GIFT_COPY, toGiftLang } from '@/lib/gift/gift';
@@ -923,7 +924,7 @@ export default function SettingsPage() {
         )}
       </div>
 
-      {reasonMode && <CancelReasonSheet locale={locale} preview={reasonMode === 'preview'} onDone={(button) => {
+      {reasonMode && <CancelReasonFlow locale={locale} preview={reasonMode === 'preview'} onDone={(button) => {
         const manage = reasonMode === 'manage';
         setReasonMode(null);
         if (manage) {
