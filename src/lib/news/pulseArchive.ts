@@ -17,6 +17,7 @@
 // 창: 최근 48시간(기사 발행 시각 기준). 카드의 «전체 보기 · n»과 전체 화면이 같은 창·같은 규칙으로 센다.
 // ============================================================================
 import { getFromCache, setInCache } from '@/services/redisClient';
+import { repairStoredFuturesBasis } from './pulseFuturesBasis';
 import { archiveIdentityKey, newsFocusKey } from './pulseIdentity';
 export { titleKey } from './pulseIdentity';
 
@@ -175,6 +176,7 @@ export function countsFor(items: ArchiveItem[]): ArchiveCounts {
 
 /** 화면에 주는 모양(요청한 언어 하나) */
 export function toLean(it: ArchiveItem, locale: ArchiveLocale): LeanItem {
+    it = repairStoredFuturesBasis(it);
     const [summary, analysis] = locale === 'ko' ? [it.summaryKR, it.analysisKR]
         : locale === 'ja' ? [it.summaryJP, it.analysisJP]
             : [it.summaryEN, it.analysisEN];

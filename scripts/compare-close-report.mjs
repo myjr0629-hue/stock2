@@ -8,14 +8,15 @@ const LEVELS = require('./lambda-cross-sector/indexLevels.js');
 const KEYLEVELS = require('./lambda-cross-sector/keyLevels.js');
 
 export function options(args) {
-    const o = { count: 20, days: 90, runs: 1, generate: false, end: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) };
+    const o = { count: 20, days: 90, runs: 1, variant: 'a', generate: false, end: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) };
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
         if (a === '--generate') o.generate = true;
         else if (a === '--help') o.help = true;
-        else if (['--count', '--days', '--runs', '--end'].includes(a)) o[a.slice(2)] = args[++i];
+        else if (['--count', '--days', '--runs', '--end', '--variant'].includes(a)) o[a.slice(2)] = args[++i];
         else throw new Error('지원하지 않는 인자');
     }
+    if (!['a', 'b'].includes(o.variant)) throw new Error('판은 a 또는 b');
     for (const [k, max] of [['count', 100], ['days', 366], ['runs', 5]]) {
         o[k] = Number(o[k]);
         if (!Number.isInteger(o[k]) || o[k] < 1 || o[k] > max) throw new Error('숫자 인자 범위 오류');
@@ -66,7 +67,7 @@ function archivedMacro({ regularClose: cash, readings: r }) {
     ].filter(Boolean).join(' | ');
 }
 
-export function archivedInput({ brief, date }) {
+export function archivedInput({ brief, date }, gammaVariant = 'a') {
     // Without timestamped original inputs, regenerating an old date from today's Redis is invalid.
     if (!brief.reportEvidence?.regularClose?.spx || !brief.reportEvidence?.regularClose?.nasdaq) return null;
     const evidence = structuredClone(brief.reportEvidence);
@@ -92,7 +93,7 @@ export function archivedInput({ brief, date }) {
     const macroStr = archivedMacro(evidence);
     const rows = (brief.optionLevels || []).filter(r => r.asOf != null && new Date(r.asOf).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === date);
     const block = LEVELS.buildLevelsBlock(rows);
-    const prompt = C.buildClosingPrompt({ sessionDate: date, macroStr, levelsSection: LEVELS.levelsPromptSection(block.block), evidence, sectorSummaries: sectors,
+    const prompt = C.buildClosingPrompt({ gammaVariant, sessionDate: date, macroStr, levelsSection: LEVELS.levelsPromptSection(block.block), evidence, sectorSummaries: sectors,
         keyLevelsSchema: KEYLEVELS.SCHEMA_EXAMPLE, keyLevelsRequirement: KEYLEVELS.REQUIREMENT });
     return { evidence, prompt, macroStr, rows };
 }
@@ -177,16 +178,16 @@ export async function modelRunner(read) {
 export async function main(args = process.argv.slice(2)) {
     const o = options(args);
     if (o.help) {
-        console.log('사용: node scripts/compare-close-report.mjs --count 20 --days 90 --end YYYY-MM-DD [--generate --runs 3]\n환경변수: UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_READ_ONLY_TOKEN (또는 KV 대응 변수). .env 로드 없음.\n기본은 저장본 조회만. --generate는 유료 모델 호출. N은 날짜가 아닌 저장 키 개수(v4→v3→v2). --runs는 저장본당 생성 횟수.\nEC2_REDIS_PROXY_URL·EC2_REDIS_PROXY_KEY가 있으면 보고서는 EC2 GET, 사다리 상태는 Upstash GET. 없으면 Upstash GET만. 원입력 결측은 재생하지 않음. 모델 원장·캡처·서킷 쓰기는 프로세스 메모리에만 기록.');
+        console.log('사용: node scripts/compare-close-report.mjs --count 20 --days 90 --end YYYY-MM-DD [--generate --runs 3 --variant a|b]\n환경변수: UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_READ_ONLY_TOKEN (또는 KV 대응 변수). .env 로드 없음.\n기본은 저장본 조회만. --generate는 유료 모델 호출. N은 날짜가 아닌 저장 키 개수(v4→v3→v2). --runs는 저장본당 생성 횟수.\nEC2_REDIS_PROXY_URL·EC2_REDIS_PROXY_KEY가 있으면 보고서는 EC2 GET, 사다리 상태는 Upstash GET. 없으면 Upstash GET만. 원입력 결측은 재생하지 않음. 모델 원장·캡처·서킷 쓰기는 프로세스 메모리에만 기록.');
         return;
     }
     const read = redisReader();
     const records = await recentReports(read, o);
-    console.log(`# 장마감 리포트 비교\n\n요청 ${o.count}개 · 저장본 ${records.length}개 · 조회 범위 ${o.days}일 · 종료 ${o.end} · 보고서 조회 ${process.env.EC2_REDIS_PROXY_URL ? 'EC2' : 'Upstash'}\n`);
+    console.log(`# 장마감 리포트 비교\n\n옵션 해설 ${o.variant.toUpperCase()}판 · 요청 ${o.count}개 · 저장본 ${records.length}개 · 조회 범위 ${o.days}일 · 종료 ${o.end} · 보고서 조회 ${process.env.EC2_REDIS_PROXY_URL ? 'EC2' : 'Upstash'}\n`);
     let generate;
     let completed = 0, failed = 0, missing = 0, rejected = 0;
     for (const record of records) {
-        const input = archivedInput(record);
+        const input = archivedInput(record, o.variant);
         if (!o.generate || !input) {
             if (!input) missing++;
             console.log(comparisonMarkdown(record, null, input ? '모델 미실행 (--generate 필요)' : '날짜가 검증된 저장 원입력 없음 — 최신 데이터로 대체하지 않음'));

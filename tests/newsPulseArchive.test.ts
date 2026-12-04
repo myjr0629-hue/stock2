@@ -74,6 +74,20 @@ function item(over: Partial<DigestLikeItem> & { h?: number } = {}): DigestLikeIt
 }
 const reset = () => { store.clear(); ttls.clear(); writes.length = 0; failSet = false; failGet = false; };
 
+t('저장본의 명시적인 동일 선물 기준만 교정하고 원문·다른 계약·다른 정산가는 보존', () => {
+  const src = toArchiveItem(item({ summaryEN: 'Nasdaq 100 futures are down 1.74% versus the same futures at the cash close.',
+    summaryKR: '나스닥100 선물은 전일 정규장 종가 대비 1.74% 하락했습니다.', summaryJP: 'ナスダック100先物は現物終値比1.74%安です。' }))!;
+  const original = structuredClone(src);
+  assert.equal(toLean(src, 'ja').summary, 'ナスダック100先物は通常取引終了時の同じ先物価格比1.74%安です。');
+  assert.equal(toLean(src, 'ko').summary, '나스닥100 선물은 전일 정규장 마감 시점의 같은 선물 가격 대비 1.74% 하락했습니다.');
+  assert.deepEqual(src, original);
+  for (const patch of [{ summaryEN: src.summaryEN.replace('same futures at the cash close', 'prior settlement') },
+    { summaryKR: src.summaryKR.replace('1.74', '1.47') }, { summaryKR: src.summaryKR.replace('나스닥100', '다우') },
+    { summaryKR: src.summaryKR.replace('정규장 종가', '선물 정산가') }]) {
+    assert.equal(toLean({ ...src, ...patch }, 'ja').summary, src.summaryJP);
+  }
+});
+
 t('TOP SIGNAL focus: 다이제스트 → 보관본 → 언어별 목록까지 같은 id를 유지한다', () => {
   const digest = item({ id: 'source-/news?article=1&lang=ko#日本語' });
   const archived = toArchiveItem(digest)!;

@@ -513,7 +513,7 @@ function nextSessionLine(evidence) {
     return `\nNEXT SESSION CALENDAR: the next trading session with supplied events is ${day}: ${evs}. watchNext MUST start with at least one of these (quote its timeEt verbatim); later-dated events may follow. Never write that the next-session calendar is not provided.`;
 }
 
-function buildClosingPrompt({ sessionDate, macroStr, levelsSection, evidence: evidenceIn, sectorSummaries: sectorsIn, keyLevelsSchema, keyLevelsRequirement }) {
+function buildClosingPrompt({ sessionDate, macroStr, levelsSection, evidence: evidenceIn, sectorSummaries: sectorsIn, keyLevelsSchema, keyLevelsRequirement, gammaVariant = 'a' }) {
     const KEYLEVELS_SCHEMA_EXAMPLE = keyLevelsSchema;
     // 10/26 운영본: 입력 뉴스가 «최신순»이라 장후 보도 3건이 맨 앞에 있었고, why 가 장중 보도 30건을 두고 장후 보도만 나열했다.
     // 모델에게는 정규장 시간대 보도를 먼저(그 안의 순서는 그대로), 장후 보도를 뒤에 보인다. 저장 근거(reportEvidence)와 검사는 그대로.
@@ -531,7 +531,7 @@ ${JSON.stringify(evidence, null, 1)}
 ${macroStr || 'not provided'}${levelsSection || ''}
 ## Sector snapshots (check sessionDate; no stale snapshot is included)
 ${JSON.stringify(sectorSummaries, null, 1)}
-${narrativeDirective()}${nextSessionLine(evidence)}
+${narrativeDirective()}${nextSessionLine(evidence)}${gammaVariant === 'b' ? '\nFor gammaOptions.insight, name the measured universe first. Explain what its signed GEX implies for hedge responses to a move in that universe. Within the same two lines, identify the next same-universe GEX observation that would weaken this reading. Use PCR only when its supplied basis adds evidence. Never transfer a SPY level to M7 or infer investor intent.' : ''}
 ## OUTPUT FORMAT
 Return ONLY valid JSON (no markdown fences, no extra text). The JSON must follow this exact structure (closingNarrative FIRST — it is required):
 

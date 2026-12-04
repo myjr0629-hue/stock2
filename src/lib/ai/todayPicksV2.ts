@@ -54,7 +54,7 @@ function caseReading(f: PickFacts, today: string, variant: PromptVariant): strin
             const prior = f.best.oi - f.best.added;
             const days = daysUntil(today, f.best.expiry);
             const nearExpiry = variant === 'b'
-                ? 'Make the supplied expiry the checkpoint: the increase is concentrated in positions expiring then. Do not imply those positions remain open today.'
+                ? 'Explain that the observed build was confined to the listed expiry. Refer to that expiry without a countdown. Do not say today, tomorrow or days remaining. Carry no position across expiry without a later observation.'
                 : 'Expiry is within a week; this concentration is in a near expiry.';
             return `${prior === 0 ? 'Prior open interest is zero: newly opened line.' : prior > 0 && f.jump != null ? 'Existing line grew: name the growth in words or with the supplied multiple only — no contract counts.' : 'Prior-line comparison unavailable: describe only the confirmed increase.'} ${days != null && days >= 0 && days <= 7 ? nearExpiry : ''} No normal-day baseline or participant identity is supplied.`;
         }
@@ -93,7 +93,9 @@ export function buildPickV2Prompt(ticker: string, f: PickFacts, today: string, c
             : f.kind === 'darkpool' ? 'Volume ratio compares shares traded off-exchange to their own average; share percentage compares off-exchange volume to all volume.'
                 : 'The report-containing expiry straddle prices the size of movement, independently of direction.';
     const priceBasis = f.kind === 'gamma' ? '\nPRICE_BASIS: selected level snapshot; price timestamp/session not supplied. Do not assign the open-interest date or generation session to this price, or call it live.' : '';
-    return `CONTRACT: ${TP_V2_VERSION}\nGENERATION_DATE_ET: ${today}\nSESSION: ${context?.session || 'not supplied'} (generation only)\nLAST_REGULAR_DATE: ${context?.lastRegularDate || 'not supplied'} (calendar only, not the item observation date)\n${facts}${priceBasis}\nMECHANISM: ${mechanism}\nCASE: ${caseReading(f, today, variant)}\nUse only this dated item. JSON only.`;
+    const expiryRule = (f.kind === 'whale' || f.kind === 'gamma' || (f.kind === 'earnings' && f.impliedExpiry))
+        ? '\nRefer to option expiry by its supplied calendar date or as the listed expiry. Never use a relative date or countdown.' : '';
+    return `CONTRACT: ${TP_V2_VERSION}\nGENERATION_DATE_ET: ${today}\nSESSION: ${context?.session || 'not supplied'} (generation only)\nLAST_REGULAR_DATE: ${context?.lastRegularDate || 'not supplied'} (calendar only, not the item observation date)\n${facts}${priceBasis}\nMECHANISM: ${mechanism}\nCASE: ${caseReading(f, today, variant)}${expiryRule}\nUse only this dated item. JSON only.`;
 }
 
 const INTERNAL = /\b(?:FINRA|OCC|Intrinio|Polygon|Redis|Bedrock|Haiku|Upstash)\b|지연\s*(?:시세|가격|데이터|자료)|(?:시세|가격|데이터|자료)\s*(?:가\s*|이\s*)?지연|\bdelayed\s+(?:\w+\s+)?(?:quotes?|prices?|pricing|data|feed)\b|遅延\s*の?\s*(?:データ|相場|気配|価格)|(?:データ|相場|気配|価格)\s*(?:の|が)?\s*遅延/i;
@@ -163,7 +165,8 @@ Do not make an option instrument (straddle, call, put, 스트래들, 콜, 풋, �
 Return only JSON {"ko":"…","en":"…","ja":"…"} with the same point in three languages. Make ONE point in one short sentence; at most two brief sentences in total. Across both, ko/ja ≤ 40 characters, en ≤ 85.`;
 const EVENT_SYSTEM = EVENT_SYSTEM_SHARED + ' Stop after the comparison.';
 export const EVENT_SYSTEM_B = EVENT_SYSTEM_SHARED +
-    ' Frame the comparison as the checkpoint at the supplied release: for consensus, an actual above or below it is the surprise; for a priced range, the comparison is the size of the observed move after release. If only timing exists, use that session boundary alone.';
+    ' Frame the comparison as the checkpoint at the supplied release: for consensus, an actual above or below it is the surprise; for a priced range, the comparison is the size of the observed move after release. If only timing exists, use that session boundary alone.' +
+    ' When consensus and prior differ, spend the sentence on what a result between them means. Preserve which benchmark is higher. Omit numbers already visible in the card.';
 
 export function systemFor(f: PickFacts, variant: PromptVariant = 'a'): string {
     if (f.kind === 'mover') return TP_V2_MOVER_SYSTEM;

@@ -13,6 +13,7 @@
  *   · 숫자는 그 기사(제목·설명)와 MARKET_FACTS 에 있는 것만. 시장 숫자는 기사와 실제로 이어질 때만, 현물/선물·기준을 붙여서.
  *   · 해석 = 이 사건이 가격·비용·수요·위험에 닿는 «기제» 한 문장(관찰 말투, 예측·권유·독자 할 일 없음).
  */
+import { futuresBasisMatches } from '../news/pulseFuturesBasis';
 import { checkNumberGrounding } from './depthNumbers';
 import { adviceHit } from './adviceGuard';
 import { forecastHits } from './trustLayer';
@@ -60,6 +61,7 @@ export const NEWS_PULSE_SYSTEM = `You curate the SIGNUM NEWS PULSE: the most mar
 - headline: the article's headline in English, shortened if needed (no new facts).
 - summaryKR / summaryEN / summaryJP: ONE or TWO short sentences. The first word group is the company, institution or asset the news is about; then what changed, with the article's own key numbers (each number next to its subject and unit). Length: summaryKR and summaryJP within 110 characters, summaryEN within 220.
 - analysisKR / analysisEN / analysisJP: ONE sentence that explains the mechanism — how this event reaches prices, costs, demand, rates or risk for the stocks or assets involved (who is affected and through what channel). Write it as an observation of the present structure, not a prediction. Length: analysisKR and analysisJP within 120 characters, analysisEN within 240.
+  · Keep the observed subject, measure and comparison basis in every language. For futures, retain both the contract and its reference price, including whether the same contract was observed at the cash close or at settlement. A valuation measure is distinct from a price level. One currency is one currency.
   · Use MARKET_FACTS only when the article is genuinely about that market (rates, the dollar, oil, gold, bitcoin, index-wide moves). When you cite a market fact, name it exactly with its kind and basis (for example Nasdaq 100 futures versus prior settlement, never just 'Nasdaq 100'), and copy the value exactly. Never attach an index number to a single-company story.
   · Describe the present structure, never a scenario: not 'a cold snap would push prices higher' but 'storage is tight and positions lean one way, so prices are highly sensitive to weather' (재고가 빠듯하고 포지션이 한쪽에 쏠려 가격이 날씨에 민감한 구조입니다 / 在庫が細りポジションが一方に偏り、価格が天候に敏感な構造です).
   · For a scheduled event (earnings, data, a vote) say in the present tense what it decides: 'the scheduled results are the test of whether the backlog turns into revenue' (예정된 실적이 수주잔고의 매출 전환을 가르는 시험대입니다 / 予定の決算が受注残の売上転換を確かめる材料です) — never 'will'.
@@ -76,6 +78,9 @@ export const NEWS_PULSE_SYSTEM = `You curate the SIGNUM NEWS PULSE: the most mar
 - Never write input labels (MARKET_FACTS, articles, ageMin, id) or provider names (Polygon, FMP, Massive, NEWS PULSE) in the text. No markdown, no emoji, no line breaks.
 - JSON SAFETY: never put a double-quote character inside a text value (use single quotes if you must quote a phrase).
 </rules>`;
+
+export const NEWS_PULSE_SYSTEM_B = NEWS_PULSE_SYSTEM.replace('</fields>',
+    '  · Explain one transmission channel supported by the article. When it supplies only co-movement, name the unmeasured link in the present tense.\n</fields>');
 
 export function buildNewsPulseUser(articles: readonly PulseArticle[], marketFacts: readonly string[], asOfIso: string): string {
     return `AS_OF: ${asOfIso}
@@ -170,7 +175,9 @@ export function checkPulseItem(item: any, article: PulseArticle | undefined, mar
     }
     // 3언어가 같은 숫자를 실었나(요약끼리·해석끼리)
     for (const kind of ['summary', 'analysis'] as const) {
-        const sig = (['KR', 'EN', 'JP'] as const).map(s => pulseNumberSig(String(item?.[`${kind}${s}`] || '')).join(','));
+        const fields = ['KR', 'EN', 'JP'].map(s => String(item?.[`${kind}${s}`] || ''));
+        if (!futuresBasisMatches(fields, `${article.title}\n${article.desc}`, marketFacts)) reasons.push(`${kind}:futures-basis`);
+        const sig = fields.map(t => pulseNumberSig(t).join(','));
         if (sig[0] !== sig[1] || sig[1] !== sig[2]) reasons.push(`${kind}:cross-numbers`);
     }
     if (!['US_MARKET', 'GLOBAL', 'GEOPOLITICAL', 'MACRO', 'SECTOR'].includes(item?.category)) reasons.push('category');

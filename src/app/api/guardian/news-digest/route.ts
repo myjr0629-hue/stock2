@@ -26,7 +26,9 @@ import { fmpEtToIso } from '@/lib/fmpTime';
 import { pacingKnobs, effectiveDigestIntervalMin } from '@/lib/ai/creditPacing';
 import { withFreshTier, isFreshTierSkipped } from '@/lib/ai/freshTier';
 import { saveToPulseArchive, type ArchiveCounts } from '@/lib/news/pulseArchive';
-import { NEWS_PULSE_SYSTEM, buildNewsPulseUser, checkPulseBatch, checkPulseItem, publicSource, pulseMarketFacts, NEWS_PULSE_VERSION, type PulseArticle } from '@/lib/ai/newsPulsePrompt';
+import { repairStoredFuturesBasis } from '@/lib/news/pulseFuturesBasis';
+import { readPromptVariant } from '@/lib/ai/promptVariant';
+import { NEWS_PULSE_SYSTEM, NEWS_PULSE_SYSTEM_B, buildNewsPulseUser, checkPulseBatch, checkPulseItem, publicSource, pulseMarketFacts, NEWS_PULSE_VERSION, type PulseArticle } from '@/lib/ai/newsPulsePrompt';
 import { morningMetrics } from '@/lib/ai/morningBriefingV2';
 import { buildIndexFacts, tacticalSessionAt } from '@/lib/ai/tacticalIndexFacts';
 import { getMacroSnapshotSSOT } from '@/services/macroHubProvider';
@@ -423,13 +425,14 @@ async function analyzeWithClaude(articles: any[], macroContext: string, marketFa
     // 후보를 넓혀야 거절하고도 5건을 채울 수 있다.
     const pulseInputs = pulseArticles(articles);
 
+    const system = v3 && await readPromptVariant('news:pulse:b') === 'b' ? NEWS_PULSE_SYSTEM_B : NEWS_PULSE_SYSTEM;
     const userPrompt = v3 ? buildNewsPulseUser(pulseInputs, marketFacts, new Date().toISOString()) : legacyPulseUser(articles, macroContext);
 
     try {
         const t0 = Date.now();
         const bedrockResult = await callBedrock({
             modelId: MODELS.HAIKU_35,
-            system: v3 ? NEWS_PULSE_SYSTEM : SYSTEM_PROMPT,
+            system: v3 ? system : SYSTEM_PROMPT,
             userPrompt,
             maxTokens: 8192,   // 5 items × 3 langs × (summary+analysis); KR/JP are token-heavy → 4096 truncated → parse failed → English fallback
             temperature: 0.3,
@@ -543,7 +546,7 @@ function readableIn(it: NewsDigestItem, locale: string): boolean {
 }
 
 function forLocale(items: NewsDigestItem[], locale: string): NewsDigestItem[] {
-    return items.filter(it => readableIn(it, locale));
+    return items.filter(it => readableIn(it, locale)).map(repairStoredFuturesBasis);
 }
 
 // ===== Main API Handler =====
@@ -648,7 +651,7 @@ export async function GET(req: NextRequest) {
     if (paceExtra && freshArticles.length > 0) {
         const prevSig = await getFromCache<{ keys: string[] }>(SIG_KEY).catch(() => null);
         if (prevSig && Array.isArray(prevSig.keys) && topKeys.every(k => prevSig.keys.includes(k))) {
-            return NextResponse.json({ items: existingDigest?.items || [], _source: 'cached', _pace: 'no-new-article', generatedAt: existingDigest?.generatedAt });
+            return NextResponse.json({ items: (existingDigest?.items || []).map(repairStoredFuturesBasis), _source: 'cached', _pace: 'no-new-article', generatedAt: existingDigest?.generatedAt });
         }
     }
 
@@ -663,7 +666,7 @@ export async function GET(req: NextRequest) {
         } catch (e) {
             if (!isFreshTierSkipped(e)) throw e;
             console.warn('[NewsDigest] 신선도 증가분 건너뜀(크레딧 불가) — 기존 캐시 유지, AWS 로 넘기지 않음');
-            return NextResponse.json({ items: existingDigest?.items || [], _source: 'cached', _pace: 'skipped', generatedAt: existingDigest?.generatedAt });
+            return NextResponse.json({ items: (existingDigest?.items || []).map(repairStoredFuturesBasis), _source: 'cached', _pace: 'skipped', generatedAt: existingDigest?.generatedAt });
         }
         console.log(`[NewsDigest] AI done in ${Date.now() - t1}ms: ${newItems.length} new items`);
         await setInCache(SIG_KEY, { keys: topKeys, at: Date.now() }, 6 * 3600).catch(() => { /* 서명 저장 실패 = 다음 증가분이 한 번 더 부를 뿐 */ });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import { createRequire } from 'node:module';
 import { options, recentReports, archivedInput, comparisonMarkdown, redisReader, redact, modelRunner } from '../scripts/compare-close-report.mjs';
@@ -16,6 +17,15 @@ assert.equal(records.length, 1);
 assert.equal(keys.length, 6);
 assert.equal(keys.some(k => /latest|yahoo|snapshot/.test(k)), false);
 const input = archivedInput(record);
+assert.equal(options([]).variant, 'a');
+assert.throws(() => options(['--variant', 'c']));
+const gammaB = archivedInput(record, options(['--variant', 'b']).variant);
+assert.equal(archivedInput(record, 'a').prompt, input.prompt);
+assert.equal(createHash('sha256').update(input.prompt).digest('hex'),
+    '2ebca5da56a8c140ca127011e2ec71584f8f59c316de272abc9e143142fde74e'); // 수정 전 빌더의 동일 입력
+const gammaRule = gammaB.prompt.match(/\nFor gammaOptions\.insight,[^\n]+/)[0];
+for (const concept of ['measured universe first', 'signed GEX', 'hedge responses', 'next same-universe GEX', 'PCR', 'SPY level to M7', 'investor intent']) assert.ok(gammaRule.includes(concept));
+assert.deepEqual({ ...gammaB, prompt: gammaB.prompt.replace(gammaRule, '') }, input);
 assert.ok(input.prompt.includes('SESSION CONSISTENCY'));
 assert.equal(input.evidence.readings.vix, null);
 assert.equal(input.prompt.includes('"sector": "OLD"'), false);

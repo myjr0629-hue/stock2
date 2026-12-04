@@ -7,6 +7,7 @@
 // ==========================================================================
 
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
+import { readPromptVariant } from '@/lib/ai/promptVariant';
 import { dryClock, replaySnapshotAllowed } from '@/lib/ai/crossBriefDryClock';
 import { NextResponse } from 'next/server';
 import { getLatestSnapshot, getSnapshotByDate } from '@/lib/supabase/snapshot';
@@ -395,7 +396,7 @@ export async function POST(req: Request) {
             usdkrw: redisUsdkrw, usdjpy: redisUsdjpy, gold: redisGold, oil: redisOil, tlt: redisTlt,
             futures: { es: redisSpx, nq: redisNq, rty: redisRut } };
         const reportEvidence = { sessionDate: todayDate, readings, regularClose: cashCloses, news: [...marketNews, ...sectorSummaries.flatMap(s => s.news)], events: upcomingEvents };
-        const prompt = CLOSING.buildClosingPrompt({ sessionDate: todayDate, macroStr, levelsSection: levelsPromptSection(levelsBlock.block),
+        const prompt = CLOSING.buildClosingPrompt({ gammaVariant: await readPromptVariant('close:gamma:b'), sessionDate: todayDate, macroStr, levelsSection: levelsPromptSection(levelsBlock.block),
             evidence: reportEvidence, sectorSummaries, keyLevelsSchema: KEYLEVELS_SCHEMA_EXAMPLE, keyLevelsRequirement: KEYLEVELS_REQUIREMENT });
 
         console.log(`[CrossSectorBrief V3] Calling Bedrock Claude with ${sectorSummaries.length} sectors + 13 macro indicators...`);

@@ -29,6 +29,7 @@ const pick = { ko: '두 기준 사이면 고용 증가가 둔화돼도 시장 �
 const checkPick = (en: string) => checkPickV2Why(JSON.stringify({ ...pick, en }), '', event, 2026, '2026-12-03');
 assert.match(buildPickV2Prompt('', event, '2026-12-03', undefined, 'b'), /two benchmarks/);
 assert.match(systemFor(event, 'b'), /checkpoint/);
+assert.match(systemFor(event, 'b'), /result between them.*which benchmark is higher.*Omit numbers/s);
 assert.equal(checkPick(pick.en).ok, true, checkPick(pick.en).reasons.join(','));
 for (const bad of ['Buy this stock now.', 'Stocks will rise after the release.', 'Consensus is 876K.']) {
     assert.equal(checkPick(bad).ok, false, bad);
@@ -40,7 +41,11 @@ fixtureRows.push({ ticker: '', etDate: '2026-12-03', facts: event });
 const basePrompts = ['PRE', 'REG', 'POST', 'CLOSED'].flatMap(session => (['ko', 'en', 'ja'] as const)
     .map(locale => buildTacticalPrompt({ ...context, session }, locale)));
 for (const row of fixtureRows) {
-    basePrompts.push(systemFor(row.facts), buildPickV2Prompt(row.ticker, row.facts, row.etDate, row.context));
+    const rule = '\nRefer to option expiry by its supplied calendar date or as the listed expiry. Never use a relative date or countdown.';
+    const input = buildPickV2Prompt(row.ticker, row.facts, row.etDate, row.context);
+    const hasExpiry = ['whale', 'gamma'].includes(row.facts.kind) || !!row.facts.impliedExpiry;
+    assert.equal(input.includes(rule), hasExpiry);
+    basePrompts.push(systemFor(row.facts), input.replace(rule, ''));
 }
 assert.equal(createHash('sha256').update(JSON.stringify(basePrompts)).digest('hex'),
     '55cc405b3dbe18f12a01e29647ce702ea03f58b932dd69458906a3ae8bc6edd0');
@@ -71,7 +76,7 @@ async function dryRoutes() {
     mockModule('@upstash/redis', { Redis: class { set = forbid; del = forbid; } });
     mockModule('@/lib/sessionArchive', { saveSessionArchive: forbid });
     const { readPromptVariant } = await import('../src/lib/ai/promptVariant');
-    for (const key of ['tp:prompt:b', 'tactical:prompt:b'] as const) {
+    for (const key of ['tp:prompt:b', 'tactical:prompt:b', 'close:gamma:b', 'news:pulse:b'] as const) {
         for (const [raw, want] of [[null, 'a'], [0, 'a'], [1, 'b'], ['on', 'b']] as const) {
             value = raw;
             assert.equal(await readPromptVariant(key), want);

@@ -8,7 +8,7 @@ import { lastFourMoves } from '../src/lib/todayPicks/weeklyHistory';
 import { earningsExpiry } from '../src/lib/todayPicks/view';
 import { ruleTexts, viewOf } from '../src/lib/todayPicks/copy';
 import { buildPickV2Prompt, checkPickV2Why } from '../src/lib/ai/todayPicksV2';
-import type { Cand, EarnFacts, EconFacts, MoverFacts } from '../src/lib/todayPicks/types';
+import type { Cand, EarnFacts, EconFacts, MoverFacts, WhaleFacts } from '../src/lib/todayPicks/types';
 import { record, NOW } from './earningsScorecardFixture';
 
 const day = '2026-11-30';
@@ -27,6 +27,34 @@ function render(c: Cand) {
     const rt = ruleTexts(c.ticker, c.facts);
     return viewOf({ ...c, ...rt, why: rt.fallback, whyAi: false }, 'ko');
 }
+test('같은 NVDA 저장본을 만기 전날 23:59 ET·만기일 00:00 ET·만기 후에 읽는다', (t) => {
+    const facts: WhaleFacts = { kind: 'whale', openedOn: '2026-12-02', notional: 99000, callPct: 100, jump: 10,
+        best: { type: 'call', expiry: '2026-12-04', strike: 220, added: 90, oi: 100, notional: 1980000 } };
+    const why = { ko: '12/4 만기가 하루 남은 NVDA $220 콜의 기존 미결제약정이 열 배 가까이 늘었습니다.',
+        en: 'The 12/4 $220 call, expiring tomorrow, saw existing NVDA open interest grow nearly tenfold.',
+        ja: '12/4満期で一日後に迫ったNVDAの220ドルコールで既存の建玉が約十倍に増えました。' };
+    const want = { ko: why.ko.replace('만기가 하루 남은', '만기'), en: why.en.replace(', expiring tomorrow,', ''),
+        ja: why.ja.replace('満期で一日後に迫った', '満期の') };
+    const pick = { ...ruleTexts('NVDA', facts), id: 'whale:NVDA', kind: facts.kind, ticker: 'NVDA', asOf: facts.openedOn, facts, why, whyAi: true };
+    const original = structuredClone(pick);
+    const clock = t.mock.method(Date, 'now');
+    for (const readAt of ['2026-12-03T23:59:00-05:00', '2026-12-04T00:00:00-05:00', '2026-12-05T10:00:00-05:00']) {
+        clock.mock.mockImplementation(() => Date.parse(readAt));
+        for (const loc of ['ko', 'en', 'ja'] as const) assert.equal(viewOf(pick, loc).why, want[loc]);
+    }
+    assert.deepEqual(pick, original);
+    assert.equal(viewOf({ ...pick, why: { ...why, ko: '내일 만기인 콜의 미결제약정 증가' } }, 'ko').why, '12/4 만기인 콜의 미결제약정 증가');
+    assert.equal(viewOf({ ...pick, why: { ...why, en: 'Open interest rose in the put expiring tomorrow.' } }, 'en').why, 'Open interest rose in the put expiring on 12/4.');
+    const otherEvent = '실적 발표까지 하루 남은 콜옵션의 미결제약정이 늘었습니다.';
+    assert.equal(viewOf({ ...pick, why: { ...why, ko: otherEvent } }, 'ko').why, otherEvent);
+    for (const expiry of ['', '2026-02-30']) assert.equal(viewOf({ ...pick, facts: { ...facts, best: { ...facts.best, expiry } } }, 'ja').why, why.ja);
+    assert.equal(viewOf({ ...pick, facts: event }, 'en').why, why.en);
+    for (const variant of ['a', 'b'] as const) {
+        const prompt = buildPickV2Prompt('NVDA', facts, '2026-12-03', undefined, variant);
+        assert.match(prompt, /Never use a relative date or countdown/);
+        assert.equal(prompt.includes('Carry no position across expiry'), variant === 'b');
+    }
+});
 test('확인된 후보가 0~7개일 때 부족분을 만들지 않고 5개까지 채운다', () => {
     for (let n = 0; n <= 7; n++) {
         const rows = Array.from({ length: n }, (_, i) => mover('S'+i));

@@ -412,11 +412,36 @@ export const UI: Record<Loc, UiCopy> = {
     },
 };
 
+/** 저장할 때의 카운트다운은 다시 읽는 날에도 유효한 계약 만기로 치환한다. */
+function datedOptionWhy(p: TodayPick, loc: Loc): string {
+    const text = p.why[loc];
+    const f = p.facts;
+    const expiry = f.kind === 'whale' ? f.best.expiry : f.kind === 'gamma' ? f.expiry
+        : f.kind === 'earnings' ? f.impliedExpiry : null;
+    if (!text || !expiry || !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) return text;
+    const time = Date.parse(expiry);
+    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== expiry) return text;
+    const date = md(expiry);
+    if (loc === 'ko') return text
+        .replace(/(?:\d{1,2}\/\d{1,2}\s*)?만기(?:가|까지)?\s*(?:하루|이틀|\d+일)\s*남은/g, date + ' 만기')
+        .replace(/(?:\d{1,2}\/\d{1,2}\s*)?만기(?:가|는)\s*(?:오늘|내일|모레)인/g, date + ' 만기인')
+        .replace(/(?:오늘|내일|모레)\s*만기/g, date + ' 만기')
+        .replace(/(?:하루|이틀|\d+일)\s*남은\s*만기/g, date + ' 만기');
+    if (loc === 'ja') return text
+        .replace(/(?:\d{1,2}\/\d{1,2}\s*)?満期(?:で|が)(?:一|二|[0-9０-９]+)日後に迫った/g, date + '満期の')
+        .replace(/(?:一|二|[0-9０-９]+)日後に迫った満期/g, date + '満期')
+        .replace(/(?:明日|本日|今日|明後日)(?:の|に)?満期/g, date + '満期');
+    // “The 12/4 $220 call, expiring tomorrow, …” already identifies the expiry.
+    const datedClause = new RegExp('(\\b' + date + '\\s+\\$[\\d,.]+\\s+(?:call|put)),\\s*expiring (?:today|tomorrow)(?:,|(?=[.!?]|$))', 'gi');
+    return text.replace(datedClause, '$1').replace(/\b(expiring|expires?|expired)\s+(?:today|tomorrow|yesterday|in (?:one|two|\d+) days?)\b/gi,
+        (_, verb: string) => verb + ' on ' + date);
+}
+
 /** TodayPick → 화면이 쓰는 한 언어 묶음 */
 export function viewOf(p: TodayPick, loc: Loc): { id: string; ticker: string; kind: PickKind; label: string; asOf: string; what: string; why: string; ai: boolean; expiresAt?: number } {
     // 기존 저장본의 고래 문장에도 종목 합계가 들어 있다. 쓰기·재생성 없이 같은 facts 에서 바로잡는다.
     const what = p.facts.kind === 'whale' ? whatText(p.facts, loc) : p.what[loc];
-    return { ...(p.facts.kind === 'econ' ? { expiresAt: p.facts.utcMs } : {}), id: p.id, ticker: p.ticker, kind: p.kind, label: kindLabel(p.facts, loc), asOf: asOfText(p.facts, p.asOf, loc), what, why: p.why[loc], ai: p.whyAi };
+    return { ...(p.facts.kind === 'econ' ? { expiresAt: p.facts.utcMs } : {}), id: p.id, ticker: p.ticker, kind: p.kind, label: kindLabel(p.facts, loc), asOf: asOfText(p.facts, p.asOf, loc), what, why: datedOptionWhy(p, loc), ai: p.whyAi };
 }
 
 // 내보내기 편의
