@@ -47,6 +47,7 @@ export function purposeOfLabel(label: string): string {
 }
 
 export interface LadderConfig {
+    creditOnly?: boolean;
     /** 사고 강도 — 기본 low (지연·토큰 억제) */
     effort?: Effort;
     thinking?: 'disabled' | 'adaptive';
@@ -103,6 +104,7 @@ const adminPurposes: Record<string, LadderConfig> = {
 
 /** 용도별 시간·모델. 아래 날짜가 붙은 비교 결과는 당시의 운영 순서로 측정했다. */
 export const LADDER_PURPOSES: Record<string, LadderConfig> = {
+    FuturesShock: { creditOnly: true, thinking: 'disabled', timeoutMs: 25_000, openai: defaultOpenai },
     // ── 2026-10-10 품질 비교(운영 실입력 재생, HAIKU55-AB-2026-10-10.md)에서 가드 통과율이 현행 이상이었던 용도만 ──
     //   UC 카드(뉴스×자금 한 줄 읽기): 사고 끔 14/14 vs 현행 10/14 · p50 5.6s vs 12.1s · 호출당 $0.0010 vs $0.0090
     //   (적응형 사고 low 는 37/40 vs 33/40 으로 통과했지만 느리고 출력 토큰이 1.7배 — 사고를 끄면 숫자 밀도도 현행에 가깝다)
@@ -900,7 +902,7 @@ export async function runLadder(
         const oaFirst = !!cfg!.openai?.primary && (!cfg!.openai.primaryWhen || req.userPrompt.includes(cfg!.openai.primaryWhen));
         const head: RungId[] = oaFirst ? oa : [];
         const mid: RungId[] = oaFirst ? [] : oa;
-        const rungs: RungId[] = [...head, ...(useSonnet && !whyRetry ? ['a55s' as const] : []), 'a55', ...(whyRetry ? ['a55s' as const] : []), ...mid, ...(fresh ? [] : ['b55i' as const, 'b55m' as const])];
+        const rungs: RungId[] = [...head, ...(useSonnet && !whyRetry ? ['a55s' as const] : []), 'a55', ...(whyRetry ? ['a55s' as const] : []), ...mid, ...(fresh || cfg.creditOnly ? [] : ['b55i' as const, 'b55m' as const])];
         let haikuQualityFailed = false;
         for (const id of rungs) {
             if (id === 'a55s' && whyRetry && !haikuQualityFailed) continue;
@@ -957,7 +959,7 @@ export async function runLadder(
         throw new FreshTierSkipped(trail);
     }
 
-    if (bedrockBlocked || !(await bedrockFallbackAllowed(d.store))) {
+    if (cfg?.creditOnly || bedrockBlocked || !(await bedrockFallbackAllowed(d.store))) {
         trail.push('bedrock:off');
         if (!req.dryRun) await recordCall({ t: d.now(), p: req.purpose, v: 'none', m: 'unavailable', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0 }, d);
         throw new Error('AI providers unavailable');

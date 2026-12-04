@@ -1,0 +1,46 @@
+import { cashSessionPhaseAt } from '../marketCalendar';
+import type { MarketBackdrop } from '../marketBackdrop';
+import { triggersFor, sampleOf, sessionAt, type Facts, type Sample, type Shock, type Trigger } from './event';
+import { checkedShock } from './commentary';
+
+export interface ShockDeps {
+    now(): number;
+    enabled(): Promise<boolean>;
+    backdrop(now: number): Promise<MarketBackdrop>;
+    samples(session: string, sample: Sample, dry: boolean): Promise<Sample[]>;
+    reserve(e: Trigger): Promise<boolean>;
+    context(b: MarketBackdrop, at: number): Promise<Facts>;
+    generate(f: Facts, e: Trigger, dry: boolean, retry: boolean): Promise<string>;
+    publish(shock: Shock): Promise<boolean>;
+    push(shock: Shock): Promise<void>;
+}
+
+export async function runShock(d: ShockDeps, dry = false) {
+    const now = d.now();
+    if (cashSessionPhaseAt(now) === 'regular' || (!dry && !await d.enabled())) return { status: 'inactive' };
+    const b = await d.backdrop(now), sample = sampleOf(b, now);
+    if (!sample) return { status: 'no-live-nq' };
+    const history = await d.samples(sessionAt(now), sample, dry);
+    const events = triggersFor(b, history, now);
+    let e: Trigger | undefined;
+    if (dry) e = events[0] ?? triggersFor(b, history, now, true)[0];
+    else {
+        for (const candidate of events) {
+            if (await d.reserve(candidate)) { e = candidate; break; }
+        }
+    }
+    if (!e) return { status: events.length ? 'already-seen' : 'below-threshold' };
+    const f = await d.context(b, now);
+    // A provider/JSON failure is handled by the ladder. A rejected factual draft gets one rewrite.
+    for (let i = 0; i < 2; i++) {
+        const raw = await d.generate(f, e, dry, i > 0);
+        const shock = checkedShock(f, e, raw);
+        if (!shock) continue;
+        if (dry) return { status: 'dry', qualified: events.length > 0, shock };
+        if (!sampleOf(b, d.now()) || !await d.enabled()) return { status: 'inactive' };
+        if (!await d.publish(shock)) return { status: 'already-seen' };
+        await d.push(shock);
+        return { status: 'published', id: e.id };
+    }
+    return { status: 'rejected' };
+}

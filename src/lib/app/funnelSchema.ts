@@ -14,6 +14,7 @@ export const VIEW_SCREENS = ['dash', 'earnings', 'flow', 'intel', 'guardian', 'h
 export type ViewScreen = typeof VIEW_SCREENS[number];
 
 export const FUNNEL_STAGES = [
+  'shock_card_shown', 'shock_card_expand', 'shock_card_paywall',
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다
   'gate_value_shown',

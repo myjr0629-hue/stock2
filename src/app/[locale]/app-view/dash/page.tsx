@@ -12,6 +12,7 @@ import { yieldChangeBp, fmtBp } from '@/lib/yieldChange';
 import { marketDownsideRisk, fearGreedScore } from '@/lib/marketIndicators';
 import { useGuardian } from '@/components/guardian/GuardianProvider';
 import n9 from './dash9.module.css';   // 시안(e9) <style> 원본
+import { FuturesShockCard } from './FuturesShockCard';
 import { CashMarketStatusLabel } from './CashMarketStatusLabel';
 import { AdBanner } from '@/components/app/AdBanner';
 import { useAdUnlockGate } from '@/components/app/ValueWall';
@@ -2020,6 +2021,7 @@ export default function AppDashPage() {
   const shownSelloff = selloffShown(selloffPreview, selloff);
   return (
     <div className={`${n9.e9Wrap} ${n9.e9Root} ${s.page}`} data-v={verdictKey}>
+      <FuturesShockCard locale={locale === 'ko' || locale === 'ja' ? locale : 'en'} isPro={adGate.isPro} onPaywall={() => adGate.openPaywall('dash_gate')} />
       {/* ① 판정 히어로 ─ 시안 e9Hero */}
       <div className={n9.e9Hero}>
         <div className={n9.e9Sky} />

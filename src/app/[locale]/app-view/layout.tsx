@@ -159,7 +159,8 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
               import('@/lib/app/redeem').then((m) => m.openComebackRedeem(action?.notification?.data?.c, 'push_comeback')).catch(() => {});
               return;
             }
-            const target = reportPushPath(type, loc, action?.notification?.data?.date)
+            const target = (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
+              || reportPushPath(type, loc, action?.notification?.data?.date)
               || (sigPath ? `/${loc}${sigPath}` : wlPath ? `/${loc}${wlPath}` : trialPath ? `/${loc}${trialPath}` : annPath ? `/${loc}${annPath}` : tvPath ? `/${loc}${tvPath}` : null);
             if (!target) return;
             try {
