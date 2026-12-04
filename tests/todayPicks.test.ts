@@ -550,6 +550,68 @@ t('서비스: dry=1 은 저장·AI 호출·잠금 없이 고른 결과와 규칙
   assert.equal(r.status, 'dry'); assert.equal(aiCalls, 0); assert.equal(writes.length, 0);
   assert.equal(r.doc!.items.length, 5); assert.ok(r.doc!.items.every((p) => !p.whyAi));
 });
+t('운영 스위치 변경은 같은 자료에서도 새 판으로 생성하고 다음 호출은 재사용', async () => {
+  stubWorld();
+  const systems: string[] = [];
+  const bc = require(bcPath), model = bc.callBedrock;
+  bc.callBedrock = (o: any) => { systems.push(o.system); return model(o); };
+  try {
+    for (const variant of ['a', 'b', 'a']) {
+      systems.length = 0;
+      if (variant === 'b') store.set('tp:prompt:b', 1);
+      else store.delete('tp:prompt:b');
+      const r = await svc.runPicks({ now: NOW_PM });
+      assert.equal(r.status, 'generated');
+      assert.ok(systems.length);
+      assert.ok(systems.every(p => p.includes('Write the headline') === (variant === 'b')));
+      assert.equal((await svc.runPicks({ now: NOW_PM })).status, 'fresh');
+    }
+  } finally { bc.callBedrock = model; }
+});
+t('실모델 dry A/B: 같은 후보·실제 검사·거절 초안·쓰기 시 실패하는 저장소', async () => {
+  stubWorld();
+  const { GET } = await import('../src/app/api/cron/today-picks/route');
+  const rc = require(rcPath);
+  const set = rc.setInCache, del = rc.deleteFromCache;
+  const originalNow = Date.now, oldSecret = process.env.CRON_SECRET;
+  const attempted: string[] = [];
+  rc.setInCache = rc.deleteFromCache = (k: string) => { attempted.push(k); throw new Error('unexpected write'); };
+  Date.now = () => NOW_PM;
+  const secret = require('node:crypto').randomUUID();
+  process.env.CRON_SECRET = secret;
+  const send = (v: string, auth = true) => GET(new Request('http://localhost/api/cron/today-picks?dry=1&ai=1&force=1&off=1&broad=0&v=' + v,
+    { headers: auth ? { authorization: 'Bearer ' + secret } : {} }));
+  try {
+    assert.equal((await send('b', false)).status, 401);
+    assert.equal((await send('x')).status, 400);
+    assert.equal(aiCalls, 0);
+    let hash = '';
+    for (const v of ['a', 'b']) {
+      const bad = J('매수하세요', 'Buy this stock now.', '買いです');
+      script.push({ text: GOOD('earn') }, { text: bad }, { throwErr: true }, { text: GOOD('dark') }, { text: GOOD('gamma') });
+      const response = await send(v);
+      assert.equal(response.status, 200);
+      const { rows, inputHash, variant } = await response.json();
+      assert.equal(variant, v);
+      assert.equal(rows.length, 5);
+      assert.equal(rows[0].ok, true);
+      assert.ok(rows[0].text.ja && rows[0].text.ko && rows[0].text.en);
+      assert.equal(rows[1].ok, false);
+      assert.ok(rows[1].reasons.length);
+      assert.equal(rows[1].text.en, 'Buy this stock now.');
+      assert.equal(rows[2].text, null);
+      assert.deepEqual(rows[2].reasons, ['provider-error']);
+      if (hash) assert.equal(inputHash, hash);
+      hash = inputHash;
+    }
+    assert.equal(aiCalls, 10);
+    assert.deepEqual(attempted, []);
+  } finally {
+    rc.setInCache = set; rc.deleteFromCache = del; Date.now = originalNow;
+    if (oldSecret === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = oldSecret;
+  }
+});
 t('시험 격리: 프록시 문자열·객체 응답에서도 고정 후보 수 · 키 없음·HTTP 오류·깨진 JSON 은 실적만 남는다', async () => {
   for (const reply of ['string', 'object', 'missing', 'http-error', 'invalid-json'] as const) {
     stubWorld(); proxyReply = reply;

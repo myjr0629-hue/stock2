@@ -1,3 +1,4 @@
+import { readPromptVariant, type PromptVariant } from '@/lib/ai/promptVariant';
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { reservePostTacticalRefresh, finishPostTacticalRefresh } from '@/lib/ai/postTacticalRefreshBudget';
 import { buildIndexFacts, promptHasFuturesFacts, promptFuturesPct, tacticalFuturesDrifted, tacticalSessionAt, isFuturesRefreshSession, type TacticalFuturesPct, type TacticalSession } from '@/lib/ai/tacticalIndexFacts';
@@ -616,6 +617,7 @@ const TRI_FALLBACK_MAX_ELAPSED_MS = 24 * 1000;
 
 /** 같은 프로세스에서 같은 종류를 동시에 요청하면(세 언어 스냅샷이 동시에 계산된다) 한 번만 생성한다 */
 const _triInflight = new Map<string, Promise<TriOutcome>>();
+type TacticalDryRow = { ok: boolean; text: string | null; reasons: string[] };
 interface TriOutcome { parsed: boolean; out: Partial<Record<Locale, InsightOut>> }
 
 /**
@@ -832,12 +834,6 @@ const GAMMA_PROMPTS: Record<Locale, (ctx: IntelligenceContext) => string> = {
     }
 };
 
-const REALITY_PROMPTS: Record<Locale, (ctx: IntelligenceContext) => string> = {
-    ko: ctx => buildTacticalPrompt(ctx, 'ko'),
-    en: ctx => buildTacticalPrompt(ctx, 'en'),
-    ja: ctx => buildTacticalPrompt(ctx, 'ja'),
-};
-
 // [V9.1 → 2026-09-29] 번역 대체 — «검사를 통과한 다른 언어 문구»를 이 언어로 옮긴다.
 //   예전엔 한국어 캐시만 원본으로 썼고(ko→en/ja), 번역 결과도 검사 없이 저장했다.
 //   이제 어느 언어든 원본이 될 수 있고(ko 가 망가지면 en→ko), 번역 결과도 같은 출구 검사를 지난다.
@@ -991,7 +987,24 @@ export class IntelligenceNode {
         const now = Date.now();
         const current = { ...ctx, asOf: new Date(now).toISOString(), session: tacticalSessionAt(now),
             ...(ctx.indexBasis ? { indexFacts: buildIndexFacts(ctx.indexBasis, tacticalSessionAt(now), now) } : {}) };
-        return IntelligenceNode.produceInsight('reality', current, (locale) => REALITY_PROMPTS[locale](current));
+        const variant = await readPromptVariant('tactical:prompt:b');
+        return IntelligenceNode.produceInsight('reality', current, locale => buildTacticalPrompt(current, locale, variant));
+    }
+
+    static async dryTactical(ctx: IntelligenceContext, variant: PromptVariant) {
+        const nums = guardianNumsFromAiContext(ctx);
+        const rows: Record<Locale, TacticalDryRow> = {
+            ko: { ok: false, text: null, reasons: ['model-unavailable'] },
+            en: { ok: false, text: null, reasons: ['model-unavailable'] },
+            ja: { ok: false, text: null, reasons: ['model-unavailable'] },
+        };
+        const issues = guardianMaterialIssues(nums);
+        if (issues.length) {
+            for (const row of Object.values(rows)) row.reasons = issues;
+        } else {
+            await IntelligenceNode.generateTrilingualOnce('reality', nums, l => buildTacticalPrompt(ctx, l, variant), { dryRows: rows });
+        }
+        return rows;
     }
 
     /** POST 선물 변동 전용. 다른 언어가 이미 만든 최신 정상본은 공유하고, 실패하면 호출자가 기존 글을 유지한다. */
@@ -1014,7 +1027,8 @@ export class IntelligenceNode {
         const locale = ctx.locale || 'ko';
         const nums = guardianNumsFromAiContext(current);
         if (guardianMaterialIssues(nums).length) return { text: null };
-        const prompts = (l: Locale) => REALITY_PROMPTS[l](current);
+        const variant = opts.regen === false ? 'a' : await readPromptVariant('tactical:prompt:b');
+        const prompts = (l: Locale) => buildTacticalPrompt(current, l, variant);
         const pct = promptFuturesPct(prompts(locale));
         // 재생성은 지금 선물 사실이 있어야 한다. 채택(regen=false)은 선물 휴식(17~18 ET) 중에도 더 새 저장본이면 쓴다.
         if (!pct && opts.regen !== false) return { text: null };
@@ -1091,11 +1105,13 @@ export class IntelligenceNode {
         return job;
     }
 
-    private static async generateTrilingualOnce(type: InsightType, nums: GNums, buildPrompt: (locale: Locale) => string, opts: { ttlSec?: number; postFuturesDrift?: boolean } = {}): Promise<TriOutcome> {
+    private static async generateTrilingualOnce(type: InsightType, nums: GNums, buildPrompt: (locale: Locale) => string, opts: { ttlSec?: number; postFuturesDrift?: boolean; dryRows?: Record<Locale, TacticalDryRow> } = {}): Promise<TriOutcome> {
         const started = Date.now();
+        const dryRows = opts.dryRows;
         const locales: Locale[] = ['ko', 'en', 'ja'];
         const blocks = locales.map((l) => `=== ${LOCALE_NAMES[l].toUpperCase()} (${l}) INSTRUCTIONS ===\n${buildPrompt(l) + tokenRulesFor(type, l, nums)}`).join('\n\n');
         const user = `Write the analysis once, in three languages, following each language's own instruction block below. All three must carry the same facts and the same placeholders. Return the JSON object only.\n\n${blocks}`;
+        const triGate = triLangGate();
         const call = async (extra: string, retry: boolean): Promise<Partial<Record<Locale, string>> | null> => {
             const reservedAt = Date.now();
             // ★2026-11-02 선물 변동 재생성의 예산은 «생성 시도» 단위 — 첫 호출만 예약하고, 같은 시도의 교정 재생성(1회)은 예약 없이 부른다.
@@ -1107,6 +1123,7 @@ export class IntelligenceNode {
             try {
                 const result = await _modelCaller({
                     modelId: MODELS.HAIKU_35,
+                    dryRun: !!dryRows,
                     system: TRI_SYSTEM,
                     userPrompt: user + extra,
                     maxTokens: 3500,
@@ -1117,13 +1134,23 @@ export class IntelligenceNode {
                     label: `Guardian/${type.toUpperCase()}_TRI${retry ? '/retry' : ''}`,
                     expectJson: true,
                     locale: 'multi',
-                    validate: triLangGate(),   // ★2026-10-10 사다리 출구 가드: ko/en/ja 세 칸이 각자 언어 규칙을 통과해야 ①② 응답을 쓴다
+                    validate: dryRows ? (text => {
+                        const gate = triGate(text);
+                        if (gate !== true) {
+                            const parts = parseTriJson(text);
+                            const reasons = typeof gate === 'object' && gate?.reasons ? gate.reasons : ['json'];
+                            for (const l of locales) dryRows[l] = { ok: false, text: parts?.[l] ?? null, reasons };
+                        }
+                        return gate;
+                    }) : triGate,   // ★2026-10-10 사다리 출구 가드: ko/en/ja 세 칸이 각자 언어 규칙을 통과해야 ①② 응답을 쓴다
                     ...(retry || opts.postFuturesDrift ? { maxRetries: 1, allowLastResort: false } : {}),
                 });
                 succeeded = true; // 공급사 응답 성공. 파싱·출구 검사 결과는 기존 규칙을 따른다.
-                return restoreSectorLabels(parseTriJson(result.text || ''));
+                const parsed = restoreSectorLabels(parseTriJson(result.text || ''));
+                if (dryRows && !parsed) for (const l of locales) dryRows[l] = { ok: false, text: null, reasons: ['json'] };
+                return parsed;
             } catch (e: any) {
-                console.error(`[IntelligenceNode] trilingual call failed (${type}):`, e?.message);
+                if (!dryRows) console.error(`[IntelligenceNode] trilingual call failed (${type}):`, e?.message);
                 return null;
             } finally {
                 if (opts.postFuturesDrift && !retry) await finishPostTacticalRefresh(driftRedis, reservedAt, succeeded, Date.now());
@@ -1142,7 +1169,10 @@ export class IntelligenceNode {
                     if (lenient.ok) g = lenient;
                 }
                 if (g.ok && !isPlaceholder(g.text)) into[l] = { tpl: g.tpl, basis: nums, session: type === 'reality' ? promptSession(buildPrompt(l)) : undefined, ...(type === 'reality' ? { futures: promptHasFuturesFacts(buildPrompt(l)), futuresPct: promptFuturesPct(buildPrompt(l)), drivers: tacticalDriverSnapshot(buildPrompt(l)) } : {}) };
-                else { failed[l] = g.reasons.length ? g.reasons : ['placeholder']; console.warn(`[InsightGate] REJECT generated ${type}/${l} (tri: ${(failed[l] || []).join(' | ')}) :: ${previewForLog(r)}`); }
+                else {
+                    failed[l] = g.reasons.length ? g.reasons : ['placeholder'];
+                    if (!dryRows) console.warn(`[InsightGate] REJECT generated ${type}/${l} (tri: ${failed[l]!.join(' | ')}) :: ${previewForLog(r)}`);
+                }
             }
             return failed;
         };
@@ -1163,6 +1193,15 @@ export class IntelligenceNode {
             } else failed = gateAll(raw, Object.keys(failed) as Locale[], true);
         } else if (Object.keys(failed).length) {
             failed = gateAll(raw, Object.keys(failed) as Locale[], true);   // 교정 재생성 시간이 없으면 예측어 문장 제거로 마무리
+        }
+        if (dryRows) {
+            for (const l of locales) {
+                const accepted = out[l];
+                dryRows[l] = accepted
+                    ? { ok: true, text: fillGuardianTokens(accepted.tpl, tacticalFillNums(accepted.tpl, nums, accepted.basis)).text, reasons: [] }
+                    : { ok: false, text: raw[l] ?? null, reasons: failed[l] ?? ['missing'] };
+            }
+            return { parsed: true, out };
         }
         // 통과한 언어는 전부 저장 — 다른 언어 요청이 오면 방금 만든 같은 재료의 글이 나간다
         const now = Date.now();

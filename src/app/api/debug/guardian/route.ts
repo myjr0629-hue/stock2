@@ -44,6 +44,17 @@ export async function GET(request: Request) {
 
     try {
         const { searchParams } = new URL(request.url);
+        if (searchParams.get('dry') === '1') {
+            const secret = process.env.CRON_SECRET;
+            if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`)
+                return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+            const variant = searchParams.get('v') ?? 'a';
+            if (variant !== 'a' && variant !== 'b') return NextResponse.json({ error: 'invalid-variant' }, { status: 400 });
+            const result = await GuardianDataHub.dryTactical(variant).catch(() => null);
+            return NextResponse.json(result ?? { error: 'tactical-input-unavailable' }, {
+                status: result ? 200 : 503, headers: { 'Cache-Control': 'no-store' },
+            });
+        }
         const force = searchParams.get('force') === 'true';
         const locale = (searchParams.get('locale') || 'ko') as 'ko' | 'en' | 'ja';
 

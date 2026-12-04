@@ -81,6 +81,8 @@ const mock = (id: string, exports: unknown) => {
     const filename = require.resolve(id);
     require.cache[filename] = { id: filename, filename, loaded: true, exports } as Module;
 };
+mock('../src/services/redisClient', { getFromCache: async (key: string) => store.get(key) ?? null,
+    setInCache: async (key: string, value: any) => { store.set(key, value); return true; } });
 mock('@upstash/redis', { Redis: OfflineRedis });
 mock('../src/lib/sessionArchive', { readSessionArchive: async () => null, saveSessionArchive: async () => false });
 const { IntelligenceNode: N, _resetInsightStateForTest, _setMarketClockForTest, _setModelCallerForTest } = require('../src/services/guardian/intelligenceNode') as typeof import('../src/services/guardian/intelligenceNode');
@@ -128,6 +130,7 @@ async function main() {
     _setMarketClockForTest(() => new Date(clock));
     _setModelCallerForTest(async opts => {
         modelCalls++;
+        assert.equal(opts.userPrompt.includes('Make it the headline'), !!store.get('tactical:prompt:b'));
         if (opts.maxRetries === 1) assert.equal(opts.allowLastResort, false, '생성 시도 안의 legacy 반복 제한, 공급사 사다리 전환은 기존 일반 생성 정책');
         if (failModel) throw new Error('offline model failure');
         return { text: invalidModel ? JSON.stringify({ ko: 'invalid', en: 'invalid', ja: 'invalid' }) : JSON.stringify(reply), model: 'mock', usedFallback: false, elapsedMs: 0 } as any;
@@ -195,13 +198,12 @@ async function main() {
         ]) mock(id, {});
         mock('../src/services/guardian/rlsiEngine', { getMarketSession: () => 'POST' });
         mock('../src/services/marketIndexBasis', { loadMarketIndexBasis: async () => basis() });
-        mock('../src/services/redisClient', { getFromCache: async (key: string) => store.get(key) ?? null,
-            setInCache: async (key: string, value: any) => { store.set(key, value); return true; } });
         mock('../src/services/guardian/guardianCore', { CORE_KEY: 'offline:core' });
         const { GuardianDataHub: Hub, _resetGuardianHubStateForTest: resetHub } = require('../src/services/guardian/unifiedDataStream');
 
         for (const cold of [false, true]) {
             store.clear(); budgets.clear(); _resetInsightStateForTest(); modelCalls = 0; nq = es = 0; reply = flat;
+            if (cold) store.set('tactical:prompt:b', 1);
             clock = generatedAt;
             const text = await N.generateRealityInsight(ctx());
             assert.equal(text, flat.ko);

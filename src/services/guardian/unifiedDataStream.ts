@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import type { PromptVariant } from '@/lib/ai/promptVariant';
 import { fmpFetch } from '@/lib/fmpClient';
 import { buildIndexFacts, hasFuturesSinceCloseFact, mergePostIndexBasis, mergeClosedIndexBasis, postTacticalMayLackFutures, postTacticalMayDriftFutures, postTacticalNeedsDriftRefresh, tacticalSessionAt, isFuturesRefreshSession, type TacticalFuturesPct, type PostTacticalFuturesState } from '@/lib/ai/tacticalIndexFacts';
 import { filterTacticalCauseHeadlines } from '@/lib/ai/tacticalNews';
@@ -475,7 +477,7 @@ const CORE_DEPS: CoreDeps = {
  * ★2026-10-24 장외 순환매 v3 승격용 생성 재료 — 공유 코어만으로(공급사 호출 없음). 장중 aiContext 의 순환매 관련 필드와 같은 출처.
  *   장외 경로(저장 판정·스냅샷 출구)는 aiContext 를 만들지 않아 여기서 만든다.
  */
-function offHoursRotationContext(core: GuardianCore, locale: Locale) {
+function offHoursRotationContext(core: GuardianCore, locale: Locale, now = Date.now()) {
     const macro = core.market, g = core.gammaShield;
     let divergenceCase: 'A' | 'B' | 'C' | 'D' | 'N' | undefined;
     try { divergenceCase = deriveLocaleParts(core, locale).divCase.caseId as typeof divergenceCase; } catch { divergenceCase = undefined; }
@@ -493,7 +495,7 @@ function offHoursRotationContext(core: GuardianCore, locale: Locale) {
         triggerSupport: g?.supportWall ?? undefined, triggerResistance: g?.resistanceWall ?? undefined,
         marketNewsHeadlines: core.news?.length ? core.news : undefined, scheduledEvents: core.scheduledEvents, asOf: core.timestamp,
         // ★2026-10-31 Tactical «왜» 재료 — 장후 선물 변동 재생성도 같은 재료(순환매 프롬프트는 이 칸을 읽지 않는다)
-        macroDrivers: tacticalDriversFromCore(core, tacticalSessionAt(Date.now())),
+        macroDrivers: tacticalDriversFromCore(core, tacticalSessionAt(now), now),
         divergenceCase,
         rotationFacts: rotationFactsFrom(core.rotationIntensity, core.sectors, core.vectors),
     };
@@ -516,6 +518,22 @@ function currentTacticalPrompts(nums: GNums, core: GuardianCore | null, gamma?: 
 }
 
 export class GuardianDataHub {
+    static async dryTactical(variant: PromptVariant) {
+        // 공유 코어의 저장 시각을 고정한다. 캐시 미스 시 재계산·잠금 없이 끝낸다.
+        const core = await getFromCache<GuardianCore>(CORE_KEY);
+        const at = Date.parse(core?.timestamp ?? '');
+        if (!core?.rlsi || !core.market || !Number.isFinite(at)) return null;
+        const session = tacticalSessionAt(at);
+        const ctx = { ...offHoursRotationContext(core, 'ko', at), session,
+            indexFacts: buildIndexFacts(core.market.indexBasis, session, at),
+            breadthPct: session === 'REG' ? core.rlsi.components?.breadthPct ?? undefined : undefined,
+            triggerCurrent: core.gammaShield?.currentPrice ?? undefined, gammaFlipPoint: core.gammaShield?.gammaFlipPoint ?? undefined,
+            marketNewsHeadlines: filterTacticalCauseHeadlines(core.causeNews ?? core.news ?? []) };
+        const inputHash = createHash('sha256').update(JSON.stringify(ctx)).digest('hex');
+        const rows = await IntelligenceNode.dryTactical(ctx, variant);
+        return { dry: true, variant, asOf: core.timestamp, inputHash, rows };
+    }
+
 
     /**
      * Get the Unified Guardian Context (SSOT)

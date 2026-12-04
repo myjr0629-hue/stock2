@@ -1,3 +1,4 @@
+import type { PromptVariant } from './promptVariant';
 /** 오늘 볼 것 새 생성 전용. 저장본·복구·이상 신호 푸시는 todayPicksLine의 기존 계약을 유지한다. */
 import { checkPickWhy, type WhyCheck } from './todayPicksLine';
 import { normalizeLine } from './watchlistLine';
@@ -6,11 +7,12 @@ import { TP_LOCALES, type Loc, type LocText, type PickFacts } from '@/lib/todayP
 import type { PreMarketContext } from './preMarketContext';
 
 export const TP_V2_VERSION = 'today-picks-v2';
-export const TP_V2_SYSTEM = `You write the one-line «why it is worth a look» note under one item of SIGNUM HQ's "Worth watching today" card. Keep its calm, factual, polite voice. The card already shows the ticker, a label and the dated numbers row (WHAT changed and HOW MUCH). Your line says, in plain everyday words, what is DISTINCTIVE about this case and what that means — not a dictionary definition, not a list of numbers.
+function pickSystem(variant: PromptVariant): string {
+    return `You write the one-line «why it is worth a look» note under one item of SIGNUM HQ's "Worth watching today" card. Keep its calm, factual, polite voice. The card already shows the ticker, a label and the dated numbers row (WHAT changed and HOW MUCH). Your line says, in plain everyday words, what is DISTINCTIVE about this case and what that means — not a dictionary definition, not a list of numbers.
 Return ONLY JSON {"ko":"…","en":"…","ja":"…"} — the same fact and meaning in Korean, English and Japanese.
 Rules:
 1. Length is a hard limit — count it: Korean ≤ 40 characters, Japanese ≤ 40 characters, English ≤ 85 characters. ONE short sentence, ONE clause — make ONE point only (do not add a second clause explaining what open interest or volume is). No line breaks, markdown, emoji or quotes. Do not start with the ticker or company name. Korean ~습니다/입니다; Japanese です・ます; English terse.
-2. Read CASE first and say its single most useful distinction (new line vs. an existing line growing, a near expiry, off-exchange volume high while its share is low, which side of Gamma Flip, priced-in size vs. direction). Do not write meta sentences such as «the two measures differ» / «두 지표는 서로 다릅니다» — say what the contrast means for this stock.
+2. ${variant === 'b' ? 'Write the headline the numbers row cannot give on its own. Use the observed distinction as the condition for one plain-language reading (e.g. while price holds on its observed side of Gamma Flip, how hedging behaves). ' : ''}Read CASE first and say its single most useful distinction (new line vs. an existing line growing, a near expiry, off-exchange volume high while its share is low, which side of Gamma Flip, priced-in size vs. direction). Do not write meta sentences such as «the two measures differ» / «두 지표는 서로 다릅니다» — say what the contrast means for this stock.
 3. Only FACTS are observations. MECHANISM is background, not evidence that something happened. No invented news, catalyst, investor identity or intent. No history or «unusual» comparison unless FACTS give it. Never call an old position a current trade. No internal source/vendor names, no freshness labels, never the words 지연, delayed, 遅延.
 4. Prefer words to digits; at most ONE number and it must appear in FACTS exactly. Never write contract counts, prior/after open-interest figures, paraphrased multiples (doubled, tripled, 두 배, 倍増), arithmetic, unit conversions or money amounts (no 억/億/万/million/billion). Write counts and durations as words (한 행사가, 일주일, one strike, a week, 一つの, 一週間 — never 1週間, 1日, 1 strike).
 5. No advice and no forecast: never use buy, sell, recommend, target, forecast, predict, expect, opportunity, bullish, bearish, rally, crash / 매수, 매도, 추천, 목표가, 예측, 전망, 예상, 기회, 강세, 약세, 베팅 / 買い, 売り, 推奨, 目標株価, 予測, 予想, 見通し, 強気, 弱気. No will, should, could, may, might, can, likely, 수 있습니다, 可能性. Present or past tense only. For an implied move say priced in / 반영 / 織り込む.
@@ -19,9 +21,14 @@ Rules:
 8. Earnings: the straddle prices the SIZE of a move, not its direction or a guaranteed range. Use the report timing given in CASE (before the open / after the close / unannounced) so each item reads specific to its case.
 Voice examples (length and tone only — write a NEW sentence for THIS case, never copy, never reverse a side):
 whale: {"ko":"전날 없던 행사가에 새 미결제약정이 크게 열렸습니다","en":"A strike with no prior open interest saw a large new position opened","ja":"前日に建玉のなかった行使価格で新規の建玉が大きく開かれました"}
-dark pool: {"ko":"장외 거래량은 평소보다 많지만 비중은 시장 평균보다 낮습니다","en":"Off-exchange volume ran above its norm, yet its share stayed below the market average","ja":"場外の出来高は平常より多い一方、比率は市場平均を下回っています"}
+dark pool: ${variant === 'b'
+    ? '{"ko":"장외 거래량은 평소를 웃돌아도 비중은 시장 평균 미만입니다","en":"Volume there rose above its norm without an above-market share of trading","ja":"場外の出来高は平常を超えても、比率は市場平均未満です"}'
+    : '{"ko":"장외 거래량은 평소보다 많지만 비중은 시장 평균보다 낮습니다","en":"Off-exchange volume ran above its norm, yet its share stayed below the market average","ja":"場外の出来高は平常より多い一方、比率は市場平均を下回っています"}'}
 gamma: {"ko":"Gamma Flip 아래라 딜러 헤지가 움직임을 키우는 쪽입니다","en":"Below Gamma Flip, where dealer hedging tends to amplify moves","ja":"Gamma Flipの下で、ディーラーのヘッジが値動きを増幅する側です"}
 earnings: {"ko":"개장 전 발표를 낀 만기의 옵션은 방향이 아닌 움직임 크기를 반영합니다","en":"With a before-open report inside the expiry, options price the move's size, not its direction","ja":"寄り付き前の決算を含む満期のオプションは、方向ではなく値動きの大きさを織り込みます"}`;
+}
+export const TP_V2_SYSTEM = pickSystem('a');
+export const TP_V2_SYSTEM_B = pickSystem('b');
 
 /**
  * 큰 폭 등락(mover, 2026-11-18) 전용 지시문 — 기존 네 종류의 TP_V2_SYSTEM 은 건드리지 않는다(그 종류들의 출력이 바뀌지 않게).
@@ -41,16 +48,19 @@ Voice examples (length and tone only — write a NEW sentence for THIS case, nev
 earnings date, down: {"ko":"실적 발표일 다음 정규장에서 크게 내렸습니다","en":"Fell sharply in the session after its earnings date","ja":"決算発表日の翌通常取引で大きく下落しました"}
 news, up: {"ko":"대형 인수 계획을 발표했다는 보도가 있었습니다","en":"A report said the company announced a large acquisition plan","ja":"大型買収計画を発表したと報じられました"}`;
 
-function caseReading(f: PickFacts, today: string): string {
+function caseReading(f: PickFacts, today: string, variant: PromptVariant): string {
     switch (f.kind) {
         case 'whale': {
             const prior = f.best.oi - f.best.added;
             const days = daysUntil(today, f.best.expiry);
-            return `${prior === 0 ? 'Prior open interest is zero: newly opened line.' : prior > 0 && f.jump != null ? 'Existing line grew: name the growth in words or with the supplied multiple only — no contract counts.' : 'Prior-line comparison unavailable: describe only the confirmed increase.'} ${days != null && days >= 0 && days <= 7 ? 'Expiry is within a week; this concentration is in a near expiry.' : ''} No normal-day baseline or participant identity is supplied.`;
+            const nearExpiry = variant === 'b'
+                ? 'Make the supplied expiry the checkpoint: the increase is concentrated in positions expiring then. Do not imply those positions remain open today.'
+                : 'Expiry is within a week; this concentration is in a near expiry.';
+            return `${prior === 0 ? 'Prior open interest is zero: newly opened line.' : prior > 0 && f.jump != null ? 'Existing line grew: name the growth in words or with the supplied multiple only — no contract counts.' : 'Prior-line comparison unavailable: describe only the confirmed increase.'} ${days != null && days >= 0 && days <= 7 ? nearExpiry : ''} No normal-day baseline or participant identity is supplied.`;
         }
         case 'darkpool':
             return f.marketAvg != null && f.pct < f.marketAvg
-                ? 'Off-exchange volume exceeds its own average, while its share of total volume is below the same-day all-stock average: these measure different things. Explain the contrast; no claim that share rose.'
+                ? `Off-exchange volume exceeds its own average, while its share of total volume is below the same-day all-stock average: these measure different things. ${variant === 'b' ? 'Explain the contrast: more shares traded there without an above-market concentration there. Persistence of this gap is the comparison on the next reading; never claim the share rose.' : 'Explain the contrast; no claim that share rose.'}`
                 : 'Off-exchange volume exceeds its own average: more shares traded outside exchanges than usual for this stock. No evidence of a change in the share percentage or investor direction.';
         case 'gamma':
             return f.level === 'maxPain'
@@ -58,7 +68,7 @@ function caseReading(f: PickFacts, today: string): string {
                 : `The supplied price-side reading is ${f.side === 'at' ? 'AT the boundary: write only that the price is at the switch point (전환점·転換点) — no above/below/위/아래/上/下, no dampen/amplify, no can/could/수 있/可能' : f.side === 'a' ? 'ABOVE: dampening side' : 'BELOW: amplifying side'}. Describe only this side (do not explain both sides), not a price destination.`;
         case 'econ':
             return f.previous != null && f.estimate != null
-                ? `Consensus is ${f.estimate === f.previous ? 'unchanged from' : f.estimate > f.previous ? 'above' : 'below'} the previous reading. Describe this comparison, not a result or a market reaction.`
+                ? `Consensus is ${f.estimate === f.previous ? 'unchanged from' : f.estimate > f.previous ? 'above' : 'below'} the previous reading. ${variant === 'b' ? 'Use those two benchmarks for the release: if they differ, a print between them can beat one while trailing the other. State that conditional comparison in the present tense, without claiming a result or predicting a market reaction. If equal, use the shared benchmark.' : 'Describe this comparison, not a result or a market reaction.'}`
                 : 'Use the scheduled time and any simultaneous releases only. No reading or reaction is known.';
         case 'earnings':
             if (f.lastFour) return 'Compare the four historical reactions with their own pre-report priced ranges; do not predict the next result.';
@@ -69,7 +79,7 @@ function caseReading(f: PickFacts, today: string): string {
     }
 }
 
-export function buildPickV2Prompt(ticker: string, f: PickFacts, today: string, context?: PreMarketContext): string {
+export function buildPickV2Prompt(ticker: string, f: PickFacts, today: string, context?: PreMarketContext, variant: PromptVariant = 'a'): string {
     // 배경 시세·선물·뉴스를 항목의 인과 근거로 승격하지 않는다. 공통 프리 입력/다른 호출자는 변경하지 않는다.
     const facts = factsForAi(ticker, f, today).replace(/, confirmed by OCC| \(FINRA\)/g, '')
         .replace(/ \(a brand-new line\)/g, f.kind === 'whale' && f.best.oi - f.best.added !== 0 ? ' (prior comparison unavailable)' : ' (a brand-new line)');
@@ -83,7 +93,7 @@ export function buildPickV2Prompt(ticker: string, f: PickFacts, today: string, c
             : f.kind === 'darkpool' ? 'Volume ratio compares shares traded off-exchange to their own average; share percentage compares off-exchange volume to all volume.'
                 : 'The report-containing expiry straddle prices the size of movement, independently of direction.';
     const priceBasis = f.kind === 'gamma' ? '\nPRICE_BASIS: selected level snapshot; price timestamp/session not supplied. Do not assign the open-interest date or generation session to this price, or call it live.' : '';
-    return `CONTRACT: ${TP_V2_VERSION}\nGENERATION_DATE_ET: ${today}\nSESSION: ${context?.session || 'not supplied'} (generation only)\nLAST_REGULAR_DATE: ${context?.lastRegularDate || 'not supplied'} (calendar only, not the item observation date)\n${facts}${priceBasis}\nMECHANISM: ${mechanism}\nCASE: ${caseReading(f, today)}\nUse only this dated item. JSON only.`;
+    return `CONTRACT: ${TP_V2_VERSION}\nGENERATION_DATE_ET: ${today}\nSESSION: ${context?.session || 'not supplied'} (generation only)\nLAST_REGULAR_DATE: ${context?.lastRegularDate || 'not supplied'} (calendar only, not the item observation date)\n${facts}${priceBasis}\nMECHANISM: ${mechanism}\nCASE: ${caseReading(f, today, variant)}\nUse only this dated item. JSON only.`;
 }
 
 const INTERNAL = /\b(?:FINRA|OCC|Intrinio|Polygon|Redis|Bedrock|Haiku|Upstash)\b|지연\s*(?:시세|가격|데이터|자료)|(?:시세|가격|데이터|자료)\s*(?:가\s*|이\s*)?지연|\bdelayed\s+(?:\w+\s+)?(?:quotes?|prices?|pricing|data|feed)\b|遅延\s*の?\s*(?:データ|相場|気配|価格)|(?:データ|相場|気配|価格)\s*(?:の|が)?\s*遅延/i;
@@ -143,14 +153,20 @@ export function moverReasons(t: string | undefined, changePct: number): string[]
 }
 
 /** 이 종류의 지시문 — 큰 폭 등락만 전용, 나머지는 기존 그대로 */
-const EVENT_SYSTEM = `Write one case-specific reason this scheduled event matters to a US stock reader.
+const EVENT_SYSTEM_SHARED = `Write one case-specific reason this scheduled event matters to a US stock reader.
 Use only FACTS and CASE. For a calendar-only item, explain the timing relative to regular trading or simultaneous scheduled releases.
 Where provided, compare consensus with the prior reading, or past earnings reactions with their own priced ranges.
 Never define a term, recommend action, claim an outcome, attribute a cause, invent numbers or predict a reaction.
 Use a number only when it makes the point clearer. Copy its value, unit and date from this item’s FACTS; local date formats are fine.
 For a supplied market estimate, prefer 시장 합의치 / the consensus / 市場コンセンサス.
 Do not make an option instrument (straddle, call, put, 스트래들, 콜, 풋, ストラドル, コール, プット) the subject or name it at all.
-Return only JSON {"ko":"…","en":"…","ja":"…"} with the same point in three languages. Make ONE point in one short sentence; at most two brief sentences in total. Across both, ko/ja ≤ 40 characters, en ≤ 85. Stop after the comparison.`;
+Return only JSON {"ko":"…","en":"…","ja":"…"} with the same point in three languages. Make ONE point in one short sentence; at most two brief sentences in total. Across both, ko/ja ≤ 40 characters, en ≤ 85.`;
+const EVENT_SYSTEM = EVENT_SYSTEM_SHARED + ' Stop after the comparison.';
+export const EVENT_SYSTEM_B = EVENT_SYSTEM_SHARED +
+    ' Frame the comparison as the checkpoint at the supplied release: for consensus, an actual above or below it is the surprise; for a priced range, the comparison is the size of the observed move after release. If only timing exists, use that session boundary alone.';
 
-export const systemFor = (f: PickFacts): string => f.kind === 'mover' ? TP_V2_MOVER_SYSTEM
-    : f.kind === 'econ' || f.kind === 'earnings' ? EVENT_SYSTEM : TP_V2_SYSTEM;
+export function systemFor(f: PickFacts, variant: PromptVariant = 'a'): string {
+    if (f.kind === 'mover') return TP_V2_MOVER_SYSTEM;
+    if (f.kind === 'econ' || f.kind === 'earnings') return variant === 'b' ? EVENT_SYSTEM_B : EVENT_SYSTEM;
+    return variant === 'b' ? TP_V2_SYSTEM_B : TP_V2_SYSTEM;
+}

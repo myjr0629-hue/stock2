@@ -154,6 +154,7 @@ export interface TodayPicksDoc {
 }
 
 export interface DocStamp {
+    promptVariant?: 'b';
     /** 옵션 EOD 묶음 레코드 날짜 · 신규 포지션이 열린 세션 */
     opt: string | null;
     opened: string | null;

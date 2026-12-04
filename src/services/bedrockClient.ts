@@ -172,6 +172,7 @@ async function sleep(ms: number): Promise<void> {
 
 // --- Main API ---
 export interface CallBedrockOptions {
+    dryRun?: boolean;
     /** Model ID to use (default: Haiku 4.5) */
     modelId?: string;
     /** System prompt */
@@ -334,6 +335,7 @@ export async function callBedrock(options: CallBedrockOptions): Promise<CallBedr
     let legacyTruncated = false;
     const out = await runLadder(
         {
+            dryRun: options.dryRun,
             purpose: options.purpose ?? purposeOfLabel(label),
             expectJson: options.expectJson,
             system: fullSystem,

@@ -73,6 +73,24 @@ const records = (s: Spy): CallRecord[] => {
 };
 
 (async () => {
+    await t('관리자 dry: 정상·폴백·모델 오류·캡처 활성에도 쓰기와 경보 0', async () => {
+        const attempts: string[] = [];
+        const forbid = async (key: string): Promise<never> => { attempts.push(key); throw Error('unexpected write'); };
+        const store: LlmStore = { ...memoryStore(), get: async key => key === LLM_KEYS.capOn ? '1' : null,
+            setEx: forbid, incrByFloat: forbid, rpush: forbid, lpushTrim: forbid, del: forbid };
+        const s = mk({ store, allow: LADDER_PURPOSES });
+        s.deps.alert = forbid;
+        const dry = () => withFreshTier(() => runLadder(req({ purpose: 'TodayPicks', dryRun: true }), legacyOk(), s.deps));
+        assert.equal((await dry()).provider, 'a55');
+        s.deps.callAnthropic = async () => { throw new LadderRungError('credit', 600, 'offline'); };
+        s.deps.openaiKey = () => 'offline';
+        s.deps.callOpenAI = async () => ({ text: 'answer', stop: 'end_turn', usage: { input: 1000, output: 1000 } } as any);
+        assert.equal((await dry()).provider, 'oa');
+        s.deps.callOpenAI = async () => { throw new LadderRungError('rate', 600, 'offline'); };
+        await assert.rejects(dry);
+        await _flushCreditAlertsForTest();
+        assert.deepEqual(attempts, []);
+    });
     // ───────────── 순수 함수 ─────────────
     await t('단가: Haiku 5.5 입력 $0.10·출력 $0.50 / 백만 (프롬프트 100K 이하) · Haiku 4.5 는 $1/$5', () => {
         assert.ok(Math.abs(costOf({ input: 100_000, output: 1e6 }, 'haiku-5.5') - (0.01 + 0.5)) < 1e-9);

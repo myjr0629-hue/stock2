@@ -18,6 +18,7 @@
  *   옵션 계열은 상위 3개 중 1개까지. 옛 선별로 즉시 되돌리기: GET /api/cron/today-picks?broad=0 (Redis 키 todaypicks:broad:off) 또는 환경변수 TODAY_PICKS_BROAD=0(재배포). 다시 켜기 ?broad=1.
  * 하루 AI 호출 상한: TODAY_PICKS_DAILY_CAP(기본 60). 키는 todaypicks:* — TTL 이 있고 Upstash 복제 목록 밖이라 EC2 레디스에만 쓴다(Upstash 명령 0).
  */
+import { readPromptVariant, type PromptVariant } from '@/lib/ai/promptVariant';
 import { latestShadow, saveShadow } from './todayPicksShadow';
 import { createHash } from 'node:crypto';
 import { getFromCache, mgetFromCache, setInCache, deleteFromCache } from '@/services/redisClient';
@@ -27,7 +28,7 @@ import { readImpliedMoveRows } from '@/services/impliedMoveService';
 import { withFreshTier, isFreshTierSkipped } from '@/lib/ai/freshTier';
 import { indexLevelRowFromStored } from '@/lib/ai/crossSectorLevels';
 import { TP_PURPOSE } from '@/lib/ai/todayPicksLine';
-import { buildPickV2Prompt, checkPickV2Why, systemFor, TP_V2_SYSTEM } from '@/lib/ai/todayPicksV2';
+import { buildPickV2Prompt, checkPickV2Why, systemFor, TP_V2_SYSTEM, TP_V2_SYSTEM_B } from '@/lib/ai/todayPicksV2';
 import { newsForStock, providerSymbols } from '@/lib/ai/stockEvidence';
 import { applyRegularClose, hasMoverSet, isCommonTickerSymbol, isRegularSessionOpen } from '@/services/moverSession';
 import { readEodCloses } from '@/services/eodSnapshot';
@@ -454,14 +455,29 @@ export type WhyOutcome = 'ai' | 'cached' | 'guard' | 'skipped' | 'capped' | 'err
 export interface WhyResult { outcome: WhyOutcome; text?: LocText; reasons: string[]; ms: number; provider?: string }
 
 /** TodayPicks 사다리(Haiku → terra)와 기존 비용 장부를 사용한다. */
-export async function writeWhy(c: Cand, etDate: string, year: number, context?: PreMarketContext, expanded = true): Promise<WhyResult> {
+export async function writeWhy(c: Cand, etDate: string, year: number, context?: PreMarketContext, expanded = true,
+    variant: PromptVariant = 'a', dryRun = false): Promise<WhyResult> {
     const t0 = Date.now();
-    if (!(await reserveCall(etDate))) return { outcome: 'capped', reasons: ['cap'], ms: 0 };
+    if (!dryRun && !(await reserveCall(etDate))) return { outcome: 'capped', reasons: ['cap'], ms: 0 };
     let last: string[] = [];
+    let draft: LocText | undefined;
+    const check = (raw: string) => {
+        const result = checkPickV2Why(raw, c.ticker, c.facts, year, etDate, expanded);
+        last = result.reasons;
+        if (dryRun && !result.ok) {
+            try {
+                const o = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+                const line = (k: keyof LocText) => typeof o?.[k] === 'string' ? o[k] : '';
+                draft = { ko: line('ko'), en: line('en'), ja: line('ja') };
+            } catch { draft = undefined; }
+        }
+        return result;
+    };
     try {
         const res = await withFreshTier(() => callBedrock({
-            system: !expanded && c.kind === 'earnings' ? TP_V2_SYSTEM : systemFor(c.facts),
-            userPrompt: buildPickV2Prompt(c.ticker, c.facts, etDate, context),
+            dryRun,
+            system: !expanded && c.kind === 'earnings' ? (variant === 'b' ? TP_V2_SYSTEM_B : TP_V2_SYSTEM) : systemFor(c.facts, variant),
+            userPrompt: buildPickV2Prompt(c.ticker, c.facts, etDate, context, variant),
             maxTokens: 400,
             temperature: 0.2,
             timeoutMs: 15_000,
@@ -469,12 +485,13 @@ export async function writeWhy(c: Cand, etDate: string, year: number, context?: 
             purpose: TP_PURPOSE,
             expectJson: true,
             locale: 'multi',
-            validate: (text: string) => { const r = checkPickV2Why(text, c.ticker, c.facts, year, etDate, expanded); last = r.reasons; return { ok: r.ok, reasons: r.reasons }; },
+            validate: (text: string) => { const r = check(text); return { ok: r.ok, reasons: r.reasons }; },
         }));
-        const chk = checkPickV2Why(res.text, c.ticker, c.facts, year, etDate, expanded);
-        if (!chk.ok || !chk.text) return { outcome: 'guard', reasons: chk.reasons, ms: Date.now() - t0, provider: res.provider };
+        const chk = check(res.text);
+        if (!chk.ok || !chk.text) return { outcome: 'guard', text: draft, reasons: chk.reasons, ms: Date.now() - t0, provider: res.provider };
         return { outcome: 'ai', text: chk.text, reasons: [], ms: Date.now() - t0, provider: res.provider };
     } catch (e) {
+        if (dryRun && last.length) return { outcome: 'guard', text: draft, reasons: last, ms: Date.now() - t0 };
         if (isFreshTierSkipped(e)) return { outcome: last.length ? 'guard' : 'skipped', reasons: last.length ? last : ['credit-skip'], ms: Date.now() - t0 };
         return { outcome: 'error', reasons: ['provider-error'], ms: Date.now() - t0 };
     }
@@ -498,7 +515,7 @@ export function inWindow(now: number): boolean {
 /** 조기판(pre) · 기존 아침판(am) · 마감판(pm). 표시 문구는 바꾸지 않는다. */
 export const slotOf = (now: number): Slot => etMinutesOf(now) < 450 ? 'pre' : etMinutesOf(now) < 720 ? 'am' : 'pm';
 
-const sameStamp = (a: DocStamp, b: DocStamp): boolean => a.opt === b.opt && a.opened === b.opened && a.finra === b.finra && a.chain === b.chain && a.earn === b.earn
+const sameStamp = (a: DocStamp, b: DocStamp): boolean => a.promptVariant === b.promptVariant && a.opt === b.opt && a.opened === b.opened && a.finra === b.finra && a.chain === b.chain && a.earn === b.earn
     && a.econ === b.econ && a.selection === b.selection && (a.mov ?? null) === (b.mov ?? null) && (a.ern ?? null) === (b.ern ?? null) && (a.sel ?? null) === (b.sel ?? null);
 
 export interface RunOpts {
@@ -507,6 +524,7 @@ export interface RunOpts {
     force?: boolean;
     /** 저장·AI 호출 없이 고른 결과만(크론 ?dry=1) */
     dry?: boolean;
+    dryVariant?: PromptVariant;
     /** AI 를 부르지 않고 규칙 해설로만(점검용) */
     noAi?: boolean;
 }
@@ -523,6 +541,9 @@ export interface RunSummary {
     notes?: string[];
     reason?: string;
     doc?: TodayPicksDoc;
+    variant?: PromptVariant;
+    inputHash?: string;
+    rows?: Array<{ id: string; ticker: string; kind: PickKind; text: LocText | null; ok: boolean; reasons: string[]; outcome: WhyOutcome }>;
     shadow?: { status: RunSummary['status']; gen?: TodayPicksDoc['gen'] };
 }
 
@@ -553,14 +574,15 @@ export async function runPicks(o: RunOpts = {}): Promise<RunSummary> {
         const legacyStamp = { ...g.stamp };
         delete legacyStamp.econ;
         if (broad) legacyStamp.ern = earningsStamp(g.legacyEarnings);
-        const legacy = () => generateEdition(o, now, broad, { ...legacyInputs, stamp: legacyStamp }, prev, { items: legacyItems, alternates: [] });
+        const variant = o.dry ? o.dryVariant ?? 'a' : await readPromptVariant('tp:prompt:b');
+        const legacy = () => generateEdition(o, variant, now, broad, { ...legacyInputs, stamp: legacyStamp }, prev, { items: legacyItems, alternates: [] });
         if (!broad) return await legacy();
 
         const shadowPrev = await latestShadow(etDate, addDays(etDate, -5)).catch(() => null);
         const selection = assembleToday(g, g.econ, { prev: prevPicksOf(shadowPrev?.etDate === etDate ? null : shadowPrev),
             earlyEarnDates: [etDate, ...g.earnings.map(c => c.facts.date)], slot });
         const legacyIds = legacyItems.map(p => p.id);
-        const expanded = () => generateEdition(o, now, broad, g, shadowPrev, selection, legacyIds);
+        const expanded = () => generateEdition(o, variant, now, broad, g, shadowPrev, selection, legacyIds);
         if (o.dry) return await expanded();
         // Share the source snapshot, lock and daily counter. A failed shadow never overwrites the live edition.
         const [live, shadow] = await Promise.allSettled([legacy(), expanded()]);
@@ -568,7 +590,7 @@ export async function runPicks(o: RunOpts = {}): Promise<RunSummary> {
         if (shadow.status === 'rejected') return { ...live.value, ok: false, shadow: { status: 'error' }, reason: 'shadow-generation-failed' };
         return { ...live.value, shadow: { status: shadow.value.status, gen: shadow.value.gen } };
     } catch (e) {
-        return { ok: false, status: 'error', ...base, reason: String((e as Error)?.message || e).slice(0, 160) };
+        return { ok: false, status: 'error', ...base, reason: o.dry && o.dryVariant ? 'dry-input-unavailable' : String((e as Error)?.message || e).slice(0, 160) };
     } finally {
         if (!o.dry) await releaseBackgroundLock(TP_KEYS.lock);
     }
@@ -578,7 +600,7 @@ function earningsStamp(earnings: Cand<EarnFacts>[]): string | null {
     return earnings.map(({ ticker, facts: f }) => `${ticker}@${f.date}${f.hour}${f.etTime ?? ''}/${f.impliedPct ?? ''}/${f.impliedExpiry ?? ''}/${f.session ?? ''}${f.lastFour ? '/'+f.lastFour.smaller+'/'+f.lastFour.larger : ''}`).join(',') || null;
 }
 
-async function generateEdition(o: RunOpts, now: number, broad: boolean, g: Gathered, prev: TodayPicksDoc | null,
+async function generateEdition(o: RunOpts, variant: PromptVariant, now: number, broad: boolean, g: Gathered, prev: TodayPicksDoc | null,
     selection: { items: Cand[]; alternates: Cand[] }, legacyIds?: string[]): Promise<RunSummary> {
     const t0 = Date.now();
     const etDate = etDateOf(now);
@@ -588,6 +610,7 @@ async function generateEdition(o: RunOpts, now: number, broad: boolean, g: Gathe
     const counts = { whale: g.whale.length, darkpool: g.darkpool.length, gamma: g.gamma.length, earnings: g.earnings.length,
         ...(broad ? { mover: g.mover.length } : {}), ...(expanded ? { econ: g.econ ? 1 : 0 } : {}) } as Record<PickKind, number>;
     const picked = [...selection.items, ...selection.alternates];
+    if (variant === 'b') g.stamp.promptVariant = 'b';
     if (expanded) g.stamp.selection = createHash('sha256').update(JSON.stringify([legacyIds, picked.map(c => [c.ticker, c.facts])])).digest('hex');
     const persist = async (doc: TodayPicksDoc) => {
         if (expanded) return saveShadow(doc, TP_DOC_TTL_SEC);
@@ -612,27 +635,28 @@ async function generateEdition(o: RunOpts, now: number, broad: boolean, g: Gathe
     }
 
     const tickers = selection.items.map(c => c.ticker).filter(Boolean);
-    const context = etMinutesOf(now) < 570 && !o.dry && !o.noAi
-        ? await readPreMarketContext(now, tickers.length ? await readPickPreQuotes(tickers, now) : []) : undefined;
+    const dryModel = !!(o.dry && o.dryVariant);
+    const context = etMinutesOf(now) < 570 && (!o.dry || dryModel) && !o.noAi
+        ? await readPreMarketContext(now, !o.dry && tickers.length ? await readPickPreQuotes(tickers, now) : []) : undefined;
     const year = Number(etDate.slice(0, 4));
     const items: TodayPick[] = [];
     const saved = new Map([...(prev?.items ?? []), ...(prev?.alternates ?? [])].map(p => [p.id, p]));
     let newAlternateLines = 0;
     const results = await Promise.all(picked.map(async (c, i): Promise<WhyResult> => {
-        if (o.dry || o.noAi) return { outcome: 'skipped', reasons: [o.dry ? 'dry' : 'no-ai'], ms: 0 };
+        if ((o.dry && !dryModel) || o.noAi) return { outcome: 'skipped', reasons: [o.dry ? 'dry' : 'no-ai'], ms: 0 };
         if (!expanded && broad && (c.facts.kind === 'earnings' || (c.facts.kind === 'mover' && !c.facts.news && !c.facts.earnings)))
             return { outcome: 'skipped', reasons: ['rule-only'], ms: 0 };
-        if (i < selection.items.length) return writeWhy(c, etDate, year, context, expanded);
+        if (i < selection.items.length) return writeWhy(c, etDate, year, context, expanded, variant, dryModel);
         // No user-specific model calls. Reuse identical dated evidence and recheck the current exit guard.
         const old = saved.get(c.id);
-        if (old?.whyAi && old.asOf === c.asOf && prev?.etDate === etDate && JSON.stringify(old.facts) === JSON.stringify(c.facts)) {
+        if (!o.dry && prev?.stamp.promptVariant === g.stamp.promptVariant && old?.whyAi && old.asOf === c.asOf && prev?.etDate === etDate && JSON.stringify(old.facts) === JSON.stringify(c.facts)) {
             const check = checkPickV2Why(JSON.stringify(old.why), c.ticker, c.facts, year, etDate);
             if (check.ok && check.text) return { outcome: 'cached', text: check.text, reasons: [], ms: 0 };
         }
         // Keep the shared cron within its time budget even on days with many market-wide anomalies.
         if (newAlternateLines >= 2) return { outcome: 'skipped', reasons: ['alternate-budget'], ms: 0 };
         newAlternateLines++;
-        return writeWhy(c, etDate, year, context);
+        return writeWhy(c, etDate, year, context, expanded, variant, dryModel);
     }));
     picked.forEach((c, i) => {
         const rt = ruleTexts(c.ticker, c.facts, { plain: broad });
@@ -651,6 +675,10 @@ async function generateEdition(o: RunOpts, now: number, broad: boolean, g: Gathe
         ok: true, status: o.dry ? 'dry' : 'generated', ...base, counts, stamp: g.stamp, notes: g.notes, gen: doc.gen,
         items: doc.items.map((p) => ({ id: p.id, kind: p.kind, ticker: p.ticker, asOf: p.asOf, whyAi: p.whyAi })),
         ...(o.dry ? { doc } : {}),
+        ...(dryModel ? { variant, inputHash: createHash('sha256').update(JSON.stringify([etDate, expanded, context?.session,
+            context?.lastRegularDate, selection.items.length, picked.map(c => [c.id, c.ticker, c.facts])])).digest('hex'),
+            rows: picked.map((c, i) => ({ id: c.id, ticker: c.ticker, kind: c.kind, text: results[i].text ?? null,
+                outcome: results[i].outcome, ok: results[i].outcome === 'ai', reasons: results[i].reasons })) } : {}),
     };
     if (!o.dry) await persist(doc);
     return summary;

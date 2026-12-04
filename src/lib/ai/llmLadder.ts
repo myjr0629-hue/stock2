@@ -190,6 +190,8 @@ export const TRACKED_PURPOSES: readonly string[] = Object.keys(LADDER_PURPOSES);
 export type GateResult = boolean | string | { ok: boolean; reasons?: string[] } | null | undefined;
 
 export interface LadderRequest {
+    /** 관리자 비교 생성은 운영 상태를 읽고 모델만 호출한다. */
+    dryRun?: boolean;
     /** 용도(label) */
     purpose: string;
     /** 모델이 받는 «완성된» system (날짜 앵커·금융 공통어 포함) */
@@ -700,7 +702,7 @@ async function tryRung(
         const re = e instanceof LadderRungError ? e : new LadderRungError('network', 60, String(e?.message || e).slice(0, 160));
         if (re.kind === 'bad-request') d.log('error', `[Ladder] ${req.purpose} ${id} 400 — 요청 모양 점검 필요: ${re.detail.slice(0, 200)}`);
         else if (re.kind === 'auth' || re.kind === 'access' || re.kind === 'credit') d.log('error', `[Ladder] ${req.purpose} ${id} ${re.kind}: ${re.detail.slice(0, 200)}`);
-        await openBreaker(id, re.closeSec, `${re.kind} ${re.detail}`, d);
+        if (!req.dryRun) await openBreaker(id, re.closeSec, `${re.kind} ${re.detail}`, d);
         if (re.kind === 'credit' && (id === 'a55' || id === 'a55s') && d.alert) {
             // 실제 크레딧(콘솔)이 거절했다 — 추정 원장과 실제가 어긋났다는 뜻. 주기마다 한 번 알린다(사다리는 AWS 로 넘어간다)
             const { cycle, spent } = await cycleSpend(d);
@@ -715,7 +717,7 @@ async function tryRung(
 
     const p = r.parsed;
     const cost = costOf(p.usage, sonnet ? 'sonnet-5.5' : 'haiku-5.5');
-    if ((id === 'a55' || id === 'a55s') && cost > 0) {
+    if (!req.dryRun && (id === 'a55' || id === 'a55s') && cost > 0) {
         // 원장 — 응답이 왔으면(거절·가드 실패 포함) 과금된 것으로 센다. 주기 = 실제 잔액 기준점(lib/ai/creditCycle)
         const cycle = await currentCycle(d.store, d.now());
         const ck = `cost:${cycle.id}:${cycle.sig}`;
@@ -823,7 +825,7 @@ async function tryOaRung(req: LadderRequest, cfg: LadderConfig, d: LadderDeps, s
         const re = e instanceof OaCallError || e instanceof LadderRungError ? e : new OaCallError('network', 60, String(e?.message || e).slice(0, 160));
         if (re.kind === 'bad-request') d.log('error', `[Ladder] ${req.purpose} oa 400 — ${/flagged|usage policy|invalid prompt/i.test(re.detail) ? '정책 거절(다음 단으로)' : '요청 모양 점검 필요'}: ${re.detail.slice(0, 200)}`);
         else if (re.kind === 'auth' || re.kind === 'access' || re.kind === 'credit') d.log('error', `[Ladder] ${req.purpose} oa ${re.kind}: ${re.detail.slice(0, 200)}`);
-        await openBreaker('oa', re.closeSec, `${re.kind} ${re.detail}`, d);
+        if (!req.dryRun) await openBreaker('oa', re.closeSec, `${re.kind} ${re.detail}`, d);
         if (re.kind === 'credit' || re.kind === 'auth' || re.kind === 'access') {
             oaAlert(re.kind, `[SIGNUM] OpenAI 단 ${re.kind === 'credit' ? '크레딧 소진·만료' : re.kind === 'auth' ? '키 거절' : '모델 접근 거절'} — ${re.closeSec / 3600}시간 닫음`,
                 `OpenAI API 가 거절했다(${re.detail.slice(0, 200)}). OpenAI 단을 ${re.closeSec}초 닫는다.\n이번 달 원장 ${usd(spentNow)} / 연성 상한 ${usd(cap)}. 크레딧·키를 확인한다.`, d);
@@ -831,7 +833,7 @@ async function tryOaRung(req: LadderRequest, cfg: LadderConfig, d: LadderDeps, s
         return { ok: false, why: re.kind };
     }
     const cost = oaCost(p.usage, model);
-    if (cost > 0) {
+    if (!req.dryRun && cost > 0) {
         const month = oaMonthId(d.now());
         const v = await d.store.incrByFloat(OA_KEYS.cost(month), cost, 70 * 24 * 3600);
         _cache.set(`oaCost:${month}`, { v: v ?? spentNow + cost, at: _cache.get(`oaCost:${month}`)?.at ?? d.now() });
@@ -858,6 +860,7 @@ export async function runLadder(
     req: LadderRequest, legacy: (ctx: LegacyCtx) => Promise<LegacyResult>, deps?: Partial<LadderDeps>,
 ): Promise<LadderOutcome> {
     const d: LadderDeps = { ...defaultDeps(), ...(deps || {}) };
+    if (req.dryRun) d.alert = undefined;
     const started = d.now();
     // 금융 공통어 규칙(번역·음차 금지)은 ①②③ 모두 받는다 — 호출 지점이 빠뜨려도 여기서 한 번 더 보장한다(이미 있으면 그대로).
     if (!req.system.includes('<finance_terms>')) req = { ...req, system: financeTermsRule() + req.system };
@@ -871,7 +874,7 @@ export async function runLadder(
         return { text: r.text, model: r.model, provider: 'legacy', usedFallback: false, elapsedMs: d.now() - started, usage: r.usage ?? null, costUsd: 0, trail: ['legacy:ok'] };
     }
 
-    if (!Object.hasOwn(adminPurposes, req.purpose)) await maybeCapture(req, d);
+    if (!req.dryRun && !Object.hasOwn(adminPurposes, req.purpose)) await maybeCapture(req, d);
 
     const trail: string[] = [];
     let spent = 0, spentCredit = 0;
@@ -932,7 +935,7 @@ export async function runLadder(
                     text: r.text, model: r.model, provider: id === 'a55' ? 'a55' : id === 'a55s' ? 'a55s' : id === 'oa' ? 'oa' : 'b55', usedFallback: false,
                     elapsedMs: d.now() - started, usage: r.usage, costUsd: r.cost, trail,
                 };
-                await recordCall({
+                if (!req.dryRun) await recordCall({
                     t: d.now(), p: req.purpose, v: out.provider, m: r.model, ms: out.elapsedMs, tr: trail.join(','),
                     i: r.usage.input + r.usage.cacheRead + r.usage.cacheWrite, o: r.usage.output, c: spent, ca: spentCredit,
                     ch: r.text.length, g, ok: 1, ...(fresh ? { fr: 1 as const } : {}), ...depthMark, ...(r.repaired ? { rj: 1 as const } : {}),
@@ -950,13 +953,13 @@ export async function runLadder(
     if (fresh) {
         // 증가분은 AWS 로 넘기지 않는다 — 기록만 남기고(실패한 시도 비용 포함) 건너뛴다. 호출 지점은 옛 사본을 그대로 쓴다.
         trail.push('fresh:skip');
-        await recordCall({ t: d.now(), p: req.purpose, v: 'none', m: 'fresh-skip', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0, fr: 1 }, d);
+        if (!req.dryRun) await recordCall({ t: d.now(), p: req.purpose, v: 'none', m: 'fresh-skip', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0, fr: 1 }, d);
         throw new FreshTierSkipped(trail);
     }
 
     if (bedrockBlocked || !(await bedrockFallbackAllowed(d.store))) {
         trail.push('bedrock:off');
-        await recordCall({ t: d.now(), p: req.purpose, v: 'none', m: 'unavailable', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0 }, d);
+        if (!req.dryRun) await recordCall({ t: d.now(), p: req.purpose, v: 'none', m: 'unavailable', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0 }, d);
         throw new Error('AI providers unavailable');
     }
 
@@ -966,7 +969,7 @@ export async function runLadder(
         lr = await legacy({ elapsedMs: d.now() - started });   // ①② 가 쓴 시간을 알려 준다 — 현행(③)이 남은 시간 안에서 끝나게(라우트 60초 한도)
     } catch (e) {
         trail.push('legacy:throw');
-        await recordCall({ t: d.now(), p: req.purpose, v: 'legacy', m: 'error', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0 }, d);
+        if (!req.dryRun) await recordCall({ t: d.now(), p: req.purpose, v: 'legacy', m: 'error', ms: d.now() - started, tr: trail.join(','), i: null, o: null, c: spent, ca: spentCredit, ch: 0, g: -1, ok: 0 }, d);
         throw e;
     }
     trail.push('legacy:ok');
@@ -975,7 +978,7 @@ export async function runLadder(
     const gate = req.validate ? runGate(req, lr.text, d) : null;
     // 잘린 응답은 가드가 없어도(또는 가드가 우연히 통과해도) «실패»로 센다 — 기록(g/gr)만 바꾼다. 호출 지점에 돌려주는 글은 그대로.
     const cut = !!lr.truncated;
-    await recordCall({
+    if (!req.dryRun) await recordCall({
         t: d.now(), p: req.purpose, v: 'legacy', m: lr.model, ms: d.now() - started, tr: trail.join(','),
         i: lr.usage ? (lr.usage.input ?? 0) + (lr.usage.cacheRead ?? 0) + (lr.usage.cacheWrite ?? 0) : null, o: lr.usage?.output ?? null,
         c: spent, ca: spentCredit, ch: lr.text.length,
