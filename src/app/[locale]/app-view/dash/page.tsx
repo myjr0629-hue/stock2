@@ -12,7 +12,7 @@ import { yieldChangeBp, fmtBp } from '@/lib/yieldChange';
 import { marketDownsideRisk, fearGreedScore } from '@/lib/marketIndicators';
 import { useGuardian } from '@/components/guardian/GuardianProvider';
 import n9 from './dash9.module.css';   // 시안(e9) <style> 원본
-import { FuturesShockCard } from './FuturesShockCard';
+import { FuturesShockCard, ShockWhyLine, useFuturesShock } from './FuturesShockCard';
 import { CashMarketStatusLabel } from './CashMarketStatusLabel';
 import { AdBanner } from '@/components/app/AdBanner';
 import { useAdUnlockGate } from '@/components/app/ValueWall';
@@ -628,6 +628,8 @@ export default function AppDashPage() {
   const [macroReady, setMacroReady] = useState(false);
   const [selloff, setSelloff] = useState<SelloffBrief | null>(null);
   const [selloffPreview, setSelloffPreview] = useState<string | null>(null);
+  const shock = useFuturesShock(locale === 'ko' || locale === 'ja' ? locale : 'en');
+  const [shockOpen, setShockOpen] = useState(false);
   useEffect(() => { setSelloffPreview(selloffPreviewParam(window.location.search, process.env.NODE_ENV)); }, []);
   /* 9차: 매크로 8칸이 항상 2줄을 차지했다. 4칸만 보이고 나머지는 그 자리에서 펼친다.
      — 「전체 ›」 로 내보내지 않는다. 목적지 페이지가 없고, 10줄짜리는 페이지가 안 된다. */
@@ -2019,9 +2021,9 @@ export default function AppDashPage() {
   const verdictKey = riskScore == null ? 'mix' : riskScore >= 58 ? 'off' : riskScore <= 42 ? 'on' : 'mix';
 
   const shownSelloff = selloffShown(selloffPreview, selloff);
+  const shockLoc = locale === 'ko' || locale === 'ja' ? locale : 'en';
   return (
     <div className={`${n9.e9Wrap} ${n9.e9Root} ${s.page}`} data-v={verdictKey}>
-      <FuturesShockCard locale={locale === 'ko' || locale === 'ja' ? locale : 'en'} isPro={adGate.isPro} onPaywall={() => adGate.openPaywall('dash_gate')} />
       {/* ① 판정 히어로 ─ 시안 e9Hero */}
       <div className={n9.e9Hero}>
         <div className={n9.e9Sky} />
@@ -2056,6 +2058,8 @@ export default function AppDashPage() {
           </div>
 
           {/* 급락 브리핑 — 조건(직전 정규장 급락)일 때만 로고 아래에 그린다. 평상시엔 렌더 없음 = 배치 변화 0. */}
+          {/* ★12/4 장외 나스닥 선물 급변 브리핑 — 사건이 있을 때만(급락 브리핑과 같은 자리·결). 평상시 렌더 0. */}
+          <FuturesShockCard data={shock} locale={shockLoc} isPro={adGate.isPro} expanded={shockOpen} setExpanded={setShockOpen} onPaywall={() => adGate.openPaywall('dash_gate')} />
           {shownSelloff && <SelloffCard brief={shownSelloff} locale={locale} />}
 
           {/* TOP SIGNAL — 실제 뉴스 티커. 뉴스가 없으면 줄 자체를 안 그린다. */}
@@ -2188,6 +2192,7 @@ export default function AppDashPage() {
                 );
               })}
         </div>
+        <ShockWhyLine data={shock} locale={shockLoc} open={() => setShockOpen(true)} />
         <div className={n9.e9Note}>
           {/* 프리·애프터에 「현물·ETF는 마감값」이라고 말하던 문구가 틀렸다.
               그 시간대에 ETF 는 실제로 거래된다 — 현물 «지수»만 마감값이다.

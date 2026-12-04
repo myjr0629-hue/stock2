@@ -144,9 +144,10 @@ function rendering() {
     assert.equal(props['overflow-wrap'], 'anywhere');
     assert.equal(props['min-width'], '0');
     assert.equal(props['max-width'], '100%');
-    const cardWidth = 375 - 2 * parseInt(props.margin.split(' ')[1], 10);
-    const textWidth = cardWidth - 2 * (parseInt(props.padding, 10) + parseInt(props.border, 10));
-    assert.deepEqual([cardWidth, textWidth], [351, 317]);
+    // 히어로 안쪽(e9In padding 0 16px) 375폭 → 카드 343px · 머리 안쪽 12px 여백
+    const head = css.nodes.find((r: any) => r.selector === '.head');
+    const hp = Object.fromEntries(head.nodes.map((d: any) => [d.prop, d.value]));
+    assert.equal(hp.padding, '9px 12px');
     require.extensions['.css'] = m => { m.exports = { blur: 'blur', preview: 'preview' }; };
     const { ShockView } = require('../src/app/[locale]/app-view/dash/FuturesShockCard');
     for (const locale of locales) {

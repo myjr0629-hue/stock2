@@ -14,8 +14,9 @@ export interface Trigger {
     pct: number; move: number; basis: 'settlement' | 'window'; since: number | null; at: number; expiresAt: number;
 }
 export interface Copy { headline: string; what: string; why: string; read: string; watch: string; title: string; cause: string }
-export interface Shock extends Trigger { copy: Record<Locale, Copy>; evidenceIds: string[]; sources: News[] }
-export type CardData = { active: false } | ({ active: true; text: Copy; sources: News[] } & Trigger);
+export interface Chip { name: string; pct: number }
+export interface Shock extends Trigger { copy: Record<Locale, Copy>; evidenceIds: string[]; sources: News[]; chips?: Chip[] }
+export type CardData = { active: false } | ({ active: true; text: Copy; sources: News[]; chips?: Chip[] } & Trigger);
 
 export function recentNews(rows: News[], now: number): News[] {
     return rows.filter(n => n?.id && n.source && n.headline && Date.parse(n.publishedAt) <= now && Date.parse(n.publishedAt) >= now - 6 * LIMITS.window)
