@@ -1,4 +1,3 @@
-import { etDay } from './funnelSchema';
 import { fetchResponseWithDeadline } from './requestDeadline';
 import type { Loc } from '@/lib/todayPicks/types';
 import type { PicksView } from '@/lib/todayPicks/view';
@@ -15,8 +14,13 @@ export const GATE_VALUE_BRIDGE: Record<Loc, string> = {
   ja: 'PROで気になる銘柄の解説を毎日チェック。',
 };
 
+export const GATE_VALUE_MAX_AGE_MS = 72 * 3600_000;
+
 export function selectGateValue(view: PicksView, locale: Loc, now = new Date()): GateValue | null {
-  if (view.off || view.etDate !== etDay(now) || !Array.isArray(view.items)) return null;
+  // ★12/4 «오늘 볼 것»은 장 마감 뒤(18:05 ET) 다음 거래일용으로 고른다 → ET 당일 문서만 받으면 한국 낮(00:00 ET~) 내내 카드 0.
+  //   선별 시각(at)이 72시간 안(주말 포함)이면 쓴다. 항목 만기(expiresAt)와 상대 날짜 교정(copy.ts)은 그대로.
+  const at = typeof view.at === 'number' ? view.at : NaN;
+  if (view.off || !Number.isFinite(at) || now.getTime() - at > GATE_VALUE_MAX_AGE_MS || at - now.getTime() > 5 * 60_000 || !Array.isArray(view.items)) return null;
   // 선별 순서 안에서 감마·대형 옵션 거래를 우선한다. FINRA 항목은 기준일·출처를 함께 싣는 원래 카드에 둔다.
   const candidates = view.items.filter(p => p?.ai === true && typeof p.why === 'string' && p.why.trim()
     && typeof p.ticker === 'string' && p.ticker.trim() && p.kind !== 'darkpool' && p.kind !== 'econ'
@@ -33,7 +37,7 @@ export async function readGateValue(locale: string): Promise<GateValue | null> {
     if (!response.ok) return null;
     const data = await response.json();
     const card = data?.card;
-    return data?.etDate === etDay() && card?.locale === loc && typeof card.ticker === 'string' && card.ticker.trim()
+    return card?.locale === loc && typeof card.ticker === 'string' && card.ticker.trim()
       && typeof card.why === 'string' && card.why.trim() ? card : null;
   } catch { return null; }
 }

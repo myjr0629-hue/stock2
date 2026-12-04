@@ -14,6 +14,7 @@ test('공개 GET의 관문 분기 · off/실패/오래된 자료/규칙 문구�
   let reads = 0;
   let failData = false;
   let date = etDay();
+  let at = Date.now();
   let ai = true;
   let why = 'stored';
   mock('../src/services/redisClient', { getAuthoritativeCache(key: string) { assert.equal(key, 'gate:value:on'); return flag(); } });
@@ -22,7 +23,7 @@ test('공개 GET의 관문 분기 · off/실패/오래된 자료/규칙 문구�
     if (failData) throw Error();
     return { doc: {}, off: false };
   } });
-  mock('../src/lib/todayPicks/view', { buildView: (_doc: unknown, locale: string) => ({ etDate: date, items: [
+  mock('../src/lib/todayPicks/view', { buildView: (_doc: unknown, locale: string) => ({ etDate: date, at, items: [
     { ai, kind: 'mover', ticker: 'AAA', why },
     { ai, kind: 'gamma', ticker: 'BBB', why: why && why + locale },
   ] }) });
@@ -54,6 +55,8 @@ test('공개 GET의 관문 분기 · off/실패/오래된 자료/규칙 문구�
   ai = true; why = '';
   assert.equal(await readGateValue('ko'), null);
   why = 'stored'; date = '2000-01-01';
+  assert.ok(await readGateValue('ko'), '선별 시각이 72시간 안이면 ET 날짜가 달라도(다음 거래일용 선별) 카드');
+  at = Date.now() - 73 * 3600_000;
   assert.equal(await readGateValue('ko'), null);
   failData = true;
   assert.equal(await readGateValue('ko'), null);
