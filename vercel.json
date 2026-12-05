@@ -106,6 +106,18 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron/weekly-preview-push?locale=ko",
+      "schedule": "7 11 * * 0"
+    },
+    {
+      "path": "/api/cron/weekly-preview-push?locale=ja",
+      "schedule": "13 11 * * 0"
+    },
+    {
+      "path": "/api/cron/weekly-preview-push?locale=en",
+      "schedule": "7 22 * * 0"
+    },
+    {
       "path": "/api/cron/push?type=morning",
       "schedule": "10 12 * * 1-5"
     },

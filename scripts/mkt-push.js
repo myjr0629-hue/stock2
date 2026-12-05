@@ -10,7 +10,7 @@
  * 읽는 키(쓰는 쪽)
  *   push:stats:{morning|closing}:{ET날짜}  발송 결과 객체 — src/app/api/cron/push/route.ts (실제 발송마다, TTL 60일)
  *       { targets, sent, fail, optedOut, pruned, byPlatform{ios,android}, byLocale{ko,en,ja}, active{seen1d,seen7d,new7d}, body{ko|en|ja:{ai,reason,text}} }
- *   fx:push_open:{push_morning|push_closing}:{플랫폼}:{ET날짜}   푸시를 눌러 연 횟수 — app-view/layout.tsx → /api/funnel-hit
+ *   fx:push_open:{push_morning|push_closing|push_weekly}:{플랫폼}:{ET날짜}   푸시를 눌러 연 횟수 — app-view/layout.tsx → /api/funnel-hit
  *   fx:active:app:{플랫폼}:{ET날짜}                              하루 활성 기기(기기마다 ET 하루 1회, 식별자 없음)
  *   push:stats:signal:{ET날짜}                                   «내 종목 이상 신호» 발송 결과(2026-10-13) — src/lib/signals/run.ts writeStats (TTL 60일)
  *       { runs, items, sent, fail, dead, claimLost, byEvent{ev:{devices,sent}}, byPlatform, byLocale, ai{lines,withAi}, log[] }
@@ -24,7 +24,8 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const BASE = 'http://52.23.98.13:8081'; // mkt-funnel.js · mkt-clicks.js 와 같은 EC2 레디스 프록시
-const TYPES = ['morning', 'closing'];
+const TYPES = ['morning', 'closing', 'weekly'];
+const TYPE_LABEL = { morning: '모닝', closing: '마감', weekly: '주간' };
 const SIG_KINDS = ['wall', 'pain', 'dark', 'oi', 'earn'];
 const SIG_LABEL = { wall: '콜월', pain: '맥스페인', dark: '다크풀', oi: '미결제약정', earn: '실적D-1' };
 const SIG_EVENT_KIND = { call_wall_break: 'wall', put_floor_break: 'wall', gamma_flip_cross: 'wall', maxpain_divergence: 'pain', darkpool_spike: 'dark', oi_surge: 'oi', earnings_d1: 'earn' };
@@ -80,7 +81,11 @@ async function main() {
   const dates = [...Array(DAYS)].map((_, i) => etDay(new Date(Date.now() - i * 864e5)));
   const miss = { n: 0 };
 
-  const statKeys = []; for (const d of dates) for (const t of TYPES) statKeys.push([`push:stats:${t}:${d}`, d, t]);
+  const statKeys = []; for (const d of dates) for (const t of TYPES) {
+    const key = `push:stats:${t}:${d}`;
+    if (t === 'weekly') for (const loc of LOCS) statKeys.push([`${key}:${loc}`, d, t, loc]);
+    else statKeys.push([key, d, t]);
+  }
   const tapKeys = []; for (const d of dates) for (const t of TYPES) for (const p of PLATS) tapKeys.push([`${ns}:push_open:push_${t}:${p}:${d}`, d, t, p]);
   const actKeys = []; for (const d of dates) for (const p of PLATS) actKeys.push([`${ns}:active:app:${p}:${d}`, d, p]);
   const sigStatKeys = dates.map((d) => [`push:stats:signal:${d}`, d]);
@@ -94,7 +99,17 @@ async function main() {
   ];
 
   const rows = {}; // date → type → {...}
-  statKeys.forEach(([, d, t], i) => { ((rows[d] ||= {})[t] ||= {}).stats = obj(statVals[i]); });
+  statKeys.forEach(([, d, t, loc], i) => {
+    const row = (rows[d] ||= {})[t] ||= {};
+    const stats = obj(statVals[i]);
+    if (!loc) { row.stats = stats; return; }
+    if (!stats) return;
+    const total = row.stats ||= { targets: 0, sent: 0, fail: 0, unattempted: 0, byLocale: {}, byPlatform: { ios: { sent: 0 }, android: { sent: 0 } } };
+    total.byLocale[loc] = stats;
+    for (const field of ['targets', 'sent', 'fail', 'unattempted']) total[field] += Number(stats[field]) || 0;
+    total.byPlatform.ios.sent += Number(stats.iosSent) || 0;
+    total.byPlatform.android.sent += Number(stats.androidSent) || 0;
+  });
   tapKeys.forEach(([, d, t, p], i) => { (((rows[d] ||= {})[t] ||= {}).taps ||= {})[p] = Number(tapVals[i]) || 0; });
   const active = {}; actKeys.forEach(([, d, p], i) => { (active[d] ||= {})[p] = Number(actVals[i]) || 0; });
 
@@ -116,8 +131,8 @@ async function main() {
     any = true;
     const body = s?.body ? LOCS.map((l) => (s.body[l]?.ai ? 'AI' : `정적(${s.body[l]?.reason || '?'})`)).join(' / ') : '—';
     const iosSent = s?.byPlatform?.ios?.sent ?? 0;
-    console.log(pad(d, 12) + pad(t === 'morning' ? '모닝' : '마감', 9)
-      + lpad(s ? s.targets : '—', 6) + lpad(s ? s.sent : '—', 6) + lpad(s ? s.fail : '—', 6) + lpad(s ? s.optedOut : '—', 5)
+    console.log(pad(d, 12) + pad(TYPE_LABEL[t], 9)
+      + lpad(s ? s.targets : '—', 6) + lpad(s ? s.sent : '—', 6) + lpad(s ? s.fail : '—', 6) + lpad(s?.optedOut ?? '—', 5)
       + lpad(s ? iosSent : '—', 8) + lpad(s ? (s.byPlatform?.android?.sent ?? 0) : '—', 8)
       + lpad(tapIos, 7) + lpad(s ? pct(tapIos, iosSent) : '—', 9) + '  ' + body);
     if (SHOW_TEXT && s?.body) for (const l of LOCS) console.log(' '.repeat(21) + `${l}: ${s.body[l]?.text || ''}`);

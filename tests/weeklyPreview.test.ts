@@ -1,0 +1,399 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import Module from 'node:module';
+import { runInNewContext } from 'node:vm';
+import { nextPreviewWeek, topWeeklyStocks, weeklyPayload } from '../src/lib/push/weeklyPreview';
+
+const now = Date.parse('2026-12-06T11:07:00Z');
+Date.now = () => now;
+const week = nextPreviewWeek(now);
+const stocks = [{ ticker: 'A', marketCap: 2, pct: 1 }, { ticker: 'B', marketCap: 1, pct: 2 }];
+assert.deepEqual(week, { today: '2026-12-06', start: '2026-12-07', end: '2026-12-11' });
+assert.deepEqual(nextPreviewWeek(Date.parse('2027-01-04T03:00Z')), { today: '2027-01-03', start: '2027-01-04', end: '2027-01-08' });
+assert.equal(nextPreviewWeek(Date.parse('2026-12-28T12:00Z')).start, '2027-01-04');
+assert.deepEqual(topWeeklyStocks([
+  { ticker: 'MISSING', marketCap: 0, pct: 30 }, ...stocks, stocks[0],
+  { ticker: 'BAD', marketCap: 10, pct: NaN }, { ticker: 'C', marketCap: 3, pct: 5 },
+]).map(s => s.ticker), ['C', 'A', 'B']);
+assert.deepEqual(topWeeklyStocks([...stocks, { ticker: 'C', pct: 3, marketCap: null }, { ticker: 'D', pct: 4, marketCap: null }]).map(s => s.ticker), ['A', 'B', 'C']);
+assert.match(weeklyPayload('ko', week, stocks)!.body, /12\/10\(목\) 새벽 4시/);
+assert.match(weeklyPayload('en', week, stocks)!.body, /12\/9 \(Wed\) at 2 p.m. ET/);
+assert.match(weeklyPayload('ja', nextPreviewWeek(Date.parse('2027-06-06T12:00Z')), stocks)!.body, /6\/10\(木\)午前3時/);
+for (const day of ['2026-12-13', '2027-10-24', '2027-12-05']) {
+  assert.doesNotMatch(weeklyPayload('en', nextPreviewWeek(Date.parse(day + 'T12:00Z')), stocks)!.body, /FOMC|\n/);
+}
+assert.match(weeklyPayload('en', nextPreviewWeek(Date.parse('2027-11-14T12:00Z')), stocks)!.body, /FOMC/);
+
+function mock(name: string, exports: unknown) {
+  const id = require.resolve(name);
+  require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
+}
+const cache = new Map<string, any>();
+const reads: string[] = [];
+let flag: unknown = null;
+let switchFails = false;
+let statsFailure: 'hash' | 'snapshot-false' | 'snapshot-throw' | null = null;
+let markFailures = 0;
+let markAttempts = 0;
+let releaseFails = false;
+mock('../src/services/redisClient', {
+  getAuthoritativeCache: async (key: string) => {
+    assert.equal(key, 'weekly-push:on');
+    if (switchFails) throw Error();
+    return { ok: true, value: flag };
+  },
+  getFromCache: async (key: string) => { reads.push(key); return cache.get(key) ?? null; },
+  setInCache: async (key: string, value: unknown) => {
+    assert.match(key, /^push:stats:weekly:/);
+    if (statsFailure === 'snapshot-false') return false;
+    if (statsFailure === 'snapshot-throw') throw Error();
+    cache.set(key, value);
+    return true;
+  },
+  mgetFromCache: async (keys: string[]) => { reads.push(...keys); return keys.map(k => cache.get(k) ?? null); },
+});
+let network = 0;
+globalThis.fetch = async () => { network++; throw Error('unexpected network'); };
+const devices = new Map([
+  ['ios-a', { locale: 'ko', tier: 'free' }], ['android:b', { locale: 'ko', platform: 'android', tier: 'pro' }],
+  ['ios-c', { locale: 'ja' }], ['ios-d', { locale: 'en' }],
+  ['ios-e', { locale: 'ko', preferences: { enabled: false } }], ['ios-f', { locale: 'ko', preferences: { morning: false } }],
+]);
+let plans = 0;
+const claims = new Set<string>();
+const locks = new Map<string, string>();
+const counts = new Map<string, number>();
+const redis = {
+  smembers: async (key: string) => { assert.equal(key, 'push:token_list'); plans++; return [...devices.keys()]; },
+  mget: async (...keys: string[]) => keys.map(k => devices.get(k.slice('push:tokens:'.length))),
+  eval: async (script: string, keys: string[], [owner]: string[]) => {
+    if (keys.length === 2) {
+      assert.match(script, /'NX', 'EX', 900/);
+      if (claims.has(keys[0])) return 'already-sent';
+      if (locks.has(keys[1])) return 'in-progress';
+      locks.set(keys[1], owner);
+      return 'acquired';
+    }
+    assert.equal(locks.get(keys[0]), owner);
+    if (releaseFails) throw Error();
+    locks.delete(keys[0]);
+    return 1;
+  },
+  set: async (k: string, value: string, opts: { ex: number }) => {
+    assert.ok(opts.ex >= 7 * 86400);
+    assert.ok(deliveries.length > 0);
+    markAttempts++;
+    if (markAttempts <= markFailures) {
+      if (markAttempts % 2) throw Error();
+      return null;
+    }
+    claims.add(k); return 'OK';
+  },
+  multi: () => {
+    const totals: number[] = [];
+    return {
+      hincrby(k: string, field: string, n: number) {
+        assert.equal(k, 'push:stats:weekly:2026-12-06');
+        const v = (counts.get(field) || 0) + n;
+        counts.set(field, v); totals.push(v);
+      },
+      expire(k: string, ttl: number) { assert.equal(ttl, 60 * 86400); },
+      exec: async () => {
+        if (statsFailure === 'hash') throw Error();
+        return totals;
+      },
+    };
+  },
+};
+mock('@upstash/redis', { Redis: { fromEnv: () => redis } });
+const load = (Module as any)._load;
+(Module as any)._load = function(name: string, ...args: unknown[]) {
+  if (name === 'server-only') return {};
+  return load.call(this, name, ...args);
+};
+const deliveries: string[] = [];
+let failAll = false;
+let throwBatch = 0;
+let active = 0;
+const batches: number[] = [];
+let afterBatch = () => {};
+mock('../src/lib/push/sendSignal', { sendSignalPushes: async (items: any[]) => {
+  assert.equal(active, 0);
+  active += items.length;
+  batches.push(items.length);
+  await new Promise(resolve => setImmediate(resolve));
+  active -= items.length;
+  if (batches.length === throwBatch) throw Error();
+  afterBatch();
+  for (const it of items) {
+    assert.equal(it.data.path, `/${it.data.locale}/app-view/earnings`);
+    assert.equal(it.data.src, 'push_weekly');
+    assert.equal(it.data.type, 'weekly');
+    deliveries.push(it.token);
+  }
+  return new Map(items.map(it => [it.id, !failAll && it.platform === 'ios' ? 'ok' : 'fail']));
+} });
+mock('../src/services/eodSnapshot', { readEodCloses: async () => ({
+  date: '2026-10-30', rows: new Map([['SHOP', { c: 200 }]]),
+}) });
+const { GET } = require('../src/app/api/cron/weekly-preview-push/route');
+(Module as any)._load = load;
+
+const calendarKey = 'market:earnings-calendar:v4';
+const packKey = 'earnings:implied:v1';
+const day = '2026-12-09';
+const rows = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE'].map(ticker => ({ ticker, date: day, hour: 'amc' }));
+const cal = { ok: true, rows: [...rows, { ticker: 'LATER', date: '2026-12-14', hour: 'amc' }] };
+const pack = { v: 1, cells: Object.fromEntries(['ONE', 'THREE', 'FOUR', 'FIVE', 'LATER'].map(t => [
+  `${t}|${t === 'LATER' ? '2026-12-14' : day}`, { p: 1.2, f: '2026-12-18', e: '2026-12-18', b: 'eod', s: '2026-12-04' },
+])) };
+cache.set(calendarKey + ':last-good', cal);
+cache.set(packKey, pack);
+for (const [i, t] of ['TWO', 'ONE', 'THREE', 'FOUR', 'FIVE', 'LATER'].entries()) {
+  cache.set('swr:fundamentals:v4:' + t, { data: { marketCap: 100 - i } });
+}
+cache.set('swr:fundamentals:v4:LATER', { data: { marketCap: 1000 } });
+cache.delete('swr:fundamentals:v4:THREE');
+cache.set('cache:command:unified:v4:THREE', { fundamentals: { marketCap: 98 } });
+
+const auth = randomUUID();
+const call = (query: string, header = true) => GET(new Request('https://local.invalid/api/cron/weekly-preview-push?' + query,
+  { headers: header ? { authorization: 'Bearer ' + auth } : {} }));
+
+async function checkReports(statsKey: string) {
+  for (const script of ['mkt-funnel', 'mkt-push']) {
+    const lines: string[] = [];
+    const taps = new Set<string>();
+    const code = fs.readFileSync('scripts/' + script + '.js', 'utf8');
+    await runInNewContext(code + '\nproxyKey = () => ""; main()', {
+      module: { exports: {} }, __dirname: 'scripts', AbortSignal,
+      Date: class extends Date { static now() { return now; } },
+      process: { argv: ['node', script, '1', '--json'] },
+      require: (name: string) => name === 'path' ? require('node:path') : { readFileSync: () => '' },
+      console: { log: (line: string) => lines.push(line) },
+      fetch: async (url: string) => {
+        const keys = new URL(url).searchParams.get('keys')!.split(',');
+        return { ok: true, json: () => ({ results: keys.map(k => {
+          if (k.startsWith(statsKey)) return cache.get(k);
+          if (!k.startsWith('fx:push_open:push_weekly:')) return null;
+          const platform = k.split(':')[3];
+          taps.add(platform); return platform === 'ios' ? 7 : 1;
+        }) }) };
+      },
+    });
+    assert.deepEqual([...taps].sort(), ['android', 'ios', 'web']);
+    if (script === 'mkt-funnel') assert.match(lines.join('\n'), /주간 미리보기 푸시 탭 .*ios 7/);
+    else {
+      const row = JSON.parse(lines[0]).rows[week.today].weekly;
+      assert.equal(row.taps.ios, 7); assert.equal(row.stats.sent, 47); assert.equal(row.stats.fail, 2);
+    }
+  }
+}
+
+async function main() {
+  Object.assign(process.env, { NODE_ENV: 'production' });
+  delete process.env.CRON_SECRET;
+  assert.equal((await call('dry=1')).status, 401);
+  process.env.CRON_SECRET = auth;
+  assert.equal((await call('dry=1', false)).status, 401);
+  assert.equal((await call('locale=bad')).status, 400);
+  assert.equal((await call('')).status, 400);
+  assert.equal((await (await call('locale=ko')).json()).reason, 'switch-off');
+  switchFails = true;
+  assert.equal((await (await call('locale=ko')).json()).sent, 0);
+  assert.equal(plans, 0);
+  assert.equal(reads.length, 0);
+
+  const dry = await (await call('dry=1&secret=' + auth, false)).json();
+  assert.equal(dry.on, false);
+  for (const [loc, n] of Object.entries({ ko: 2, en: 1, ja: 1 })) {
+    const { targets, payload, reason } = dry.previews[loc];
+    assert.equal(reason, null); assert.equal(targets, n);
+    assert.equal(payload.path, `/${loc}/app-view/earnings`);
+    assert.match(payload.title, /ONE ±1.2% · THREE ±1.2% · FOUR ±1.2%/);
+    assert.doesNotMatch(payload.title, /TWO|FIVE|LATER/);
+  }
+  assert.deepEqual(Object.keys((await (await call('dry=1&locale=ko')).json()).previews), ['ko']);
+  assert.ok(reads.includes(calendarKey + ':last-good'));
+  assert.equal(claims.size + counts.size + deliveries.length, 0);
+
+  // 만료된 묶음, 저장된 종목별 관측만으로 순위·세 언어 출력. 시총 미상 동률은 티커순.
+  const observation = (pct: number, expiry: string, session: string) => ({
+    first: expiry, im: { def: 'atm-straddle-mid/1', pct, expiry, basis: 'eod', chainDate: session },
+  });
+  // 같은 첫 만기만 허용한다. pack·관측 충돌, 두 표식 모두 미상, 관측 만기 누락은 제외.
+  const probeKey = (ticker: string) => `earnings:event-probe:v3:${ticker}:${day}:next`;
+  const empty = { p: null, e: null, f: '2026-12-11' };
+  cache.set(packKey, { v: 1, cells: { ['ONE|' + day]: empty, ['TWO|' + day]: empty } });
+  cache.set(probeKey('ONE'), observation(9.9, '2026-12-18', '2026-12-04'));
+  cache.set(probeKey('TWO'), { ...observation(2.1, '2026-12-11', '2026-12-04'), first: null });
+  cache.set(probeKey('THREE'), { ...observation(3, '2026-12-11', '2026-12-04'), first: null });
+  cache.set(probeKey('FOUR'), observation(4, '2026-12-11', '2026-12-04'));
+  cache.set(probeKey('FIVE'), { first: '2026-12-11', im: { ...observation(5, '', '2026-12-04').im, expiry: null } });
+  const matched = (await (await call('dry=1')).json()).stocks;
+  assert.deepEqual(matched.map((s: any) => [s.ticker, s.pct, s.expiry, s.sourceKey]), [
+    ['TWO', 2.1, '2026-12-11', probeKey('TWO')], ['FOUR', 4, '2026-12-11', probeKey('FOUR')],
+  ]);
+  for (const row of rows) cache.delete(probeKey(row.ticker));
+
+  // 3차 관문: 통합 사본은 다른 필드 갱신에도 시각이 바뀐다 → 직접 시총이 있으면 직접 값, 없을 때만 통합 사본.
+  const capOne = cache.get('swr:fundamentals:v4:ONE');
+  cache.set(packKey, pack);
+  cache.set('swr:fundamentals:v4:ONE', { timestamp: 30, data: { marketCap: 600, _sourceFetchedAt: 10 } });
+  cache.set('cache:command:unified:v4:ONE', { timestamp: 99, fundamentals: { marketCap: 5, _sourceFetchedAt: 90 } });
+  const direct = (await (await call('dry=1')).json()).stocks[0];
+  assert.deepEqual([direct.ticker, direct.marketCap, direct.marketCapSourceKey], ['ONE', 600, 'swr:fundamentals:v4:ONE']);
+  cache.delete('swr:fundamentals:v4:ONE');
+  cache.set('cache:command:unified:v4:ONE', { timestamp: 25, fundamentals: { marketCap: 500, _sourceFetchedAt: 20 } });
+  const viaUnified = (await (await call('dry=1')).json()).stocks[0];
+  assert.deepEqual([viaUnified.ticker, viaUnified.marketCap, viaUnified.marketCapSourceKey], ['ONE', 500, 'cache:command:unified:v4:ONE']);
+  cache.set('swr:fundamentals:v4:ONE', capOne);
+  cache.delete('cache:command:unified:v4:ONE');
+
+  cache.delete(packKey);
+  for (const t of ['ONE', 'FOUR', 'FIVE']) {
+    cache.set(`earnings:event-probe:v3:${t}:${day}:next`, observation(4.2, '2026-12-11', '2026-12-04'));
+  }
+  const capFive = cache.get('swr:fundamentals:v4:FIVE');
+  cache.delete('swr:fundamentals:v4:FIVE');
+  const fallback = (await (await call('dry=1')).json()).previews;
+  for (const loc of ['ko', 'ja', 'en']) assert.match(fallback[loc].payload.title, /ONE ±4.2% · FOUR ±4.2% · FIVE ±4.2%/);
+  for (const t of ['ONE', 'FOUR', 'FIVE']) cache.delete(`earnings:event-probe:v3:${t}:${day}:next`);
+  cache.set('swr:fundamentals:v4:FIVE', capFive);
+
+  // 11/1 공통 캘린더 밖의 SHOP 장전 행과 same 관측값. 오래된 관측·첫 만기 불일치는 제외.
+  Date.now = () => Date.parse('2026-11-01T12:00Z');
+  const common = { ...cal, rows: [{ ticker: 'OTHER', date: '2026-11-04', hour: 'amc' }] };
+  cache.set(calendarKey, common);
+  cache.set('earnings:event-probe:v3:SHOP:2026-11-03:same', observation(7.8, '2026-11-06', '2026-10-30'));
+  cache.set('earnings:event-probe:v3:MET:2026-11-04:next', observation(9, '2026-11-06', '2026-10-22'));
+  cache.set('earnings:event-probe:v3:APO:2026-11-03:same', { ...observation(8, '2026-11-20', '2026-10-30'), first: '2026-11-06' });
+  cache.set('earnings:event-probe:v3:OTHER:2026-11-04:next', observation(2, '2026-11-06', '2026-10-30'));
+  cache.set('swr:fundamentals:v4:OTHER', { data: { marketCap: 1 } });
+  const extra = (await (await call('dry=1&locale=en')).json()).previews.en;
+  assert.match(extra.payload.title, /OTHER ±2.0% · SHOP ±7.8%$/);
+  // 동일한 앱 함수를 실제로 호출한다. 저장값 7.8과 종가가 달라지면 3.9를 새로 산출한다.
+  cache.delete('earnings:event-probe:v3:SHOP:2026-11-03:same');
+  const expiry = '2026-11-06';
+  cache.set('structure:v2:SHOP', { timestamp: Date.now(), data: {
+    options_status: 'OK', expiration: expiry, availableExpirations: [expiry], underlyingPrice: 100,
+    impliedMove: { ...observation(7.8, expiry, '2026-10-30').im, spot: 100, strike: 100,
+      session: '2026-10-30', straddle: 7.8, callPrice: 3.9, putPrice: 3.9 },
+  } });
+  const { attachCalendarOnlyImplied } = require('../src/services/earningsCalendarOnlyService');
+  const calendarOnly = await attachCalendarOnlyImplied([{ ticker: 'SHOP', date: '2026-11-03', hour: 'bmo' }]);
+  assert.equal(calendarOnly.rows[0].implied?.pct, 3.9);
+  reads.length = 0;
+  const structureOnly = await (await call('dry=1&locale=en')).json();
+  assert.equal(structureOnly.previews.en.reason, 'insufficient-stocks');
+  assert.ok(!reads.some(k => k.startsWith('structure:') || k.startsWith('polygon:snapshot:')));
+  cache.delete(calendarKey);
+  Date.now = () => now;
+  switchFails = false; flag = '1';
+  cache.set(packKey, { v: 1, cells: { ['ONE|' + day]: pack.cells['ONE|' + day] } });
+  assert.equal((await (await call('locale=en')).json()).reason, 'insufficient-stocks');
+  const short = (await (await call('dry=1&locale=en')).json()).previews.en;
+  assert.equal(short.reason, 'insufficient-stocks'); assert.equal(short.payload, null);
+  assert.equal(claims.size, 0);
+  cache.set(packKey, pack);
+  const real = await Promise.all([call('locale=ko'), call('locale=ko')]);
+  const results = await Promise.all(real.map(r => r.json()));
+  assert.ok(results.some(r => r.sent === 1 && r.fail === 1));
+  assert.ok(results.some(r => r.reason === 'in-progress'));
+  assert.equal((await (await call('locale=ko')).json()).reason, 'already-sent');
+  assert.deepEqual(deliveries, ['ios-a', 'android:b']);
+  assert.equal((await (await call('locale=ja')).json()).sent, 1);
+  assert.deepEqual([...claims], ['push:sent:weekly:2026-12-07:ko', 'push:sent:weekly:2026-12-07:ja']);
+  assert.equal(counts.get('targets'), 3); assert.equal(counts.get('ko_fail'), 1); assert.equal(counts.get('sent'), 2);
+  const enMark = 'push:sent:weekly:2026-12-07:en';
+  failAll = true;
+  const failed = await call('locale=en');
+  assert.equal(failed.status, 503);
+  assert.equal((await failed.json()).fail, 1);
+  assert.equal(locks.size, 0); assert.ok(!claims.has(enMark));
+  failAll = false;
+  for (let i = 0; i < 44; i++) devices.set('bulk-' + i, { locale: 'en' });
+  batches.length = 0;
+  afterBatch = () => assert.equal(claims.has(enMark), batches.length > 1);
+  const retried = await (await call('locale=en')).json();
+  assert.equal(retried.sent, 45); assert.equal(retried.fail, 0);
+  assert.deepEqual(batches, [20, 20, 5]); assert.equal(locks.size, 0);
+  assert.equal((await (await call('locale=en')).json()).reason, 'already-sent');
+  const statsKey = 'push:stats:weekly:2026-12-06';
+  assert.deepEqual(cache.get(statsKey + ':en'), { targets: 46, sent: 45, fail: 1, unattempted: 0, iosSent: 45, androidSent: 0 });
+  await checkReports(statsKey);
+
+  claims.delete(enMark);
+  batches.length = 0;
+  throwBatch = 2;
+  const interrupted = await (await call('locale=en')).json();
+  assert.deepEqual([interrupted.sent, interrupted.fail, interrupted.unattempted], [20, 20, 5]);
+  assert.equal((await (await call('locale=en')).json()).reason, 'already-sent');
+
+  claims.delete(enMark);
+  batches.length = 0;
+  throwBatch = 0;
+  afterBatch = () => { Date.now = () => now + 270_000; };
+  const slow = await (await call('locale=en')).json();
+  assert.deepEqual([slow.sent, slow.unattempted, batches.length], [20, 25, 1]);
+  Date.now = () => now;
+  assert.equal(network, 0);
+
+  afterBatch = () => {};
+  const lockKey = 'push:lock:weekly:2026-12-07:en';
+  claims.delete(enMark);
+  markAttempts = 0; markFailures = 3;
+  const recovered = await call('locale=en');
+  assert.equal(recovered.status, 200); assert.equal(markAttempts, 4);
+  assert.deepEqual((await recovered.json()).warnings, []);
+  assert.equal((await (await call('locale=en')).json()).reason, 'already-sent');
+
+  claims.delete(enMark);
+  markAttempts = 0; markFailures = Infinity;
+  const alerts: unknown[][] = [];
+  const log = console.error;
+  let unmarked;
+  try {
+    console.error = (...args) => { alerts.push(args); };
+    unmarked = await call('locale=en');
+  } finally { console.error = log; }
+  assert.equal(unmarked.status, 200); assert.equal(markAttempts, 4);
+  const partial = await unmarked.json();
+  assert.deepEqual([partial.sent, partial.unattempted, partial.warnings], [20, 25, ['weekly-mark-failed']]);
+  assert.deepEqual(alerts, [['[weekly-preview] weekly-mark-failed', week.start, 'en', 20]]);
+  assert.equal((await (await call('locale=en')).json()).reason, 'in-progress');
+  locks.delete(lockKey); markFailures = 0;
+
+  for (const failure of ['hash', 'snapshot-false', 'snapshot-throw'] as const) {
+    claims.delete(enMark);
+    statsFailure = failure;
+    const res = await call('locale=en');
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.sent, 45);
+    assert.deepEqual(body.warnings, ['weekly-stats-failed']);
+    assert.equal((await (await call('locale=en')).json()).reason, 'already-sent');
+  }
+  claims.delete(enMark); failAll = true;
+  const unsent = await call('locale=en');
+  assert.equal(unsent.status, 503);
+  assert.deepEqual((await unsent.json()).warnings, ['weekly-stats-failed']);
+  assert.ok(!claims.has(enMark));
+  failAll = false; statsFailure = null; releaseFails = true;
+  assert.equal((await call('locale=en')).status, 200);
+  assert.equal((await (await call('locale=en')).json()).reason, 'already-sent');
+  assert.equal(network, 0);
+
+  const cron = JSON.parse(fs.readFileSync('vercel.json', 'utf8')).crons;
+  for (const [loc, schedule] of [['ko', '7 11 * * 0'], ['ja', '13 11 * * 0'], ['en', '7 22 * * 0']]) {
+    assert.deepEqual(cron.filter((c: any) => c.path === '/api/cron/weekly-preview-push?locale=' + loc)
+      .map((c: any) => c.schedule), [schedule]);
+  }
+  assert.ok(6 * 60 > require('../src/app/api/cron/weekly-preview-push/route').maxDuration);
+  const layout = fs.readFileSync('src/app/[locale]/app-view/layout.tsx', 'utf8');
+  assert.match(layout, /type === 'weekly'\) trackFunnel\('push_open', \{ src: 'push_weekly' \}\)/);
+  assert.match(layout, /type === 'weekly' \? weeklyPushPath\(loc\)/);
+  console.log('weeklyPreview PASS');
+}
+main().catch(e => { console.error(e); process.exitCode = 1; });

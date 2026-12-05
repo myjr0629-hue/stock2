@@ -1,0 +1,146 @@
+import { randomUUID } from 'node:crypto';
+import { Redis } from '@upstash/redis';
+import { PUSH_LOCALES, type PushLocale } from '@/lib/push/aiLine';
+import { planPush } from '@/lib/push/send';
+import { sendSignalPushes, type SignalPushItem } from '@/lib/push/sendSignal';
+import { nextPreviewWeek, weeklyPayload } from '@/lib/push/weeklyPreview';
+import { getAuthoritativeCache, setInCache } from '@/services/redisClient';
+import { readWeeklyStocks } from '@/services/weeklyPreviewStocks';
+import { weekdayOfYmd } from '@/lib/earningsWeek';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
+const BATCH_SIZE = 20;
+const MARK_RETRIES = 3;
+const FINISH_RESERVE_MS = 10_000;
+const BATCH_ALLOWANCE_MS = 45_000;
+
+const acquire = `
+  if redis.call('exists', KEYS[1]) == 1 then return 'already-sent' end
+  if redis.call('set', KEYS[2], ARGV[1], 'NX', 'EX', 900) then return 'acquired' end
+  return 'in-progress'`;
+const release = `
+  if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end
+  return 0`;
+
+async function markWeeklyDone(redis: Redis, key: string) {
+  for (let attempt = 0; attempt <= MARK_RETRIES; attempt++) {
+    try {
+      if (await redis.set(key, '1', { ex: 14 * 86400 }) === 'OK') return true;
+    } catch { /* 동일한 주·언어 키를 같은 값으로 재시도한다. */ }
+  }
+  return false;
+}
+
+async function saveStats(redis: Redis, key: string, loc: PushLocale, counters: Record<string, number>) {
+  const pipe = redis.multi();
+  for (const [field, value] of Object.entries(counters)) {
+    pipe.hincrby(key, field, value);
+    pipe.hincrby(key, `${loc}_${field}`, value);
+  }
+  pipe.expire(key, 60 * 86400);
+  const totals = await pipe.exec<number[]>();
+  // mkt-push reads the per-locale cumulative snapshot via EC2 MGET.
+  const summary = Object.fromEntries(Object.keys(counters).map((field, i) => [field, totals[2 * i + 1]]));
+  return setInCache(`${key}:${loc}`, summary, 60 * 86400);
+}
+
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const secret = process.env.CRON_SECRET;
+  if (process.env.NODE_ENV === 'production' && (!secret ||
+      (request.headers.get('authorization') !== `Bearer ${secret}` && params.get('secret') !== secret))) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const dry = params.get('dry') === '1';
+  const locale = params.get('locale') as PushLocale | null;
+  if (locale === null ? !dry : !PUSH_LOCALES.includes(locale)) {
+    return Response.json({ error: 'expected locale ko, ja or en' }, { status: 400 });
+  }
+
+  const now = Date.now();
+  const week = nextPreviewWeek(now);
+  const flag = await getAuthoritativeCache('weekly-push:on').catch(() => null);
+  const on = !!flag?.ok && (flag.value === 1 || flag.value === '1');
+  const base = { dry, on, week: week.start };
+  const skip = (reason: string) => Response.json({ ...base, locale, skipped: true, sent: 0, reason });
+  if (!dry && !on) return skip('switch-off');
+  if (!dry && weekdayOfYmd(week.today) !== 0) return skip('not-sunday-et');
+
+  try {
+    const stocks = await readWeeklyStocks(week, now);
+    if (!dry && stocks.length < 2) return skip('insufficient-stocks');
+    const { targets } = await planPush('morning', now);
+    const count = (loc: PushLocale) => targets.ios[loc].length + targets.android[loc].length;
+    if (dry) {
+      const previews = Object.fromEntries((locale ? [locale] : PUSH_LOCALES).map(loc => [
+        loc, { targets: count(loc), payload: weeklyPayload(loc, week, stocks), reason: stocks.length < 2 ? 'insufficient-stocks' : null },
+      ]));
+      return Response.json({ ...base, stocks, previews });
+    }
+
+    // Live requests require one locale. Reserve only after all read-only preparation succeeds.
+    const loc = locale!;
+    const payload = weeklyPayload(loc, week, stocks)!;
+    const items: SignalPushItem[] = [];
+    for (const platform of ['ios', 'android'] as const) {
+      for (const token of targets[platform][loc]) {
+        items.push({ id: String(items.length), token, platform, title: payload.title, body: payload.body,
+          data: { type: 'weekly', locale: loc, path: payload.path, src: 'push_weekly' }, quiet: false, thread: 'weekly-preview' });
+      }
+    }
+    if (!items.length) return skip('no-targets');
+    const redis = Redis.fromEnv();
+    const doneKey = `push:sent:weekly:${week.start}:${loc}`;
+    const lockKey = `push:lock:weekly:${week.start}:${loc}`;
+    const owner = randomUUID();
+    const claim = await redis.eval(acquire, [doneKey, lockKey], [owner]);
+    if (claim === 'already-sent' || claim === 'in-progress') return skip(claim);
+    if (claim !== 'acquired') throw Error('weekly lock unavailable');
+
+    let sent = 0, attempted = 0, marked = false;
+    const warnings: string[] = [];
+    const platformSent = { ios: 0, android: 0 };
+    try {
+      for (let i = 0; i < items.length; i += BATCH_SIZE) {
+        if (Date.now() + BATCH_ALLOWANCE_MS + FINISH_RESERVE_MS > now + maxDuration * 1000) break;
+        const batch = items.slice(i, i + BATCH_SIZE);
+        // 개별 전송기는 실패 상태를 돌려준다. 묶음 예외면 남은 대상은 미시도로 보고한다.
+        const outcomes = await sendSignalPushes(batch).catch(() => null);
+        attempted += batch.length;
+        if (!outcomes) break;
+        for (const item of batch) {
+          if (outcomes.get(item.id) === 'ok') {
+            sent++;
+            platformSent[item.platform]++;
+          }
+        }
+        // 첫 성공 묶음 직후 고정한다. 다음 묶음·통계가 실패해도 이미 받은 기기에 다시 보내지 않는다.
+        if (sent && !marked) {
+          marked = await markWeeklyDone(redis, doneKey);
+          if (!marked) {
+            warnings.push('weekly-mark-failed');
+            console.error('[weekly-preview] weekly-mark-failed', week.start, loc, sent);
+            break;
+          }
+        }
+      }
+
+      const fail = attempted - sent;
+      const unattempted = items.length - attempted;
+      const key = `push:stats:weekly:${week.today}`;
+      const counters = { targets: items.length, sent, fail, unattempted, iosSent: platformSent.ios, androidSent: platformSent.android };
+      if (!await saveStats(redis, key, loc, counters).catch(() => false)) warnings.push('weekly-stats-failed');
+      return Response.json({ ...base, locale: loc, targets: items.length, sent, fail, unattempted, warnings }, { status: sent ? 200 : 503 });
+    } finally {
+      // 표식 미저장은 TTL까지 잠금을 보존한다. 해제 실패도 전송 결과를 뒤집지 않는다.
+      if (!sent || marked) await redis.eval(release, [lockKey], [owner]).catch(() => {
+        console.error('[weekly-preview] weekly-lock-release-failed', week.start, loc);
+      });
+    }
+  } catch {
+    return Response.json({ ...base, locale, error: 'weekly-preview-failed' }, { status: 503 });
+  }
+}

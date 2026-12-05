@@ -267,7 +267,7 @@ const rec = (briefing: string, extra: Record<string, unknown> = {}) => ({ briefi
     assert.ok(ROUTE.includes('60 * 60 * 24 * 60'));
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const mp = require('../scripts/mkt-push.js');
-    assert.deepEqual(mp.TYPES, ['morning', 'closing']);
+    assert.deepEqual(mp.TYPES, ['morning', 'closing', 'weekly']);
   });
 
   console.log(`\n${n}개 통과`);

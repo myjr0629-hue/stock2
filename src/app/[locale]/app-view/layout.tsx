@@ -23,7 +23,7 @@ import { AndroidBfHost } from '@/components/app/AndroidBfHost';
 import { PromoAskHost } from '@/components/app/PromoAskHost';
 import { WATCHLIST_ALERTS_BUILD_FLAG } from '@/lib/app/watchlistFlags';
 import { usePathname } from '@/i18n/routing';
-import { reportPushPath, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
+import { reportPushPath, weeklyPushPath, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { watchBottomSafe } from '@/utils/androidBottomInset';
 import { claimScreenView } from '@/lib/app/screenView';
@@ -159,7 +159,9 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
               import('@/lib/app/redeem').then((m) => m.openComebackRedeem(action?.notification?.data?.c, 'push_comeback')).catch(() => {});
               return;
             }
-            const target = (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
+            if (type === 'weekly') trackFunnel('push_open', { src: 'push_weekly' });
+            const target = (type === 'weekly' ? weeklyPushPath(loc) : null)
+              || (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
               || reportPushPath(type, loc, action?.notification?.data?.date)
               || (sigPath ? `/${loc}${sigPath}` : wlPath ? `/${loc}${wlPath}` : trialPath ? `/${loc}${trialPath}` : annPath ? `/${loc}${annPath}` : tvPath ? `/${loc}${tvPath}` : null);
             if (!target) return;

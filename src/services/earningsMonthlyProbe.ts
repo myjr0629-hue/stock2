@@ -36,9 +36,9 @@ export async function earningsMonthlyMove(
 
 export async function earningsEventObservation(
   ticker: string, after: string, sameDay: boolean, structure: any, probe: boolean, deadlineMs?: number,
-  // 실적 영수증 전용(earningsActualsService) — 화면 호출자는 넘기지 않는다(기본값 = 기존 동작 그대로).
+  // 영수증은 지난 발표 조회·저장 생략을, 주간 푸시는 명시적 첫 만기 표식만 요청한다.
   //   pastDays: 발표일이 지난 뒤에도 그 발표의 관측을 읽는다 · save:false: 조회 결과를 공유 관측 키에 쓰지 않는다(화면이 읽는 키 불변).
-  receipt: { pastDays?: number; save?: boolean } = {},
+  receipt: { pastDays?: number; save?: boolean; inferLegacyFirst?: boolean } = {},
 ): Promise<EarningsObservation> {
   const today = etDateOf(Date.now());
   const distance = (Date.parse(`${after}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY;
@@ -56,7 +56,7 @@ export async function earningsEventObservation(
   // 저장 때 확인한 첫 만기. 옛 저장본(first 없음)은 만든 규칙으로 판단한다 — weekly·event-split 은 «첫 만기 조회 성공»으로만
   //   저장됐다. monthly 는 «첫 만기가 월물»일 수도, «첫 만기 실패 뒤 월물 대체»일 수도 있어 모름(null) — 그 값은 내지 않는다.
   let first: string | null = typeof cached?.first === 'string' && ISO.test(cached.first) ? cached.first
-    : valid(stored) && (stored as EarningsMove).method !== 'monthly' ? stored.expiry : null;
+    : receipt.inferLegacyFirst !== false && valid(stored) && (stored as EarningsMove).method !== 'monthly' ? stored.expiry : null;
   // 첫 만기를 알면 그 만기의 저장본만 «이전 값»이다(뒤 만기 저장본은 이어 쓰지 않는다).
   const previous = () => valid(stored) && (!first || stored.expiry === first) ? stored : null;
   // 내보내는 값은 «첫 만기로 확인된 관측»뿐 — 첫 만기를 모르는 옛 월물 저장본은 값으로 내지 않는다(관문 10311136 ①).

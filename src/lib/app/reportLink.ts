@@ -1,5 +1,7 @@
 /** Local destinations only. Native taps and ordinary web URLs share date validation. */
 export const REPORT_OPEN_EVENT = 'signumhq:report-open';
+export const weeklyPushPath = (locale: string) => `/${locale}/app-view/earnings`;
+
 export function reportDate(value: unknown): string | null {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
     const ms = Date.parse(`${value}T12:00:00Z`);
