@@ -69,6 +69,14 @@ export function shockTarget(token: string, raw: unknown, shock: Shock, now: numb
     return { item, locale, platform };
 }
 
+type Platform = 'ios' | 'android';
+type AudienceCounts = {
+    at: string; total: number; noRecord: number; optedOut: number;
+    active: Record<'seen1d' | 'seen7d' | 'new7d', Record<Platform, number>>;
+    byPlatform: Record<Platform, { optedOut: number }>;
+};
+type Audience = AudienceCounts & { members: Record<string, string> };
+
 export async function pushShock(redis: Redis, shock: Shock, enabled: () => Promise<boolean>,
     send: (items: SignalPushItem[]) => Promise<Map<string, SendOutcome>>, now = Date.now) {
     const canSend = async () => now() < shock.expiresAt && cashSessionPhaseAt(now()) !== 'regular' && await enabled();
@@ -78,10 +86,12 @@ export async function pushShock(redis: Redis, shock: Shock, enabled: () => Promi
     const renew = (action: 'acquire' | 'renew') => redis.eval(RENEW, [lease], [worker, action]);
     if (!await renew('acquire')) return false;
     const release = async (complete: boolean) => { await redis.eval(RELEASE, [lease], [worker]); return complete; };
-    const saved = await redis.get<{ pending?: boolean; at: string }>(statsKey);
+    const saved = await redis.get<AudienceCounts & { pending?: boolean }>(statsKey);
     if (saved && !saved.pending) return release(true);
     const done = await redis.hgetall<Record<string, string>>(ledger) ?? {};
-    const started = !!saved || Object.keys(done).length > 0;
+    const audienceKey = ledger + ':audience';
+    const audience = await redis.get<Audience>(audienceKey);
+    const started = !!audience || !!saved || Object.keys(done).length > 0;
     const fresh = now() - shock.at <= LIMITS.fresh;
     const sending = await canSend();
     if (!started && (!fresh || !sending)) return release(true);
@@ -92,33 +102,43 @@ export async function pushShock(redis: Redis, shock: Shock, enabled: () => Promi
     const deviceId = (token: string) => createHash('sha256').update(token).digest('hex');
     const tokens = await redis.smembers('push:token_list');
     const counts = () => ({ targets: 0, sent: 0, fail: 0 });
-    const byPlatform = { ios: { ...counts(), optedOut: 0 }, android: { ...counts(), optedOut: 0 } };
-    const byLocale = { ko: counts(), en: counts(), ja: counts() };
-    const active = { seen1d: { ios: 0, android: 0 }, seen7d: { ios: 0, android: 0 }, new7d: { ios: 0, android: 0 } };
-    const stats = { type: 'shock', day: shock.day, at: saved?.at ?? new Date(now()).toISOString(), total: tokens.length,
-        ...counts(), optedOut: 0, noRecord: 0, pruned: 0, byPlatform, byLocale, active,
-        body: Object.fromEntries(locales.map(l => [l, { ai: !!shock.evidenceIds.length, reason: 'checked', text: shock.copy[l].cause }])) };
-    const pending: NonNullable<ReturnType<typeof shockTarget>>[] = [];
+    const first: Audience = audience ?? {
+        at: saved?.at ?? new Date(now()).toISOString(), total: saved?.total ?? tokens.length,
+        optedOut: saved?.optedOut ?? 0, noRecord: saved?.noRecord ?? 0,
+        byPlatform: { ios: { optedOut: saved?.byPlatform.ios.optedOut ?? 0 }, android: { optedOut: saved?.byPlatform.android.optedOut ?? 0 } },
+        active: saved?.active ?? { seen1d: { ios: 0, android: 0 }, seen7d: { ios: 0, android: 0 }, new7d: { ios: 0, android: 0 } },
+        members: {},
+    };
+    // Pending events from before the audience snapshot already have per-device checkpoints.
+    if (!audience) {
+        for (const [id, delivery] of Object.entries(done)) first.members[id] = delivery.slice(0, delivery.lastIndexOf(':'));
+    }
+    const remaining: NonNullable<ReturnType<typeof shockTarget>>[] = [];
     for (let i = 0; i < tokens.length; i += 100) {
         const batch = tokens.slice(i, i + 100);
         const rows = await redis.mget(...batch.map(t => 'push:tokens:' + t));
         batch.forEach((t, j) => {
+            const id = deviceId(t);
             const r = parseRecord<PushTokenRecord>(rows[j]);
-            if (!r) stats.noRecord++;
-            const plat = r?.platform === 'ios' || !t.includes(':') ? 'ios' : 'android';
-            const seen = now() - Date.parse(r?.lastSeenAt || ''), first = now() - Date.parse(r?.firstSeenAt || '');
-            if (seen >= 0 && seen <= 864e5) active.seen1d[plat]++;
-            if (seen >= 0 && seen <= 7 * 864e5) active.seen7d[plat]++;
-            if (first >= 0 && first <= 7 * 864e5) active.new7d[plat]++;
             const target = shockTarget(t, r, shock, now());
-            if (target) pending.push(target);
-            else { stats.optedOut++; byPlatform[plat].optedOut++; }
+            if (!audience && !saved) {
+                const plat = r?.platform === 'ios' || !t.includes(':') ? 'ios' : 'android';
+                if (!r) first.noRecord++;
+                const seen = now() - Date.parse(r?.lastSeenAt || ''), added = now() - Date.parse(r?.firstSeenAt || '');
+                if (seen >= 0 && seen <= 864e5) first.active.seen1d[plat]++;
+                if (seen >= 0 && seen <= 7 * 864e5) first.active.seen7d[plat]++;
+                if (added >= 0 && added <= 7 * 864e5) first.active.new7d[plat]++;
+                if (target) first.members[id] ??= target.locale + ':' + target.platform;
+                else if (!first.members[id]) { first.optedOut++; first.byPlatform[plat].optedOut++; }
+            }
+            if (target && first.members[id] && sending && (done[id] ? /:retry[12]$/.test(done[id]) : fresh)) remaining.push(target);
         });
     }
-    const remaining = pending.filter(t => {
-        const previous = done[deviceId(t.item.token)];
-        return sending && ((!previous && fresh && !saved?.pending) || /:retry[12]$/.test(previous || ''));
-    });
+    if (!audience) {
+        // An interrupted legacy batch may only have checkpoints for devices already removed from the list.
+        first.total = Math.max(first.total, Object.keys(first.members).length + first.optedOut);
+        if (!await renew('renew') || !await redis.set(audienceKey, first, { nx: true, ex: 172800 })) return release(false);
+    }
     let retryNeeded = false;
     for (let i = 0; i < remaining.length; i += 100) {
         if (!await canSend()) return false;
@@ -139,8 +159,14 @@ export async function pushShock(redis: Redis, shock: Shock, enabled: () => Promi
         }
         if (!await redis.eval(CHECKPOINT, [ledger, lease], [worker, ...checkpoint])) return false;
     }
-    for (const delivery of Object.values(done)) {
-        const [locale, platform, status] = delivery.split(':') as [Locale, 'ios' | 'android', string];
+    const { members, ...baseline } = first;
+    const byPlatform = { ios: { ...counts(), ...baseline.byPlatform.ios }, android: { ...counts(), ...baseline.byPlatform.android } };
+    const byLocale = { ko: counts(), en: counts(), ja: counts() };
+    const stats = { type: 'shock', day: shock.day, ...baseline, ...counts(), pruned: 0, byPlatform, byLocale,
+        body: Object.fromEntries(locales.map(l => [l, { ai: !!shock.evidenceIds.length, reason: 'checked', text: shock.copy[l].cause }])) };
+    for (const [id, membership] of Object.entries(members)) {
+        const [locale, platform] = membership.split(':') as [Locale, Platform];
+        const status = done[id]?.split(':')[2] ?? 'fail';
         // A previously failed device may have opted out before the next drain.
         const result = status === 'sent' ? 'sent' : 'fail';
         for (const group of [stats, byLocale[locale], byPlatform[platform]]) {

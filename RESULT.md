@@ -178,3 +178,49 @@ git --literal-pathspecs diff --exit-code 9668b56b6 -- 'src/app/[locale]/app-view
 
 - 새 세션 표본을 쓰므로 첫 적용 뒤 서로 다른 두 가격을 모으기 전에는 사건이 생성되지 않는다. 모호한 복합 문장은 보수적으로 제거될 수 있다.
 - 운영 시세·실모델·실기기 발송은 미검증이다. 푸시 사건·일별 집계는 메모리 저장소로 시험했고 운영 Redis에서 Lua를 실행하지 않았다. 공급사 수락과 기기별 결과 저장 사이에 프로세스가 끊기면 해당 기기에는 중복 발송 가능성이 남는다.
+
+## 4차 수리 · 2026-12-05
+
+### 결과 요약
+
+`fix/shock-1205`의 `606064860`을 기준으로 네 항목을 수정했다. 아래 수치는 오프라인 시험 결과다. 운영 요청·쓰기·배포·스위치 변경·커밋·푸시는 0회다.
+
+| 항목 | 원인과 확인 결과 |
+|---|---|
+| NQ 방향 | 방향 검사에서 정산 부호만 읽었다. 같은 시세로 정산 −1.80%와 5분 +2.14% 사건을 각각 만들었다. 세 언어 모두 정산 사건에서는 하락 문장, 단기 사건에서는 상승 문장만 남았다. 각 제목과 NQ 칩도 같은 방향이었다. |
+| 칩 신선도 | 공급사 시각이 갱신되고 세션 중 다른 가격이 한 번이라도 있으면 4시간 정지한 ES도 통과했다. ES·VIX·10년물 각각에 수집기가 기록한 실제 가격 변경 시각을 대조한다. 수집 시점에서 정확히 15분 전은 통과했고 1ms 초과와 4시간 정지는 제외됐다. 10년물은 기존 배경 문장에서 확인했다. |
+| 세 언어 관찰 대상 | 한 문장이라도 제거한 필드는 언어 간 대조를 건너뛰었다. 제거 후 남은 자리표시자 집합을 비교한다. 한국어에 ES, 영어·일본어에 NQ가 남은 경우 세 언어의 관찰점만 비었고 근거 설명은 유지됐다. 같은 NQ를 두 번 언급한 번역은 보존됐다. |
+| 푸시 통계 | 재시도 시점의 기기 목록과 누적 발송 결과를 합산했다. 지금은 첫 발송 전에 전체 수와 대상 기기의 해시·언어·플랫폼을 저장하고, 기기별 마지막 결과로 성공 수를 집계한다. 첫 성공 기기가 빠지고 나머지 한 대가 재시도에 성공한 뒤 **전체 2·대상 2·성공 2·실패 0**이었다. 201대 중 100대 처리 후 중단한 경우에도 도중 추가된 기기 발송은 0건이었다. |
+
+### 바꾼 파일
+
+| 파일 | 운영 호출자와 검증 범위 |
+|---|---|
+| `src/lib/futuresShock/commentary.ts` | `runShock` → `checkedShock` → `cleanField` → `contradicts`. 단기·정산 사건과 세 언어의 문장 제거·치환을 확인했다. |
+| `src/lib/futuresShock/event.ts`, `inputs.ts` | 크론·관리 미리보기의 `processShock` → `runShock` → `storedBackdrop` → `buildShockBackdrop`. `factsAtEvent`의 두 호출자(`runShock`, `checkedShock`)에 같은 변경 시각 검사를 적용했다. 모의 캐시에서 모델 입력까지, 최종 칩과 10년물 배경 문장까지 시험했다. |
+| `src/lib/futuresShock/push.ts` | `processShock`의 발행 직후 및 후속 크론 → `drainShockQueue` → `pushShock`. 최초 대상 고정, 재시도, 배치 중단·재개, 사건·일별 성공 집계를 시험했다. |
+| `tests/futuresShock.test.ts`, `RESULT.md` | 네 반례와 정상 대조군, 4차 기록. |
+
+### 돌린 시험과 결과
+
+작업트리 루트, Node v20.20.2. 1~3차 오프라인 시험 6종과 추가 반례 통과. 관련 파일 TypeScript 오류 0건, 타입 검사를 켠 단독 시험 통과. 공백 검사 통과, `9668b56b6` 대비 화면 3개 파일 차이 0건. 아래 명령은 각각 종료 코드 0이었다.
+
+```sh
+/usr/bin/lockf -k /tmp/signum-heavy.lock env -i PATH="$PATH" NODE_OPTIONS=--max-old-space-size=3072 TS_NODE_PROJECT=tests/tsconfig.futures-shock.json TS_NODE_COMPILER_OPTIONS='{"module":"commonjs","moduleResolution":"node"}' sh -ec '
+for testfile in tests/futuresShock.test.ts tests/futuresShockTidy.test.ts tests/newsPulseArchive.test.ts tests/newsPulsePrompt.test.ts tests/proAlerts.core.test.ts tests/guruLensProAccess.test.ts
+do
+  node -r ts-node/register/transpile-only -r tsconfig-paths/register "$testfile"
+done'
+
+/usr/bin/lockf -k /tmp/signum-heavy.lock env -i PATH="$PATH" NODE_OPTIONS=--max-old-space-size=3072 node node_modules/typescript/bin/tsc --noEmit --pretty false -p tests/tsconfig.futures-shock.json
+
+/usr/bin/lockf -k /tmp/signum-heavy.lock env -i PATH="$PATH" NODE_OPTIONS=--max-old-space-size=3072 TS_NODE_PROJECT=tests/tsconfig.futures-shock.json TS_NODE_COMPILER_OPTIONS='{"module":"commonjs","moduleResolution":"node"}' TS_NODE_FILES=true node -r ts-node/register -r tsconfig-paths/register tests/futuresShock.test.ts
+
+git --literal-pathspecs diff --exit-code 9668b56b6 -- 'src/app/[locale]/app-view/dash/FuturesShockCard.tsx' 'src/app/[locale]/app-view/dash/futuresShock.module.css' 'src/app/[locale]/app-view/dash/page.tsx'
+git diff --check
+```
+
+### 남은 위험
+
+- 글자로 쓴 숫자의 사실성, 자리표시자에 붙인 설명의 의미 오용, 구독자 ID 소유 확인은 이번 범위 밖이다.
+- 운영 Redis·실모델·실기기 발송은 미검증이다. 공급사가 수락한 직후 기기별 결과를 저장하기 전에 중단되면 중복 발송 가능성이 남는다. 기존 방식으로 이미 중단된 사건은 최초 목록 기록이 없어 당시 기기 수의 정확한 복원에 한계가 있다.

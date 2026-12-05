@@ -15,7 +15,7 @@ function backdrop(pct = -2.13, at = now): ShockBackdrop {
     const quote = (price: number, changePct: number) => ({ price, changePct, marketTime: iso(at), lastChangeAt: iso(at) });
     return buildShockBackdrop({ nowMs: at, nq: quote(27067.5, pct), es: quote(7342, -0.99),
         nasdaq: { price: 27000, changePct: 0.34, marketTime: '2026-12-03T21:00:00Z' }, dow: null, spx: null,
-        us10y: { level: 5.08, chgAbs: 0.01, symbolUsed: '^TNX', marketTime: iso(at) } });
+        us10y: { level: 5.08, chgAbs: 0.01, symbolUsed: '^TNX', marketTime: iso(at), lastChangeAt: iso(at) } });
 }
 const facts: Facts = {
     backdrop: backdrop(), context: { fedWatch: { hike: 100, daysUntilFomcAtScrape: 5 }, fearGreed: { score: 47 } },
@@ -77,9 +77,40 @@ assert.deepEqual(recentNews([facts.news[0], { ...facts.news[1], publishedAt: iso
     { ...facts.news[2], publishedAt: iso(now + 1) }], now), [facts.news[0]]);
 for (const bad of [
     { ...draft, evidenceIds: ['unknown'] }, { ...draft, evidenceIds: ['fixture-1'] },
-    { ...draft, en: { ...draft.en, cause: 'Buy OpenAI now' } }, { ...draft, en: { ...draft.en, watch: 'Watch {{ES_LEVEL}} into the open.' } },
+    { ...draft, en: { ...draft.en, cause: 'Buy OpenAI now' } },
 ]) assert.equal(checkedShock(facts, trigger, JSON.stringify(bad)), null);
-const vix = { level: 21.07, pct: 14.14, asOf: iso(now) };
+// Both events come from the same quote and the same five-minute history.
+const opposing = backdrop(-1.80);
+const previousPrice = opposing.futures.nq!.level / 1.0214;
+const opposingEvents = triggersFor(opposing, [{ at: now - 300_000, price: previousPrice }], now);
+assert.deepEqual(opposingEvents.map(e => [e.basis, e.move.toFixed(2)]), [['settlement', '-1.80'], ['window', '2.14']]);
+const rising = { ko: '나스닥 선물이 단기 상승했습니다.', en: 'Nasdaq futures rose over the past hour.', ja: 'ナスダック先物は短時間で上昇しました。' };
+const falling = { ko: '나스닥 선물이 하락했습니다.', en: 'Nasdaq futures fell during the session.', ja: 'ナスダック先物は下落しました。' };
+const directions = structuredClone(draft);
+for (const loc of locales) directions[loc].read = rising[loc] + ' ' + falling[loc];
+for (const e of opposingEvents) {
+    const result = checkedShock({ ...facts, backdrop: opposing }, e, JSON.stringify(directions))!;
+    assert.equal(result.chips?.[0].pct, e.move);
+    for (const loc of locales) {
+        assert.match(result.copy[loc].title, e.basis === 'window' ? /\+2\.1%/ : /-1\.8%/);
+        assert.equal(result.copy[loc].read, (e.basis === 'window' ? rising : falling)[loc]);
+    }
+}
+for (const suffix of ['', ' 가격이 30% 변했습니다.']) {
+    const translated = structuredClone(draft);
+    translated.ko.watch = draft.ko.watch.replace('{{NQ_LEVEL}}', '{{ES_LEVEL}}') + suffix;
+    const result = checkedShock(facts, trigger, JSON.stringify(translated))!;
+    for (const loc of locales) {
+        assert.equal(result.copy[loc].watch, '');
+        assert.equal(result.copy[loc].why, shock.copy[loc].why);
+    }
+}
+const repeatedReference = structuredClone(draft);
+repeatedReference.ko.watch += ' 개장 뒤에도 {{NQ_LEVEL}} 회복을 봅니다. 숫자 30%는 삭제됩니다.';
+const repeatedCard = checkedShock(facts, trigger, JSON.stringify(repeatedReference))!;
+assert.equal(repeatedCard.copy.ko.watch.match(/NQ 27,067.5/g)?.length, 2);
+assert.equal(repeatedCard.copy.en.watch, shock.copy.en.watch);
+const vix = { level: 21.07, pct: 14.14, asOf: iso(now), lastChangeAt: iso(now) };
 const marketFacts = { ...facts, backdrop: { ...facts.backdrop, vix } };
 const withRead = (en: string) => JSON.stringify({ ...draft, en: { ...draft.en, read: en } });
 for (const text of ['NQ futures gained 2.13%.', 'NQ was up 2.13%.', 'VIX was up 21.07%.', 'VIX gained 21.07 points.',
@@ -148,7 +179,7 @@ const sunday = Date.parse('2026-12-06T23:10Z');
 const sundayBackdrop = backdrop(-2.13, sunday), sundayEvent = detect(sundayBackdrop, historyAt(sunday), sunday)!;
 for (const age of [0, 12 * 3600000, 12 * 3600000 + 1, sunday - delayed, -1]) {
     const asOf = iso(sunday - age);
-    const f = { ...facts, backdrop: { ...sundayBackdrop, yieldObservedAt: asOf, vix: { ...vix, asOf } } };
+    const f = { ...facts, backdrop: { ...sundayBackdrop, yieldObservedAt: asOf, vix: { ...vix, asOf, lastChangeAt: iso(sunday) } } };
     const result = checkedShock(f, sundayEvent, JSON.stringify(empty))!;
     assert.equal(result.chips?.some(chip => chip.name === 'VIX'), age === 0);
     assert.equal(result.copy.en.why.includes('5.08%'), age === 0);
@@ -159,7 +190,7 @@ const morningHistory = [...historyAt(morning), ...historyAt(night)];
 const morningEvent = detect(backdrop(-2.13, morning), morningHistory, morning)!;
 for (const offset of [0, -1]) {
     const asOf = iso(night + offset);
-    const input = { ...facts, backdrop: { ...backdrop(-2.13, morning), yieldObservedAt: asOf, vix: { ...vix, asOf } } };
+    const input = { ...facts, backdrop: { ...backdrop(-2.13, morning), yieldObservedAt: asOf, vix: { ...vix, asOf, lastChangeAt: iso(morning) } } };
     const result = checkDraft(input, morningEvent, JSON.stringify(empty), [], morningHistory)!;
     assert.equal(result.copy.en.why.includes('5.08%'), offset === 0);
     assert.equal(result.chips?.some(c => c.name === 'VIX'), offset === 0);
@@ -207,6 +238,18 @@ const frozenCard = checkDraft(marketFacts, trigger, JSON.stringify(empty), [], [
 assert.deepEqual(frozenCard.chips?.map(c => c.name), ['NQ']);
 assert.ok(!frozenCard.copy.en.why.includes('yield'));
 assert.deepEqual(checkedShock(marketFacts, trigger, serialize)?.chips?.map(c => c.name), ['NQ', 'S&P', 'VIX']);
+// An earlier distinct price proves a session move, even for a quote frozen for four hours.
+for (const age of [4 * 3600000, 15 * 60000 + 1, 15 * 60000]) {
+    const changedAt = iso(now - age);
+    const oldHistory = historyAt(now - 4 * 3600000);
+    const f = { ...marketFacts, backdrop: { ...marketFacts.backdrop,
+        futures: { ...marketFacts.backdrop.futures, esAsOf: changedAt }, vix: { ...vix, lastChangeAt: changedAt },
+        yieldChangedAt: changedAt } };
+    const result = checkDraft(f, trigger, JSON.stringify(empty), [], oldHistory)!;
+    const fresh = age === 15 * 60000;
+    assert.deepEqual(result.chips?.map(c => c.name), fresh ? ['NQ', 'S&P', 'VIX'] : ['NQ']);
+    assert.equal(result.copy.en.why.includes('5.08%'), fresh);
+}
 for (const earlier of [[], [frozen], [{ at: delayed, price: 100 }], [{ at: now, price: 100 }]]) {
     assert.deepEqual(triggersFor(facts.backdrop, earlier, now, true), []);
 }
@@ -319,7 +362,11 @@ async function delivery() {
     const stages = new Map<string, string>(), stats = new Map(), leases = new Map<string, string>();
     const checkpoints: Record<string, Record<string, string>> = {};
     let devices = ['device'];
-    const ledger = { get: async (key: string) => stats.get(key), smembers: async () => devices, mget: async (...keys: string[]) => keys.map(() => device),
+    const ledger = { get: async (key: string) => stats.get(key),
+        set: async (key: string, value: unknown, opts: { nx: boolean }) => {
+            if (opts.nx && stats.has(key)) return null;
+            stats.set(key, structuredClone(value)); return 'OK';
+        }, smembers: async () => devices, mget: async (...keys: string[]) => keys.map(() => device),
         hgetall: async (key: string) => ({ ...checkpoints[key] }),
         eval: async (lua: string, keys: string[], args: string[]) => {
             const [key, eventKey, ownerKey, statsKey] = keys;
@@ -365,9 +412,12 @@ async function delivery() {
     }, () => now));
     assert.equal(received.length, 100);
     assert.equal(await resume(), false); // overlapping drain retains the pending event
+    const firstDevices = devices;
+    devices = [...devices.slice(1), 'late-arrival', 'another-late-arrival'];
     leases.clear(); // worker lease expired before the next cron
     assert.equal(await resume(), true);
-    assert.deepEqual(received, devices);
+    assert.deepEqual(received, firstDevices);
+    assert.equal(stats.get('push:stats:shock:event:resume').total, 201);
     assert.equal(stats.get('push:stats:shock:event:resume').sent, 201);
     devices = ['success', 'temporary', 'permanent', 'exhausted'];
     const retryEvent = { ...shock, at: now - 14 * 60000, id: 'retry', session: 'retry-session' };
@@ -399,6 +449,24 @@ async function delivery() {
     assert.deepEqual(batches, [devices.slice(0, 4), ['temporary', 'exhausted'], ['exhausted']]);
     assert.equal(daily.sent, 205);
     assert.deepEqual([stats.get(statsKey).targets, stats.get(statsKey).sent, stats.get(statsKey).fail], [4, 2, 2]);
+    assert.equal(stats.get(statsKey).total, 4);
+    devices = ['first', 'second'];
+    const churn = { ...shock, id: 'churn', session: 'churn-session' };
+    const deliveries: string[][] = [];
+    const push = () => pushShock(ledger as any, churn, async () => true, async items => {
+        deliveries.push(items.map(item => item.id));
+        return new Map(items.map(({ id }) => [id, id === 'second' && deliveries.length === 1 ? 'fail' : 'ok']));
+    }, () => now);
+    assert.equal(await push(), false);
+    devices = ['second'];
+    assert.equal(await push(), true);
+    assert.equal(await push(), true);
+    assert.deepEqual(deliveries, [['first', 'second'], ['second']]);
+    const final = stats.get('push:stats:shock:event:churn');
+    assert.deepEqual([final.total, final.targets, final.sent, final.fail], [2, 2, 2, 0]);
+    assert.equal(final.byLocale.ko.sent, 2);
+    assert.equal(final.byPlatform.ios.sent, 2);
+    assert.equal(daily.sent, 207);
 }
 function rendering() {
     // Offline CSS box-model check at the requested viewport. Does not launch a browser.
@@ -466,7 +534,8 @@ async function routes() {
         process.env.CRON_SECRET = 'offline-fixture';
         cache.getAuthoritativeCache = async () => ({ ok: available, value: flag });
         cache.mgetFromCache = async (keys: string[]) => keys.map(k => ({
-            'yahoo:nq': q(27067.5, -2.13), 'yahoo:spx': q(7342, -0.99),
+            'yahoo:nq': q(27067.5, -2.13), 'yahoo:spx': { ...q(7342, -0.99), lastChangeAt: iso(now - 4 * 3600000) },
+            'yahoo:tnx': { ...q(5.08, 0.2), change: 0.01 }, 'yahoo:vix': q(21.07, 14.14),
             'guardian:news:digest:v2': { items: facts.news }, 'cnn:feargreed': { score: 47, updatedAt: iso(now) },
             'fedwatch:latest': { noChange: 0, ease: 0, hike: 100, daysUntilFomc: 5, scrapedAt: iso(now) },
         } as Record<string, unknown>)[k] ?? null);
@@ -481,6 +550,9 @@ async function routes() {
             assert.equal(r.purpose, 'FuturesShock');
             const input = JSON.parse(r.userPrompt).facts;
             assert.equal(input.backdrop.futures.nq.level, 27067.5);
+            assert.equal(input.backdrop.futures.es, null);
+            assert.equal(input.backdrop.us10y.level, 5.08);
+            assert.equal(input.context.vix.level, 21.07);
             assert.equal(input.context.fedWatch.daysUntilFomcAtScrape, 5);
             assert.equal(input.news.length, 4);
             return { text: serialize };

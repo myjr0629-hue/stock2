@@ -11,8 +11,8 @@ export async function storedBackdrop(now: number) {
     const quotes = await mgetFromCache<YahooQuote>([K.IDX_NASDAQ, K.IDX_DOW, K.IDX_SPX, K.NQ, K.SPX, K.TNX, K.VIX]);
     const [nasdaq, dow, spx, nq, es, tnx, vix] = quotes.map(usable);
     return buildShockBackdrop({ nowMs: now, nasdaq, dow, spx, nq, es, us10y: tnx ? {
-        level: tnx.price, chgAbs: tnx.change, symbolUsed: '^TNX', marketTime: tnx.marketTime, source: tnx.source,
-    } : null }, vix?.marketTime ? { level: vix.price, pct: vix.changePct, asOf: vix.marketTime } : null);
+        level: tnx.price, chgAbs: tnx.change, symbolUsed: '^TNX', marketTime: tnx.marketTime, lastChangeAt: tnx.lastChangeAt, source: tnx.source,
+    } : null }, vix?.marketTime ? { level: vix.price, pct: vix.changePct, asOf: vix.marketTime, lastChangeAt: vix.lastChangeAt } : null);
 }
 export async function storedContext(backdrop: ShockBackdrop, now: number): Promise<Facts> {
     const [rows, dealer] = await Promise.all([mgetFromCache<any>([

@@ -67,10 +67,10 @@ function hasLiteral(text: string) {
     return /[\p{N}%\p{Sc}]/u.test(rest);
 }
 
-function contradicts(text: string, f: Facts) {
+function contradicts(text: string, f: Facts, nqMove: number) {
     if (!up.test(text) && !down.test(text)) return false;
     const instruments: [RegExp, number | null | undefined][] = [
-        [/\bNQ\b|\{\{NQ_LEVEL\}\}|nasdaq|나스닥|ナスダック/i, f.backdrop.futures.nq?.changePct],
+        [/\bNQ\b|\{\{NQ_LEVEL\}\}|nasdaq|나스닥|ナスダック/i, nqMove],
         [/\bES\b|\{\{ES_(?:LEVEL|MOVE)\}\}|S\s*&\s*P|에스앤피/i, f.backdrop.futures.es?.changePct],
         [/VIX|빅스/i, f.backdrop.vix?.pct],
         [/\{\{US_YIELD\}\}|10[- ]?(?:year|yr|y)\b|10\s*(?:년물|年債|年物)/i, f.backdrop.us10y?.changeBp],
@@ -81,12 +81,12 @@ function contradicts(text: string, f: Facts) {
         && (change == null || !Number.isFinite(change) || up.test(c) && change <= 0 || down.test(c) && change >= 0)));
 }
 
-function cleanField(text: string, loc: Locale, field: typeof fields[number], refs: Record<string, string>, f: Facts) {
+function cleanField(text: string, loc: Locale, field: typeof fields[number], refs: Record<string, string>, f: Facts, nqMove: number) {
     const kept: string[] = [];
     let pruned = false;
     for (const { segment } of segmenters[loc].segment(text)) {
         const prose = segment.replace(TOKEN, ' ');
-        if (hasLiteral(prose) || contradicts(segment, f) || /\}\}\s*(?:bps?|percent)\b/i.test(segment)
+        if (hasLiteral(prose) || contradicts(segment, f, nqMove) || /\}\}\s*(?:bps?|percent)\b/i.test(segment)
             || Array.from(segment.matchAll(TOKEN)).some(([, key]) => !Object.hasOwn(refs, key))) {
             pruned = true;
         } else kept.push(segment);
@@ -116,7 +116,9 @@ export function checkedShock(input: Facts, e: Trigger, raw: string, reasons?: st
         const ids = obj.evidenceIds;
         if (!Array.isArray(ids) || ids.length > 3 || new Set(ids).size !== ids.length || ids.some(id => !f.news.some(n => n.id === id))) return fail('c8');
         const copies = {} as Record<Locale, Copy>;
-        const signatures = new Map<string, string>();
+        const signatures = new Map<typeof fields[number], string>();
+        const mismatched = new Set<typeof fields[number]>();
+        const nqMove = e.basis === 'window' ? e.move : e.pct;
         let attributionPruned = false;
         for (const loc of locales) {
             const row = obj[loc], refs = references(f, loc);
@@ -125,30 +127,30 @@ export function checkedShock(input: Facts, e: Trigger, raw: string, reasons?: st
             for (const field of fields) {
                 const value = field === 'what' && row.what === undefined ? '' : row[field];
                 if (typeof value !== 'string') return fail('c24:' + loc + ':' + field);
-                const { text, pruned } = cleanField(value.normalize('NFKC'), loc, field, refs, f);
+                const { text, pruned } = cleanField(value.normalize('NFKC'), loc, field, refs, f, nqMove);
                 if (text.length > (field === 'cause' ? 120 : 450)) return fail('c24:' + loc + ':' + field);
                 const prose = text.replace(TOKEN, '');
                 if (/[{}]/.test(prose) || adviceHit(prose) || /guaranteed (profit|return)|수익\s*보장|利益保証/i.test(prose)) return fail('c33:' + loc + ':' + field);
                 if (/\p{L}/u.test(prose) && (!(loc === 'ko' ? /[가-힣]/ : loc === 'ja' ? /[ぁ-ヿ]/ : /[a-z]/i).test(prose)
                     || scriptPurityReasons(prose, loc).length)) return fail('c38:' + loc + ':' + field);
-                if (!pruned && (field !== 'cause' && field !== 'why' || text)) {
-                    const signature = (text.match(TOKEN) || []).sort().join(',');
-                    if (signatures.has(field) && signatures.get(field) !== signature) return fail('c35:' + loc + ':' + field);
-                    signatures.set(field, signature);
-                }
+                const signature = [...new Set(text.match(TOKEN))].sort().join(',');
+                if (signatures.has(field) && signatures.get(field) !== signature) mismatched.add(field);
+                signatures.set(field, signature);
                 if (loc === 'en' && (field === 'cause' || field === 'why') && pruned) attributionPruned = true;
                 copy[field] = text.replace(TOKEN, (_, key: string) => refs[key]);
             }
             copy.title = titleFor(e, loc);
-            copy.what = [whatFor(f, e, loc), copy.what].filter(Boolean).join(' ');
             copies[loc] = copy;
+        }
+        for (const field of mismatched) {
+            for (const loc of locales) copies[loc][field] = '';
         }
         let cited = f.news.filter(n => ids.includes(n.id));
         if (locales.some(loc => !copies[loc].cause)) cited = [];
         const generic = new Set(['about','after','amid','before','drops','drop','falls','fall','futures','gains','index','markets','market','nasdaq','rallies','rally','report','reportedly','reports','shares','slide','soar','stock','stocks','that','their','this','with']);
         const words = new Set((copies.en.cause + ' ' + copies.en.why).toLowerCase().match(/[a-z]{3,}/g));
         if (cited.some(n => !(n.headline.toLowerCase().match(/[a-z]{3,}/g) || []).some(w => !generic.has(w) && words.has(w)))) {
-            if (!attributionPruned) return fail('c15');
+            if (!attributionPruned && !mismatched.has('why')) return fail('c15');
             cited = [];
         }
         for (const loc of locales) {
@@ -158,6 +160,7 @@ export function checkedShock(input: Facts, e: Trigger, raw: string, reasons?: st
                 copy.cause = unclear[loc];
                 copy.why = [unclear[loc], refs.ES_MOVE, refs.US_YIELD].filter(Boolean).join(' ');
             }
+            copy.what = [whatFor(f, e, loc), copy.what].filter(Boolean).join(' ');
             copy.headline = copy.title + ' — ' + copy.cause;
         }
         const marketFacts = ['Nasdaq futures ' + signed(e.pct) + ' vs prior settlement'];

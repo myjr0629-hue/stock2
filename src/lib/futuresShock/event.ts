@@ -8,9 +8,12 @@ export const locales = ['ko', 'en', 'ja'] as const;
 export type Locale = FactLocale;
 export interface News { id: string; headline: string; source: string; publishedAt: string }
 export interface Evidence extends News { original?: { headline: string; body: string } }
-type VixQuote = { level: number; pct?: number | null; asOf: string };
+type VixQuote = { level: number; pct?: number | null; asOf: string; lastChangeAt?: string };
+interface ShockBackdropInputs extends BackdropInputs {
+    us10y: (NonNullable<BackdropInputs['us10y']> & { lastChangeAt?: string }) | null;
+}
 export type ShockBackdrop = MarketBackdrop & {
-    nqObservedAt: string | null; esObservedAt: string | null; yieldObservedAt: string | null; vix: VixQuote | null;
+    nqObservedAt: string | null; esObservedAt: string | null; yieldObservedAt: string | null; yieldChangedAt: string | null; vix: VixQuote | null;
 };
 export interface Facts { backdrop: ShockBackdrop; news: Evidence[]; context: Record<string, unknown> }
 interface PriceObservation { at: number; price: number }
@@ -28,14 +31,15 @@ export function recentNews(rows: Evidence[], now: number): Evidence[] {
     return rows.filter(n => n?.id && n.source && n.headline && Date.parse(n.publishedAt) <= now && Date.parse(n.publishedAt) >= now - 6 * LIMITS.window)
         .map(({ id, headline, source, publishedAt, original }) => ({ id, headline: original?.headline || headline, source, publishedAt, ...(original && { original }) }));
 }
-export function buildShockBackdrop(input: BackdropInputs, vix: VixQuote | null = null): ShockBackdrop {
+export function buildShockBackdrop(input: ShockBackdropInputs, vix: VixQuote | null = null): ShockBackdrop {
     const b = buildBackdrop(input);
     // A newly timestamped, unchanged quote can be the first observation after the open.
     // Only a subsequent different price may qualify an event or chip.
     const point = (q: BackdropInputs['nq']) => q?.price != null && Number.isFinite(q.price)
         ? { level: q.price, changePct: Number.isFinite(q.changePct) ? q.changePct! : null } : null;
     return { ...b, futures: { ...b.futures, nq: point(input.nq), es: point(input.es) }, nqObservedAt: input.nq?.marketTime ?? null,
-        esObservedAt: input.es?.marketTime ?? null, yieldObservedAt: input.us10y?.marketTime ?? null, vix };
+        esObservedAt: input.es?.marketTime ?? null, yieldObservedAt: input.us10y?.marketTime ?? null,
+        yieldChangedAt: input.us10y?.lastChangeAt ?? null, vix };
 }
 
 function observed(price: number | null | undefined, time: string | null | undefined, eventAt: number, maxAge: number) {
@@ -58,12 +62,17 @@ function earlierDistinct(prev: PriceObservation | undefined, current: PriceObser
 
 export function factsAtEvent(f: Facts, at: number, history: Sample[]): Facts {
     const b = f.backdrop, current = chipSamples(b, at);
-    const moved = (key: keyof typeof current) => {
+    const collectedAt = Date.parse(b.clock.iso);
+    const moved = (key: keyof typeof current, lastChangeAt: string | null | undefined) => {
         const point = current[key];
-        return !!point && history.some(s => s.at <= at && earlierDistinct(s[key], point));
+        // The feed records the collection time of the price change, which may follow the trade timestamp.
+        const changed = Date.parse(lastChangeAt || '');
+        return !!point && changed >= collectedAt - LIMITS.fresh && changed <= collectedAt
+            && shockSessionOpen(changed) && sessionAt(changed) === sessionAt(at)
+            && history.some(s => s.at <= at && earlierDistinct(s[key], point));
     };
-    const es = moved('es'), vix = moved('vix') ? b.vix : null;
-    const backdrop = { ...b, vix, us10y: moved('us10y') ? b.us10y : null,
+    const es = moved('es', b.futures.esAsOf), vix = moved('vix', b.vix?.lastChangeAt) ? b.vix : null;
+    const backdrop = { ...b, vix, us10y: moved('us10y', b.yieldChangedAt) ? b.us10y : null,
         futures: { ...b.futures, es: es ? b.futures.es : null, esAsOf: es ? b.futures.esAsOf : null } };
     const context = { ...f.context };
     if (vix) context.vix = vix;
