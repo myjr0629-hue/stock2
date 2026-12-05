@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { buildShockBackdrop, type ShockBackdrop, cardData, triggersFor, locales, recentNews, sampleOf, type Facts, type Shock } from '@/lib/futuresShock/event';
-import { checkedShock } from '@/lib/futuresShock/commentary';
+import { buildShockBackdrop, type ShockBackdrop, cardData, triggersFor, locales, recentNews, observedSample, sampleOf, type Facts, type Shock } from '@/lib/futuresShock/event';
+import { checkedShock as checkDraft } from '@/lib/futuresShock/commentary';
 import { PA_VERIFY, verifyProWithRc } from '@/lib/proAlerts/rcVerify';
 import { runShock, type ShockDeps } from '@/lib/futuresShock/run';
 import { PUSH_CLAIM, PUSH_STATS, pushShock, shockTarget } from '@/lib/futuresShock/push';
@@ -23,8 +23,15 @@ const facts: Facts = {
         'Bitcoin Falls', 'Asian shares fall'].map((headline, i) => ({ id: 'fixture-' + i, headline,
             source: i === 0 ? 'WSJ (fixture)' : 'Fixture', publishedAt: iso(now - 15 * 60_000) })),
 };
+const historyAt = (at: number) => {
+    const earlier = at - 60000;
+    return [{ price: 27068, at: earlier, es: { price: 7343, at: earlier },
+        vix: { price: 21, at: earlier }, us10y: { price: 5.07, at: earlier } }];
+};
+const checkedShock = (f: Facts, e: NonNullable<ReturnType<typeof detect>>, raw: string) =>
+    checkDraft(f, e, raw, [], historyAt(e.at));
 const detect = (...args: Parameters<typeof triggersFor>) => triggersFor(...args)[0] ?? null;
-const trigger = detect(facts.backdrop, [], now)!;
+const trigger = detect(facts.backdrop, historyAt(now), now)!;
 const draft = {
     evidenceIds: ['fixture-0'],
     ko: { cause: '오픈AI 매출 목표 달성 우려 보도', why: '오픈AI 매출 전망 보도가 기술주 쪽 기대를 흔들었습니다.',
@@ -40,11 +47,11 @@ assert.ok(shock);
 assert.equal(shock.stage, 1);
 assert.equal(shock.direction, 'down');
 assert.deepEqual(shock.evidenceIds, ['fixture-0']);
-assert.equal(detect(backdrop(-1.4), [], now), null);
-assert.equal(detect(backdrop(-2.6), [], now)?.stage, 2);
-assert.equal(detect(backdrop(2.13), [], now)?.direction, 'up');
+assert.equal(detect(backdrop(-1.4), historyAt(now), now), null);
+assert.equal(detect(backdrop(-2.6), historyAt(now), now)?.stage, 2);
+assert.equal(detect(backdrop(2.13), historyAt(now), now)?.direction, 'up');
 const regular = Date.parse('2026-12-04T14:30:00Z');
-assert.equal(detect(backdrop(-2.6, regular), [], regular), null);
+assert.equal(detect(backdrop(-2.6, regular), historyAt(regular), regular), null);
 const stale = backdrop();
 stale.futures.nqAsOf = iso(now - 15 * 60_000 - 1);
 assert.equal(sampleOf(stale, now), null); // ES remains fresh
@@ -59,39 +66,38 @@ const rebound = triggersFor(backdrop(-1.8), [{ at: now - 5 * 60_000, price: 2675
 assert.deepEqual(rebound.map(e => e.direction), ['down', 'up']);
 assert.equal(triggersFor(backdrop(-1.8), [{ at: now - 5 * 60_000, price: 28000 }], now)[0].stage, 2);
 assert.ok(checkedShock({ ...facts, backdrop: backdrop(0.3) }, roll, serialize)?.copy.ko.what.includes('이후'));
-for (const t of ['2026-12-06T23:30:00Z', '2026-12-07T05:01:00Z', '2026-11-26T15:00:00Z', '2026-11-27T18:14:59Z']) {
+for (const t of ['2026-12-06T23:30:00Z', '2026-12-07T05:01:00Z', '2026-11-26T14:29:59Z', '2026-11-27T14:29:59Z']) {
     const at = Date.parse(t);
-    assert.ok(detect(backdrop(-2, at), [], at));
+    assert.ok(detect(backdrop(-2, at), historyAt(at), at));
 }
-assert.equal(detect(backdrop(-2, Date.parse('2026-12-06T23:30Z')), [], Date.parse('2026-12-06T23:30Z'))!.session, '2026-12-07');
+assert.equal(detect(backdrop(-2, Date.parse('2026-12-06T23:30Z')), historyAt(Date.parse('2026-12-06T23:30Z')), Date.parse('2026-12-06T23:30Z'))!.session, '2026-12-07');
 assert.equal(cardData(true, shock, 'ko', regular + 29 * 60000).active, true);
 assert.equal(cardData(true, shock, 'ko', regular + 30 * 60000).active, false);
 assert.deepEqual(recentNews([facts.news[0], { ...facts.news[1], publishedAt: iso(now - 7 * 3600_000) },
     { ...facts.news[2], publishedAt: iso(now + 1) }], now), [facts.news[0]]);
 for (const bad of [
     { ...draft, evidenceIds: ['unknown'] }, { ...draft, evidenceIds: ['fixture-1'] },
-    { ...draft, en: { ...draft.en, read: 'ES fell 2.13%.' } }, { ...draft, ja: { ...draft.ja, watch: '現物終値比９％です。' } },
     { ...draft, en: { ...draft.en, cause: 'Buy OpenAI now' } }, { ...draft, en: { ...draft.en, watch: 'Watch {{ES_LEVEL}} into the open.' } },
 ]) assert.equal(checkedShock(facts, trigger, JSON.stringify(bad)), null);
 const vix = { level: 21.07, pct: 14.14, asOf: iso(now) };
-const marketFacts = { ...facts, context: { ...facts.context, vix } };
+const marketFacts = { ...facts, backdrop: { ...facts.backdrop, vix } };
 const withRead = (en: string) => JSON.stringify({ ...draft, en: { ...draft.en, read: en } });
 for (const text of ['NQ futures gained 2.13%.', 'NQ was up 2.13%.', 'VIX was up 21.07%.', 'VIX gained 21.07 points.',
     'NQ futures at 27,000.', 'Nasdaq futures at 27,000.', 'NQ futures +2.13%.', 'NQ futures posted a 2.13% gain.', 'The 2-year yield was 5.08%.'])
-    assert.equal(checkedShock(marketFacts, trigger, withRead(text)), null, text);
+    assert.equal(checkedShock(marketFacts, trigger, withRead(text))?.copy.en.read, '', text);
 for (const text of ['NQ futures fell 2.13%.', 'VIX was up 14.14%.', 'VIX at 21.07.',
     'NQ at 27,067.5.', 'NQ fell to 27,067.5.', 'Nasdaq cash index at 27,000.'])
-    assert.ok(checkedShock(marketFacts, trigger, withRead(text)), text);
+    assert.equal(checkedShock(marketFacts, trigger, withRead(text))?.copy.en.read, '', text);
 const unitDraft = structuredClone(draft);
 for (const l of locales) unitDraft[l].watch = unitDraft[l].watch.replace('{{NQ_LEVEL}}', '{{NQ_LEVEL}}%');
-assert.equal(checkedShock(marketFacts, trigger, JSON.stringify(unitDraft)), null);
+assert.equal(checkedShock(marketFacts, trigger, JSON.stringify(unitDraft))?.copy.en.watch, '');
 const source = { ...facts.news[0], headline: 'OpenAI cuts revenue guidance by 20%',
     original: { headline: 'OpenAI cuts revenue guidance', body: 'The company cited weak demand.' } };
 const cut = JSON.stringify({ ...draft, ko: { ...draft.ko, cause: '매출 지침 20% 하향 보도' } });
-assert.equal(checkedShock({ ...marketFacts, news: [source] }, trigger, cut), null);
-assert.equal(checkedShock({ ...marketFacts, news: [{ ...source, original: undefined }] }, trigger, cut), null);
+assert.deepEqual(checkedShock({ ...marketFacts, news: [source] }, trigger, cut)?.evidenceIds, []);
+assert.deepEqual(checkedShock({ ...marketFacts, news: [{ ...source, original: undefined }] }, trigger, cut)?.evidenceIds, []);
 for (const original of [{ ...source.original, headline: source.headline }, { ...source.original, body: 'Guidance was cut by 20%.' }])
-    assert.ok(checkedShock({ ...marketFacts, news: [{ ...source, original }] }, trigger, cut));
+    assert.deepEqual(checkedShock({ ...marketFacts, news: [{ ...source, original }] }, trigger, cut)?.evidenceIds, []);
 const raiseNews = { ...source, original: { headline: 'OpenAI raises revenue guidance by 20%', body: 'Costs were cut by 5%.' } };
 const raised = { ...marketFacts, news: [raiseNews] };
 for (const [loc, correct, reversed] of [
@@ -101,8 +107,7 @@ for (const [loc, correct, reversed] of [
     ['ja', 'OpenAIが売上見通しを20%引き上げ', 'OpenAIが売上見通しを20%引き下げ'],
 ] as const) {
     const copy = (cause: string) => JSON.stringify({ ...draft, [loc]: { ...draft[loc], cause } });
-    assert.ok(checkedShock(raised, trigger, copy(correct)), correct);
-    assert.equal(checkedShock(raised, trigger, copy(reversed)), null, reversed);
+    for (const text of [correct, reversed]) assert.deepEqual(checkedShock(raised, trigger, copy(text))?.evidenceIds, [], text);
 }
 for (const [loc, good, bad] of [
     ['ko', 'VIX가 전일보다 상승해 21.07로 마감했다.', 'VIX가 전일보다 하락해 21.07로 마감했다.'],
@@ -116,8 +121,7 @@ for (const [loc, good, bad] of [
     ['en', 'VIX 21.07 (+14.14%) at the close.', 'NQ -2.13% FTSE -2.13% at the close.'],
 ] as const) {
     const copy = (read: string) => JSON.stringify({ ...draft, [loc]: { ...draft[loc], read } });
-    assert.ok(checkedShock(marketFacts, trigger, copy(good)), good);
-    assert.equal(checkedShock(marketFacts, trigger, copy(bad)), null, bad);
+    for (const text of [good, bad]) assert.equal(checkedShock(marketFacts, trigger, copy(text))?.copy[loc].read, '', text);
 }
 assert.equal(checkedShock({ ...facts, news: [{ ...facts.news[0], publishedAt: iso(now + 8 * 60000) }] }, trigger, serialize), null);
 assert.equal(checkedShock({ ...facts, backdrop: backdrop(0.3) }, roll, serialize)?.chips?.[0].pct, roll.move);
@@ -126,14 +130,14 @@ const delayedQuote = { price: 27067.5, changePct: -2.13, marketTime: '2026-12-04
 const delayedInputs = { nowMs: delayed, nq: delayedQuote, nasdaq: null, es: null, dow: null, spx: null, us10y: null };
 const timestampOnly = { ...delayedQuote, marketTime: iso(delayed), lastChangeAt: '2026-12-04T20:55Z' };
 assert.deepEqual(triggersFor(buildShockBackdrop({ ...delayedInputs, nq: timestampOnly }), [], delayed), []);
-assert.ok(detect(buildShockBackdrop({ ...delayedInputs, nq: { ...timestampOnly, lastChangeAt: iso(delayed) } }), [], delayed));
+assert.equal(detect(buildShockBackdrop({ ...delayedInputs, nq: { ...timestampOnly, lastChangeAt: iso(delayed) } }), historyAt(delayed), delayed), null);
 assert.equal(detect(buildShockBackdrop(delayedInputs), [], delayed), null);
 assert.equal(detect(buildShockBackdrop({ ...delayedInputs, nq: { ...delayedQuote, marketTime: '2026-12-04T21:00:00Z' } }), [], delayed), null);
 assert.equal(detect(buildShockBackdrop({ ...delayedInputs, nq: { ...delayedQuote, marketTime: null } }), [], delayed), null);
-for (const closed of ['2026-12-05T15:00Z','2026-12-06T22:59Z','2026-11-26T18:30Z','2026-12-25T23:10Z',
+for (const closed of ['2026-11-26T15:00Z', '2026-11-27T18:14:59Z', '2026-12-04T21:06Z', '2026-12-04T22:59Z','2026-12-05T15:00Z','2026-12-06T22:59Z','2026-11-26T18:30Z','2026-12-25T23:10Z',
     '2026-11-27T18:15Z','2026-12-24T23:10Z','2026-12-25T15:00Z','2026-12-31T23:01Z','2026-04-03T13:16Z']) {
     const at = Date.parse(closed);
-    assert.equal(detect(backdrop(-2.13, at), [], at), null, closed);
+    assert.equal(detect(backdrop(-2.13, at), historyAt(at), at), null, closed);
 }
 const empty = structuredClone(draft);
 empty.evidenceIds = [];
@@ -141,20 +145,127 @@ for (const l of locales) empty[l].cause = empty[l].why = '';
 assert.match(checkedShock({ ...facts, news: [] }, trigger, JSON.stringify(empty))!.copy.ko.why, /단일 원인.*ES -0.99%/);
 
 const sunday = Date.parse('2026-12-06T23:10Z');
-const sundayBackdrop = backdrop(-2.13, sunday), sundayEvent = detect(sundayBackdrop, [], sunday)!;
-for (const age of [12 * 3600000, 12 * 3600000 + 1, sunday - delayed, -1]) {
+const sundayBackdrop = backdrop(-2.13, sunday), sundayEvent = detect(sundayBackdrop, historyAt(sunday), sunday)!;
+for (const age of [0, 12 * 3600000, 12 * 3600000 + 1, sunday - delayed, -1]) {
     const asOf = iso(sunday - age);
-    const f = { ...facts, backdrop: { ...sundayBackdrop, yieldObservedAt: asOf }, context: { vix: { ...vix, asOf } } };
+    const f = { ...facts, backdrop: { ...sundayBackdrop, yieldObservedAt: asOf, vix: { ...vix, asOf } } };
     const result = checkedShock(f, sundayEvent, JSON.stringify(empty))!;
-    assert.equal(result.chips?.some(chip => chip.name === 'VIX'), age === 12 * 3600000);
-    assert.equal(result.copy.en.why.includes('5.08%'), age === 12 * 3600000);
+    assert.equal(result.chips?.some(chip => chip.name === 'VIX'), age === 0);
+    assert.equal(result.copy.en.why.includes('5.08%'), age === 0);
+}
+const morning = Date.parse('2026-12-04T13:00Z');
+const night = morning - 12 * 3600000;
+const morningHistory = [...historyAt(morning), ...historyAt(night)];
+const morningEvent = detect(backdrop(-2.13, morning), morningHistory, morning)!;
+for (const offset of [0, -1]) {
+    const asOf = iso(night + offset);
+    const input = { ...facts, backdrop: { ...backdrop(-2.13, morning), yieldObservedAt: asOf, vix: { ...vix, asOf } } };
+    const result = checkDraft(input, morningEvent, JSON.stringify(empty), [], morningHistory)!;
+    assert.equal(result.copy.en.why.includes('5.08%'), offset === 0);
+    assert.equal(result.chips?.some(c => c.name === 'VIX'), offset === 0);
+}
+// Keep safe sentences verbatim even when another sentence loses all of its references.
+const mixed = structuredClone(draft);
+const mixedWhat = { ko: '수급 불확실성이 이어집니다.', en: 'Positioning remains uncertain.', ja: '需給の不透明感が続いています。' };
+for (const loc of locales) {
+    Object.assign(mixed[loc], { what: mixedWhat[loc] + ' ２０％.' });
+    mixed[loc].watch += ' ３０％.';
+    mixed[loc].why += ' ５％.';
+    mixed[loc].cause += '. ９％.';
+}
+mixed.ko.read = 'VIX 선물 종가 21.07로 거래됐다. ' + draft.ko.read;
+mixed.en.read = 'OpenAI raised costs by 20%. ' + draft.en.read + ' VIX fell to {{VIX}}.';
+mixed.ja.read = '利下げ確率は１００％です。' + draft.ja.read;
+const safeCard = checkedShock(marketFacts, trigger, JSON.stringify(mixed))!;
+for (const loc of locales) {
+    assert.ok(safeCard.copy[loc].what.endsWith(mixedWhat[loc]));
+    assert.equal(safeCard.copy[loc].cause, shock.copy[loc].cause + '.');
+    for (const field of ['watch', 'why', 'read'] as const) assert.equal(safeCard.copy[loc][field], shock.copy[loc][field]);
+    assert.ok(cardData(true, safeCard, loc, now, true).active);
+}
+const fedDraft = structuredClone(draft);
+for (const loc of locales) fedDraft[loc].watch = '{{FED_HIKE}}';
+const fedCard = checkedShock(marketFacts, trigger, JSON.stringify(fedDraft))!;
+for (const loc of locales) assert.match(fedCard.copy[loc].watch, /100%/);
+for (const read of ['VIX tumbled to 21.07.', 'VIX fell to {{VIX}}.', '{{VIX}} tumbled.', 'Nasdaq jumped.',
+    'S&P rose.', 'The 10-year yield fell.', 'VIX futures closed at 21.07.', 'FedWatch cut odds were 100%.',
+    'OpenAI raised costs by 20%.', 'OpenAI raised $20 billion.']) {
+    const f = { ...marketFacts, news: [{ ...source, original: { headline: 'OpenAI raised $20 million', body: 'OpenAI raised revenue guidance by 20%.' } }] };
+    assert.equal(checkedShock(f, trigger, withRead(read + ' ' + draft.en.read))?.copy.en.read, draft.en.read, read);
+}
+for (const read of ['Nasdaq fell while VIX rose.', 'Funding conditions changed in 2026.', 'S&P 500 futures fell.']) {
+    assert.equal(checkedShock(marketFacts, trigger, withRead(read))?.copy.en.read, read);
+}
+assert.equal(checkedShock(marketFacts, trigger, withRead('VIX tumbled. OK.'))?.copy.en.read, '');
+for (const [loc, read] of [['ko', '나스닥은 급등했다.'], ['ja', 'VIXは下落した。']] as const) {
+    assert.equal(checkedShock(marketFacts, trigger, JSON.stringify({ ...draft, [loc]: { ...draft[loc], read } }))?.copy[loc].read, '');
+}
+const noMovement = sampleOf(marketFacts.backdrop, now)!;
+const frozen = { ...noMovement, at: now - 60000 };
+for (const field of ['vix', 'es', 'us10y'] as const) frozen[field] = { ...frozen[field]!, at: frozen.at };
+const frozenCard = checkDraft(marketFacts, trigger, JSON.stringify(empty), [], [{ ...frozen, price: frozen.price + 1 }])!;
+assert.deepEqual(frozenCard.chips?.map(c => c.name), ['NQ']);
+assert.ok(!frozenCard.copy.en.why.includes('yield'));
+assert.deepEqual(checkedShock(marketFacts, trigger, serialize)?.chips?.map(c => c.name), ['NQ', 'S&P', 'VIX']);
+for (const earlier of [[], [frozen], [{ at: delayed, price: 100 }], [{ at: now, price: 100 }]]) {
+    assert.deepEqual(triggersFor(facts.backdrop, earlier, now, true), []);
+}
+// Exercise the collector's actual cold-start/unchanged-price timestamp logic without a network or Redis connection.
+async function feedReplay() {
+    const { mock } = require('node:test');
+    const cache = require('@/services/redisClient');
+    const close = require('@/services/futuresCashClose');
+    const { runMarketFeed } = require('@/services/jobs/marketFeedJob');
+    const { storedBackdrop } = require('@/lib/futuresShock/inputs');
+    const rows = new Map<string, unknown>();
+    const saved = { fetch, get: cache.getFromCache, set: cache.setInCache, mget: cache.mgetFromCache, close: close.captureFuturesCashClose };
+    const first = Date.parse('2026-12-04T21:05:00Z'), open = Date.parse('2026-12-06T23:00:00Z');
+    let vendor = first - 10 * 60000, price = 27067.5;
+    mock.timers.enable({ apis: ['Date'], now: first });
+    try {
+        globalThis.fetch = async () => Response.json({ chart: { result: [{ meta: {
+            regularMarketTime: vendor / 1000, regularMarketPrice: price, previousClose: 27650,
+        } }] } });
+        cache.getFromCache = async (key: string) => rows.get(key);
+        cache.mgetFromCache = async (keys: string[]) => keys.map(k => rows.get(k) ?? null);
+        cache.setInCache = async (key: string, v: unknown) => { rows.set(key, v); return true; };
+        close.captureFuturesCashClose = async () => true;
+        const collect = async () => {
+            const result = await runMarketFeed({ only: ['NQ=F'], fearGreed: false, vixCheck: false, newsBaseUrl: '' });
+            assert.equal(result.ok, 1);
+            return storedBackdrop(Date.now());
+        };
+        const cold = await collect();
+        assert.equal(cold.futures.nqAsOf, iso(first));
+        assert.equal(detect(cold, historyAt(first), first), null);
+        mock.timers.setTime(first + 60000);
+        vendor = Date.now();
+        assert.equal(detect(await collect(), historyAt(vendor), vendor), null);
+        mock.timers.setTime(open);
+        vendor = open;
+        const firstNight = await collect();
+        const baseline = observedSample(firstNight, open)!;
+        assert.ok(baseline);
+        assert.equal(detect(firstNight, [], open), null);
+        mock.timers.setTime(open + 60000);
+        vendor = Date.now();
+        assert.equal(detect(await collect(), [baseline], vendor), null);
+        mock.timers.setTime(open + 120000);
+        vendor = Date.now();
+        price -= 1;
+        assert.ok(detect(await collect(), [baseline], vendor));
+    } finally {
+        mock.timers.reset();
+        globalThis.fetch = saved.fetch; cache.getFromCache = saved.get; cache.setInCache = saved.set;
+        cache.mgetFromCache = saved.mget; close.captureFuturesCashClose = saved.close;
+    }
 }
 async function workflow() {
     const calls = { writes: 0, generated: 0, publishes: 0, pushes: 0, samples: 0 };
     const stages = new Map<string, number>();
     let b = backdrop();
     const d: ShockDeps = { now: () => now, enabled: async () => true, backdrop: async () => b, context: async b => ({ ...facts, backdrop: b }),
-        samples: async (_s, _sample, dry) => { if (!dry) calls.writes++; calls.samples++; return []; },
+        samples: async (_s, _sample, dry) => { if (!dry) calls.writes++; calls.samples++; return historyAt(now); },
         takeAttempt: async () => true, reserve: async e => { calls.writes++; return (stages.get(e.direction) || 0) < e.stage; },
         publish: async e => { stages.set(e.direction, e.stage); calls.writes++; calls.publishes++; return true; },
         generate: async () => { calls.generated++; return serialize; }, push: async () => { calls.pushes++; } };
@@ -179,7 +290,7 @@ async function workflow() {
     assert.equal(attempts, 3);
     assert.equal(calls.publishes, 0);
     attempts = 0;
-    const invalid = serialize.replace('technology.', 'technology at 9%.');
+    const invalid = serialize.replace('fixture-0', 'unknown');
     assert.equal((await runShock({ ...d, generate: async () => { attempts++; return invalid; } })).status, 'rejected');
     assert.deepEqual([attempts, calls.publishes, calls.pushes], [2, 0, 0]);
     assert.equal((await runShock({ ...d, generate: async (_f, _e, _dry, retry) => retry ? serialize : invalid })).status, 'published');
@@ -189,6 +300,11 @@ async function workflow() {
     b = backdrop(2);
     assert.equal((await runShock(d)).status, 'published');
     assert.deepEqual([calls.publishes, calls.pushes], [3, 3]);
+    const sanitized: Shock[] = [];
+    const result = await runShock({ ...d, backdrop: async () => marketFacts.backdrop, reserve: async () => true,
+        generate: async () => JSON.stringify(mixed), publish: async event => { sanitized.push(event); return true; } });
+    assert.equal(result.status, 'published');
+    assert.deepEqual(sanitized[0].copy, safeCard.copy);
 }
 async function delivery() {
     const device = { app: 'signum', platform: 'ios', locale: 'ko', tz: 'America/New_York' };
@@ -203,16 +319,21 @@ async function delivery() {
     const stages = new Map<string, string>(), stats = new Map(), leases = new Map<string, string>();
     const checkpoints: Record<string, Record<string, string>> = {};
     let devices = ['device'];
-    const ledger = { smembers: async () => devices, mget: async (...keys: string[]) => keys.map(() => device),
+    const ledger = { get: async (key: string) => stats.get(key), smembers: async () => devices, mget: async (...keys: string[]) => keys.map(() => device),
         hgetall: async (key: string) => ({ ...checkpoints[key] }),
         eval: async (lua: string, keys: string[], args: string[]) => {
             const [key, eventKey, ownerKey, statsKey] = keys;
             if (lua === PUSH_STATS) {
-                if (!stats.has(eventKey)) stats.set(eventKey, JSON.parse(args[0]));
+                const previous = stats.get(eventKey), next = JSON.parse(args[0]);
+                const daily = stats.get(key) ?? { targets: 0, sent: 0, fail: 0 };
+                for (const field of ['targets', 'sent', 'fail']) daily[field] += next[field] - (previous?.[field] ?? 0);
+                stats.set(key, daily);
+                stats.set(eventKey, next);
+                leases.delete(keys[2]);
                 return 1;
             }
             if (lua === PUSH_CLAIM) {
-                if (stats.has(statsKey) || stages.has(ownerKey) && stages.get(ownerKey) !== args[1]) return 0;
+                if (stats.has(statsKey) && !stats.get(statsKey).pending || stages.has(ownerKey) && stages.get(ownerKey) !== args[1]) return 0;
                 stages.set(ownerKey, args[1]); return 1;
             }
             if (key.includes('pushLease')) {
@@ -221,7 +342,8 @@ async function delivery() {
                 leases.set(key, args[0]); return 1;
             }
             const saved = checkpoints[key] ??= {};
-            for (let i = 0; i < args.length; i += 2) saved[args[i]] = args[i + 1];
+            if (leases.get(keys[1]) !== args[0]) return 0;
+            for (let i = 1; i < args.length; i += 2) saved[args[i]] = args[i + 1];
             return 1;
         } };
     let sends = 0;
@@ -248,20 +370,34 @@ async function delivery() {
     assert.deepEqual(received, devices);
     assert.equal(stats.get('push:stats:shock:event:resume').sent, 201);
     devices = ['success', 'temporary', 'permanent', 'exhausted'];
-    const retryEvent = { ...shock, id: 'retry', session: 'retry-session' };
+    const retryEvent = { ...shock, at: now - 14 * 60000, id: 'retry', session: 'retry-session' };
+    let clock = now;
     const batches: string[][] = [];
-    const retry = () => pushShock(ledger as any, retryEvent, async () => true, async items => {
+    const sendRetry: Parameters<typeof pushShock>[3] = async items => {
         batches.push(items.map(item => item.id));
         return new Map(items.map(({ id }) => [id, id === 'success' || id === 'temporary' && batches.length > 1
             ? 'ok' : id === 'permanent' ? 'dead' : 'fail']));
-    }, () => now);
+    };
+    const pending = new Map([[retryEvent.id, retryEvent]]);
+    const { drainShockQueue } = require('@/lib/futuresShock/service');
+    const queue = { ...ledger, hgetall: async (key: string) => key === 'futures:shock:pending' ? Object.fromEntries(pending) : ledger.hgetall(key),
+        hdel: async (_key: string, id: string) => pending.delete(id) };
+    const retry = async () => {
+        await drainShockQueue(queue, async () => true, sendRetry, () => clock);
+        return pending.size === 0;
+    };
     const statsKey = 'push:stats:shock:event:retry';
     assert.equal(await retry(), false);
-    assert.equal(stats.has(statsKey), false);
+    assert.deepEqual([stats.get(statsKey).sent, stats.get(statsKey).fail, stats.get(statsKey).pending], [1, 1, true]);
+    const daily = stats.get('push:stats:shock:' + shock.day);
+    assert.equal(daily.sent, 204);
+    clock += 5 * 60000;
+    devices = [...devices, 'new-device'];
     assert.equal(await retry(), false);
     assert.equal(await retry(), true);
     assert.equal(await retry(), true);
-    assert.deepEqual(batches, [devices, ['temporary', 'exhausted'], ['exhausted']]);
+    assert.deepEqual(batches, [devices.slice(0, 4), ['temporary', 'exhausted'], ['exhausted']]);
+    assert.equal(daily.sent, 205);
     assert.deepEqual([stats.get(statsKey).targets, stats.get(statsKey).sent, stats.get(statsKey).fail], [4, 2, 2]);
 }
 function rendering() {
@@ -337,7 +473,7 @@ async function routes() {
         dealer.getDealerGamma = async () => null;
         Redis.fromEnv = () => ({
             get: async () => { readLatest++; return shock; },
-            mget: async (...keys: string[]) => keys.map(() => null),
+            hgetall: async () => ({ prior: historyAt(now)[0] }),
         }); // No write or push methods exist on the test ledger.
         ladder.runLadder = async (r: any) => {
             modelCalls++;
@@ -373,7 +509,7 @@ async function routes() {
         }
         assert.equal(readLatest, 2);
         const accessUrl = local + 'market/futures-shock?locale=ja&access=pro';
-        const gated = async () => market(new Request(accessUrl, { headers: { 'x-rc-app-user-id': 'fixture-subscriber' } }));
+        const gated = async (ip = '192.0.2.1') => market(new Request(accessUrl, { headers: { 'x-rc-app-user-id': 'fixture-subscriber', 'x-forwarded-for': ip } }));
         for (const entitled of [false, true]) {
             Redis.fromEnv = () => ({ get: async (k: string) => k === 'futures:shock:latest' ? shock :
                 entitled ? { until: now + 60000 } : { neg: now + 60000 } });
@@ -418,14 +554,24 @@ async function routes() {
             const counters = Array.from(counts.keys());
             assert.equal(counters.length, 3);
             assert.ok(counters.every(k => k.startsWith('futures:shock:vrl:')));
+            const ipKey = counters.find(k => k.includes(':ip:'))!;
+            const allKey = counters.find(k => k.includes(':all:'))!;
+            counts.set(ipKey, PA_VERIFY.ip);
+            verdicts.clear();
+            for (let i = 0; i < 3; i++) assert.equal((await (await gated()).json()).proText, false);
+            assert.equal(counts.get(allKey), 1);
+            assert.equal(calls, 1);
+            assert.equal((await (await gated('192.0.2.2')).json()).proText, true);
+            assert.equal(counts.get(allKey), 2);
+            assert.equal(calls, 2);
             counts.set(counters.find(k => k.includes(':all:'))!, PA_VERIFY.all);
             verdicts.clear();
-            assert.equal((await (await gated()).json()).proText, false);
-            assert.equal(calls, 1);
+            assert.equal((await (await gated('192.0.2.2')).json()).proText, false);
+            assert.equal(calls, 2);
             const alertVerdict = await verifyProWithRc('fixture-subscriber', 'ios', null,
                 { store: alerts.paUpstashStore(redis), keys: alerts.rcKeys() });
             assert.equal(alertVerdict.kind, 'not_pro'); // the alert's original expiry policy and separate budget
-            assert.equal(calls, 2);
+            assert.equal(calls, 3);
             assert.equal(Array.from(counts.keys()).filter(k => k.startsWith('push:pro-alerts:v1:vrl:')).length, 3);
         } finally { globalThis.fetch = previousFetch; alerts.rcKeys = previousKeys; }
 
@@ -434,9 +580,10 @@ async function routes() {
         const importModule = new Function('url', 'return import(url)');
         const { pathToFileURL } = require('node:url');
         const state = (await importModule(pathToFileURL(require.resolve('./_giftLuaMock.mjs')).href)).mockRedis();
+        const samples: Record<string, unknown> = { prior: historyAt(now)[0] };
         Redis.fromEnv = () => ({
-            mget: async (...keys: string[]) => keys.map(() => null), set: async () => 'OK',
-            hgetall: async () => null,
+            hgetall: async (key: string) => key.includes('overnight:') ? samples : null,
+            multi: () => ({ hsetnx: (_key: string, id: string, value: unknown) => ({ expire: () => ({ exec: async () => { samples[id] ??= value; } }) }) }),
             eval: (script: string, keys: string[], args: unknown[]) => state.eval(script, keys.length, ...keys, ...args.map(String)),
         });
         let rejectedDrafts = 0;
@@ -453,4 +600,4 @@ async function routes() {
         if (saved.secret === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = saved.secret;
     }
 }
-(async () => { await workflow(); await delivery(); rendering(); await providerOrder(); await routes(); console.log('futuresShock OK'); })().catch(e => { console.error(e); process.exitCode = 1; });
+(async () => { await feedReplay(); await workflow(); await delivery(); rendering(); await providerOrder(); await routes(); console.log('futuresShock OK'); })().catch(e => { console.error(e); process.exitCode = 1; });

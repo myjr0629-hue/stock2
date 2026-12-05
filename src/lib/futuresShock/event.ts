@@ -1,16 +1,20 @@
 import { buildBackdrop, type BackdropInputs, type MarketBackdrop } from '../marketBackdrop';
-import { cashSessionPhaseAt, EARLY_CLOSE_DATES, isUsMarketHoliday, sessionCloseMinutes } from '../marketCalendar';
+import { isUsMarketHoliday } from '../marketCalendar';
 import { etClock, etWallTimeToMs, isEquityFuturesOpen, isTradingDate, REG_OPEN_MIN, shiftDate } from '../marketSession';
 import type { FactLocale } from '../ai/factContract';
 
-export const LIMITS = { settle: 1.5, severe: 2.5, hour: 1, window: 60 * 60_000, fresh: 15 * 60_000, interval: 5 * 60_000, ttl: 18 * 3600 };
+export const LIMITS = { settle: 1.5, severe: 2.5, hour: 1, window: 60 * 60_000, fresh: 15 * 60_000, ttl: 18 * 3600 };
 export const locales = ['ko', 'en', 'ja'] as const;
 export type Locale = FactLocale;
 export interface News { id: string; headline: string; source: string; publishedAt: string }
 export interface Evidence extends News { original?: { headline: string; body: string } }
-export type ShockBackdrop = MarketBackdrop & { nqObservedAt: string | null; yieldObservedAt: string | null };
+type VixQuote = { level: number; pct?: number | null; asOf: string };
+export type ShockBackdrop = MarketBackdrop & {
+    nqObservedAt: string | null; esObservedAt: string | null; yieldObservedAt: string | null; vix: VixQuote | null;
+};
 export interface Facts { backdrop: ShockBackdrop; news: Evidence[]; context: Record<string, unknown> }
-export interface Sample { at: number; price: number }
+interface PriceObservation { at: number; price: number }
+export interface Sample extends PriceObservation { es?: PriceObservation; vix?: PriceObservation; us10y?: PriceObservation }
 export interface Trigger {
     id: string; session: string; day: string; direction: 'up' | 'down'; stage: 1 | 2;
     pct: number; move: number; basis: 'settlement' | 'window'; since: number | null; at: number; expiresAt: number;
@@ -24,26 +28,46 @@ export function recentNews(rows: Evidence[], now: number): Evidence[] {
     return rows.filter(n => n?.id && n.source && n.headline && Date.parse(n.publishedAt) <= now && Date.parse(n.publishedAt) >= now - 6 * LIMITS.window)
         .map(({ id, headline, source, publishedAt, original }) => ({ id, headline: original?.headline || headline, source, publishedAt, ...(original && { original }) }));
 }
-export function buildShockBackdrop(input: BackdropInputs): ShockBackdrop {
+export function buildShockBackdrop(input: BackdropInputs, vix: VixQuote | null = null): ShockBackdrop {
     const b = buildBackdrop(input);
-    const nqObservedAt = input.nq?.marketTime ?? null;
-    const eventAt = Date.parse(nqObservedAt || '');
-    const esAt = Date.parse(input.es?.marketTime || '');
-    if (!(esAt <= eventAt && esAt >= eventAt - LIMITS.fresh)) {
-        b.futures.es = null;
-        b.futures.esAsOf = null;
-    }
-    return { ...b, nqObservedAt, yieldObservedAt: input.us10y?.marketTime ?? null };
+    // A newly timestamped, unchanged quote can be the first observation after the open.
+    // Only a subsequent different price may qualify an event or chip.
+    const point = (q: BackdropInputs['nq']) => q?.price != null && Number.isFinite(q.price)
+        ? { level: q.price, changePct: Number.isFinite(q.changePct) ? q.changePct! : null } : null;
+    return { ...b, futures: { ...b.futures, nq: point(input.nq), es: point(input.es) }, nqObservedAt: input.nq?.marketTime ?? null,
+        esObservedAt: input.es?.marketTime ?? null, yieldObservedAt: input.us10y?.marketTime ?? null, vix };
 }
 
-export function factsAtEvent(f: Facts, at: number): Facts {
-    const recent = (time?: string | null) => {
-        const ms = Date.parse(time || '');
-        return ms <= at && ms >= at - 12 * LIMITS.window;
+function observed(price: number | null | undefined, time: string | null | undefined, eventAt: number, maxAge: number) {
+    const at = Date.parse(time || '');
+    if (price == null || !Number.isFinite(price) || price <= 0 || !Number.isFinite(at) || at > eventAt || eventAt - at > maxAge
+        || !shockSessionOpen(at) || sessionAt(at) !== sessionAt(eventAt)) return undefined;
+    return { price, at };
+}
+
+function chipSamples(b: ShockBackdrop, at: number) {
+    return { es: observed(b.futures.es?.level, b.esObservedAt, at, LIMITS.fresh),
+        us10y: observed(b.us10y?.level, b.yieldObservedAt, at, 12 * LIMITS.window),
+        vix: observed(b.vix?.level, b.vix?.asOf, at, 12 * LIMITS.window) };
+}
+
+function earlierDistinct(prev: PriceObservation | undefined, current: PriceObservation) {
+    return !!prev && Number.isFinite(prev.price) && prev.price > 0 && prev.price !== current.price
+        && Number.isFinite(prev.at) && prev.at < current.at && shockSessionOpen(prev.at) && sessionAt(prev.at) === sessionAt(current.at);
+}
+
+export function factsAtEvent(f: Facts, at: number, history: Sample[]): Facts {
+    const b = f.backdrop, current = chipSamples(b, at);
+    const moved = (key: keyof typeof current) => {
+        const point = current[key];
+        return !!point && history.some(s => s.at <= at && earlierDistinct(s[key], point));
     };
+    const es = moved('es'), vix = moved('vix') ? b.vix : null;
+    const backdrop = { ...b, vix, us10y: moved('us10y') ? b.us10y : null,
+        futures: { ...b.futures, es: es ? b.futures.es : null, esAsOf: es ? b.futures.esAsOf : null } };
     const context = { ...f.context };
-    if (!recent((context.vix as { asOf?: string } | undefined)?.asOf)) delete context.vix;
-    const backdrop = recent(f.backdrop.yieldObservedAt) ? f.backdrop : { ...f.backdrop, us10y: null };
+    if (vix) context.vix = vix;
+    else delete context.vix;
     return { backdrop, context, news: recentNews(f.news, at) };
 }
 export function sessionAt(ms: number) {
@@ -52,7 +76,7 @@ export function sessionAt(ms: number) {
 }
 function shockSessionOpen(ms: number) {
     const c = etClock(ms);
-    if (!isEquityFuturesOpen(ms) || c.weekday === 5 && c.minutes >= 17 * 60) return false;
+    if ((c.minutes >= REG_OPEN_MIN && c.minutes < 18 * 60) || !isEquityFuturesOpen(ms) || (c.weekday === 5 && c.minutes >= 18 * 60)) return false;
     // Evening quotes belong to the next Globex trading date, including a full holiday.
     const day = sessionAt(ms);
     if (isUsMarketHoliday(day)) {
@@ -61,26 +85,22 @@ function shockSessionOpen(ms: number) {
         // On Good Friday the jobs-report session closes at 09:15 ET. Otherwise it is closed throughout.
         if (month === 3 || month === 4) return Number(day.slice(-2)) <= 7 && (day !== c.date || c.minutes < 555);
     }
-    return !EARLY_CLOSE_DATES.has(c.date) || c.minutes < 13 * 60 + 15 || c.minutes >= 18 * 60;
+    return true;
 }
-function regularTrade(at: number) {
-    if (cashSessionPhaseAt(at) === 'regular') return true;
-    const c = etClock(at);
-    return at % 60_000 === 0 && isTradingDate(c.date) && c.minutes === sessionCloseMinutes(c.date);
+export function observedSample(b: ShockBackdrop, now: number): Sample | null {
+    if (!shockSessionOpen(now)) return null;
+    const nq = observed(b.futures.nq?.level, b.nqObservedAt, now, LIMITS.fresh);
+    return nq ? { ...nq, ...chipSamples(b, nq.at) } : null;
 }
 export function sampleOf(b: ShockBackdrop, now: number): Sample | null {
-    const f = b.futures, at = Date.parse(b.nqObservedAt || '');
-    const changed = Date.parse(f.nqAsOf || '');
-    if (!(changed <= now && changed >= now - LIMITS.fresh) || regularTrade(changed)
+    const changed = Date.parse(b.futures.nqAsOf || '');
+    if (!b.futures.live || !Number.isFinite(b.futures.nq?.changePct) || !(changed <= now && changed >= now - LIMITS.fresh)
         || !shockSessionOpen(changed) || sessionAt(changed) !== sessionAt(now)) return null;
-    if (b.clock.phase === 'regular' || cashSessionPhaseAt(now) === 'regular' || !shockSessionOpen(now) || !f.live
-        || !Number.isFinite(at) || at > now || now - at > LIMITS.fresh || regularTrade(at) || !shockSessionOpen(at)
-        || sessionAt(at) !== sessionAt(now) || !f.nq || !Number.isFinite(f.nq.changePct) || !Number.isFinite(f.nq.level) || f.nq.level <= 0) return null;
-    return { at, price: f.nq.level };
+    return observedSample(b, now);
 }
 export function triggersFor(b: ShockBackdrop, history: Sample[], now: number, preview = false): Trigger[] {
     const sample = sampleOf(b, now);
-    if (!sample) return [];
+    if (!sample || !history.some(prev => earlierDistinct(prev, sample))) return [];
     const pct = b.futures.nq!.changePct!, session = sessionAt(sample.at), clock = etClock(sample.at);
     let openDay = clock.minutes >= REG_OPEN_MIN ? shiftDate(clock.date, 1) : clock.date;
     while (!isTradingDate(openDay)) openDay = shiftDate(openDay, 1);
@@ -94,7 +114,7 @@ export function triggersFor(b: ShockBackdrop, history: Sample[], now: number, pr
     let strongest = 0, since = null;
     for (const prev of history) {
         if (!Number.isFinite(prev.at) || prev.at < sample.at - LIMITS.window || prev.at >= sample.at || sessionAt(prev.at) !== session
-            || regularTrade(prev.at) || !shockSessionOpen(prev.at) || !(prev.price > 0)) continue;
+            || !shockSessionOpen(prev.at) || !Number.isFinite(prev.price) || !(prev.price > 0)) continue;
         const delta = (sample.price - prev.price) / prev.price * 100;
         if (Math.abs(delta) > Math.abs(strongest)) { strongest = delta; since = prev.at; }
     }

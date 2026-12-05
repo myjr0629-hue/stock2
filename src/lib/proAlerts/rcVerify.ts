@@ -39,10 +39,20 @@ export async function verifyProWithRc(uid: string, platform: 'ios' | 'android', 
     try {
         const counter = (kind: 'ip' | 'id' | 'all', id: string) => deps.scope === 'futures-shock'
             ? `futures:shock:vrl:${kind}:${id}:${w}` : PA_KEYS.vrl(kind, id, w);
-        const c = await deps.store.incr([counter('ip', ipHash(ip || 'cron')), counter('id', paUidHash(uid)),
-            counter('all', 'all')], PA_VERIFY.windowS * 2);
-        if (c.length !== 3 || !c.every(Number.isFinite)) return { kind: 'unavailable' };
-        if ((ip && c[0] > PA_VERIFY.ip) || c[1] > PA_VERIFY.uid || c[2] > PA_VERIFY.all) return { kind: 'limited' };
+        const ipKey = counter('ip', ipHash(ip || 'cron'));
+        const otherKeys = [counter('id', paUidHash(uid)), counter('all', 'all')];
+        const ttl = PA_VERIFY.windowS * 2;
+        const check = async (keys: string[], limits: number[]): Promise<ProVerdict | null> => {
+            const counts = await deps.store.incr(keys, ttl);
+            if (counts.length !== keys.length || !counts.every(Number.isFinite)) return { kind: 'unavailable' };
+            return counts.some((n, i) => n > limits[i]) ? { kind: 'limited' } : null;
+        };
+        const ipLimit = ip ? PA_VERIFY.ip : Infinity;
+        const limits = [PA_VERIFY.uid, PA_VERIFY.all];
+        const denied = deps.scope === 'futures-shock'
+            ? await check([ipKey], [ipLimit]) ?? await check(otherKeys, limits)
+            : await check([ipKey, ...otherKeys], [ipLimit, ...limits]);
+        if (denied) return denied;
     } catch { return { kind: 'unavailable' }; }
     const fetchImpl = deps.fetchImpl ?? fetch;
     const ctrl = new AbortController();

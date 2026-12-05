@@ -125,3 +125,56 @@ done'
 
 - 실구독·실기기 푸시·일요일 개장 실측과 운영 반영은 미검증이다. 공급사가 수락한 후 기기별 결과를 저장하기 전에 작업이 중단되면 중복 가능성이 있다. 기존 15분 신선도 창이 끝나면 재시도도 종료한다.
 - 기존 PRO API와 마찬가지로 유효한 구독자 ID의 소유자를 별도 인증하지 않는다. 문구 검사는 규칙 기반이므로 방향이나 지수 귀속이 모호한 초안은 거절될 수 있다.
+
+## 3차 수리 · 2026-12-05
+
+### 결과 요약
+
+기준은 `fix/shock-1205`의 `5ff7be141`이다. 아래 결과는 운영 수집·크론·검증 함수를 오프라인 입력으로 실행해 확인했다. 운영 요청·쓰기·스위치 변경·배포·커밋·푸시는 0회다.
+
+| 항목 | 원인과 시험 결과 |
+|---|---|
+| 사건 | 첫 수집 시각을 가격 변경 시각으로 기록하고, 공급사 시각까지 전진하면 정지 가격이 통과했다. 금요일 15:55 ET 가격을 16:05에 처음 수집하고 16:06에 같은 가격을 다시 수집한 결과 사건 0건. 일요일 18:00 ET 첫 관측과 18:01 같은 가격도 0건, 18:02에 가격이 바뀌자 사건이 생성됐다. 생성·미리보기 모두 18:00 이상~다음 날 09:30 미만 ET에서만 두 가격을 인정한다. 단기 변동 계산에는 그중 최근 60분만 쓴다. |
+| 칩·배경 | 공급사 시각만 새로워진 ES에도 칩이 붙었다. ES·VIX·10년물 각각의 가격과 공급사 시각을 세션 표본에 보존한다. 같은 세션의 더 이른 다른 가격이 없으면 ES·VIX 칩과 해당 모델 입력·자리표시자가 빠졌다. 10년물은 기존 화면에서 배경에 표시하므로 같은 검사를 그 값에 적용했다. 야간 세션 안의 정확히 12시간 전 VIX·10년물은 통과했고, 1ms 더 오래된 값은 제외됐다. |
+| 모델 문장 | 치환 후 원기사·시세 숫자와 대조하던 방식이 금액 자릿수·수치의 대상·방향을 혼동했다. 이제 치환 전에 문장별로 검사한다. 2천만→200억 달러, 매출 지침→비용 20%, 인상→인하 확률 100%, VIX 현물→선물 종가 21.07과 VIX 상승 관측에 대한 `fell to {{VIX}}` 문장이 제거됐다. 같은 필드의 정상 문장은 보존됐다. 정상 3개 언어의 `{{FED_HIKE}}`는 서버 값 100%로 표시됐다. 숫자를 섞은 3개 언어 모의 초안도 한 번의 생성으로 발행 경로를 통과했다. |
+| 빈 필드 | 자유 문장의 최소 길이는 사양에 수치가 없어 원인 4자, 나머지 10자로 적용했다. 제거 후 한 언어라도 원인이 비면 세 언어의 근거 ID·출처를 비우고 기존 불확실성 문구를 쓴다. 나머지 자유 필드는 짧으면 비운다. ‘무슨 일’에는 기존 서버 관측문이 표시된다. |
+| 푸시 | 일부 일시 실패가 있으면 통계 저장 전에 반환했고, 사건 15분 뒤에는 대기열을 삭제했다. 사건 14분째 4대 중 성공 1·영구 실패 1·일시 실패 2가 나오자 사건·일별 성공 1건이 즉시 기록되고 대기열이 유지됐다. 19분째 일시 실패 2대만 재발송했다. 최초 발송 후 재시도 상한은 기기당 2회다. 최종 성공 2·실패 2, 기존 성공 기기와 도중 추가된 기기 재발송 0회였다. |
+| 카드 한도 | IP·ID·전체 카운터를 동시에 올리고 있었다. 카드 IP 한도 초과 미캐시 요청 3회를 연속 실행해 카드 전체 카운터가 1에 머무는 것을 확인했다. 다른 IP의 유효 PRO는 원문을 받고 전체 카운터가 2가 됐다. 가격 알림은 기존 접두와 한도를 사용한다. |
+
+### 바꾼 파일
+
+| 파일 | 공유 함수의 운영 호출자와 검증 범위 |
+|---|---|
+| `src/lib/futuresShock/event.ts`, `inputs.ts`, `run.ts`, `service.ts` | 크론·관리 미리보기 → `processShock` → `runShock`. `storedBackdrop`·`buildShockBackdrop`에서 시세를 읽고 `observedSample`로 첫 표본도 수집한다. `sampleOf`·`triggersFor`는 사건과 발행 직전 신선도를, `storedContext`·`factsAtEvent`는 사건 시점 입력을 제한한다. 수집 재생·거래일 경계·동결 칩·미리보기 읽기 전용·생성 횟수를 시험했다. |
+| `src/lib/futuresShock/commentary.ts` | `runShock` → `checkedShock`. 세 언어의 정상·반례·혼합 초안, 약한 근거, 구독별 카드 응답과 정적 렌더를 시험했다. |
+| `src/lib/futuresShock/push.ts`, 위 `service.ts` | 발행 직후와 다음 크론의 `drainShockQueue` → `pushShock`. 부분 성공, 15분 경과, 기기별 재시도 상한, 201대 배치 중단·재개를 시험했다. |
+| `src/lib/proAlerts/rcVerify.ts` | 카드의 `shockProAccess`, 관심종목 가격 알림 저장 API, `proAlertsService` 발송 재검증 → `verifyProWithRc`. 카드 IP·전체 한도, 유예·캐시, 가격 알림의 기존 한도와 장애 처리를 시험했다. |
+| `tests/futuresShock.test.ts`, `RESULT.md` | 게이트 반례와 양성 대조군, 이 보고서. |
+
+### 돌린 시험과 결과
+
+워크트리 루트, Node v20.20.2. 아래 6종 모두 종료 코드 0이다.
+
+```sh
+/usr/bin/lockf -k /tmp/signum-heavy.lock env -i PATH="$PATH" NODE_OPTIONS=--max-old-space-size=3072 TS_NODE_PROJECT=tests/tsconfig.futures-shock.json TS_NODE_COMPILER_OPTIONS='{"module":"commonjs","moduleResolution":"node"}' sh -ec '
+for testfile in tests/futuresShock.test.ts tests/futuresShockTidy.test.ts tests/newsPulseArchive.test.ts tests/newsPulsePrompt.test.ts tests/proAlerts.core.test.ts tests/guruLensProAccess.test.ts
+do
+  node -r ts-node/register/transpile-only -r tsconfig-paths/register "$testfile"
+done'
+```
+
+지정 TypeScript 검사 오류 0건. 마지막 12시간 경계 시험과 숫자·시세 값 검사 보강 후에는 타입 검사를 켠 급변 브리핑 단독 시험도 통과했다.
+
+```sh
+/usr/bin/lockf -k /tmp/signum-heavy.lock env -i PATH="$PATH" NODE_OPTIONS=--max-old-space-size=3072 node node_modules/typescript/bin/tsc --noEmit --pretty false -p tests/tsconfig.futures-shock.json
+/usr/bin/lockf -k /tmp/signum-heavy.lock env -i PATH="$PATH" NODE_OPTIONS=--max-old-space-size=3072 TS_NODE_PROJECT=tests/tsconfig.futures-shock.json TS_NODE_COMPILER_OPTIONS='{"module":"commonjs","moduleResolution":"node"}' TS_NODE_FILES=true node -r ts-node/register -r tsconfig-paths/register tests/futuresShock.test.ts
+git diff --check
+git --literal-pathspecs diff --exit-code 9668b56b6 -- 'src/app/[locale]/app-view/dash/FuturesShockCard.tsx' 'src/app/[locale]/app-view/dash/futuresShock.module.css' 'src/app/[locale]/app-view/dash/page.tsx'
+```
+
+중간 시험에서 빈 표본의 반환형 오류와 마침표 없이 숫자를 이어 붙인 시험 입력의 기대값 오류를 발견해 수정했다. 최종 공백 검사 통과. 대표 지시 커밋 대비 화면 3개 파일의 차이 0건.
+
+### 남은 위험
+
+- 새 세션 표본을 쓰므로 첫 적용 뒤 서로 다른 두 가격을 모으기 전에는 사건이 생성되지 않는다. 모호한 복합 문장은 보수적으로 제거될 수 있다.
+- 운영 시세·실모델·실기기 발송은 미검증이다. 푸시 사건·일별 집계는 메모리 저장소로 시험했고 운영 Redis에서 Lua를 실행하지 않았다. 공급사 수락과 기기별 결과 저장 사이에 프로세스가 끊기면 해당 기기에는 중복 발송 가능성이 남는다.

@@ -29,9 +29,16 @@ redis.call('LPUSH',KEYS[3],ARGV[1])
 redis.call('EXPIRE',KEYS[3],2592000)
 if ARGV[3] == '1' then
   redis.call('HSET',KEYS[4],event.id,ARGV[1])
-  redis.call('EXPIRE',KEYS[4],900)
+  redis.call('EXPIRE',KEYS[4],86400)
 end
 return 1`;
+
+export async function drainShockQueue(redis: Redis, pushEnabled: () => Promise<boolean>, send: Parameters<typeof pushShock>[3], now = Date.now) {
+    const rows = await redis.hgetall<Record<string, Shock>>(PENDING);
+    for (const event of Object.values(rows || {}).sort((a, b) => a.at - b.at)) {
+        if (await pushShock(redis, event, pushEnabled, send, now)) await redis.hdel(PENDING, event.id);
+    }
+}
 
 export async function processShock(dry: boolean) {
     // Lazy: disabled runs and regular hours do not need the event ledger.
@@ -39,25 +46,16 @@ export async function processShock(dry: boolean) {
     const redis = () => client ??= Redis.fromEnv();
     const state = (e: { session: string; direction: string }) => 'futures:shock:stage:' + e.session + ':' + e.direction;
     const pushEnabled = async () => await enabled() && await switchOn('futures-shock-push:on');
-    async function drain() {
-        const rows = await redis().hgetall<Record<string, Shock>>(PENDING);
-        for (const e of Object.values(rows || {}).sort((a, b) => a.at - b.at)) {
-            if (e.at >= Date.now() - LIMITS.fresh && e.expiresAt > Date.now()) {
-                const complete = await pushShock(redis(), e, pushEnabled, async items => (await import('../push/sendSignal')).sendSignalPushes(items));
-                if (!complete) continue;
-            }
-            await redis().hdel(PENDING, e.id);
-        }
-    }
+    const drain = () => drainShockQueue(redis(), pushEnabled, async items => (await import('../push/sendSignal')).sendSignalPushes(items));
     const deps: ShockDeps = {
         now: Date.now, enabled, backdrop: storedBackdrop, context: storedContext,
         async samples(session, sample, readOnly) {
-            const bucket = Math.floor(sample.at / LIMITS.interval);
-            const key = (slot: number) => 'futures:shock:sample:trade:' + session + ':' + slot;
-            const keys = Array.from({ length: LIMITS.window / LIMITS.interval + 1 }, (_, i) => key(bucket - i));
-            const rows = await redis().mget<(Sample | null)[]>(...keys);
-            if (!readOnly) await redis().set(key(bucket), sample, { nx: true, ex: 75 * 60 });
-            return rows.filter((s): s is Sample => !!s);
+            const key = 'futures:shock:overnight:' + session;
+            const rows = await redis().hgetall<Record<string, Sample>>(key);
+            if (!readOnly) {
+                await redis().multi().hsetnx(key, String(sample.at), sample).expire(key, 86400).exec();
+            }
+            return Object.values(rows ?? {});
         },
         async reserve(e) { return !!await redis().eval(RESERVE, [state(e), 'futures:shock:lease:' + e.id, 'futures:shock:attempts:' + e.id], [e.stage]); },
         async takeAttempt(e) { return !!await redis().eval(TAKE_ATTEMPT, ['futures:shock:attempts:' + e.id], []); },

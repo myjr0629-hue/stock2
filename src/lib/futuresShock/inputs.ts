@@ -8,17 +8,17 @@ import type { GuardianCore } from '@/services/guardian/guardianCore';
 
 const usable = (q: YahooQuote | null) => q && q.source !== 'DEFAULT' && Number.isFinite(q.price) ? q : null;
 export async function storedBackdrop(now: number) {
-    const quotes = await mgetFromCache<YahooQuote>([K.IDX_NASDAQ, K.IDX_DOW, K.IDX_SPX, K.NQ, K.SPX, K.TNX]);
-    const [nasdaq, dow, spx, nq, es, tnx] = quotes.map(usable);
+    const quotes = await mgetFromCache<YahooQuote>([K.IDX_NASDAQ, K.IDX_DOW, K.IDX_SPX, K.NQ, K.SPX, K.TNX, K.VIX]);
+    const [nasdaq, dow, spx, nq, es, tnx, vix] = quotes.map(usable);
     return buildShockBackdrop({ nowMs: now, nasdaq, dow, spx, nq, es, us10y: tnx ? {
         level: tnx.price, chgAbs: tnx.change, symbolUsed: '^TNX', marketTime: tnx.marketTime, source: tnx.source,
-    } : null });
+    } : null }, vix?.marketTime ? { level: vix.price, pct: vix.changePct, asOf: vix.marketTime } : null);
 }
 export async function storedContext(backdrop: ShockBackdrop, now: number): Promise<Facts> {
     const [rows, dealer] = await Promise.all([mgetFromCache<any>([
-        DIGEST_REDIS_KEY, 'fedwatch:latest', 'cnn:feargreed', 'gcore:v1', 'guardian:snapshot:lastgood:ko', K.VIX, K.DXY, K.BTC, K.OIL,
+        DIGEST_REDIS_KEY, 'fedwatch:latest', 'cnn:feargreed', 'gcore:v1', 'guardian:snapshot:lastgood:ko', K.DXY, K.BTC, K.OIL,
     ]), getDealerGamma('SPY').catch(() => null)]);
-    const [digest, fed, fear, core, last, vix, dollar, btc, oil] = rows;
+    const [digest, fed, fear, core, last, dollar, btc, oil] = rows;
     const fresh = (at?: string) => { const ms = Date.parse(at || ''); return ms <= now && ms >= now - 96 * LIMITS.window; };
     const fw = tacticalFedwatchFrom(fed, null, now);
     const context: Record<string, unknown> = {};
@@ -27,7 +27,7 @@ export async function storedContext(backdrop: ShockBackdrop, now: number): Promi
     }
     if (fw) context.fedWatch = { ...fw, daysUntilFomcAtScrape: fed.daysUntilFomc };
     if (Number.isFinite(fear?.score)) context.fearGreed = { score: fear.score, asOf: fear.updatedAt };
-    for (const [name, quote] of Object.entries({ vix, dollar, btc, oil })) {
+    for (const [name, quote] of Object.entries({ dollar, btc, oil })) {
         if (usable(quote) && fresh(quote.marketTime)) context[name] = { level: quote.price, pct: quote.changePct, asOf: quote.marketTime };
     }
     const snap: GuardianCore | undefined = [core, last].find(s => fresh(s?.timestamp) && s?.sectors?.length);
