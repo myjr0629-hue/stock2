@@ -58,16 +58,19 @@ const NUMBER = /([+−-]?)(\d+(?:,\d{3})*(?:\.\d+)?)\s*(%|percent(?:age)?(?!\w)|
 const NASDAQ = /nasdaq|나스닥|ナスダック/i;
 const SP = /S\s*&\s*P|에스앤피/i;
 const FUT = /^\s*(?:(?:index|지수|指数)\s*)?(?:futures?\b|선물|先物)/i;
-const INSTRUMENT = /\bNQ\b|\bES\b|VIX|Nasdaq(?:[ -]?100)?|나스닥(?:\s?100)?|ナスダック(?:\s?100)?|S\s*&\s*P(?:\s?500)?|에스앤피(?:\s?500)?|unsupported-tenor(?:\s*(?:Treasury\s+)?(?:yield|금리|利回り))?|10[- ]?year|yield|10년물|국채|利回り|10年債|bitcoin|\bBTC\b|비트코인|ビットコイン|dollar index|달러 지수|ドル指数|WTI|crude|유가|原油|FedWatch|Fear & Greed|공포·탐욕|恐怖・強欲/gi;
+const INSTRUMENT = /\^?IXIC\b|\^?NDX\b|\bDJIA\b|\^DJI\b|\bDow(?: Jones)?(?: Industrial Average)?\b|다우(?:존스)?|ダウ(?:平均)?|Russell|러셀|ラッセル|Nikkei|닛케이|日経|\bNQ\b|\bES\b|VIX|Nasdaq(?:[ -]?100)?|나스닥(?:\s?100)?|ナスダック(?:\s?100)?|S\s*&\s*P(?:\s?500)?|에스앤피(?:\s?500)?|unsupported-tenor(?:\s*(?:Treasury\s+)?(?:yield|금리|利回り))?|10[- ]?year|yield|10년물|국채|利回り|10年債|bitcoin|\bBTC\b|비트코인|ビットコイン|dollar index|달러 지수|ドル指数|WTI|crude|유가|原油|FedWatch|Fear & Greed|공포·탐욕|恐怖・強欲/gi;
 function measure(name: string, tail: string, f: Facts): Measurement {
     const { futures, cash, us10y } = f.backdrop;
     const ctx = f.context as Record<string, Measurement & { score?: number; hike?: number } | undefined>;
-    if (/^(NQ|ES)$/i.test(name) || NASDAQ.test(name) || SP.test(name)) {
-        const nasdaq = /^NQ$/i.test(name) || NASDAQ.test(name);
-        const future = /^(NQ|ES)$/i.test(name) || FUT.test(tail);
-        const point = nasdaq ? (future ? futures.nq : cash.nasdaq) : (future ? futures.es : cash.spx);
-        return { level: point?.level, pct: point?.changePct };
-    }
+    const future = FUT.test(tail);
+    const indexPoint = (p: typeof cash.nasdaq): Measurement => ({ level: p?.level, pct: p?.changePct });
+    if (/^NQ$/i.test(name)) return indexPoint(futures.nq);
+    if (/^ES$/i.test(name)) return indexPoint(futures.es);
+    if (/NDX/i.test(name)) return future ? indexPoint(futures.nq) : {};
+    if (/IXIC/i.test(name)) return future ? {} : indexPoint(cash.nasdaq);
+    if (NASDAQ.test(name)) return indexPoint(future ? futures.nq : cash.nasdaq);
+    if (SP.test(name)) return indexPoint(future ? futures.es : cash.spx);
+    if (/Dow|DJIA|DJI|다우|ダウ/i.test(name)) return future ? {} : indexPoint(cash.dow);
     if (name.startsWith('unsupported-tenor')) return {};
     if (/yield|year|10년물|국채|利回り|10年債/i.test(name)) return { yieldPct: us10y?.level, bp: us10y?.changeBp };
     if (/FedWatch/i.test(name)) return { yieldPct: ctx.fedWatch?.hike };
@@ -75,39 +78,80 @@ function measure(name: string, tail: string, f: Facts): Measurement {
     if (/VIX/i.test(name)) return ctx.vix ?? {};
     if (/bitcoin|BTC|비트코인|ビットコイン/i.test(name)) return ctx.btc ?? {};
     if (/dollar|달러|ドル/i.test(name)) return ctx.dollar ?? {};
-    return ctx.oil ?? {};
+    if (/WTI|crude|유가|原油/i.test(name)) return ctx.oil ?? {};
+    return {};
 }
-const up = /\b(?:up|gain(?:ed|s)?|rose|ris(?:es?|en|ing)|rallied|climbed|higher|jumped)\b|상승|급등|올랐|上昇|上が|上げ/i;
-const down = /\b(?:down|fell|fall(?:s|ing)?|loss|lost|drop(?:s|ped)?|lower|declined|slid|sank)\b|하락|급락|내렸|下落|下が|下げ/i;
+const up = /\b(?:up|rais(?:e[ds]?|ing)|increas(?:e[ds]?|ing)|gain(?:ed|s)?|rose|ris(?:es?|en|ing)|rallied|climbed|higher|jumped)\b|상향|인상|상승|급등|올랐|올라|上昇|上が|上げ|引き上/i;
+const down = /\b(?:down|cut(?:s|ting)?|lower(?:ed|s|ing)?|reduc(?:e[ds]?|ing)|decreas(?:e[ds]?|ing)|fell|fall(?:s|ing)?|loss|lost|drop(?:s|ped)?|declined|slid|sank)\b|하향|인하|하락|급락|내렸|내려|下落|下が|下げ|引き下/i;
 const unitOf = (unit = '') => !unit ? 'level' : /^%|^percent/i.test(unit) ? 'pct' : 'bp';
 // Remove identifying digits while retaining the instrument name for the following observation.
 const labels = (text: string) => text.replace(/\bQ[1-4]\b|\b[1-4]Q\b|[1-4]\s*분기|第[1-4]四半期/gi, '')
-    .replace(/(S\s*&\s*P|에스앤피|Nasdaq|나스닥|ナスダック|Russell|러셀|ラッセル)[- ]?(?:100|500|2000)\b/gi, '$1')
+    .replace(/(?:Nasdaq|나스닥|ナスダック)[- ]?100(?!\d)/gi, 'NDX ')
+    .replace(/(?:Nasdaq|나스닥|ナスダック)\s*(?:Composite|종합|総合)/gi, 'IXIC ')
+    .replace(/(S\s*&\s*P|에스앤피)[- ]?500(?!\d)|(Russell|러셀|ラッセル)[- ]?2000(?!\d)/gi, '$1$2')
     .replace(/\b(2|10|30)[- ](?:year|yr)\b|(2|10|30)\s?(?:년물|年債|年物)/gi,
         (_, en, local) => (en ?? local) === '10' ? 'yield' : 'unsupported-tenor');
 
-function strayNumbers(text: string, f: Facts, articleValues: RegExpMatchArray[]): string[] {
+const clauseBreak = /[。!?;；、，]|[.,](?!\d)|\n|\b(?:but|while|whereas|and)\b/i;
+function direction(words: string) {
+    const positive = up.test(words), negative = down.test(words);
+    if (positive && negative) return 'ambiguous';
+    return positive ? 'up' : negative ? 'down' : null;
+}
+
+// Keep both sides of each article number, stopping at another figure or clause.
+function articleNumber(clean: string, m: RegExpMatchArray) {
+    const before = clean.slice(0, m.index).split(clauseBreak).pop()!.split(/\d/).pop()!;
+    const after = clean.slice(m.index! + m[0].length).split(clauseBreak)[0].split(/\d/)[0];
+    const [, sign, raw, unit] = m;
+    return { value: raw.replace(/,/g, ''), kind: unitOf(unit), sign: sign.replace('−', '-'),
+        direction: direction(before + ' ' + after) };
+}
+type ArticleNumber = ReturnType<typeof articleNumber>;
+
+function articleSupports(claim: ArticleNumber, values: ArticleNumber[]) {
+    const candidates = values.filter(a => a.kind === claim.kind && a.value === claim.value);
+    if (claim.direction === 'ambiguous' || (claim.direction && candidates.some(a => a.direction && a.direction !== claim.direction))) return false;
+    return candidates.some(a => (!claim.sign || a.sign === claim.sign) && a.direction === claim.direction);
+}
+
+function strayNumbers(text: string, f: Facts, articleValues: ArticleNumber[]): string[] {
     const clean = labels(text);
     const stray: string[] = [];
     for (const match of clean.matchAll(NUMBER)) {
         const [, sign, raw, unit] = match;
         const n = Number(raw.replace(/,/g, '')), kind = unitOf(unit);
-        const before = clean.slice(0, match.index).split(/[。!?;；]|[.,](?=\s)|\n/).pop()!;
+        const before = clean.slice(0, match.index).split(clauseBreak).pop()!;
         const names = Array.from(before.matchAll(INSTRUMENT));
         const name = names[names.length - 1];
         if (!name) {
-            if (!articleValues.some(([, s, val, u]) => unitOf(u) === kind && val.replace(/,/g, '') === raw.replace(/,/g, '')
-                && (!sign || s.replace('−', '-') === sign.replace('−', '-')))) stray.push(raw);
+            if (/index|indices|지수|指数/i.test(before) || !articleSupports(articleNumber(clean, match), articleValues)) stray.push(raw);
             continue;
         }
         const tail = before.slice(name.index! + name[0].length);
+        // Only an adjacent parenthetical quote inherits the name across another
+        // number (e.g. "VIX 21.07 (+14.14%)"). Otherwise require a new name.
+        const earlier = Array.from(tail.matchAll(NUMBER)).pop();
+        if (earlier && !/^\s*\(\s*$/.test(tail.slice(earlier.index! + earlier[0].length))) {
+            stray.push(raw);
+            continue;
+        }
         const measured = measure(name[0], tail, f);
         const after = clean.slice(match.index! + match[0].length);
-        // English direction usually precedes the amount. Korean and Japanese also put it immediately after.
-        const words = tail.split(/[%()]|\d/).pop()! + ' ' + (after.match(/^\s*(?:상승|급등|하락|급락|올랐|내렸|上昇|上げ|下落|下げ|gains?\b|rise\b|loss\b|drop\b|higher\b|lower\b)/i)?.[0] ?? '');
+        const suffix = after.split(clauseBreak)[0].split(INSTRUMENT)[0].split(/\d/)[0];
+        const words = tail.split(/[%()]|\d/).pop()! + ' ' + suffix;
         const positive = up.test(words), negative = down.test(words);
-        const endpoint = /(?:\bto|까지|로|へ|に)\s*$/i.test(tail) || /^(?:까지|로|へ|に)/.test(after);
+        const endpoint = /(?:\b(?:at|to)|까지|로|へ|に|(?:상승|하락)해|올라|내려)\s*$/i.test(tail) || /^\s*(?:까지|으로|로|へ|に|で)/.test(after);
         const describesMove = (positive || negative) && !endpoint;
+        if (/^VIX$/i.test(name[0])) {
+            const changeClaim = sign || positive || negative || /change|등락률|変化率/i.test(tail);
+            const pct = measured.pct;
+            const wrongDirection = (positive && !(pct != null && pct > 0)) || (negative && !(pct != null && pct < 0));
+            if ((kind === 'pct' && (endpoint || !changeClaim)) || (kind === 'level' && wrongDirection)) {
+                stray.push(raw);
+                continue;
+            }
+        }
         const expected = kind === 'level' && describesMove ? undefined
             : kind === 'pct' && !describesMove ? measured.yieldPct ?? measured.pct : measured[kind];
         if (expected == null || !Number.isFinite(expected)) {
@@ -143,7 +187,10 @@ export function checkedShock(input: Facts, e: Trigger, raw: string, reasons?: st
         if (!Array.isArray(ids) || ids.length > 3 || new Set(ids).size !== ids.length || ids.some(id => !f.news.some(n => n.id === id))) return fail('c8');
         const cited = f.news.filter(n => ids.includes(n.id));
         const articleValues = cited.flatMap(n => n.original ? [n.original.headline, n.original.body] : [])
-            .flatMap(source => Array.from(labels(source.normalize('NFKC')).matchAll(NUMBER)));
+            .flatMap(source => {
+                const clean = labels(source.normalize('NFKC'));
+                return Array.from(clean.matchAll(NUMBER), m => articleNumber(clean, m));
+            });
         const enCause = String(obj.en?.cause || '') + ' ' + String(obj.en?.why || '');
         const generic = new Set(['about','after','amid','before','drops','drop','falls','fall','futures','gains','index','markets','market','nasdaq','rallies','rally','report','reportedly','reports','shares','slide','soar','stock','stocks','that','their','this','with']);
         if (ids.some(id => {

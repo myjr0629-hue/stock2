@@ -1,0 +1,24 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["./src/*"],
+      "server-only": ["./node_modules/next/dist/compiled/server-only/empty"]
+    }
+  },
+  "files": [
+    "../node_modules/next/index.d.ts",
+    "../src/app/api/market/futures-shock/route.ts",
+    "../src/app/api/cron/futures-shock/route.ts",
+    "../src/app/api/admin/futures-shock/route.ts",
+    "../src/app/api/app/watchlist/alerts/route.ts",
+    "../src/app/api/guru-lens/route.ts",
+    "../src/app/[locale]/app-view/dash/FuturesShockCard.tsx",
+    "futuresShock.test.ts",
+    "proAlerts.core.test.ts",
+    "guruLensProAccess.test.ts"
+  ],
+  "include": []
+}

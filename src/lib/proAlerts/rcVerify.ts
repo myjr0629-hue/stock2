@@ -7,6 +7,7 @@
 // ============================================================================
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { PRO_ENTITLEMENT_ID } from '@/config/iap';
+import { proUntilFromSubscriber } from '../guruLens/proAccess';
 import { PA_KEYS, RC_UID_RE, paUidHash, proExpiryFromSubscriber } from './core';
 
 export const PA_VERIFY = { windowS: 600, ip: 30, uid: 10, all: 600, timeoutMs: 4000 } as const;
@@ -19,6 +20,7 @@ export type ProVerdict =
 
 export interface VerifyStore { incr(keys: string[], ttlSec: number): Promise<number[]> }
 export interface VerifyDeps {
+    scope?: 'futures-shock';
     store: VerifyStore;
     keys: { secret?: string; ios?: string; android?: string };
     fetchImpl?: typeof fetch;
@@ -35,11 +37,10 @@ export async function verifyProWithRc(uid: string, platform: 'ios' | 'android', 
     if (!key) return { kind: 'unavailable' };
     const w = Math.floor(now / 1000 / PA_VERIFY.windowS);
     try {
-        const c = await deps.store.incr([
-            PA_KEYS.vrl('ip', ipHash(ip || 'cron'), w),
-            PA_KEYS.vrl('id', paUidHash(uid), w),
-            PA_KEYS.vrl('all', 'all', w),
-        ], PA_VERIFY.windowS * 2);
+        const counter = (kind: 'ip' | 'id' | 'all', id: string) => deps.scope === 'futures-shock'
+            ? `futures:shock:vrl:${kind}:${id}:${w}` : PA_KEYS.vrl(kind, id, w);
+        const c = await deps.store.incr([counter('ip', ipHash(ip || 'cron')), counter('id', paUidHash(uid)),
+            counter('all', 'all')], PA_VERIFY.windowS * 2);
         if (c.length !== 3 || !c.every(Number.isFinite)) return { kind: 'unavailable' };
         if ((ip && c[0] > PA_VERIFY.ip) || c[1] > PA_VERIFY.uid || c[2] > PA_VERIFY.all) return { kind: 'limited' };
     } catch { return { kind: 'unavailable' }; }
@@ -57,7 +58,12 @@ export async function verifyProWithRc(uid: string, platform: 'ios' | 'android', 
             if (!res.ok) return { kind: 'unavailable' };
             const json = await res.json();
             if (!json || typeof json !== 'object' || !('subscriber' in json)) return { kind: 'unavailable' };
-            const exp = proExpiryFromSubscriber(json, PRO_ENTITLEMENT_ID, (deps.now ?? Date.now)());
+            const checkedAt = (deps.now ?? Date.now)();
+            if (deps.scope === 'futures-shock') {
+                const { active, untilMs } = proUntilFromSubscriber(json, checkedAt);
+                return active ? { kind: 'pro', expiry: untilMs ?? Infinity } : { kind: 'not_pro' };
+            }
+            const exp = proExpiryFromSubscriber(json, PRO_ENTITLEMENT_ID, checkedAt);
             return exp == null ? { kind: 'not_pro' } : { kind: 'pro', expiry: exp };
         } catch { return { kind: 'unavailable' }; }
     })();

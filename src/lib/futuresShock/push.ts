@@ -25,6 +25,7 @@ local owner = redis.call('GET',KEYS[1])
 if (owner and owner ~= ARGV[1]) or (not owner and ARGV[2] ~= 'acquire') then return 0 end
 redis.call('SET',KEYS[1],ARGV[1],'EX',120)
 return 1`;
+const RELEASE = `if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`;
 const CHECKPOINT = `
 redis.call('HSET',KEYS[1],unpack(ARGV))
 redis.call('EXPIRE',KEYS[1],172800)
@@ -100,7 +101,11 @@ export async function pushShock(redis: Redis, shock: Shock, enabled: () => Promi
     const ledger = 'futures:shock:devices:' + shock.id;
     const done = await redis.hgetall<Record<string, string>>(ledger) ?? {};
     const deviceId = (token: string) => createHash('sha256').update(token).digest('hex');
-    const remaining = pending.filter(t => !done[deviceId(t.item.token)]);
+    const remaining = pending.filter(t => {
+        const previous = done[deviceId(t.item.token)];
+        return !previous || /:retry[12]$/.test(previous);
+    });
+    let retryNeeded = false;
     for (let i = 0; i < remaining.length; i += 100) {
         if (cashSessionPhaseAt(now()) === 'regular' || !await enabled()) return false;
         if (!await renew('renew')) return false;
@@ -110,16 +115,26 @@ export async function pushShock(redis: Redis, shock: Shock, enabled: () => Promi
         for (const { item, locale, platform } of chunk) {
             const outcome = outcomes.get(item.id);
             if (!outcome) continue;
-            const result = outcome === 'ok' ? 'sent' : 'fail';
             const key = deviceId(item.token);
+            let result = outcome === 'ok' ? 'sent' : 'fail';
+            if (outcome === 'fail' && !done[key]?.endsWith(':retry2')) {
+                result = done[key]?.endsWith(':retry1') ? 'retry2' : 'retry1';
+                retryNeeded = true;
+            }
             done[key] = [locale, platform, result].join(':');
             checkpoint.push(key, done[key]);
         }
         if (checkpoint.length) await redis.eval(CHECKPOINT, [ledger], checkpoint);
         if (checkpoint.length !== chunk.length * 2) return false;
     }
+    if (retryNeeded) {
+        await redis.eval(RELEASE, [lease], [worker]);
+        return false;
+    }
     for (const delivery of Object.values(done)) {
-        const [locale, platform, result] = delivery.split(':') as [Locale, 'ios' | 'android', 'sent' | 'fail'];
+        const [locale, platform, status] = delivery.split(':') as [Locale, 'ios' | 'android', string];
+        // A previously failed device may have opted out before the next drain.
+        const result = status === 'sent' ? 'sent' : 'fail';
         for (const group of [stats, byLocale[locale], byPlatform[platform]]) { group.targets++; group[result]++; }
     }
     await redis.eval(PUSH_STATS, ['push:stats:shock:' + shock.day, statsKey],

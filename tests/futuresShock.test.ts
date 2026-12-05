@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { buildShockBackdrop, type ShockBackdrop, cardData, triggersFor, locales, recentNews, sampleOf, type Facts, type Shock } from '@/lib/futuresShock/event';
 import { checkedShock } from '@/lib/futuresShock/commentary';
+import { PA_VERIFY, verifyProWithRc } from '@/lib/proAlerts/rcVerify';
 import { runShock, type ShockDeps } from '@/lib/futuresShock/run';
 import { PUSH_CLAIM, PUSH_STATS, pushShock, shockTarget } from '@/lib/futuresShock/push';
 import { memoryStore } from '@/lib/ai/llmStore';
@@ -91,11 +92,41 @@ assert.equal(checkedShock({ ...marketFacts, news: [source] }, trigger, cut), nul
 assert.equal(checkedShock({ ...marketFacts, news: [{ ...source, original: undefined }] }, trigger, cut), null);
 for (const original of [{ ...source.original, headline: source.headline }, { ...source.original, body: 'Guidance was cut by 20%.' }])
     assert.ok(checkedShock({ ...marketFacts, news: [{ ...source, original }] }, trigger, cut));
+const raiseNews = { ...source, original: { headline: 'OpenAI raises revenue guidance by 20%', body: 'Costs were cut by 5%.' } };
+const raised = { ...marketFacts, news: [raiseNews] };
+for (const [loc, correct, reversed] of [
+    ['ko', '오픈AI 매출 지침 20% 상향 보도', '오픈AI 매출 지침 20% 하향 보도'],
+    ['en', 'OpenAI raised revenue guidance by 20%', 'OpenAI cut revenue guidance by 20%'],
+    ['en', 'OpenAI revenue guidance up 20%', 'OpenAI revenue guidance down 20%'],
+    ['ja', 'OpenAIが売上見通しを20%引き上げ', 'OpenAIが売上見通しを20%引き下げ'],
+] as const) {
+    const copy = (cause: string) => JSON.stringify({ ...draft, [loc]: { ...draft[loc], cause } });
+    assert.ok(checkedShock(raised, trigger, copy(correct)), correct);
+    assert.equal(checkedShock(raised, trigger, copy(reversed)), null, reversed);
+}
+for (const [loc, good, bad] of [
+    ['ko', 'VIX가 전일보다 상승해 21.07로 마감했다.', 'VIX가 전일보다 하락해 21.07로 마감했다.'],
+    ['ko', 'VIX가 14.14% 상승했다.', 'VIX가 14.14%로 마감했다.'],
+    ['en', 'VIX climbed to 21.07.', 'VIX fell to 21.07.'],
+    ['ja', 'VIXは21.07に上昇した。', 'VIXは21.07に下落した。'],
+    ['en', 'The Nasdaq Composite closed at 27,000.', 'The Nasdaq-100 cash index closed at 27,000.'],
+    ['ko', '나스닥100 선물은 27,067.5를 기록했다.', '나스닥100 현물은 27,000에 마감했다.'],
+    ['ko', 'NQ는 -2.13%였다.', 'NQ는 -2.13% 다우도 -2.13%였다.'],
+    ['en', 'Nasdaq-100 futures fell 2.13%.', 'NQ fell 2.13% and the Dow fell 2.13%.'],
+    ['en', 'VIX 21.07 (+14.14%) at the close.', 'NQ -2.13% FTSE -2.13% at the close.'],
+] as const) {
+    const copy = (read: string) => JSON.stringify({ ...draft, [loc]: { ...draft[loc], read } });
+    assert.ok(checkedShock(marketFacts, trigger, copy(good)), good);
+    assert.equal(checkedShock(marketFacts, trigger, copy(bad)), null, bad);
+}
 assert.equal(checkedShock({ ...facts, news: [{ ...facts.news[0], publishedAt: iso(now + 8 * 60000) }] }, trigger, serialize), null);
 assert.equal(checkedShock({ ...facts, backdrop: backdrop(0.3) }, roll, serialize)?.chips?.[0].pct, roll.move);
 const delayed = Date.parse('2026-12-04T21:05Z');
 const delayedQuote = { price: 27067.5, changePct: -2.13, marketTime: '2026-12-04T20:55Z', lastChangeAt: iso(delayed) };
 const delayedInputs = { nowMs: delayed, nq: delayedQuote, nasdaq: null, es: null, dow: null, spx: null, us10y: null };
+const timestampOnly = { ...delayedQuote, marketTime: iso(delayed), lastChangeAt: '2026-12-04T20:55Z' };
+assert.deepEqual(triggersFor(buildShockBackdrop({ ...delayedInputs, nq: timestampOnly }), [], delayed), []);
+assert.ok(detect(buildShockBackdrop({ ...delayedInputs, nq: { ...timestampOnly, lastChangeAt: iso(delayed) } }), [], delayed));
 assert.equal(detect(buildShockBackdrop(delayedInputs), [], delayed), null);
 assert.equal(detect(buildShockBackdrop({ ...delayedInputs, nq: { ...delayedQuote, marketTime: '2026-12-04T21:00:00Z' } }), [], delayed), null);
 assert.equal(detect(buildShockBackdrop({ ...delayedInputs, nq: { ...delayedQuote, marketTime: null } }), [], delayed), null);
@@ -186,6 +217,7 @@ async function delivery() {
             }
             if (key.includes('pushLease')) {
                 if (leases.has(key) && leases.get(key) !== args[0]) return 0;
+                if (lua.includes("redis.call('DEL'")) { leases.delete(key); return 1; }
                 leases.set(key, args[0]); return 1;
             }
             const saved = checkpoints[key] ??= {};
@@ -215,7 +247,22 @@ async function delivery() {
     assert.equal(await resume(), true);
     assert.deepEqual(received, devices);
     assert.equal(stats.get('push:stats:shock:event:resume').sent, 201);
-
+    devices = ['success', 'temporary', 'permanent', 'exhausted'];
+    const retryEvent = { ...shock, id: 'retry', session: 'retry-session' };
+    const batches: string[][] = [];
+    const retry = () => pushShock(ledger as any, retryEvent, async () => true, async items => {
+        batches.push(items.map(item => item.id));
+        return new Map(items.map(({ id }) => [id, id === 'success' || id === 'temporary' && batches.length > 1
+            ? 'ok' : id === 'permanent' ? 'dead' : 'fail']));
+    }, () => now);
+    const statsKey = 'push:stats:shock:event:retry';
+    assert.equal(await retry(), false);
+    assert.equal(stats.has(statsKey), false);
+    assert.equal(await retry(), false);
+    assert.equal(await retry(), true);
+    assert.equal(await retry(), true);
+    assert.deepEqual(batches, [devices, ['temporary', 'exhausted'], ['exhausted']]);
+    assert.deepEqual([stats.get(statsKey).targets, stats.get(statsKey).sent, stats.get(statsKey).fail], [4, 2, 2]);
 }
 function rendering() {
     // Offline CSS box-model check at the requested viewport. Does not launch a browser.
@@ -337,6 +384,50 @@ async function routes() {
         }
         Redis.fromEnv = () => ({ get: async (k: string) => { if (k === 'futures:shock:latest') return shock; throw Error('offline'); } });
         assert.equal((await (await gated()).json()).proText, false);
+
+        const alerts = require('@/services/proAlertsService');
+        const previousFetch = globalThis.fetch, previousKeys = alerts.rcKeys;
+        const counts = new Map<string, number>(), verdicts = new Map<string, { until?: number }>();
+        const redis = {
+            get: async (k: string) => k === 'futures:shock:latest' ? shock : verdicts.get(k),
+            set: async (k: string, v: { until?: number }) => verdicts.set(k, v),
+            pipeline() {
+                const out: number[] = [];
+                return {
+                    incr(k: string) { counts.set(k, (counts.get(k) ?? 0) + 1); out.push(counts.get(k)!); },
+                    expire() { out.push(1); }, exec: async () => out,
+                };
+            },
+        };
+        try {
+            let calls = 0;
+            const graceEnd = now + 86400000;
+            globalThis.fetch = async () => {
+                calls++;
+                return Response.json({ subscriber: { entitlements: { pro: {
+                    expires_date: iso(now - 1), grace_period_expires_date: iso(graceEnd),
+                } } } });
+            };
+            alerts.rcKeys = () => ({ ios: 'fixture' });
+            Redis.fromEnv = () => redis;
+            const grace = await (await gated()).json();
+            assert.equal(grace.proText, true);
+            assert.equal(grace.text.read, shock.copy.ja.read);
+            assert.equal((await (await gated()).json()).proText, true);
+            assert.equal(calls, 1);
+            const counters = Array.from(counts.keys());
+            assert.equal(counters.length, 3);
+            assert.ok(counters.every(k => k.startsWith('futures:shock:vrl:')));
+            counts.set(counters.find(k => k.includes(':all:'))!, PA_VERIFY.all);
+            verdicts.clear();
+            assert.equal((await (await gated()).json()).proText, false);
+            assert.equal(calls, 1);
+            const alertVerdict = await verifyProWithRc('fixture-subscriber', 'ios', null,
+                { store: alerts.paUpstashStore(redis), keys: alerts.rcKeys() });
+            assert.equal(alertVerdict.kind, 'not_pro'); // the alert's original expiry policy and separate budget
+            assert.equal(calls, 2);
+            assert.equal(Array.from(counts.keys()).filter(k => k.startsWith('push:pro-alerts:v1:vrl:')).length, 3);
+        } finally { globalThis.fetch = previousFetch; alerts.rcKeys = previousKeys; }
 
         // Replay the production reserve/attempt Lua against the in-memory interpreter.
         // Preserve native ESM import in this suite's CommonJS ts-node runner.

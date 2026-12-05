@@ -62,3 +62,66 @@
 - 원문이 보존되지 않은 기존 뉴스 항목은 기사 수치의 근거로 사용할 수 없다. 수치 해석이 모호한 초안은 탈락할 수 있다. 첫 적용 때 단기 변동 표본은 새 체결 시각으로 다시 쌓인다.
 - 휴장 경계는 저장소의 거래일 표와 공개 달력 구현으로 대조했다. CME 공식 페이지의 해당 연도 특별 공지는 이번 GET에서 확인하지 못했다.
 - 지정한 Documents 경로가 세션 쓰기 허용 범위 밖이어서 보고서를 작업트리 루트에 저장했다.
+
+## 2차 수리 · 2026-12-05
+
+### 결과 요약
+
+기준 커밋 `9668b56b6`, 브랜치 `fix/shock-1205`. 관문 지적 8건을 확인했다. 아래 결과는 워크트리 코드와 오프라인 모의 시험 기준이다.
+
+| 항목 | 원인과 확인 결과 |
+|---|---|
+| 1. 정규장 가격 | 공급사 시각만 전진해도 최근 15분 안의 가격 변경이면 표본이 됐다. 가격 변경 시각에도 정규장·선물 개장·세션 검사를 적용했다. 금요일 15:55 ET 변경 후 같은 가격에 16:05 시각만 붙은 경우 사건 0건, 16:05에 가격도 바뀐 대조군은 사건 1건이었다. |
+| 2. 기사 방향 | 원문에서 숫자와 단위만 추출해 반대 방향의 번역도 통과했다. 원제목·원문 발췌에서 숫자에 붙은 방향을 함께 대조한다. 매출 지침 20% 상향 원문에 대해 한국어·영어·일본어 각각 하향 초안을 거절하고 상향 초안을 채택했다. |
+| 3. VIX | 수준에 도달한 문장의 방향을 등락 부호와 대조하지 않았고 도달값으로 쓴 퍼센트도 허용했다. 수준 21.07, 등락률 +14.14%에서 ‘하락해 21.07로 마감’과 ‘14.14%로 마감’을 거절했다. ‘상승해 21.07로 마감’과 ‘14.14% 상승’은 통과했다. |
+| 4. 지수 | 이름 정리 과정에서 나스닥100의 100이 사라졌고, 다우를 인식하지 못하면 앞선 NQ 값을 재사용했다. NQ·나스닥100 선물은 NQ 관측, 종합은 `^IXIC`, 다우는 다우 현물 관측과 대조한다. 나스닥100 현물에 종합 종가 27,000을 붙인 초안과 다우 관측 없이 NQ −2.13%를 다우에도 붙인 초안을 거절했다. |
+| 5. 결제 유예 | 카드가 가격 알림의 일반 만료일만 사용했다. 대가 렌즈의 `proUntilFromSubscriber` 판정을 재사용한다. 일반 만료일이 지났고 유예가 하루 남은 구독자는 빈 캐시에서 원문을 받았다. 두 번째 조회까지 모의 RevenueCat 호출은 1회였다. |
+| 6. 원문 접근 | ID 소유 확인은 **기존 PRO API 와 같은 수준**이다. `src/app/api/guru-lens/route.ts` 62·85·114행에서 구독자 ID 헤더를 읽고 서버 권한 판정으로 무료 행 제한을 해제한다. `src/app/api/market/futures-shock/route.ts` 8~13행도 같은 헤더와 서버 판정으로 원문을 반환한다. 두 경로 모두 기기 소유를 별도로 증명하지 않는다. 카드의 권한 확인 장애 시험에서는 무료 응답을 반환했다. |
+| 7. 검증 한도 | 카드와 가격 알림이 같은 Redis 카운터를 증가시켰다. 카드의 IP·ID·전체 카운터를 `futures:shock:vrl:`로 분리했다. 유예 판정이 다른 양쪽의 권한 캐시도 분리했다. 카드 전체 한도를 채운 뒤 카드의 공급사 추가 호출은 0회, 가격 알림은 기존 카운터로 1회 검증했다. |
+| 8. 푸시 | 일시 실패도 기기별 완료로 저장했다. 현재는 다음 대기열 처리에서 실패 기기만 다시 보낸다. ‘최대 2회’는 **최초 1회 이후 재발송 최대 2회**로 적용했다. 성공·일시 실패 후 성공·영구 실패·계속 실패 기기의 호출 수는 각각 1·2·1·3회였다. 최종 통계는 대상 4대, 성공 2대, 실패 2대였다. |
+
+대시보드·카드·CSS 3개 파일을 기준 커밋과 비교한 결과 차이 0건이다. 두 브리핑 동시 노출 시 한 줄 축소를 보존했다. 운영 요청·쓰기·배포·스위치 변경·커밋·푸시는 0회다.
+
+### 바꾼 파일
+
+- `src/lib/futuresShock/event.ts`, `commentary.ts`, `read.ts`, `push.ts`
+- `src/lib/proAlerts/rcVerify.ts`
+- `tests/futuresShock.test.ts`, `tests/tsconfig.futures-shock.json`(신규), `RESULT.md`
+
+### 돌린 시험과 결과
+
+워크트리 루트에서 Node v20.20.2로 실행했다. `env -i`로 상속 환경을 비웠고, 아래에 명시한 환경만 전달했다. 시험용 tsconfig는 루트 `tsconfig.json`을 상속한다. JSX는 `react-jsx`이며 Node에서 서버 전용 모듈을 읽을 때 Next의 빈 서버 마커를 사용한다.
+
+**1차 5종과 대가 렌즈 권한 시험** — 6종 모두 종료 코드 0.
+
+```sh
+/usr/bin/lockf -k /tmp/signum-heavy.lock env -i PATH="$PATH" NODE_OPTIONS=--max-old-space-size=3072 TS_NODE_PROJECT=tests/tsconfig.futures-shock.json TS_NODE_COMPILER_OPTIONS='{"module":"commonjs","moduleResolution":"node"}' sh -ec '
+for suite in futuresShock futuresShockTidy newsPulseArchive newsPulsePrompt proAlerts.core guruLensProAccess
+do
+  node -r ts-node/register/transpile-only -r tsconfig-paths/register "tests/$suite.test.ts"
+done'
+```
+
+**관련 TypeScript 검사** — 카드·크론·관리자·가격 알림·대가 렌즈 API 및 지정 시험과 의존 파일에서 오류 0건, 종료 코드 0.
+
+```sh
+/usr/bin/lockf -k /tmp/signum-heavy.lock env -i PATH="$PATH" NODE_OPTIONS=--max-old-space-size=3072 node node_modules/typescript/bin/tsc --noEmit --pretty false -p tests/tsconfig.futures-shock.json
+```
+
+**최종 급변 브리핑 단독 시험** — 새 지수 이름 없이 앞 수치를 재사용하는 반례를 보강한 뒤 타입 검사를 켜고 실행했다. `futuresShock OK`, 종료 코드 0. `git diff --check` 통과.
+
+```sh
+/usr/bin/lockf -k /tmp/signum-heavy.lock env -i PATH="$PATH" NODE_OPTIONS=--max-old-space-size=3072 TS_NODE_PROJECT=tests/tsconfig.futures-shock.json TS_NODE_COMPILER_OPTIONS='{"module":"commonjs","moduleResolution":"node"}' TS_NODE_FILES=true node -r ts-node/register -r tsconfig-paths/register tests/futuresShock.test.ts
+```
+
+| 변경 함수와 운영 호출자 | 확인한 영향 |
+|---|---|
+| `sampleOf` ← `triggersFor` 및 `runShock`의 표본 수집·발행 직전 검사 | 크론·관리 미리보기의 정규장 경계, 지연 체결, 주말·조기 폐장 및 장외 양성 대조군 |
+| `checkedShock` ← `runShock` | 세 언어 초안의 기사 방향, VIX 단위·부호, 선물·현물 식별과 재생성 한도 |
+| `shockProAccess` ← 공개 시장 API. `verifyProWithRc` ← `shockProAccess`, `app/watchlist/alerts` 저장 API, `proAlertsService` 발송 재검증 | 카드 유예 원문·캐시·장애 시 잠금, 가격 알림 기본 판정·한도·시간 초과. 모의 저장소에서 카드와 가격 알림 카운터 분리를 확인했다. |
+| `pushShock` ← `processShock` 내 `drain` | 4대 혼합 결과에서 재발송 대상·상한·완료 통계, 기존 201대 중단 재개 및 중복 0건 |
+
+### 남은 위험
+
+- 실구독·실기기 푸시·일요일 개장 실측과 운영 반영은 미검증이다. 공급사가 수락한 후 기기별 결과를 저장하기 전에 작업이 중단되면 중복 가능성이 있다. 기존 15분 신선도 창이 끝나면 재시도도 종료한다.
+- 기존 PRO API와 마찬가지로 유효한 구독자 ID의 소유자를 별도 인증하지 않는다. 문구 검사는 규칙 기반이므로 방향이나 지수 귀속이 모호한 초안은 거절될 수 있다.

@@ -71,7 +71,8 @@ function regularTrade(at: number) {
 export function sampleOf(b: ShockBackdrop, now: number): Sample | null {
     const f = b.futures, at = Date.parse(b.nqObservedAt || '');
     const changed = Date.parse(f.nqAsOf || '');
-    if (!(changed <= now && changed >= now - LIMITS.fresh)) return null;
+    if (!(changed <= now && changed >= now - LIMITS.fresh) || regularTrade(changed)
+        || !shockSessionOpen(changed) || sessionAt(changed) !== sessionAt(now)) return null;
     if (b.clock.phase === 'regular' || cashSessionPhaseAt(now) === 'regular' || !shockSessionOpen(now) || !f.live
         || !Number.isFinite(at) || at > now || now - at > LIMITS.fresh || regularTrade(at) || !shockSessionOpen(at)
         || sessionAt(at) !== sessionAt(now) || !f.nq || !Number.isFinite(f.nq.changePct) || !Number.isFinite(f.nq.level) || f.nq.level <= 0) return null;
