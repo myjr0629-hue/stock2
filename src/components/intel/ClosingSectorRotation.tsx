@@ -44,16 +44,22 @@ export function ClosingSectorRotation({ groups, locale }: {
             {rows.map(({ sector, value, display }, j) => {
                 const positive = value != null && value > 0;
                 const negative = value != null && value < 0;
-                const bar = positive ? 'left-1/2 bg-emerald-300' : negative ? 'right-1/2 bg-red-300' : 'left-1/2 bg-slate-300';
+                const barColor = positive ? '#a4f4cf' : negative ? '#ffa2a2' : '#cad5e2';
                 const width = max && value != null ? Math.abs(value) / max * 50 : 0;
                 return <div key={j}>
                     <div className="flex items-baseline justify-between gap-2 text-sm">
                         <span className="min-w-0 font-medium text-slate-100 [overflow-wrap:anywhere]">{closingSectorName(sector, locale)}</span>
                         <span className="shrink-0 font-semibold tabular-nums text-slate-200">{changeLabel({ value, display })}</span>
                     </div>
-                    <div aria-hidden="true" data-close-bar="" className="relative mt-1 h-1.5 rounded-full bg-slate-700">
-                        <span className="absolute -inset-y-0.5 left-1/2 w-px bg-slate-300" />
-                        <span className={`absolute inset-y-0 rounded-full ${bar}`} style={{ width: `${width}%` }} />
+                    {/* iOS 15.0–15.3 drops the Tailwind cascade layer, including its color variables. */}
+                    <div aria-hidden="true" data-close-bar="" style={{
+                        position: 'relative', marginTop: 4, height: 6, borderRadius: 9999, backgroundColor: '#314158',
+                    }}>
+                        <span style={{ position: 'absolute', top: -2, bottom: -2, left: '50%', width: 1, backgroundColor: '#cad5e2' }} />
+                        <span style={{
+                            position: 'absolute', top: 0, bottom: 0, [negative ? 'right' : 'left']: '50%',
+                            width: `${width}%`, borderRadius: 9999, backgroundColor: barColor,
+                        }} />
                     </div>
                 </div>;
             })}

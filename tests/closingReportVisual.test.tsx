@@ -48,9 +48,9 @@ for (const [locale, label] of [['ko', '사이버 쉴드'], ['en', 'Cyber Shield'
     assert.equal(closingSectorName('Cyber Shield (AI Security & Zero Trust)', locale), label);
     const html = renderToStaticMarkup(<ClosingSectorRotation groups={groups} locale={locale} />);
     assert.ok(html.includes(label));
-    assert.match(html, /left-1\/2 bg-emerald-300" style="width:50%"/);
-    assert.match(html, /right-1\/2 bg-red-300" style="width:25%"/);
-    assert.equal((html.match(/style="width:0%"/g) ?? []).length, 2);
+    assert.match(html, /left:50%;width:50%;[^"]*background-color:#a4f4cf/);
+    assert.match(html, /right:50%;width:25%;[^"]*background-color:#ffa2a2/);
+    assert.equal((html.match(/;width:0%;/g) ?? []).length, 2);
     assert.ok(html.includes('unknown') && html.includes('—'));
     assert.doesNotMatch(html, /cyber_shield|truncate|ellipsis/);
 }
@@ -71,16 +71,16 @@ for (const [changePct, change, display, color, bar] of [
 ] as const) {
     const html = renderToStaticMarkup(<ClosingSectorRotation locale="en" groups={[{ rows: [{ sector: 'm7', change, changePct }] }]} />);
     assert.ok(html.includes(`text-${color}-300">${display}</strong>`));
-    assert.ok(html.includes(`${bar}-1/2 bg-${color}-300" style="width:50%"`));
+    assert.ok(html.includes(`${bar}:50%;width:50%`));
     assert.ok(!html.includes(change));
     const detail = renderToStaticMarkup(<ClosingSectorChange row={{ sector: 'm7', change, changePct }} />);
     assert.ok(detail.includes(`text-${color}-300">${display}</strong>`));
 }
 
-// 2026-12-04 저장 응답의 macroIndicators 중 두 현물 지수 행.
+// 2026-12-04 종가를 현물 근거와 대조한 서빙 행.
 const savedIndices = [
     { key: 'S&P 500', value: 7297.07, changePct: -1.4705681186820734 },
-    { key: 'NASDAQ', value: 24186.78, changePct: -2.366443583958296 },
+    { key: 'NASDAQ', symbol: '^IXIC', value: 24186.78, changePct: -2.366443583958296 },
 ];
 for (const spKey of ['S&P 500', 'S&P500']) {
     for (const [locale, nasdaq] of [['ko', '나스닥 종합'], ['en', 'NASDAQ Composite'], ['ja', 'ナスダック総合']]) {

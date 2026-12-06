@@ -8,7 +8,7 @@ const COPY = {
     ja: ['今日の判定', '何が起きたか', 'なぜ', '指標の意味', '次に注目すること', 'レポートを読む'],
 };
 
-type MacroIndicator = { key: string; value: number; changePct: number };
+type MacroIndicator = { key: string; symbol?: string; value: number; changePct: number };
 
 export function closingMetrics(indicators: MacroIndicator[], locale: string) {
     const nasdaqLabel = locale === 'ko' ? '나스닥 종합' : locale === 'ja' ? 'ナスダック総合' : 'NASDAQ Composite';
@@ -16,7 +16,7 @@ export function closingMetrics(indicators: MacroIndicator[], locale: string) {
         const row = indicators.find(m => (m.key === key || (key === 'S&P 500' && m.key === 'S&P500')) && Number.isFinite(m.value));
         if (!row) return [];
         return [{
-            key, sourceKey: row.key, label: key === 'NASDAQ' ? nasdaqLabel : key,
+            key, sourceKey: row.key, label: key === 'NASDAQ' && row.symbol === '^IXIC' ? nasdaqLabel : key,
             valueText: row.value.toLocaleString(locale, { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 }),
             changePct: row.changePct,
         }];

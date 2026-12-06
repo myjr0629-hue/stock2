@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { toServedPayload } from '../src/lib/ai/crossBriefServe';
+import { ClosingSectorRotation } from '../src/components/intel/ClosingSectorRotation';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AppClosingMacroTiles } from '../src/components/intel/AppClosingMacroTiles';
 import { closingMetrics, ClosingNarrative } from '../src/components/intel/ClosingNarrative';
@@ -6,10 +9,10 @@ import { ClosingIndexCards } from '../src/components/intel/ClosingIndexCards';
 import { closingTickers, renderClosingText } from '../src/components/intel/closingReportText';
 import october from './fixtures/crossBriefServe.v4.json';
 
-// 12/4 저장 응답의 원래 macroIndicators 행. 정수·한 자리 값도 같은 두 자리 규칙을 검증한다.
+// 12/4 저장값과 현물 근거를 확인한 서빙 행. 정수·한 자리 값도 두 자리로 표시한다.
 const indices = [
     { key: 'S&P 500', value: 7297.07, changePct: -1.4705681186820734, category: 'equity' },
-    { key: 'NASDAQ', value: 24186.78, changePct: -2.366443583958296, category: 'equity' },
+    { key: 'NASDAQ', symbol: '^IXIC', value: 24186.78, changePct: -2.366443583958296, category: 'equity' },
 ];
 const legacyRows = [{ ...indices[0], key: 'S&P500', value: 7000 }, { ...indices[1], value: 24000.1 }];
 for (const [locale, nasdaq] of [['ko', '나스닥 종합'], ['en', 'NASDAQ Composite'], ['ja', 'ナスダック総合']]) {
@@ -63,3 +66,69 @@ assert.ok(legacyRotation.has('QZZZX'));
 assert.ok(!legacyRotation.has('QZZZY'));
 assert.equal(render('GAIN XIBM (UNKNOWN) 14:59 ET'), 'GAIN XIBM (UNKNOWN) 14:59 ET');
 console.log('ok - 10/9 AI 일반 문맥, 세 언어 ZS·IBM, 동형어의 가격·등락률·괄호·캐시태그');
+
+test('같은 NASDAQ 키의 구형 저장본과 근거 있는 현물 종가를 서빙부터 구분한다', () => {
+    const date = '2026-12-04';
+    const cash = { symbol: '^IXIC', sessionDate: date, price: 24186.78, changePct: indices[1].changePct };
+    for (const source of ['v2', 'v3', 'v4'] as const) {
+        for (const [value, evidence, confirmed] of [
+            [20456.75, undefined, false],
+            [20456.75, cash, false],
+            [cash.price, { ...cash, symbol: 'NQ=F' }, false],
+            [cash.price, { ...cash, changePct: 0 }, false],
+            [cash.price, { ...cash, sessionDate: '2026-12-03' }, false],
+            [cash.price, cash, true],
+        ] as const) {
+            const brief = { date, macroIndicators: [{ key: 'NASDAQ', category: 'equity', value, changePct: cash.changePct }], reportEvidence: evidence && { regularClose: { nasdaq: evidence } } };
+            const { macroIndicators } = toServedPayload({ source, date, brief });
+            for (const [locale, composite] of [['ko', '나스닥 종합'], ['en', 'NASDAQ Composite'], ['ja', 'ナスダック総合']]) {
+                const label = confirmed ? composite : 'NASDAQ';
+                const formatted = value === cash.price ? '24,186.78' : '20,456.75';
+                const metrics = closingMetrics(macroIndicators, locale);
+                for (const component of [
+                    <ClosingNarrative metrics={macroIndicators} locale={locale} />,
+                    <AppClosingMacroTiles indicators={macroIndicators} locale={locale} />,
+                    <ClosingIndexCards metrics={metrics} />,
+                ]) {
+                    const text = renderToStaticMarkup(component).replace(/<[^>]*>/g, '');
+                    assert.ok(text.includes(label + formatted), text);
+                }
+            }
+        }
+    }
+});
+
+test('스타일시트가 없어도 섹터 0축과 양·음 막대의 위치·폭·색이 남는다', () => {
+    const html = renderToStaticMarkup(<ClosingSectorRotation locale="ko" groups={[{ rows: [
+        { sector: 'm7', change: '+2%' }, { sector: 'm7', change: '-1%' }, { sector: 'm7', change: '0%' },
+    ] }]} />);
+    const tracks = [...html.matchAll(/<div[^>]*data-close-bar=""([^>]*)><span([^>]*)><\/span><span([^>]*)>/g)];
+    assert.equal(tracks.length, 3);
+    for (const [index, [, track, axis, fill]] of tracks.entries()) {
+        assert.match(track, /position:relative/);
+        assert.match(track, /height:6px/);
+        assert.match(axis, /position:absolute/);
+        assert.match(axis, /left:50%/);
+        assert.match(axis, /width:1px/);
+        assert.match(axis, /top:-2px/);
+        assert.match(axis, /bottom:-2px/);
+        assert.match(fill, /position:absolute/);
+        assert.match(fill, /top:0/);
+        assert.match(fill, /bottom:0/);
+        assert.ok(fill.includes(index === 1 ? 'right:50%' : 'left:50%'));
+        assert.ok(fill.includes('width:' + [50, 25, 0][index] + '%'));
+        for (const element of [track, axis, fill]) assert.match(element, /background-color:#[a-f0-9]{6}/i);
+    }
+    assert.notEqual(tracks[0][3].match(/background-color:(#[a-f0-9]+)/i)?.[1], tracks[1][3].match(/background-color:(#[a-f0-9]+)/i)?.[1]);
+});
+
+test('12/4 영문 동사·일본어 조사 뒤 등락률을 티커 문맥으로 인식한다', () => {
+    for (const [symbol, line] of [['ARM', 'ARM lost 10.15%'], ['SNOW', 'SNOWの+3.38%']]) {
+        const html = render(line);
+        assert.ok(html.includes('>' + symbol + '</strong>'), line);
+        assert.equal(html.replace(/<[^>]*>/g, ''), line);
+    }
+    for (const line of ['AI lost momentum', 'AI lost 10 customers', 'AIの需要', 'ARM lost 10.15 dollars']) {
+        assert.equal(render(line), line);
+    }
+});

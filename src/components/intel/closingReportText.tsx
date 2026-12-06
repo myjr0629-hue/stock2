@@ -62,7 +62,8 @@ function hasTickerContext(text: string, start: number, symbol: string) {
     const after = text.slice(start + symbol.length);
     if (before === '$' || before === '＄') return true;
     if ((before === '(' && after.startsWith(')')) || (before === '（' && after.startsWith('）'))) return true;
-    const quote = after.replace(/^(?:은|는|이|가|は|が)?[ \t]*/, '');
+    if (/^[ \t]+(?:lost|gained|fell|rose|dropped|declined|advanced|rallied)[ \t]+[+＋−－-]?(?:\d+(?:\.\d+)?|\.\d+)[ \t]*[%％]/i.test(after)) return true;
+    const quote = after.replace(/^(?:은|는|이|가|は|が|の)?[ \t]*/, '');
     return /^(?:[$＄]\s*\d|[+＋−－-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:[%％]|bps?\b|pp\b|USD\b|달러|ドル)|\d[\d,]*\.\d+\b)/i.test(quote);
 }
 
