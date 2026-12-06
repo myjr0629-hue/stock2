@@ -21,12 +21,37 @@
 import { applyConfirmedEarnings, type ConfirmedEarnings, type OverlayRow } from './earningsConfirmed';
 import { selectWeekEntries } from './earningsWeek';
 
-/** 티커 알파벳순. 확인: 2026-10-31 04:2x UTC 원문 직접 GET 200(ET 는 IR PDF 403 → Business Wire 사본 200). */
+/** 티커 알파벳순. 확인: 2026-10-31 04:2x UTC 원문 직접 GET 200(ET 는 IR PDF 403 → Business Wire 사본 200).
+ *  2026-12-06 추가(12/7 주간 대형주가 앱 캘린더에서 빠짐): ADBE·AZO·CASY·CIEN·SNPS·SUNB — 회사 일정 공지 원문. */
 export const CALENDAR_ONLY_EARNINGS: ConfirmedEarnings[] = [
+  {
+    ticker: 'ADBE', date: '2026-12-09', hour: 'amc', sourceKind: 'company-pr', announcedOn: '2026-11-30', verifiedAt: '2026-12-06T09:19:45Z',
+    sourceUrl: 'https://www.businesswire.com/news/home/20261130782590/en/Adobe-to-Announce-Q4-FY2026-Earnings-Results-on-Dec.-9-2026',
+    checkUrl: 'https://finviz.com/news/428037/adobe-to-announce-q4-fy2026-earnings-results-on-dec-9-2026',
+    quote: 'after the market closes on Wednesday, Dec. 9, 2026',
+  },
   {
     ticker: 'APO', date: '2026-11-03', hour: 'bmo', callEtTime: '08:30', sourceKind: 'company-pr', announcedOn: '2026-09-29', verifiedAt: '2026-10-31T04:21:00Z',
     sourceUrl: 'https://ir.apollo.com/news-events/press-releases/detail/652/apollo-to-announce-third-quarter-2026-financial-results-on',
     quote: 'on Tuesday, November 3, 2026, before the opening of trading on the New York Stock Exchange',
+  },
+  {
+    ticker: 'AZO', date: '2026-12-08', hour: 'bmo', sourceKind: 'company-pr', announcedOn: '2026-11-11', verifiedAt: '2026-12-06T09:19:43Z',
+    sourceUrl: 'https://investors.autozone.com/news-releases/news-release-details/autozone-release-first-quarter-fiscal-2027-earnings-december-8',
+    checkUrl: 'https://finviz.com/news/421287/autozone-to-release-first-quarter-fiscal-2027-earnings-december-8-2026',
+    quote: 'before market open on Tuesday, December 8, 2026',
+  },
+  {
+    ticker: 'CASY', date: '2026-12-08', hour: 'amc', sourceKind: 'company-pr', announcedOn: '2026-11-17', verifiedAt: '2026-12-06T09:19:43Z',
+    sourceUrl: 'https://investor.caseys.com/news-releases/news-release-details/caseys-announces-timing-second-quarter-earnings-release-and-5',
+    checkUrl: 'https://finviz.com/news/424238/caseys-announces-timing-of-second-quarter-earnings-release-and-conference-call',
+    quote: 'will issue second quarter 2027 results after the market closes on December 8',
+  },
+  {
+    ticker: 'CIEN', date: '2026-12-10', hour: 'bmo', sourceKind: 'company-pr', announcedOn: '2026-11-12', verifiedAt: '2026-12-06T09:19:43Z',
+    sourceUrl: 'https://investor.ciena.com/news/news-details/2026/Ciena-Announces-Reporting-Date-and-Web-Broadcast-for-Fiscal-Fourth-Quarter-and-Year-End-2026-Results/default.aspx',
+    checkUrl: 'https://finviz.com/news/421814/ciena-announces-reporting-date-and-web-broadcast-for-fiscal-fourth-quarter-and-year-end-2026-results',
+    quote: 'on Thursday, December 10, 2026, before the open of the U.S. financial markets',
   },
   {
     ticker: 'ET', date: '2026-11-03', hour: 'bmo', callEtTime: '09:00', sourceKind: 'company-pr', announcedOn: '2026-10-01', verifiedAt: '2026-10-31T04:25:00Z',
@@ -45,6 +70,17 @@ export const CALENDAR_ONLY_EARNINGS: ConfirmedEarnings[] = [
     ticker: 'SHOP', date: '2026-11-03', hour: 'bmo', callEtTime: '08:30', sourceKind: 'company-pr', announcedOn: '2026-10-06', verifiedAt: '2026-10-31T04:21:00Z',
     sourceUrl: 'https://www.shopify.com/news/shopify-q3-2026-financial-advisory',
     quote: 'before markets open on Tuesday, November 3, 2026',
+  },
+  {
+    ticker: 'SNPS', date: '2026-12-08', hour: 'amc', sourceKind: 'company-pr', announcedOn: '2026-11-05', verifiedAt: '2026-12-06T09:18:57Z',
+    sourceUrl: 'https://news.synopsys.com/2026-11-05-Synopsys-Announces-Earnings-Release-Date-For-Fourth-Quarter-and-Fiscal-Year-2026',
+    quote: 'on Tuesday, Dec. 8, 2026, after market close',
+  },
+  {
+    ticker: 'SUNB', date: '2026-12-08', hour: 'bmo', callEtTime: '08:30', sourceKind: 'company-pr', announcedOn: '2026-11-11', verifiedAt: '2026-12-06T09:18:57Z',
+    sourceUrl: 'https://ir.sunbeltrentals.com/news-events/press-releases/detail/171/sunbelt-rentals-to-announce-second-quarter-fiscal-year-2027-results-on-december-8-2026',
+    quote: 'Tuesday, December 8, 2026, at 8:30 a.m. ET',
+    note: '08:30 ET 는 통화 시각 — 회사가 통화 전에 결과를 게시한다고 공지(장전).',
   },
   {
     ticker: 'TRI', date: '2026-11-03', hour: '', callEtTime: '08:30', sourceKind: 'company-pr', announcedOn: '2026-09-29', verifiedAt: '2026-10-31T04:21:00Z',

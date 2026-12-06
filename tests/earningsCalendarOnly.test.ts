@@ -114,6 +114,16 @@ const EXTRA = LIB.CALENDAR_ONLY_EARNINGS.map((c) => c.ticker);
     assert.equal(LIB.withCalendarOnlyRows(base, '2026-11-05', [entry('SHOP', '2026-11-03', 'bmo')]).rows, base);
     assert.equal(LIB.withCalendarOnlyRows(base, '2026-10-31', []).rows, base);
   });
+  await t('12/7 주간(12/6 추가) — 앱 캘린더에 ADBE·SNPS·AZO·CASY·SUNB·CIEN 행이 회사 공지 날짜·시각으로 붙는다 · 공통 유니버스 밖', () => {
+    const want: Record<string, string> = { ADBE: '2026-12-09|amc', AZO: '2026-12-08|bmo', CASY: '2026-12-08|amc', CIEN: '2026-12-10|bmo', SNPS: '2026-12-08|amc', SUNB: '2026-12-08|bmo' };
+    const u = CAL.earningsCalendarUniverse();
+    for (const t of Object.keys(want)) assert.equal(u.has(t), false, `${t} 는 공통 유니버스 밖이어야 이 목록이 다룬다`);
+    const r = SVC.calendarOnlyAddition([{ ticker: 'AVGO', date: '2026-12-10', hour: 'amc', epsEstimate: null, revenueEstimate: null, quarter: null, year: null }], Date.parse('2026-12-06T15:00:00Z'));
+    const got = Object.fromEntries(r.extra.map((x: any) => [x.ticker, `${x.date}|${x.hour}`]));
+    assert.deepEqual(got, want);
+    assert.equal(r.rows.filter((x: any) => x.ticker === 'AVGO').length, 1, '기존 행 유지');
+    assert.equal(r.rows.length, 7, '기존 1 + 새 6');
+  });
   await t('calendarOnlyEntries — 공통 유니버스·공통 공지 목록 종목은 뺀다', () => {
     const out = LIB.calendarOnlyEntries(new Set(['NVDA']), [entry('AAPL', '2026-11-02', 'amc')], [entry('NVDA', '2026-11-03', 'bmo'), entry('AAPL', '2026-11-02', 'amc'), entry('SHOP', '2026-11-03', 'bmo')]);
     assert.deepEqual(out.map((c) => c.ticker), ['SHOP']);
@@ -245,7 +255,7 @@ const EXTRA = LIB.CALENDAR_ONLY_EARNINGS.map((c) => c.ticker);
     assert.deepEqual(kept.map((r) => `${r.ticker}|${r.date}`), wPlain.rows.map((r) => `${r.ticker}|${r.date}`));
     kept.forEach((r, i) => assert.deepEqual({ ...r }, { ...wPlain.rows[i] }));
     const confMax = CONF.CONFIRMED_EARNINGS.reduce((m, c) => (c.verifiedAt > m ? c.verifiedAt : m), '');
-    const extraMax = LIB.CALENDAR_ONLY_EARNINGS.reduce((m, c) => (c.verifiedAt > m ? c.verifiedAt : m), '');
+    const extraMax = LIB.CALENDAR_ONLY_EARNINGS.filter((c) => extra.some((r) => r.ticker === c.ticker && r.date === c.date)).reduce((m, c) => (c.verifiedAt > m ? c.verifiedAt : m), '');   // 표에 실린 행만(12/6 다른 주 항목 추가)
     assert.equal(wPlain.listVerifiedAt, confMax, '기본 호출의 최종 확인은 그대로');
     assert.equal(wCal.listVerifiedAt, extraMax > confMax ? extraMax : confMax, '표에 실린 새 행의 확인 시각이 최종 확인에 반영돼야 한다');
     assert.ok(wCal.listVerifiedAt >= '2026-10-31');
