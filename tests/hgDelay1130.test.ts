@@ -131,7 +131,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let configDelay: Promise<void> | null = null;
   let commandReads = 0;
   const events: string[] = [];
-  const trackFunnel = (st: string, { src }: { src: string }) => events.push(st + '/' + src);
+  // ★12/6 진단 onestock_why 는 흐름 순서 비교에서 빼고 따로 모은다(화면·흐름 무관).
+  const why: string[] = [];
+  const trackFunnel = (st: string, { src }: { src: string }) => st === 'onestock_why' ? why.push(src) : events.push(st + '/' + src);
   const offers = ['monthly', 'annual'].map(plan => ({ plan, priceString: '₩100', trialDays: 7, pkg: { product: { identifier: plan } } }));
   t.mock.method(Date, 'now', () => now);
   t.mock.method(performance, 'now', () => now - start);
@@ -329,6 +331,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     storage.clear();
     session.clear();
     events.length = 0;
+    why.length = 0;
     Object.assign(win, { addEventListener() {}, removeEventListener() {} });
     platform = 'ios';
     oneStock = enabled = hasOffers = true;
@@ -365,6 +368,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     ]);
     assert.equal(events.filter(e => e === 'open/hard_gate_onestock').length, 1);
     assert.equal(events.filter(e => e === 'open/hard_gate' || e.startsWith('fr_judge/hg_run')).length, 0);
+    // ★12/6 진단: 대상 → 무료 종목 준비 → 화면에 걸림. 카드 후보가 있었으니 os_nocard 없음.
+    assert.deepEqual([...why].sort(), ['os_pub', 'os_session', 'os_target']);
     assert.ok(!events.includes('open/first_run'));
     let respond!: () => void;
     configDelay = new Promise<void>(resolve => { respond = resolve; });

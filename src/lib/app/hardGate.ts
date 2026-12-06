@@ -23,7 +23,8 @@ function readSwitch(url: string): Promise<boolean> {
     .catch(() => false);
 }
 
-type GateConfig = { on: boolean; oneStock: boolean; delay: number };
+// oneStockRead: 무료 종목 스위치 GET 결과(진단용 — 판정에는 쓰지 않는다). none = 이번 실행은 읽지 않음.
+type GateConfig = { on: boolean; oneStock: boolean; delay: number; oneStockRead?: 'on' | 'off' | 'fail' | 'none' };
 let switchRead: { run: typeof hardGateRuns.current; result: Promise<GateConfig> } | undefined;
 let config: GateConfig | undefined;
 export function hardGateConfig(): Promise<GateConfig> {
@@ -41,12 +42,16 @@ export function hardGateConfig(): Promise<GateConfig> {
       const delay = hardGateDelay(data?.delay);
       // 스위치 GET 을 기다리는 동안에도 회차 계측(activeHardGateRun)은 main 과 같게 — 기본 설정을 먼저 적어 둔다.
       if (run === hardGateRuns.current) config = { on, delay, oneStock: false };
-      const oneStock = firstRun && on && !!run && hardGateDue(run, delay) === 'pass'
+      const oneStockRead: 'on' | 'off' | 'fail' | 'none' = firstRun && on && !!run && hardGateDue(run, delay) === 'pass'
         ? await fetchResponseWithDeadline('/api/app/one-stock-switch', 2000, { cache: 'no-store' })
-          .then(async response => response.ok && (await response.json())?.on === true)
-          .catch(() => false)
-        : false;
-      const settings = { on, delay, oneStock };
+          .then(async response => {
+            if (!response.ok) return 'fail' as const;
+            const body = await response.json();
+            return body?.on === true ? 'on' as const : body?.on === false ? 'off' as const : 'fail' as const;
+          })
+          .catch(() => 'fail' as const)
+        : 'none';
+      const settings = { on, delay, oneStock: oneStockRead === 'on', oneStockRead };
       if (run === hardGateRuns.current) config = settings;
       return settings;
     });

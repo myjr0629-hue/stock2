@@ -7,6 +7,10 @@ import { stockReleaseAt } from '@/lib/app/watchlistInsights';
 import { getWatchlistStore } from '@/lib/app/watchlist';
 import { useOneStockSession } from './useOneStock';
 import styles from './OneStockCard.module.css';
+import { trackFunnel } from '@/lib/app/funnelBeacon';
+
+// ★12/6 진단 — «카드 후보 없음»(조회 성공·후보 0)을 WebView 콜드 스타트마다 한 번만 센다(onestock_why/os_nocard). 조회 실패는 세지 않는다.
+let noCardCounted = false;
 
 async function selectCard(signal: AbortSignal) {
   const items = getWatchlistStore().getSnapshot().filter(item => item.src === 'onb');
@@ -23,7 +27,8 @@ async function selectCard(signal: AbortSignal) {
   }
   if (signal.aborted) return null;
   const response = await fetch('/api/app/one-stock-card', { signal });
-  const weekly = response.ok ? await response.json() : null;
+  if (!response.ok) throw new Error(`one-stock-card ${response.status}`); // 실패 = 카드 없음(화면 동일)·후보 없음으로 세지 않음
+  const weekly = await response.json();
   return validStockCard(weekly) ? weekly : null;
 }
 
@@ -49,8 +54,10 @@ export function OneStockCard({ locale }: { locale: string }) {
       if (document.visibilityState === 'hidden') return;
       setCard(null);
       const controller = request = new AbortController();
-      void selectCard(controller.signal).catch(() => null).then(data => {
-        if (!controller.signal.aborted) setCard(data);
+      void selectCard(controller.signal).then(data => ({ data, ok: true }), () => ({ data: null, ok: false })).then(({ data, ok }) => {
+        if (controller.signal.aborted) return;
+        setCard(data);
+        if (ok && !data && !noCardCounted) { noCardCounted = true; trackFunnel('onestock_why', { src: 'os_nocard' }); }
       });
     };
     refresh();

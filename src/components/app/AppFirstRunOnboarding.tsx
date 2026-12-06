@@ -26,6 +26,7 @@ import type { PlanOffer } from '@/services/revenueCat';
 import { useHardGateAdPass } from './useHardGateAdPass';
 import { ExistingHardGate } from './ExistingHardGate';
 import { oneStockRun, type OneStockSession } from '@/lib/app/oneStock';
+import { adPassDay, adPassGranted } from '@/lib/app/hardGateAdPass';
 import { useOneStockOffer, usePublishedOneStock } from './useOneStock';
 import { useHardGateTier } from './useHardGateTier';
 import type { HardGatePaywall } from './HardGatePaywall';
@@ -65,6 +66,15 @@ const STORAGE_KEY = 'signumhq.app.onboarding.v1';
 // 같은 회차의 React 재마운트에서도 실패 안전·권한 확인 결과를 유지한다.
 let finishedHardGateRun: HardGateRun | null = null;
 const reportedRuns = new WeakSet<HardGateRun>();
+// ★12/6 종목 1개 무료 진단 — 실행당 단계마다 한 번(onestock_why). 화면·흐름은 바꾸지 않는다.
+const oneStockWhy = new WeakMap<HardGateRun, Set<string>>();
+const publishedSessions = new WeakSet<OneStockSession>();
+function reportOneStockWhy(run: HardGateRun, src: 'os_target' | 'os_switch_off' | 'os_switch_fail' | 'os_tier' | 'os_session' | 'os_fallback' | 'os_skip' | 'os_adpass') {
+  const seen = oneStockWhy.get(run) ?? new Set<string>();
+  if (seen.has(src)) return;
+  seen.add(src); oneStockWhy.set(run, seen);
+  trackFunnel('onestock_why', { src });
+}
 export type NewGatePaywalls = 'normal' | 'daily' | 'none';
 type GateSheet = { blockedSession?: OneStockSession; oneStockTicker?: string | null; Sheet: typeof HardGatePaywall; gateValue: GateValue | null; offers: PlanOffer[]; annualOn: boolean };
 
@@ -615,6 +625,20 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const oneStockTarget = !gateFinished && oneStockRun(run, config, shellPlatform());
   const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat');
   const sample = oneStock.prepared;
+  useEffect(() => {
+    if (!run || !config || run.count !== 1 || !config.on || due !== 'pass') return;
+    const platform = shellPlatform();
+    if (platform !== 'ios' && platform !== 'android') return;
+    reportOneStockWhy(run, config.oneStock ? 'os_target' : config.oneStockRead === 'off' ? 'os_switch_off' : 'os_switch_fail');
+  }, [run, config, due]);
+  useEffect(() => {
+    if (run && oneStockTarget && tierDecision !== 'loading' && tierDecision !== 'revenuecat') reportOneStockWhy(run, 'os_tier');
+  }, [run, oneStockTarget, tierDecision]);
+  useEffect(() => {
+    if (!run || !sample || sample.run !== run) return;
+    reportOneStockWhy(run, sample.session ? 'os_session' : sample.fallback ? 'os_fallback'
+      : adPassGranted(adPassDay()) ? 'os_adpass' : 'os_skip');
+  }, [run, sample]);
   const sampleGate = !!sample?.session?.gated;
   const gateSwitch = sampleGate || scheduledGateSwitch;
   const gateActive = afterOnboarding && (gateSwitch ?? (gateSheet !== null));
@@ -622,6 +646,12 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const published = afterOnboarding && !adPass.passed && !webEntitled
     ? (gateActive ? gateSheet?.blockedSession : null) ?? sample?.session ?? null : null;
   usePublishedOneStock(published);
+  // 화면에 걸림은 무료 종목 세션마다 한 번(긴 복귀로 회차가 바뀌어도 같은 세션이면 다시 세지 않는다).
+  useEffect(() => {
+    if (!published || publishedSessions.has(published)) return;
+    publishedSessions.add(published);
+    trackFunnel('onestock_why', { src: 'os_pub' });
+  }, [published]);
   useLayoutEffect(() => {
     if (!pathname?.endsWith('/app-view/cmd')) published?.takeCardTarget();
   }, [pathname, published]);

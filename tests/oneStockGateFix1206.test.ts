@@ -123,7 +123,12 @@ for (const answer of ['on', 'off', 'error', 'storage-timeout', 'http-error', 'ne
     assert.equal(hardGateConfig(), pending);
     await new Promise<void>(resolve => setImmediate(resolve));
     t.mock.timers.tick(2000);
-    assert.deepEqual(await pending, { on:true, delay:2, oneStock:answer === 'on' });
+    // oneStockRead(진단 전용): 라우트는 저장소 실패를 꺼짐(false)으로 답하므로 클라이언트에선 «꺼짐», HTTP 실패·무응답만 «못 읽음».
+    const read = answer === 'on' ? 'on' : answer === 'http-error' || answer === 'network-timeout' ? 'fail' : 'off';
+    const result = await pending;
+    // storage-timeout: 서버 1.5초 기한과 클라이언트 2초 기한이 모의 시계 한 번에 같이 지나 순서가 정해지지 않는다 — 꺼짐/못 읽음 둘 다 허용(판정 oneStock 은 어느 쪽이든 false).
+    if (answer === 'storage-timeout') assert.ok(result.oneStockRead === 'off' || result.oneStockRead === 'fail');
+    assert.deepEqual({ ...result, ...(answer === 'storage-timeout' && { oneStockRead: read }) }, { on:true, delay:2, oneStock:answer === 'on', oneStockRead:read });
     assert.deepEqual(urls, [gateUrl, switchUrl]);
     const reachedStore = answer !== 'http-error' && answer !== 'network-timeout';
     assert.deepEqual(keys, ['hard-gate:on', 'hard-gate:delay', ...(reachedStore ? ['gate:onestock:on'] : [])]);
