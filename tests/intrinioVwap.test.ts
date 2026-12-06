@@ -145,7 +145,9 @@ for (const [session, iso, last, close, previous] of [
     });
 }
 
-test('CLOSED: prints at/after POST end preserve source prices but cannot become afterHours', async () => {
+// [2026-12-07] 23/5 야간 세션(20:00~04:00 ET 체결)은 «마지막 체결»로 쓰지 않는다(vendorTime.stripOvernightLastTrade).
+//   예전 기대(20:00·20:30 ET 체결가 102 를 lastTrade 로 보존)를 정규장 마지막 체결(100)로 바꾼다. afterHours 불가는 그대로.
+test('CLOSED: prints at/after POST end (overnight session) do not become lastTrade or afterHours', async () => {
     now('2026-10-17T00:30:00Z');
     rt.last_price = 102;
     rt.normal_market_hours_last_price = 100;
@@ -155,8 +157,9 @@ test('CLOSED: prints at/after POST end preserve source prices but cannot become 
         cache.clear();
         rt.last_time = stamp;
         const s = (await client.getTickerSnapshot('NVDA')).ticker;
-        assert.deepEqual([s._intrinio.session, s.day.c, s.prevDay.c, s.lastTrade.p], ['CLOSED', 100, 98, 102]);
-        assert.equal(s.lastTrade.t / 1e6, RealDate.parse(stamp));
+        assert.deepEqual([s._intrinio.session, s.day.c, s.prevDay.c], ['CLOSED', 100, 98]);
+        assert.notEqual(s.lastTrade.p, 102);
+        assert.notEqual(s.lastTrade.t / 1e6, RealDate.parse(stamp));
         assert.equal(s.day.vw, null); assert.equal(s.prevDay.vw, null);
         assert.equal(s._intrinio.hasExtendedTrade, false);
         assert.equal(s._intrinio.extendedPrice, null);

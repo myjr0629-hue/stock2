@@ -99,3 +99,34 @@ export function repairIntrinioRealtimeTimes<T>(rt: T, nowMs: number = Date.now()
     out._timeRepair = { repaired, cleared };
     return out as T;
 }
+
+
+// ════════════════════════════════════════════════════════════════════════
+// ★ [2026-12-07] 미국 23/5 야간 세션(21:00~04:00 ET, 나스닥·NYSE Arca·Cboe EDGX·MEMX·24X) 대비 — 최소 방어
+//   우리 앱은 미국 주식이 04:00~20:00 ET 에만 거래된다고 본다(PRE·REG·POST, 그 밖은 CLOSED).
+//   기본 실시간 원천(cboe_one_delayed)에는 야간 참여 거래소 EDGX 가 들어 있어, 야간 체결이 realtime 의
+//   last_price/last_time 으로 실리면 «마지막 체결»로 쓰여 금요일 POST·종가 자리를 덮는다(감사 A2).
+//   규칙: last_time 이 20:00~04:00 ET 인 «마지막 체결» 3필드만 비운다(정규장 필드·EOD·호가는 그대로).
+//   비워지면 기존 코드가 «시간외 체결 없음» 경로(정규장 마지막 체결·POST 테이프 종가 캐시)로 잇는다.
+//   화면 라벨·표시 방식은 바꾸지 않는다. 야간 가격 표시는 대표 승인 뒤 별도.
+// ════════════════════════════════════════════════════════════════════════
+const _etHm = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+/** 20:00:00.000 ≤ ET 벽시계 < 04:00:00.000 이면 true(요일 무관 — 일요일 밤 첫 세션 포함). */
+export function isUsOvernightEtMs(ms: number): boolean {
+    if (!Number.isFinite(ms) || ms <= 0) return false;
+    let h = 0, m = 0;
+    for (const p of _etHm.formatToParts(new Date(ms))) {
+        if (p.type === "hour") h = Number(p.value) % 24;
+        else if (p.type === "minute") m = Number(p.value);
+    }
+    const min = h * 60 + m;
+    return min >= 20 * 60 || min < 4 * 60;
+}
+/** 실시간 응답의 «마지막 체결»이 야간 세션 체결이면 그 3필드만 비운 사본을 돌려준다(아니면 원본 그대로). */
+export function stripOvernightLastTrade<T>(rt: T): T {
+    if (!rt || typeof rt !== "object") return rt;
+    const r: any = rt;
+    const ms = Date.parse(String(r.last_time || ""));
+    if (!isUsOvernightEtMs(ms)) return rt;
+    return { ...r, last_price: null, last_time: null, last_size: null, _overnightDropped: { t: r.last_time } } as T;
+}

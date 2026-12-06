@@ -12,7 +12,7 @@
  * 정본 문서: .agent/INTRINIO_MIGRATION.md / INTRINIO_MIGRATION_WORKLOG.md
  */
 
-import { repairIntrinioRealtimeTimes, repairVendorEpochMs } from "@/lib/vendorTime";
+import { repairIntrinioRealtimeTimes, repairVendorEpochMs, stripOvernightLastTrade } from "@/lib/vendorTime";
 import { getFromCache, setInCache } from "./redisClient";
 import { observationMonthsAgo } from "@/lib/economicSeries";
 // 휴장 달력은 «단 하나의» 정본을 본다. 예전엔 이 파일 안에만 있어서
@@ -776,7 +776,8 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
         callIntrinio(`securities/${sym}/prices`, { page_size: "3" }).catch(() => null),
     ]);
     // ★ [2026-11-02] 서머타임 종료 뒤 벤더 realtime 시각이 «2083년»으로 온다(lib/vendorTime.ts) — 판정 전에 복구한다.
-    const rtDefault = repairIntrinioRealtimeTimes(rtDefaultRaw);
+    // ★ [2026-12-07] 23/5 야간 체결은 «마지막 체결»로 쓰지 않는다(vendorTime.stripOvernightLastTrade).
+    const rtDefault = stripOvernightLastTrade(repairIntrinioRealtimeTimes(rtDefaultRaw));
     // 기본 호출이 성공했을 때만 실시간을 덧입힌다 — 기본이 429 로 막혔으면(벤더가 한도에 닿은 때) 호출을 늘리지 않는다(마지막 정상값 경로 그대로).
     const rtEdge = regNow && rtDefault ? repairIntrinioRealtimeTimes(await callIntrinio(`securities/${sym}/prices/realtime`, { source: "equities_edge" }).catch(() => null)) : null;
     const rtEdgeApplied = overlayRealtimeEdge(rtDefault, rtEdge);
@@ -809,7 +810,7 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
         try {
             const lg = await getFromCache<any>(`${SNAP_LAST_GOOD_PREFIX}${sym}`);
             if (lg?.rt) {
-                rt = repairIntrinioRealtimeTimes(lg.rt);   // 11/2 이전에 저장된 «2083년» 값도 복구
+                rt = stripOvernightLastTrade(repairIntrinioRealtimeTimes(lg.rt));   // 11/2 이전 «2083년» 복구 + 12/7 야간 체결 제외
                 rtStaleMs = Date.now() - Number(lg.at || 0);
             }
         } catch { /* 없으면 아래 NOT_FOUND 판정으로 간다 */ }
