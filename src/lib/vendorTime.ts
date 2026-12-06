@@ -122,11 +122,22 @@ export function isUsOvernightEtMs(ms: number): boolean {
     const min = h * 60 + m;
     return min >= 20 * 60 || min < 4 * 60;
 }
-/** 실시간 응답의 «마지막 체결»이 야간 세션 체결이면 그 3필드만 비운 사본을 돌려준다(아니면 원본 그대로). */
-export function stripOvernightLastTrade<T>(rt: T): T {
+/**
+ * 실시간 응답에서 23/5 야간 세션(20:00~04:00 ET) 체결을 «마지막 체결»로 쓰지 않게 한 사본을 돌려준다(바꿀 것이 없으면 원본 그대로).
+ *  · last_*: 체결 시각이 야간이면 비운다. 시각이 없는데 지금이 야간이면 출처를 알 수 없으니 비운다.
+ *  · qualified_last_*: 시각이 야간이면 비운다(정규장 가격 대체 후보로 들어가지 않게).
+ *  · 정규장(normal_market_hours_*)·EOD·호가·고저는 그대로.
+ */
+export function stripOvernightLastTrade<T>(rt: T, nowMs: number = Date.now()): T {
     if (!rt || typeof rt !== "object") return rt;
     const r: any = rt;
-    const ms = Date.parse(String(r.last_time || ""));
-    if (!isUsOvernightEtMs(ms)) return rt;
-    return { ...r, last_price: null, last_time: null, last_size: null, _overnightDropped: { t: r.last_time } } as T;
+    const lastMs = Date.parse(String(r.last_time || ""));
+    const lastOvernight = r.last_price != null && (Number.isFinite(lastMs) ? isUsOvernightEtMs(lastMs) : isUsOvernightEtMs(nowMs));
+    const qualMs = Date.parse(String(r.qualified_last_time || ""));
+    const qualOvernight = r.qualified_last_price != null && Number.isFinite(qualMs) && isUsOvernightEtMs(qualMs);
+    if (!lastOvernight && !qualOvernight) return rt;
+    const out: any = { ...r, _overnightDropped: { t: r.last_time ?? null, q: qualOvernight ? r.qualified_last_time : undefined } };
+    if (lastOvernight) { out.last_price = null; out.last_time = null; out.last_size = null; }
+    if (qualOvernight) { out.qualified_last_price = null; out.qualified_last_time = null; }
+    return out as T;
 }

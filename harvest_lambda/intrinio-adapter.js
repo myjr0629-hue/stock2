@@ -198,13 +198,39 @@ function bar(o, h, l, c, v, vw) {
 }
 
 // ── 1) 개별 스냅샷 ───────────────────────────────────────────
+// ★ [2026-12-07] 23/5 야간 세션(20:00~04:00 ET) 체결은 «마지막 체결»로 쓰지 않는다 — 웹(src/lib/vendorTime.ts stripOvernightLastTrade)과 같은 규칙.
+const _overnightFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function isUsOvernightEtMs(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return false;
+  let h = 0, m = 0;
+  for (const p of _overnightFmt.formatToParts(new Date(ms))) {
+    if (p.type === 'hour') h = Number(p.value) % 24;
+    else if (p.type === 'minute') m = Number(p.value);
+  }
+  const min = h * 60 + m;
+  return min >= 20 * 60 || min < 4 * 60;
+}
+function stripOvernightLastTrade(rt, nowMs = Date.now()) {
+  if (!rt || typeof rt !== 'object') return rt;
+  const lastMs = Date.parse(String(rt.last_time || ''));
+  const lastOn = rt.last_price != null && (Number.isFinite(lastMs) ? isUsOvernightEtMs(lastMs) : isUsOvernightEtMs(nowMs));
+  const qMs = Date.parse(String(rt.qualified_last_time || ''));
+  const qOn = rt.qualified_last_price != null && Number.isFinite(qMs) && isUsOvernightEtMs(qMs);
+  if (!lastOn && !qOn) return rt;
+  const out = { ...rt };
+  if (lastOn) { out.last_price = null; out.last_time = null; out.last_size = null; }
+  if (qOn) { out.qualified_last_price = null; out.qualified_last_time = null; }
+  return out;
+}
+
 async function getTickerSnapshot(ticker) {
   const sym = String(ticker).toUpperCase();
-  const [rt, hist] = await Promise.all([
+  const [rtRaw, hist] = await Promise.all([
     callIntrinio(`securities/${sym}/prices/realtime`).catch(() => null),
     callIntrinio(`securities/${sym}/prices`, { page_size: '2' }).catch(() => null),
   ]);
 
+  const rt = stripOvernightLastTrade(rtRaw);
   const bars = (hist && hist.stock_prices) || [];
   const todayBar = bars[0] || null;
   const prevBar = bars[1] || null;

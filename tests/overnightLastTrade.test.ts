@@ -27,6 +27,14 @@ const et = (y: number, mo: number, d: number, h: number, mi: number, s = 0, edt 
     assert.equal(stripOvernightLastTrade(post), post);
     assert.equal(stripOvernightLastTrade(null), null);
   });
+  await t('strip: qualified 야간이면 qualified 2필드도 비움 · 시각 없는 last 는 «지금»이 야간일 때만 비움', () => {
+    const q: any = stripOvernightLastTrade({ last_price: 1, last_time: new RealDate(et(2026, 12, 4, 15, 0)).toISOString(), qualified_last_price: 997, qualified_last_time: new RealDate(et(2026, 12, 7, 3, 0)).toISOString() });
+    assert.equal(q.qualified_last_price, null); assert.equal(q.qualified_last_time, null); assert.equal(q.last_price, 1);
+    const noTime = { last_price: 999, last_time: null, eod_close_price: 100 };
+    const a: any = stripOvernightLastTrade(noTime, et(2026, 12, 6, 21, 30));
+    assert.equal(a.last_price, null); assert.equal(a.eod_close_price, 100);
+    assert.equal(stripOvernightLastTrade(noTime, et(2026, 12, 7, 10, 0)), noTime);
+  });
   // ── getTickerSnapshot 통합(벤더·Redis 대역) ──
   process.env.INTRINIO_API_KEY = 'test-key';
   const store = new Map<string, any>();
@@ -59,6 +67,30 @@ const et = (y: number, mo: number, d: number, h: number, mi: number, s = 0, edt 
     const s = await getTickerSnapshot('AAPL');
     assert.ok(s?.ticker?.lastTrade, '마지막 정상값 경로로 응답해야 함');
     assert.ok(!JSON.stringify(s).includes('999'));
+  });
+  await t('월 09:30:05 ET 개장 직후 · 기본·Edge·qualified 가 모두 야간 시각(999·998·997) → 어느 것도 lastTrade·day.c 가 되지 않음', async () => {
+    setNow(RealDate.UTC(2026, 11, 7, 14, 30, 5));
+    const ov = (h: number, mi: number, sec: number) => new RealDate(et(2026, 12, 7, h, mi, sec)).toISOString();
+    const reg = { ...base, normal_market_hours_last_price: null, normal_market_hours_last_time: null, qualified_last_price: 997, qualified_last_time: ov(3, 59, 58),
+      last_price: 999, last_time: ov(3, 59, 30), last_size: 5 };
+    const edge = { ...reg, last_price: 998, last_time: ov(3, 59, 59), qualified_last_price: null, source: 'equities_edge' };
+    (globalThis as any).fetch = async (url: string) => { const u = String(url); const res = (st: number, b: any) => ({ ok: st < 300, status: st, json: async () => b });
+      if (/AAPL\/prices\/realtime/.test(u)) return res(200, /source=equities_edge/.test(u) ? edge : reg); if (/AAPL\/prices(\?|$)/.test(u)) return res(200, HIST); return res(404, {}); };
+    store.clear();
+    const s = (await getTickerSnapshot('AAPL')).ticker;
+    for (const bad of [997, 998, 999]) { assert.notEqual(s.lastTrade.p, bad); assert.notEqual(s.day.c, bad); }
+    assert.ok(!/99[789]/.test(JSON.stringify({ lt: s.lastTrade, day: s.day, min: s.min })));
+  });
+  await t('Lambda 어댑터 getTickerSnapshot 도 같은 규칙(일 21:30 야간 999 → lastTrade 999 아님)', async () => {
+    setNow(RealDate.UTC(2026, 11, 7, 2, 30));
+    const night = { ...base, last_price: 999, last_time: '2026-12-07T02:20:00.000Z', last_size: 10 };
+    (globalThis as any).fetch = async (url: string) => { const u = String(url); const res = (st: number, b: any) => ({ ok: st < 300, status: st, json: async () => b });
+      if (/AAPL\/prices\/realtime/.test(u)) return res(200, night); if (/AAPL\/prices(\?|$)/.test(u)) return res(200, HIST); return res(404, {}); };
+    const L = require('../harvest_lambda/intrinio-adapter.js');
+    const r = await L.getTickerSnapshot('AAPL');
+    assert.ok(r?.ticker?.lastTrade, 'Lambda 응답');
+    assert.notEqual(r.ticker.lastTrade.p, 999);
+    assert.ok(!JSON.stringify(r.ticker).includes('999'));
   });
   console.log(`\n✅ overnightLastTrade: ${n}건 통과`);
 })().catch((e) => { console.error(e); process.exit(1); });

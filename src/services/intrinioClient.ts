@@ -779,10 +779,10 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
     // ★ [2026-12-07] 23/5 야간 체결은 «마지막 체결»로 쓰지 않는다(vendorTime.stripOvernightLastTrade).
     const rtDefault = stripOvernightLastTrade(repairIntrinioRealtimeTimes(rtDefaultRaw));
     // 기본 호출이 성공했을 때만 실시간을 덧입힌다 — 기본이 429 로 막혔으면(벤더가 한도에 닿은 때) 호출을 늘리지 않는다(마지막 정상값 경로 그대로).
-    const rtEdge = regNow && rtDefault ? repairIntrinioRealtimeTimes(await callIntrinio(`securities/${sym}/prices/realtime`, { source: "equities_edge" }).catch(() => null)) : null;
+    const rtEdge = regNow && rtDefault ? stripOvernightLastTrade(repairIntrinioRealtimeTimes(await callIntrinio(`securities/${sym}/prices/realtime`, { source: "equities_edge" }).catch(() => null))) : null;
     const rtEdgeApplied = overlayRealtimeEdge(rtDefault, rtEdge);
     // 프리·애프터에 마지막 체결이 낡은 종목은 통합 테이프(SIP) 마지막 체결로 잇는다(위 설명). 정규장엔 아무 일도 하지 않는다.
-    const rtRaw = rtDefault ? await extendedSipOverlay(sym, rtEdgeApplied) : rtEdgeApplied;
+    const rtRaw = stripOvernightLastTrade(rtDefault ? await extendedSipOverlay(sym, rtEdgeApplied) : rtEdgeApplied);   // 12/7 덧입힌 값에도 같은 규칙
 
     const bars: any[] = hist?.stock_prices || [];   // 최신순
     const todayBar = bars[0] || null;
@@ -1469,7 +1469,7 @@ export async function getOptionChainSnapshotIntrinio(
 
     let underlying = opts.underlyingPrice ?? 0;
     if (!underlying) {
-        const rt = await callIntrinio(`securities/${sym}/prices/realtime`).catch(() => null);
+        const rt = stripOvernightLastTrade(repairIntrinioRealtimeTimes(await callIntrinio(`securities/${sym}/prices/realtime`).catch(() => null)));   // 12/7 야간 체결 제외
         underlying = num(rt?.last_price) ?? num(rt?.eod_close_price) ?? 0;
     }
 

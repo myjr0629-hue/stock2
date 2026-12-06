@@ -847,6 +847,20 @@ function isSnapshotSendable(cached, now) {
     return cached.priceBasis !== 'eod_close' && ts > 0 && now - ts <= 90_000;
 }
 
+// ★ [2026-12-07] 23/5 야간 세션(20:00~04:00 ET) 체결은 가격으로 받지 않는다 — 웹 스냅샷(vendorTime.stripOvernightLastTrade)과 같은 규칙.
+const overnightEtFormatter = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const overnightDropped = new Map();
+function isUsOvernightEtMs(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return false;
+    let h = 0, m = 0;
+    for (const p of overnightEtFormatter.formatToParts(new Date(ms))) {
+        if (p.type === "hour") h = Number(p.value) % 24;
+        else if (p.type === "minute") m = Number(p.value);
+    }
+    const min = h * 60 + m;
+    return min >= 20 * 60 || min < 4 * 60;
+}
+
 function handleTradeUpdate(msg) {
     const ticker = msg.sym;
     if (!ticker) return;
@@ -858,6 +872,10 @@ function handleTradeUpdate(msg) {
     const eventMs = normalizeTradeMs(msg.t);
     // 원천 시각이 있었는데 복구 불가로 비웠으면(미래 시각) 정규장엔 신선도를 확인할 수 없다 — 지연 체결처럼 버린다(REST 경로와 같은 규칙).
     const unverifiableTime = !(eventMs > 0) && normalizeRawTradeMs(msg.t) > 0;
+    if (isUsOvernightEtMs(eventMs > 0 ? eventMs : rx)) {
+        overnightDropped.set(ticker, (overnightDropped.get(ticker) || 0) + 1);
+        return;
+    }
     if (shouldDropStaleTrade(eventMs, rx) || (unverifiableTime && isRegularSession(rx))) {
         staleDropped.set(ticker, (staleDropped.get(ticker) || 0) + 1);
         const cached = latestPrices.get(ticker);
@@ -1818,7 +1836,7 @@ async function fetchOneSnapshotREST(t) {
         const snap = {
             ticker: t,
             // day.c 는 정규장 종가, lastTrade 는 시간외 포함 — 어댑터와 같은 규칙
-            last: Number(rt.last_price) || 0,
+            last: isUsOvernightEtMs(normalizeTradeMs(rt.last_time) || Date.now()) ? 0 : (Number(rt.last_price) || 0),   // 12/7 야간 체결 제외
             regular: Number(rt.normal_market_hours_last_price) || 0,
             prev: Number(rt.eod_close_price) || 0,
             vol: Number(rt.market_volume) || Number(rt.exchange_volume) || 0,
