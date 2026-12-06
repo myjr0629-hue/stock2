@@ -489,11 +489,12 @@ export function PostMarketBriefView() {
                                                     {g.items.map((m: any) => {
                                                         const isNeg = m.changePct < 0;
                                                         const index = verdictMetrics.find(idx => idx.key !== 'VIX' && idx.sourceKey === m.key);
+                                                        const flatIndex = !!index && m.changePct === 0;
                                                         const meta = INDICATOR_META[index?.key ?? m.key];
                                                         const catColor = meta?.color || 'text-slate-300';
                                                         const borderCol = meta?.borderColor || 'border-white/10';
                                                         const bgCol = meta?.bgColor || 'rgba(255,255,255,0.03)';
-                                                        const glowColor = isNeg ? 'rgba(239,68,68,0.12)' : 'rgba(34,197,94,0.12)';
+                                                        const glowColor = flatIndex ? 'rgba(148,163,184,0.12)' : isNeg ? 'rgba(239,68,68,0.12)' : 'rgba(34,197,94,0.12)';
                                                         return (
                                                             <div key={m.key} className={`p-2.5 rounded-lg border ${borderCol} text-center transition-all hover:border-white/25 hover:scale-[1.02] w-[calc(50vw-1.5rem)] sm:w-auto min-w-[100px] flex-1 sm:flex-none`}
                                                                 style={{ background: bgCol, boxShadow: `0 0 10px ${glowColor}` }}>
@@ -510,11 +511,11 @@ export function PostMarketBriefView() {
                                                                     {index?.valueText ?? (m.key === 'US 10Y' ? `${m.value.toFixed(2)}%`
                                                                         : m.value > 1000 ? m.value.toLocaleString(undefined, { maximumFractionDigits: 0 }) : m.value.toFixed(2))}
                                                                 </span>
-                                                                <span className={`text-[12px] font-bold font-mono ${isNeg ? 'text-rose-400' : 'text-emerald-400'}`}>
+                                                                <span className={`text-[12px] font-bold font-mono ${flatIndex ? 'text-slate-300' : isNeg ? 'text-rose-400' : 'text-emerald-400'}`}>
                                                                     {/* 금리 변화는 bp — 수익률의 상대 %(+1.08%)는 «+1.08%p»로 읽힌다 */}
                                                                     {m.key === 'US 10Y'
                                                                         ? fmtBp(yieldChangeBp({ level: m.value, chgPct: m.changePct }))
-                                                                        : `${isNeg ? '' : '+'}${m.changePct.toFixed(2)}%`}
+                                                                        : `${isNeg || flatIndex ? '' : '+'}${m.changePct.toFixed(2)}%`}
                                                                 </span>
                                                             </div>
                                                         );

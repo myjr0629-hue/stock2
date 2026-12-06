@@ -1,11 +1,22 @@
 import type { ReactNode } from 'react';
+import { UNIVERSE } from '@/lib/universe';
 import { APP_SECTOR_STOCKS } from '@/lib/app/intelSectorLists';
 import { SECTOR_TICKERS } from '@/lib/ai/sectorBriefFacts';
 
-const sectorSymbols = [...Object.values(SECTOR_TICKERS).flat(), ...Object.values(APP_SECTOR_STOCKS).flat()];
 const symbolToken = /S&P|[A-Z]{1,5}(?:\.[A-Z])?(?![A-Za-z0-9_])/;
+const listedSymbols = new Set(UNIVERSE);
+const ambiguousSymbols = new Set([
+    'A', 'AI', 'ALL', 'ARM', 'AXON', 'COIN', 'GILD', 'HOOD', 'HUBS', 'IT', 'META',
+    'NET', 'NOW', 'ON', 'PATH', 'SNOW', 'TEAM',
+]);
+const sectorSymbols = [
+    ...Object.values(SECTOR_TICKERS).flat(), ...Object.values(APP_SECTOR_STOCKS).flat(),
+    ...Array.from(ambiguousSymbols).filter(symbol => listedSymbols.has(symbol)),
+];
+const rotationSymbols = new RegExp(symbolToken, 'g');
+const quotedReturn = /^\s*[+＋−－-](?:\d+(?:\.\d+)?|\.\d+)[%％]/;
 const symbolField = /^(?:ticker|symbol|stock)s?$/i;
-const nonEquityIndicators = new Set(['VIX', 'DOW', 'DXY', 'GEX', 'PCR', 'ETF', 'USD', 'WTI', 'BTC']);
+const nonEquityIndicators = new Set(['VIX', 'DOW', 'DXY', 'GEX', 'PCR', 'ETF', 'USD', 'WTI', 'BTC', 'ET', 'EST', 'EDT', 'UTC', 'KST', 'JST', 'US', 'GDP', 'CPI']);
 
 export function closingTickers(structured: unknown, levels?: { ticker?: string }[], macro?: { key: string }[]) {
     const tickers = new Set(sectorSymbols);
@@ -22,9 +33,12 @@ export function closingTickers(structured: unknown, levels?: { ticker?: string }
                     tickers.add(symbol);
                 }
             } else if (rotation) {
-                // Older rotation rows name the leader in prose, e.g. “IBM +2.15%”.
-                for (const match of value.matchAll(/(?:^|[^A-Za-z0-9_])([A-Z]{1,5}(?:\.[A-Z])?)(?=\s*[+＋−－-][\d.]+[%％])/g)) {
-                    if (!nonEquityIndicators.has(match[1])) tickers.add(match[1]);
+                // A legacy reason can name a listed stock without quoting its return.
+                for (const match of value.matchAll(rotationSymbols)) {
+                    const ticker = match[0];
+                    const start = match.index!;
+                    if (ticker === 'S&P' || nonEquityIndicators.has(ticker) || /[A-Za-z0-9_]/.test(value[start - 1] ?? '')) continue;
+                    if (listedSymbols.has(ticker) || quotedReturn.test(value.slice(start + ticker.length))) tickers.add(ticker);
                 }
             }
         }
@@ -41,6 +55,17 @@ const tokens = new RegExp(`(${dateOrTime.source})|(${symbolToken.source})|${amou
 const signedMeasure = /^([+＋−－-])([\d,.]+)[ \t]*(?:[%％]p?|bps?|pp)$/i;
 const emptyTickers: ReadonlySet<string> = new Set();
 
+// Require a cashtag, a parenthesized symbol, or an adjacent quote for common words.
+function hasTickerContext(text: string, start: number, symbol: string) {
+    if (!ambiguousSymbols.has(symbol)) return true;
+    const before = text[start - 1];
+    const after = text.slice(start + symbol.length);
+    if (before === '$' || before === '＄') return true;
+    if ((before === '(' && after.startsWith(')')) || (before === '（' && after.startsWith('）'))) return true;
+    const quote = after.replace(/^(?:은|는|이|가|は|が)?[ \t]*/, '');
+    return /^(?:[$＄]\s*\d|[+＋−－-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:[%％]|bps?\b|pp\b|USD\b|달러|ドル)|\d[\d,]*\.\d+\b)/i.test(quote);
+}
+
 /** Return text and inline elements only. Formatting never touches the response. */
 export function renderClosingText(value: string | number | null | undefined, tickers = emptyTickers, dateChips = false): ReactNode {
     const text = String(value ?? '');
@@ -52,7 +77,7 @@ export function renderClosingText(value: string | number | null | undefined, tic
         nodes.push(text.slice(end, start));
         if (date && !/\d/.test(text[start - 1] ?? '')) {
             nodes.push(dateChips ? <span key={start} className="inline-block rounded border border-slate-600 bg-slate-800 px-1.5 text-xs font-semibold leading-5 text-slate-200">{token}</span> : token);
-        } else if (symbol && tickers.has(symbol) && !/[A-Za-z0-9_]/.test(text[start - 1] ?? '')) {
+        } else if (symbol && tickers.has(symbol) && !/[A-Za-z0-9_]/.test(text[start - 1] ?? '') && hasTickerContext(text, start, symbol)) {
             nodes.push(<strong key={start} className="font-bold text-slate-100">{token}</strong>);
         } else {
             const display = token.replace(/(?:\d[\d,]*)?\.\d{6,}/, value => {

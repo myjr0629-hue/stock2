@@ -17,7 +17,7 @@ export function closingMetrics(indicators: MacroIndicator[], locale: string) {
         if (!row) return [];
         return [{
             key, sourceKey: row.key, label: key === 'NASDAQ' ? nasdaqLabel : key,
-            valueText: row.value.toLocaleString(locale, { maximumFractionDigits: 2 }),
+            valueText: row.value.toLocaleString(locale, { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 }),
             changePct: row.changePct,
         }];
     });
