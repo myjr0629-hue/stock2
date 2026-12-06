@@ -2,6 +2,8 @@
 
 import { useSearchParams } from 'next/navigation';
 import { reportDate, crossBriefUrl } from '@/lib/app/reportLink';
+import { ClosingSectorRotation, closingSectorName } from './ClosingSectorRotation';
+import { closingTickers, renderClosingText } from './closingReportText';
 import { ClosingNarrative } from '@/components/intel/ClosingNarrative';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -205,6 +207,10 @@ function PcrDonut({ pcr }: { pcr: number }) {
 }
 
 // ── Tone/Bias Badge Component ──
+const TONE_ACCENTS: Record<string, string> = {
+    BULLISH: '#6ee7b7', BEARISH: '#fca5a5', MIXED: '#fcd34d', CAUTIOUS: '#fdba74', NEUTRAL: '#cbd5e1',
+};
+
 function ToneBadge({ tone }: { tone: string }) {
     const config: Record<string, { color: string; icon: React.ReactNode }> = {
         BULLISH: { color: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30', icon: <TrendingUp className="w-3.5 h-3.5" /> },
@@ -330,12 +336,8 @@ export function PostMarketBriefView() {
     const vixTS = brief?.vixTermStructure;
     const upcomingEvents = brief?.upcomingEvents || [];
 
-    // Calculate max change for bar normalization
-    const allChanges = [
-        ...(d?.sectorRotation?.winners || []).map((w: any) => Math.abs(parseFloat(w.change?.replace(/[^0-9.\-]/g, '')) || 0)),
-        ...(d?.sectorRotation?.losers || []).map((l: any) => Math.abs(parseFloat(l.change?.replace(/[^0-9.\-]/g, '')) || 0)),
-    ];
-    const maxChange = Math.max(...allChanges, 1);
+    const tickers = React.useMemo(() => closingTickers(brief?.structured, brief?.optionLevels, brief?.macroIndicators), [brief]);
+    const prose = (text: string, dateChips = false) => renderClosingText(text, tickers, dateChips);
 
     // Sector color map for related sector tags
     const SECTOR_COLORS: Record<string, string> = {
@@ -397,7 +399,7 @@ export function PostMarketBriefView() {
                 style={{ background: 'rgba(12,16,24,0.7)', backdropFilter: 'blur(16px)', ...staggerStyle(1) }}>
                 <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
 
-                <div className="p-6">
+                <div className="p-3 sm:p-6">
                     {/* Card header */}
                     <div className="flex items-center gap-3 mb-6">
                         <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-amber-500/20 to-orange-500/20 border border-amber-500/20 flex items-center justify-center">
@@ -424,6 +426,71 @@ export function PostMarketBriefView() {
                         </div>
                     ) : d ? (
                         <div className="space-y-6">
+
+                            {/* ── 1. MARKET PULSE ── */}
+                            <div className={GLASS} style={{ ...GLASS_ACCENT_BG, ...staggerStyle(1) }}>
+                                <div className="flex items-center justify-between mb-3 border-b border-slate-700 pb-2">
+                                    <div className="flex items-center gap-2">
+                                        <BarChart3 className="w-4.5 h-4.5 text-cyan-400" style={{ animation: 'regimePulse 3s ease-in-out infinite' }} />
+                                        <h3 className="text-[15px] font-bold text-white tracking-tight uppercase">
+                                            {(SECTION_TITLES.marketOverview as any)[locale] || SECTION_TITLES.marketOverview.en}
+                                        </h3>
+                                    </div>
+                                    <ToneBadge tone={d.marketOverview?.tone || 'NEUTRAL'} />
+                                </div>
+
+                                <div className="text-slate-200 text-[14px] leading-[1.7] mb-3">
+                                    <ClosingNarrative narrative={d.closingNarrative} summary={lt(d.marketOverview?.summary, locale)} locale={locale}
+                                        metrics={macroIndicators} tickers={tickers} accent={TONE_ACCENTS[d.marketOverview?.tone] ?? TONE_ACCENTS.NEUTRAL} />
+                                </div>
+                                {/* S&P 500 / NASDAQ Index Cards */}
+                                {(() => {
+                                    const spx = macroIndicators.find((m: any) => m.key === 'S&P500');
+                                    const ndx = macroIndicators.find((m: any) => m.key === 'NASDAQ');
+                                    if (!spx && !ndx) return null;
+                                    return (
+                                        <div className="grid grid-cols-2 gap-3 mb-4">
+                                            {[spx, ndx].filter(Boolean).map((idx: any) => {
+                                                const isNeg = idx.changePct < 0;
+                                                const pctAbs = Math.abs(idx.changePct);
+                                                const barWidth = Math.min(pctAbs * 20, 100);
+                                                return (
+                                                    <div key={idx.key} className={`p-4 rounded-xl border ${isNeg ? 'border-rose-500/20' : 'border-emerald-500/20'}`}
+                                                        style={{ background: isNeg ? 'rgba(239,68,68,0.06)' : 'rgba(34,197,94,0.06)' }}>
+                                                        <div className="flex items-center justify-between mb-1">
+                                                            <span className="text-[12px] font-bold text-slate-300 uppercase tracking-wider">{idx.key === 'S&P500' ? 'S&P 500' : 'NASDAQ 100'}</span>
+                                                            {isNeg ? <TrendingDown className="w-4 h-4 text-rose-400" /> : <TrendingUp className="w-4 h-4 text-emerald-400" />}
+                                                        </div>
+                                                        <div className="flex items-baseline gap-2">
+                                                            <span className="text-[22px] font-black text-white font-mono">
+                                                                {idx.value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                                                            </span>
+                                                            <span className={`text-[14px] font-bold font-mono ${isNeg ? 'text-rose-400' : 'text-emerald-400'}`}>
+                                                                {isNeg ? '' : '+'}{idx.changePct.toFixed(2)}%
+                                                            </span>
+                                                        </div>
+                                                        {/* Mini change bar */}
+                                                        <div className="mt-2 h-1.5 rounded-full bg-white/5 overflow-hidden">
+                                                            <div className={`h-full rounded-full transition-all duration-700 ${isNeg ? 'bg-gradient-to-r from-rose-500/60 to-rose-400' : 'bg-gradient-to-r from-emerald-500/60 to-emerald-400'}`}
+                                                                style={{ width: `${barWidth}%` }} />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    );
+                                })()}
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    {la(d.marketOverview?.keyDrivers, locale).map((driver: string, i: number) => (
+                                        <div key={i} className="flex items-start gap-2 p-2.5 rounded-lg border border-white/10"
+                                            style={{ background: 'rgba(255,255,255,0.03)' }}>
+                                            <Target className="w-3.5 h-3.5 text-amber-400 mt-0.5 shrink-0" />
+                                            <span className="text-sm leading-6 text-slate-200">{prose(driver)}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
 
                             {/* ── 0. MACRO INDICATORS DASHBOARD (Bloomberg-Grade) ── */}
                             {macroIndicators.length > 0 && (
@@ -503,7 +570,7 @@ export function PostMarketBriefView() {
                                                 <span className="text-[12px] font-bold text-slate-300 uppercase tracking-wider block mb-1">VIX TERM STRUCTURE</span>
                                                 <div className="flex items-center gap-2">
                                                     <span className="text-[13px] font-mono text-white">VIX <span className="font-black">{vixTS.vix.toFixed(1)}</span></span>
-                                                    <span className="text-slate-500">/</span>
+                                                    <span className="text-slate-300">/</span>
                                                     <span className="text-[13px] font-mono text-white">3M <span className="font-black">{vixTS.vix3m.toFixed(1)}</span></span>
                                                 </div>
                                                 <span className={`text-[12px] font-black mt-1 block ${vixTS.state === 'BACKWARDATION' ? 'text-red-400' : 'text-emerald-400'}`}
@@ -527,13 +594,13 @@ export function PostMarketBriefView() {
                                         };
                                         const tc = typeConfig[alert.type] || typeConfig.DIVERGENCE;
                                         return (
-                                            <div key={i} className={`p-3 rounded-lg border ${tc.border} flex items-start gap-3`}
+                                            <div key={i} className={`p-3 rounded-lg border border-l-[3px] ${tc.border} flex items-start gap-3`}
                                                 style={{ background: tc.bg, animation: 'pulseGlow 3s ease-in-out infinite' }}>
-                                                <div className="text-amber-400 mt-0.5 shrink-0">{tc.icon}</div>
+                                                <div className="text-amber-400 mt-0.5 shrink-0">{tc.icon}<span aria-hidden="true" className="block text-[9px]">▲▼</span></div>
                                                 <div>
                                                     <span className="text-[12px] font-black text-amber-400 tracking-widest uppercase">⚡ EDGE — {alert.type}</span>
-                                                    <h4 className="text-[14px] font-bold text-white mt-0.5">{lt(alert.title, locale)}</h4>
-                                                    <p className="text-[13px] text-slate-300 mt-0.5 leading-snug">{lt(alert.detail, locale)}</p>
+                                                    <h4 className="text-[14px] font-bold text-white mt-0.5">{prose(lt(alert.title, locale))}</h4>
+                                                    <p className="text-sm text-slate-200 mt-1 leading-6">{prose(lt(alert.detail, locale))}</p>
                                                 </div>
                                             </div>
                                         );
@@ -541,107 +608,20 @@ export function PostMarketBriefView() {
                                 </div>
                             )}
 
-                            {/* ── 1. MARKET PULSE ── */}
-                            <div className={GLASS} style={{ ...GLASS_ACCENT_BG, ...staggerStyle(4) }}>
-                                <div className="flex items-center justify-between mb-3">
-                                    <div className="flex items-center gap-2">
-                                        <BarChart3 className="w-4.5 h-4.5 text-cyan-400" style={{ animation: 'regimePulse 3s ease-in-out infinite' }} />
-                                        <h3 className="text-[15px] font-bold text-white tracking-tight uppercase">
-                                            {(SECTION_TITLES.marketOverview as any)[locale] || SECTION_TITLES.marketOverview.en}
-                                        </h3>
-                                    </div>
-                                    <ToneBadge tone={d.marketOverview?.tone || 'NEUTRAL'} />
-                                </div>
-
-                                {/* S&P 500 / NASDAQ Index Cards */}
-                                {(() => {
-                                    const spx = macroIndicators.find((m: any) => m.key === 'S&P500');
-                                    const ndx = macroIndicators.find((m: any) => m.key === 'NASDAQ');
-                                    if (!spx && !ndx) return null;
-                                    return (
-                                        <div className="grid grid-cols-2 gap-3 mb-4">
-                                            {[spx, ndx].filter(Boolean).map((idx: any) => {
-                                                const isNeg = idx.changePct < 0;
-                                                const pctAbs = Math.abs(idx.changePct);
-                                                const barWidth = Math.min(pctAbs * 20, 100);
-                                                return (
-                                                    <div key={idx.key} className={`p-4 rounded-xl border ${isNeg ? 'border-rose-500/20' : 'border-emerald-500/20'}`}
-                                                        style={{ background: isNeg ? 'rgba(239,68,68,0.06)' : 'rgba(34,197,94,0.06)' }}>
-                                                        <div className="flex items-center justify-between mb-1">
-                                                            <span className="text-[12px] font-bold text-slate-300 uppercase tracking-wider">{idx.key === 'S&P500' ? 'S&P 500' : 'NASDAQ 100'}</span>
-                                                            {isNeg ? <TrendingDown className="w-4 h-4 text-rose-400" /> : <TrendingUp className="w-4 h-4 text-emerald-400" />}
-                                                        </div>
-                                                        <div className="flex items-baseline gap-2">
-                                                            <span className="text-[22px] font-black text-white font-mono">
-                                                                {idx.value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                                                            </span>
-                                                            <span className={`text-[14px] font-bold font-mono ${isNeg ? 'text-rose-400' : 'text-emerald-400'}`}>
-                                                                {isNeg ? '' : '+'}{idx.changePct.toFixed(2)}%
-                                                            </span>
-                                                        </div>
-                                                        {/* Mini change bar */}
-                                                        <div className="mt-2 h-1.5 rounded-full bg-white/5 overflow-hidden">
-                                                            <div className={`h-full rounded-full transition-all duration-700 ${isNeg ? 'bg-gradient-to-r from-rose-500/60 to-rose-400' : 'bg-gradient-to-r from-emerald-500/60 to-emerald-400'}`}
-                                                                style={{ width: `${barWidth}%` }} />
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    );
-                                })()}
-
-                                <div className="text-slate-200 text-[14px] leading-[1.7] mb-3">
-                                    {d.closingNarrative ? <ClosingNarrative narrative={d.closingNarrative} locale={locale} /> : lt(d.marketOverview?.summary, locale)}
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                    {la(d.marketOverview?.keyDrivers, locale).map((driver: string, i: number) => (
-                                        <div key={i} className="flex items-start gap-2 p-2.5 rounded-lg border border-white/10"
-                                            style={{ background: 'rgba(255,255,255,0.03)' }}>
-                                            <Target className="w-3.5 h-3.5 text-amber-400 mt-0.5 shrink-0" />
-                                            <span className="text-[13px] text-slate-300 leading-snug">{driver}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-
                             {/* ── 2. SECTOR FLOW MAP ── */}
                             <div className={GLASS} style={{ ...GLASS_BG, ...staggerStyle(5) }}>
-                                <div className="flex items-center gap-2 mb-3">
+                                <div className="flex items-center gap-2 mb-3 border-b border-slate-700 pb-2">
                                     <Activity className="w-4.5 h-4.5 text-purple-400" />
                                     <h3 className="text-[15px] font-bold text-white tracking-tight uppercase">
                                         {(SECTION_TITLES.sectorRotation as any)[locale] || SECTION_TITLES.sectorRotation.en}
                                     </h3>
                                 </div>
 
-                                {/* Sector Heatbar — all 10 sectors in one row */}
                                 {(d.sectorRotation?.winners?.length > 0 || d.sectorRotation?.losers?.length > 0) && (
-                                    <div className="flex gap-0.5 mb-4 h-8 rounded-lg overflow-hidden">
-                                        {[...(d.sectorRotation?.winners || []), ...(d.sectorRotation?.losers || [])]
-                                            .sort((a: any, b: any) => parseFloat(b.change) - parseFloat(a.change))
-                                            .map((s: any, i: number) => {
-                                                const val = parseFloat(s.change?.replace(/[^0-9.\-]/g, '') || '0');
-                                                const isPos = val >= 0;
-                                                const width = Math.max(Math.abs(val) / maxChange * 100, 8);
-                                                return (
-                                                    <div key={i} className="relative group cursor-pointer transition-all hover:opacity-80"
-                                                        style={{
-                                                            flex: `${width} 0 0`,
-                                                            background: isPos
-                                                                ? `linear-gradient(135deg, rgba(34,197,94,${0.2 + Math.abs(val) / maxChange * 0.4}), rgba(34,197,94,${0.1 + Math.abs(val) / maxChange * 0.3}))`
-                                                                : `linear-gradient(135deg, rgba(239,68,68,${0.2 + Math.abs(val) / maxChange * 0.4}), rgba(239,68,68,${0.1 + Math.abs(val) / maxChange * 0.3}))`,
-                                                        }}>
-                                                        <span className="absolute inset-0 flex items-center justify-center text-[12px] font-black text-white/80 truncate px-0.5">
-                                                            {s.sector?.split(' ')[0]}
-                                                        </span>
-                                                        {/* Tooltip */}
-                                                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 rounded-md border border-white/20 text-[12px] font-mono text-white whitespace-nowrap hidden group-hover:block z-50"
-                                                            style={{ background: 'rgba(11,15,23,0.95)' }}>
-                                                            {s.sector} <span className={isPos ? 'text-emerald-400' : 'text-rose-400'}>{s.change}</span>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
+                                    <div className="mb-4">
+                                        <ClosingSectorRotation locale={locale} groups={[{
+                                            rows: [...(d.sectorRotation.winners ?? []), ...(d.sectorRotation.losers ?? [])],
+                                        }]} />
                                     </div>
                                 )}
 
@@ -654,11 +634,11 @@ export function PostMarketBriefView() {
                                         {(d.sectorRotation?.winners || []).map((w: any, i: number) => (
                                             <div key={i} className="p-2.5 rounded-lg border border-emerald-500/15"
                                                 style={{ background: 'rgba(16,185,129,0.06)' }}>
-                                                <div className="flex items-center justify-between mb-1">
-                                                    <span className="text-[13px] font-bold text-white">{w.sector}</span>
-                                                    <span className="text-[13px] font-black text-emerald-400 font-mono">{w.change}</span>
+                                                <div className="flex items-baseline justify-between gap-2 mb-1">
+                                                    <span className="min-w-0 text-sm font-bold text-white [overflow-wrap:anywhere]">{closingSectorName(w.sector, locale)}</span>
+                                                    <span className="text-[13px] font-black text-emerald-400 font-mono">{prose(w.change)}</span>
                                                 </div>
-                                                <p className="text-[12px] text-slate-300 leading-snug">{lt(w.reason, locale)}</p>
+                                                <p className="text-sm leading-6 text-slate-200">{prose(lt(w.reason, locale))}</p>
                                             </div>
                                         ))}
                                     </div>
@@ -670,11 +650,11 @@ export function PostMarketBriefView() {
                                         {(d.sectorRotation?.losers || []).map((l: any, i: number) => (
                                             <div key={i} className="p-2.5 rounded-lg border border-red-500/15"
                                                 style={{ background: 'rgba(239,68,68,0.06)' }}>
-                                                <div className="flex items-center justify-between mb-1">
-                                                    <span className="text-[13px] font-bold text-white">{l.sector}</span>
-                                                    <span className="text-[13px] font-black text-rose-400 font-mono">{l.change}</span>
+                                                <div className="flex items-baseline justify-between gap-2 mb-1">
+                                                    <span className="min-w-0 text-sm font-bold text-white [overflow-wrap:anywhere]">{closingSectorName(l.sector, locale)}</span>
+                                                    <span className="text-[13px] font-black text-rose-400 font-mono">{prose(l.change)}</span>
                                                 </div>
-                                                <p className="text-[12px] text-slate-300 leading-snug">{lt(l.reason, locale)}</p>
+                                                <p className="text-sm leading-6 text-slate-200">{prose(lt(l.reason, locale))}</p>
                                             </div>
                                         ))}
                                     </div>
@@ -684,7 +664,7 @@ export function PostMarketBriefView() {
                                         style={{ background: 'rgba(168,85,247,0.06)' }}>
                                         <div className="flex items-start gap-2">
                                             <Eye className="w-4 h-4 text-purple-400 mt-0.5 shrink-0" />
-                                            <p className="text-[13px] text-slate-300 leading-relaxed">{lt(d.sectorRotation.rotationInsight, locale)}</p>
+                                            <p className="text-[13px] text-slate-300 leading-relaxed">{prose(lt(d.sectorRotation.rotationInsight, locale))}</p>
                                         </div>
                                     </div>
                                 )}
@@ -693,7 +673,7 @@ export function PostMarketBriefView() {
                             {/* ── 3. MARKET CATALYST (with Impact Chain) ── */}
                             {d.newsImpact?.items?.length > 0 && (
                                 <div className={GLASS} style={{ ...GLASS_BG, ...staggerStyle(6) }}>
-                                    <div className="flex items-center gap-2 mb-3">
+                                    <div className="flex items-center gap-2 mb-3 border-b border-slate-700 pb-2">
                                         <Newspaper className="w-4.5 h-4.5 text-sky-400" />
                                         <h3 className="text-[15px] font-bold text-white tracking-tight uppercase">
                                             {(SECTION_TITLES.newsImpact as any)[locale] || SECTION_TITLES.newsImpact.en}
@@ -709,10 +689,10 @@ export function PostMarketBriefView() {
                                                     <div className={`w-1 self-stretch rounded-full flex-shrink-0 ${sentimentColor}`} />
                                                     <div className="flex-1 min-w-0">
                                                         <div className="flex items-center gap-2 mb-0.5">
-                                                            <h4 className="text-[14px] font-bold text-white leading-snug flex-1">{lt(item.headline, locale)}</h4>
+                                                            <h4 className="text-[14px] font-bold text-white leading-snug flex-1">{prose(lt(item.headline, locale))}</h4>
                                                             <span className="text-[12px] shrink-0">{impactDots}</span>
                                                         </div>
-                                                        <p className="text-[13px] text-slate-300 leading-snug mb-2">{lt(item.impact, locale)}</p>
+                                                        <p className="text-sm leading-6 text-slate-200 mb-2">{prose(lt(item.impact, locale))}</p>
 
                                                         {/* Impact Chain visualization */}
                                                         {item.impactChain?.length > 0 && (
@@ -777,7 +757,7 @@ export function PostMarketBriefView() {
                                             </div>
                                         </div>
                                     </div>
-                                    <p className="text-[13px] text-slate-300 leading-[1.7] text-center">{lt(d.gammaOptions.insight, locale)}</p>
+                                    <p className="text-[13px] text-slate-300 leading-[1.7] text-center">{prose(lt(d.gammaOptions.insight, locale))}</p>
                                 </div>
                             )}
 
@@ -789,7 +769,7 @@ export function PostMarketBriefView() {
                                             d.outlook.bias === 'BEARISH' ? 'rgba(239,68,68,0.03)' : 'rgba(11,15,23,0.5)',
                                         backdropFilter: 'blur(16px)', ...staggerStyle(8)
                                     }}>
-                                    <div className="flex items-center justify-between mb-4">
+                                    <div className="flex items-center justify-between mb-4 border-b border-slate-700 pb-2">
                                         <div className="flex items-center gap-2">
                                             <Target className="w-4.5 h-4.5 text-amber-400" />
                                             <h3 className="text-[15px] font-bold text-white tracking-tight uppercase">
@@ -838,8 +818,8 @@ export function PostMarketBriefView() {
                                                 );
                                             })()}
                                             <div className="flex justify-between text-[13px] font-black font-mono mt-1">
-                                                <span className="text-emerald-400">{d.outlook.keyLevels[0]?.value}</span>
-                                                <span className="text-red-400">{d.outlook.keyLevels[1]?.value}</span>
+                                                <span className="text-emerald-400">{prose(String(d.outlook.keyLevels[0]?.value ?? ''))}</span>
+                                                <span className="text-red-400">{prose(String(d.outlook.keyLevels[1]?.value ?? ''))}</span>
                                             </div>
                                             {d.outlook.keyLevels.length > 2 && (
                                                 <div className="flex flex-wrap gap-2 mt-2">
@@ -847,7 +827,7 @@ export function PostMarketBriefView() {
                                                         <div key={i} className="px-2.5 py-1 rounded-md border border-amber-500/15 text-center"
                                                             style={{ background: 'rgba(245,158,11,0.05)' }}>
                                                             <span className="text-[12px] font-bold text-amber-300 uppercase block">{level.label}</span>
-                                                            <span className="text-[13px] font-black text-white font-mono">{level.value}</span>
+                                                            <span className="text-[13px] font-black text-white font-mono">{prose(String(level.value ?? ''))}</span>
                                                         </div>
                                                     ))}
                                                 </div>
@@ -856,16 +836,16 @@ export function PostMarketBriefView() {
                                     )}
 
                                     {/* Catalysts / Risks / Observations */}
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div className="p-3 rounded-lg border border-cyan-500/15" style={{ background: 'rgba(6,182,212,0.05)' }}>
                                             <span className="text-[12px] font-bold text-cyan-400 tracking-widest uppercase block mb-2">
                                                 {locale === 'ko' ? '촉매' : locale === 'ja' ? '触媒' : 'CATALYSTS'}
                                             </span>
                                             <ul className="space-y-1.5">
                                                 {la(d.outlook.catalysts, locale).map((c: string, i: number) => (
-                                                    <li key={i} className="text-[12px] text-slate-300 flex items-start gap-1.5">
+                                                    <li key={i} className="text-sm leading-6 text-slate-200 flex items-start gap-2">
                                                         <Zap className="w-3 h-3 text-cyan-400 mt-0.5 shrink-0" />
-                                                        <span>{c}</span>
+                                                        <span>{prose(c, true)}</span>
                                                     </li>
                                                 ))}
                                             </ul>
@@ -876,9 +856,9 @@ export function PostMarketBriefView() {
                                             </span>
                                             <ul className="space-y-1.5">
                                                 {la(d.outlook.risks, locale).map((r: string, i: number) => (
-                                                    <li key={i} className="text-[12px] text-slate-300 flex items-start gap-1.5">
+                                                    <li key={i} className="text-sm leading-6 text-slate-200 flex items-start gap-2">
                                                         <AlertTriangle className="w-3 h-3 text-red-400 mt-0.5 shrink-0" />
-                                                        <span>{r}</span>
+                                                        <span>{prose(r, true)}</span>
                                                     </li>
                                                 ))}
                                             </ul>
@@ -889,9 +869,9 @@ export function PostMarketBriefView() {
                                             </span>
                                             <ul className="space-y-1.5">
                                                 {la(d.outlook.opportunities, locale).map((o: string, i: number) => (
-                                                    <li key={i} className="text-[12px] text-slate-300 flex items-start gap-1.5">
+                                                    <li key={i} className="text-sm leading-6 text-slate-200 flex items-start gap-2">
                                                         <TrendingUp className="w-3 h-3 text-emerald-400 mt-0.5 shrink-0" />
-                                                        <span>{o}</span>
+                                                        <span>{prose(o, true)}</span>
                                                     </li>
                                                 ))}
                                             </ul>

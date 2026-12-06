@@ -1,4 +1,6 @@
 import type { ClosingNarrative as Narrative } from '@/lib/ai/closingReport';
+import { Activity, Calendar, ChartNoAxesColumn, FileText, Target } from 'lucide-react';
+import { renderClosingText } from './closingReportText';
 
 const COPY = {
     ko: ['오늘 한 줄 판정', '무슨 일이 있었나', '왜', '그래서 지표는', '내일 볼 것', '리포트 읽기'],
@@ -6,24 +8,55 @@ const COPY = {
     ja: ['今日の判定', '何が起きたか', 'なぜ', '指標の意味', '次に注目すること', 'レポートを読む'],
 };
 
-/** The whole generated text remains reachable; no ellipsis, clamp or clipping. */
-export function ClosingNarrative({ narrative, locale }: { narrative: Narrative; locale: string }) {
+interface Props {
+    narrative?: Narrative;
+    summary?: string;
+    locale: string;
+    accent?: string;
+    metrics?: { key: string; value: number; changePct: number }[];
+    tickers?: ReadonlySet<string>;
+}
+
+export function ClosingNarrative({ narrative, summary, locale, accent = '#94a3b8', metrics = [], tickers }: Props) {
     const loc = locale === 'ko' || locale === 'ja' ? locale : 'en';
     const copy = COPY[loc];
-    const paragraph = (field: 'verdict' | 'whatHappened' | 'why' | 'indicators' | 'watchNext', i: number) => (
-        <div key={field} style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
-            <strong style={{ fontSize: '0.9em' }}>{copy[i]}</strong>
-            <p style={{ margin: '4px 0 0', whiteSpace: 'pre-line', lineHeight: 1.75 }}>{narrative[field][loc]}</p>
+    const sections = [
+        ['whatHappened', Activity], ['why', Target], ['indicators', ChartNoAxesColumn], ['watchNext', Calendar],
+    ] as const;
+    const paragraph = (index: number) => {
+        const [field, Icon] = sections[index];
+        return narrative && <section key={field} className="my-4">
+            <h4 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-100">
+                <Icon size={15} aria-hidden="true" />{copy[index + 1]}
+                <span aria-hidden="true" className="h-px flex-1 bg-slate-700" />
+            </h4>
+            <p className="whitespace-pre-line text-[15px] leading-7 text-slate-200">{renderClosingText(narrative[field][loc], tickers)}</p>
+        </section>;
+    };
+    return <div className="min-w-0 [overflow-wrap:anywhere]">
+        <div className="rounded-lg border-l-4 bg-slate-900 p-3 sm:p-4" style={{ borderColor: accent }}>
+            {narrative && <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-200">
+                <FileText size={15} aria-hidden="true" />{copy[0]}
+            </h4>}
+            <p className="whitespace-pre-line text-xl font-bold leading-snug tracking-tight text-slate-50 sm:text-2xl">{renderClosingText(narrative?.verdict[loc] ?? summary ?? '', tickers)}</p>
+            <div className="flex flex-wrap gap-x-1.5">
+                {['S&P 500', 'NASDAQ', 'VIX'].map(key => {
+                    const metric = metrics.find(m => m.key === key || (key === 'S&P 500' && m.key === 'S&P500'));
+                    if (!metric || !Number.isFinite(metric.value)) return null;
+                    const value = metric.value.toLocaleString(loc, { maximumFractionDigits: 2 });
+                    return <span key={key} data-close-metric={key} className="mt-2 inline-flex flex-col rounded-md border border-slate-600 bg-slate-800 px-2 py-1">
+                        <span className="text-[11px] font-bold tracking-wide text-slate-300">{key}</span>
+                        <span className="text-sm font-bold tabular-nums text-slate-50">{value}</span>
+                    </span>;
+                })}
+            </div>
         </div>
-    );
-    return <div>
-        {paragraph('verdict', 0)}
-        {paragraph('whatHappened', 1)}
-        <details>
-            <summary style={{ cursor: 'pointer', marginBottom: 12 }}>{copy[5]}</summary>
-            {paragraph('why', 2)}
-            {paragraph('indicators', 3)}
-            {paragraph('watchNext', 4)}
-        </details>
+        {paragraph(0)}
+        {narrative && <details>
+            <summary className="cursor-pointer text-sm font-bold text-slate-200">
+                {copy[5]}
+            </summary>
+            {paragraph(1)}{paragraph(2)}{paragraph(3)}
+        </details>}
     </div>;
 }

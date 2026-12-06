@@ -40,8 +40,13 @@ const produce = (structured, sectorSummaries) => {
   run(attach.getText(route), { structured, sectorSummaries });
   return JSON.parse(JSON.stringify(structured));
 };
-const rotationMaps = ['winners', 'losers'].map(side => find(intel, n => ts.isCallExpression(n) && n.expression.getText(intel) === `brief.sectorRotation.${side}.slice(0, 3).map`).arguments[0]);
-const renderRow = (row, side) => renderToStaticMarkup(run(`return (${rotationMaps[side].getText(intel)})(row, 0);`, { row, require }));
+require('../scripts/offline-test-typescript.cjs');
+const { ClosingSectorRotation } = require('../src/components/intel/ClosingSectorRotation');
+const chart = find(intel, n => ts.isJsxSelfClosingElement(n) && n.tagName.getText(intel) === 'ClosingSectorRotation');
+const renderRow = (row, side) => renderToStaticMarkup(run(`return ${chart.getText(intel)};`, {
+  ClosingSectorRotation, require, locale: 'en',
+  brief: { sectorRotation: { winners: side === 0 ? [row] : [], losers: side === 1 ? [row] : [] } },
+}));
 const text = html => html.replace(/<[^>]*>/g, '');
 let count = 0;
 const test = (name, body) => { body(); count++; console.log(`✓ ${name}`); };
@@ -103,13 +108,13 @@ test('로테이션 양쪽: 숫자 필드 ±·0의 표시·막대, 없으면 기�
     for (const pct of [2.5, -1.5, 0]) {
       const html = renderRow({ sector: 'M7', change: 'legacy +9%', changePct: pct }, side);
       assert.ok(text(html).includes(`${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`));
-      assert.ok(html.includes(`width:${Math.max(8, Math.min(100, Math.abs(pct) * 11))}%`));
+      assert.ok(html.includes(`width:${pct === 0 ? 0 : 50}%`));
       assert.doesNotMatch(text(html), /legacy/);
     }
     for (const change of ['+2.25%', '-1.25%', 'M7 +3%', '—']) {
       const html = renderRow({ sector: 'M7', change }, side);
-      assert.ok(text(html).endsWith(change));
-      assert.ok(html.includes(`width:${Math.max(8, Math.min(100, Math.abs(parseFloat(change) || 0) * 11))}%`));
+      assert.ok(text(html).includes(change));
+      assert.ok(html.includes(`width:${Number.isFinite(parseFloat(change)) ? 50 : 0}%`));
     }
   }
 });

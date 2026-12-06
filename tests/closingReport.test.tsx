@@ -6,6 +6,7 @@ import * as C from '../scripts/lambda-cross-sector/closingReport';
 import { closingReportProblems } from '../src/lib/ai/closingReport';
 import { lengthProblems, selectServedBrief, buildGenerationGuard, evaluateServedV4, toServedPayload } from '../src/lib/ai/crossBriefServe';
 import { sessionCloseMinutes } from '../src/lib/marketCalendar';
+import { SECTOR_APP_COPY } from '../src/lib/app/intelSectorCopy';
 import { ClosingNarrative } from '../src/components/intel/ClosingNarrative';
 import { closingAiLines } from '../src/lib/push/aiLine';
 
@@ -296,10 +297,11 @@ t('두 생성기는 같은 프롬프트·구조 사용, 시각과 입력 근거 
 });
 t('화면: 판정+현황 뒤 펼침 안에 원인→지표→다음 일정 원문 전부 보존', () => {
     const html = renderToStaticMarkup(<ClosingNarrative narrative={narrative} locale="ko" />);
-    assert.ok(html.indexOf(narrative.whatHappened.ko) < html.indexOf('<details>'));
-    assert.ok(html.indexOf(narrative.why.ko) > html.indexOf('<details>'));
-    assert.ok(html.indexOf(narrative.why.ko) < html.indexOf(narrative.indicators.ko));
-    assert.ok(html.indexOf(narrative.indicators.ko) < html.indexOf(narrative.watchNext.ko));
+    const [lead, expanded] = html.split('<details>').map(part => part.replace(/<[^>]+>/g, '').replaceAll('&amp;', '&'));
+    assert.ok(lead.includes(narrative.verdict.ko) && lead.includes(narrative.whatHappened.ko));
+    assert.ok(expanded.includes(narrative.why.ko) && expanded.includes(narrative.indicators.ko) && expanded.includes(narrative.watchNext.ko));
+    assert.ok(expanded.indexOf(narrative.why.ko) < expanded.indexOf(narrative.indicators.ko));
+    assert.ok(expanded.indexOf(narrative.indicators.ko) < expanded.indexOf(narrative.watchNext.ko));
     assert.equal(/line-clamp|text-overflow|overflow:\s*hidden/.test(html), false);
 });
 t('푸시: 판정 숫자 포함, 권유 거절, 숫자 없는 요약은 정적 대체', () => {
@@ -337,13 +339,9 @@ t('T4b ③: ko·ja 본문의 영어 섹터 이름 → 상단 카드와 같은 �
     assert.equal(b.structured.sectorRotation.winners[0].reason.ko, '사이버 쉴드 강세');
 });
 t('T4b ③: 섹터 표시명 사전 = 앱 리포트 상단 카드 사전(SECTOR_APP_COPY.name)', () => {
-    const page = fs.readFileSync('src/app/[locale]/app-view/intel/page.tsx', 'utf8');
-    const block = page.slice(page.indexOf('const SECTOR_APP_COPY'), page.indexOf('function toAppLocale'));
     for (const loc of ['ko', 'en', 'ja'] as const) {
-        const part = block.slice(block.indexOf(`  ${loc}: {`));
         for (const [id, names] of Object.entries(C.SECTOR_DISPLAY) as [string, Record<string, string>][]) {
-            const m = new RegExp(`\\b${id}: \\{ name: '([^']+)'`).exec(part);
-            assert.equal(m?.[1], names[loc], `${loc}.${id}`);
+            assert.equal(SECTOR_APP_COPY[loc][id]?.name, names[loc], `${loc}.${id}`);
         }
     }
 });

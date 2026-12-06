@@ -3,6 +3,9 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { reportDate, crossBriefUrl, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { ClosingNarrative } from '@/components/intel/ClosingNarrative';
+import { SECTOR_APP_COPY } from '@/lib/app/intelSectorCopy';
+import { ClosingSectorRotation } from '@/components/intel/ClosingSectorRotation';
+import { closingTickers, renderClosingText } from '@/components/intel/closingReportText';
 import type { ClosingNarrative as Narrative } from '@/lib/ai/closingReport';
 import React, { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -19,7 +22,7 @@ import { useMarketStatus } from '@/hooks/useMarketStatus';
 import { useReviewPrompt } from '@/hooks/useReviewPrompt';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { SectorIcon } from '@/components/intel/mobile/SectorIcon';
-import { ChevronRight, Brain, Zap, ArrowLeft, Sparkles, Target, BarChart3 } from 'lucide-react';
+import { ChevronRight, Brain, Zap, ArrowLeft, Sparkles, Target, BarChart3, FileText } from 'lucide-react';
 import { taggedImpliedMovePct, impliedMoveSessionNote } from '@/lib/impliedMove';
 import { MetricInfo } from '@/components/app/MetricInfo';
 import { DisclosureBadge } from '@/components/app/DisclosureBadge';
@@ -974,6 +977,7 @@ function mapGlobalReportItemToStock(item: any): KeyStockPremiumData {
 
 interface CrossSectorBrief {
   closingNarrative?: Narrative;
+  optionLevels?: { ticker?: string }[];
   marketOverview: {
     tone: string;
     summary: { ko: string; en: string; ja: string };
@@ -1418,45 +1422,6 @@ const APP_INTEL_COPY: Record<AppLocale, {
   },
 };
 
-const SECTOR_APP_COPY: Record<AppLocale, Record<string, { name: string; desc: string; thesis: string }>> = {
-  ko: {
-    m7: { name: 'M7 테크', desc: '빅테크 7대 기업의 AI 패권 경쟁과 옵션 감마 흐름을 추적합니다.', thesis: 'AI 주도권과 대형주 수급의 중심축' },
-    physical_ai: { name: '피지컬 AI', desc: '로봇, 자동화, 우주 인프라로 확장되는 물리 AI 테마입니다.', thesis: '현실 세계로 확장되는 AI 베타' },
-    silicon_core: { name: '반도체 코어', desc: 'AI 학습과 추론을 지탱하는 칩, 장비, 메모리 생태계입니다.', thesis: 'AI 사이클의 핵심 공급망' },
-    power_matrix: { name: '전력 매트릭스', desc: '데이터센터 전력, 원전, 전력망 인프라 흐름을 묶어 봅니다.', thesis: 'AI 인프라의 에너지 병목' },
-    bio_pulse: { name: '바이오 펄스', desc: 'GLP-1, 유전자 치료, 대형 바이오 수급을 추적합니다.', thesis: '방어성과 성장성이 교차하는 헬스케어' },
-    cyber_shield: { name: '사이버 쉴드', desc: 'AI 클라우드 시대의 보안 인프라와 기관 포지션을 봅니다.', thesis: '기업 AI 확산의 필수 방어막' },
-    orbit_defense: { name: '우주 방산', desc: '위성, 방산, 저궤도 네트워크와 정부 지출 사이클입니다.', thesis: '정책과 우주 인프라의 장기 테마' },
-    quantum_edge: { name: '퀀텀 엣지', desc: '고변동 양자 컴퓨팅 종목들의 모멘텀과 리스크를 추적합니다.', thesis: '초기 성장 테마의 변동성 프리미엄' },
-    fintech_pulse: { name: '핀테크 펄스', desc: 'AI 신용평가, 브로커리지, 차세대 금융 플랫폼 흐름입니다.', thesis: '금리와 리스크 선호의 민감 섹터' },
-    cloud_fortress: { name: '클라우드 포트리스', desc: 'SaaS, 데이터 레이크, 엔터프라이즈 AI 배포 인프라입니다.', thesis: '기업 AI 전환의 소프트웨어 레이어' },
-  },
-  en: {
-    m7: { name: 'M7 Tech', desc: 'Tracks AI leadership and options gamma dynamics across mega-cap technology.', thesis: 'Core axis of AI leadership and mega-cap flow' },
-    physical_ai: { name: 'Physical AI', desc: 'Robotics, automation and space infrastructure tied to real-world AI deployment.', thesis: 'AI beta extending into the physical world' },
-    silicon_core: { name: 'Silicon Core', desc: 'Chips, equipment and memory ecosystem powering AI training and inference.', thesis: 'Critical supply chain of the AI cycle' },
-    power_matrix: { name: 'Power Matrix', desc: 'Datacenter power, nuclear, grid and energy infrastructure flow.', thesis: 'Energy bottleneck behind AI infrastructure' },
-    bio_pulse: { name: 'Bio Pulse', desc: 'GLP-1, gene therapy and large-cap biotech positioning.', thesis: 'Healthcare where defense meets growth' },
-    cyber_shield: { name: 'Cyber Shield', desc: 'Security infrastructure and institutional positioning for the AI cloud era.', thesis: 'Required defense layer for enterprise AI' },
-    orbit_defense: { name: 'Orbit Defense', desc: 'Satellites, defense, LEO networks and government spending cycles.', thesis: 'Long-cycle policy and space infrastructure theme' },
-    quantum_edge: { name: 'Quantum Edge', desc: 'High-volatility quantum names, momentum and risk regime.', thesis: 'Volatility premium in an early growth theme' },
-    fintech_pulse: { name: 'Fintech Pulse', desc: 'AI credit scoring, brokerage and next-generation financial platforms.', thesis: 'Rate and risk-appetite sensitive sector' },
-    cloud_fortress: { name: 'Cloud Fortress', desc: 'SaaS, data lakes and enterprise AI deployment infrastructure.', thesis: 'Software layer of enterprise AI adoption' },
-  },
-  ja: {
-    m7: { name: 'M7テック', desc: '大型テックのAI主導権とオプション・ガンマの流れを追跡します。', thesis: 'AI主導権と大型株フローの中心軸' },
-    physical_ai: { name: 'フィジカルAI', desc: 'ロボティクス、自動化、宇宙インフラへ広がるAIテーマです。', thesis: '現実世界へ広がるAIベータ' },
-    silicon_core: { name: 'シリコンコア', desc: 'AI学習と推論を支える半導体、装置、メモリの生態系です。', thesis: 'AIサイクルの中核サプライチェーン' },
-    power_matrix: { name: 'パワーマトリクス', desc: 'データセンター電力、原子力、送電網インフラをまとめて見ます。', thesis: 'AIインフラの電力ボトルネック' },
-    bio_pulse: { name: 'バイオパルス', desc: 'GLP-1、遺伝子治療、大型バイオの資金フローを追跡します。', thesis: '防御性と成長性が交差するヘルスケア' },
-    cyber_shield: { name: 'サイバーシールド', desc: 'AIクラウド時代のセキュリティ基盤と機関ポジションを見ます。', thesis: '企業AI拡大に必要な防御レイヤー' },
-    orbit_defense: { name: 'オービット防衛', desc: '衛星、防衛、低軌道ネットワークと政府支出サイクルです。', thesis: '政策と宇宙インフラの長期テーマ' },
-    quantum_edge: { name: '量子エッジ', desc: '高ボラティリティの量子関連銘柄とリスクを追跡します。', thesis: '初期成長テーマのボラティリティプレミアム' },
-    fintech_pulse: { name: 'フィンテックパルス', desc: 'AI信用評価、証券、次世代金融プラットフォームの流れです。', thesis: '金利とリスク選好に敏感なセクター' },
-    cloud_fortress: { name: 'クラウド要塞', desc: 'SaaS、データレイク、企業AI展開インフラです。', thesis: '企業AI移行のソフトウェアレイヤー' },
-  },
-};
-
 function toAppLocale(locale: string): AppLocale {
   return locale === 'ko' || locale === 'ja' ? locale : 'en';
 }
@@ -1544,6 +1509,7 @@ function AppIntelContent() {
   const [crossBriefLoading, setCrossBriefLoading] = useState(true);
   const [crossBriefGeneratedAt, setCrossBriefGeneratedAt] = useState<string>('');
   const [crossMacro, setCrossMacro] = useState<{ key: string; value: number; changePct: number; category: string }[]>([]);
+  const closingReportTickers = useMemo(() => closingTickers(crossBrief, crossBrief?.optionLevels, crossMacro), [crossBrief, crossMacro]);
   const [vixTerm, setVixTerm] = useState<{ vix: number; vix3m: number; ratio: number; state: string } | null>(null);
 
   // Lock background scroll while the full-screen sector report modal is open.
@@ -1617,7 +1583,7 @@ function AppIntelContent() {
           if (!day || (requestedDate && day !== requestedDate) || !data.success || !(data.structured || data.marketOverview)) throw new Error('Unavailable closing report');
           setClosingDate(day);
           if (data.success && data.structured) {
-            setCrossBrief(data.structured);
+            setCrossBrief({ ...data.structured, optionLevels: data.optionLevels });
           } else if (data.success && data.marketOverview) {
             setCrossBrief(data as any);
           }
@@ -3159,7 +3125,7 @@ function AppIntelContent() {
                   if (/USD\s*\/\s*JPY|円\s*\/\s*ドル|\bJPY\b|¥/i.test(s) && locale !== 'ja') return false;
                   return true;
                 };
-                const toneColor = brief.marketOverview.tone === 'BULLISH' ? '#10b981' : brief.marketOverview.tone === 'BEARISH' ? '#ef4444' : brief.marketOverview.tone === 'CAUTIOUS' ? '#f59e0b' : '#8b5cf6';
+                const toneColor = brief.marketOverview.tone === 'BULLISH' ? '#6ee7b7' : brief.marketOverview.tone === 'BEARISH' ? '#fca5a5' : brief.marketOverview.tone === 'CAUTIOUS' ? '#fcd34d' : '#c4b5fd';
                 const toneBg = brief.marketOverview.tone === 'BULLISH' ? 'rgba(16,185,129,0.08)' : brief.marketOverview.tone === 'BEARISH' ? 'rgba(239,68,68,0.08)' : brief.marketOverview.tone === 'CAUTIOUS' ? 'rgba(245,158,11,0.08)' : 'rgba(139,92,246,0.08)';
                 const biasColor = brief.outlook?.bias === 'BULLISH' ? '#10b981' : brief.outlook?.bias === 'BEARISH' ? '#ef4444' : '#f59e0b';
                 const summary = brief.marketOverview.summary[locale as 'ko' | 'en' | 'ja'] || brief.marketOverview.summary.en;
@@ -3172,8 +3138,9 @@ function AppIntelContent() {
                 const macroChips = (crossMacro || []).filter(m => fxKeyAllowed(m.key));
                 const newsItems = (brief.newsImpact?.items || []).slice(0, 3);
                 const edgeAlerts = (brief.edgeAlerts || []).slice(0, 3);
+                const prose = (text: string, dates = false) => renderClosingText(text, closingReportTickers, dates);
                 const dirColor = (d: string) => d === '↑' ? '#10b981' : d === '↓' ? '#ef4444' : 'var(--text-muted)';
-                const edgeTone = (t?: string) => t === 'EXTREME' ? { c: '#ef4444', bg: 'rgba(239,68,68,0.08)', b: 'rgba(239,68,68,0.18)' } : t === 'ANOMALY' ? { c: '#a78bfa', bg: 'rgba(167,139,250,0.08)', b: 'rgba(167,139,250,0.18)' } : { c: '#f59e0b', bg: 'rgba(245,158,11,0.08)', b: 'rgba(245,158,11,0.18)' };
+                const edgeTone = (t?: string) => t === 'EXTREME' ? { c: '#fca5a5', bg: 'rgba(239,68,68,0.08)', b: 'rgba(239,68,68,0.18)' } : t === 'ANOMALY' ? { c: '#a78bfa', bg: 'rgba(167,139,250,0.08)', b: 'rgba(167,139,250,0.18)' } : { c: '#f59e0b', bg: 'rgba(245,158,11,0.08)', b: 'rgba(245,158,11,0.18)' };
                 const gamma = brief.gammaOptions;
                 const gammaInsight = gamma?.insight?.[L] || gamma?.insight?.en || '';
                 const gRegimeColor = gamma?.regime === 'LONG' ? '#10b981' : gamma?.regime === 'SHORT' ? '#ef4444' : '#f59e0b';
@@ -3253,7 +3220,8 @@ function AppIntelContent() {
                         color: 'var(--text-dim)',
                         fontWeight: 400
                       }}>
-                        {brief.closingNarrative ? <ClosingNarrative narrative={brief.closingNarrative} locale={locale} /> : summary}
+                        <ClosingNarrative narrative={brief.closingNarrative} summary={summary} locale={locale}
+                          accent={toneColor} metrics={macroChips} tickers={closingReportTickers} />
                       </div>
                     </div>
 
@@ -3342,7 +3310,7 @@ function AppIntelContent() {
                                   <text x="16" y="72" fontSize="7" fill="#ef4444" fontWeight="700">SHORT</text>
                                   <text x="88" y="72" fontSize="7" fill="#10b981" fontWeight="700">LONG</text>
                                 </svg>
-                                <div style={{ position: 'absolute', top: '30px', left: 0, right: 0, textAlign: 'center' }}>
+                                <div style={{ marginTop: '3px', textAlign: 'center' }}>
                                   <div style={{ fontSize: '13px', fontWeight: 900, color: gRegimeColor, lineHeight: 1 }}>{reg}</div>
                                   <div style={{ fontSize: '8.5px', color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.05em', marginTop: '2px' }}>{locale === 'ko' ? '감마 레짐' : locale === 'ja' ? 'ガンマレジーム' : 'GAMMA REGIME'}</div>
                                 </div>
@@ -3361,14 +3329,14 @@ function AppIntelContent() {
                                   <div style={{ position: 'relative', height: '5px', borderRadius: '999px', background: 'linear-gradient(90deg, rgba(16,185,129,0.28), rgba(245,158,11,0.28), rgba(239,68,68,0.28))' }}>
                                     <div style={{ position: 'absolute', top: '-2px', bottom: '-2px', left: `calc(${pcrPos}% - 2px)`, width: '4px', borderRadius: '999px', background: pcrTint, boxShadow: `0 0 5px ${pcrTint}` }} />
                                   </div>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '7.5px', color: 'var(--text-muted)', fontWeight: 600, marginTop: '3px', opacity: 0.7 }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600, marginTop: '3px' }}>
                                     <span>{locale === 'ko' ? '콜 우위' : 'CALL'}</span>
                                     <span>{locale === 'ko' ? '풋 우위' : 'PUT'}</span>
                                   </div>
                                 </div>
                               </div>
                             </div>
-                            {gammaInsight && <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.55, marginTop: '10px', paddingTop: '9px', borderTop: '1px solid rgba(255,255,255,0.04)' }}>{gammaInsight}</div>}
+                            {gammaInsight && <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.55, marginTop: '10px', paddingTop: '9px', borderTop: '1px solid rgba(255,255,255,0.04)' }}>{prose(gammaInsight)}</div>}
                           </div>
                         );
                       })()}
@@ -3376,58 +3344,17 @@ function AppIntelContent() {
                       {/* Sector Rotation Winners/Losers */}
                       {brief.sectorRotation && (brief.sectorRotation.winners?.length > 0 || brief.sectorRotation.losers?.length > 0) && (
                         <div style={{ marginBottom: '12px' }}>
-                          <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.06em', marginBottom: '8px' }}>
+                          <h3 className="mb-2 flex items-center gap-2 border-b border-slate-700 pb-2 text-sm font-bold text-slate-200">
+                            <BarChart3 size={15} aria-hidden="true" />
                             {locale === 'ko' ? '섹터 로테이션' : locale === 'ja' ? 'セクターローテーション' : 'SECTOR ROTATION'}
-                          </div>
-                          <div style={{ display: 'flex', gap: '8px' }}>
-                            {/* Winners */}
-                            <div style={{ flex: 1, minWidth: 0, padding: '10px 12px', background: 'rgba(16,185,129,0.06)', borderRadius: '8px', border: '1px solid rgba(16,185,129,0.1)' }}>
-                              <div style={{ fontSize: '11px', fontWeight: 700, color: '#10b981', marginBottom: '6px', letterSpacing: '0.06em' }}>
-                                {locale === 'ko' ? '강세' : 'LEADERS'}
-                              </div>
-                              {brief.sectorRotation.winners.slice(0, 3).map((w, i) => {
-                                const pct = typeof w.changePct === 'number' && Number.isFinite(w.changePct) ? w.changePct : null;
-                                const change = pct == null ? w.change : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
-                                const bw = Math.max(8, Math.min(100, Math.abs(pct ?? (parseFloat(String(w.change)) || 0)) * 11));
-                                return (
-                                  <div key={i} style={{ marginBottom: '7px' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
-                                      <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 500, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{w.sector}</span>
-                                      <span style={{ fontSize: '12px', color: '#10b981', fontWeight: 700, fontFamily: 'var(--font-mono, monospace)', flexShrink: 0, marginLeft: '6px' }}>{change}</span>
-                                    </div>
-                                    <div style={{ height: '4px', borderRadius: '999px', background: 'rgba(16,185,129,0.12)', overflow: 'hidden' }}>
-                                      <div style={{ width: `${bw}%`, height: '100%', background: 'linear-gradient(90deg, #059669, #34d399)', borderRadius: '999px' }} />
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                            {/* Losers */}
-                            <div style={{ flex: 1, minWidth: 0, padding: '10px 12px', background: 'rgba(239,68,68,0.06)', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.1)' }}>
-                              <div style={{ fontSize: '11px', fontWeight: 700, color: '#ef4444', marginBottom: '6px', letterSpacing: '0.06em' }}>
-                                {locale === 'ko' ? '약세' : 'LAGGARDS'}
-                              </div>
-                              {brief.sectorRotation.losers.slice(0, 3).map((l, i) => {
-                                const pct = typeof l.changePct === 'number' && Number.isFinite(l.changePct) ? l.changePct : null;
-                                const change = pct == null ? l.change : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
-                                const bw = Math.max(8, Math.min(100, Math.abs(pct ?? (parseFloat(String(l.change)) || 0)) * 11));
-                                return (
-                                  <div key={i} style={{ marginBottom: '7px' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
-                                      <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 500, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.sector}</span>
-                                      <span style={{ fontSize: '12px', color: '#ef4444', fontWeight: 700, fontFamily: 'var(--font-mono, monospace)', flexShrink: 0, marginLeft: '6px' }}>{change}</span>
-                                    </div>
-                                    <div style={{ height: '4px', borderRadius: '999px', background: 'rgba(239,68,68,0.12)', overflow: 'hidden' }}>
-                                      <div style={{ width: `${bw}%`, height: '100%', background: 'linear-gradient(90deg, #dc2626, #f87171)', borderRadius: '999px' }} />
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
+                          </h3>
+                          <ClosingSectorRotation locale={locale} useNumericChange groups={[
+                            { label: locale === 'ko' ? '강세' : 'LEADERS', rows: brief.sectorRotation.winners ?? [] },
+                            { label: locale === 'ko' ? '약세' : 'LAGGARDS', rows: brief.sectorRotation.losers ?? [] },
+                          ]} />
                           {rotationInsight && (
                             <div style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.6, marginTop: '8px', fontStyle: 'italic' }}>
-                              {rotationInsight}
+                              {prose(rotationInsight)}
                             </div>
                           )}
                         </div>
@@ -3436,14 +3363,15 @@ function AppIntelContent() {
                       {/* Key Drivers */}
                       {drivers.length > 0 && (
                         <div style={{ marginBottom: '12px' }}>
-                          <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.06em', marginBottom: '8px' }}>
+                          <h3 className="mb-2 flex items-center gap-2 border-b border-slate-700 pb-2 text-sm font-bold text-slate-200">
+                            <Target size={15} aria-hidden="true" />
                             {locale === 'ko' ? '핵심 동인' : locale === 'ja' ? '主要ドライバー' : 'KEY DRIVERS'}
-                          </div>
+                          </h3>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                             {drivers.slice(0, 3).map((d, i) => (
                               <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '6px' }}>
                                 <span style={{ color: toneColor, fontSize: '5px', marginTop: '8px', flexShrink: 0 }}>&#9679;</span>
-                                <span style={{ fontSize: '13px', color: 'var(--text-dim)', lineHeight: 1.65 }}>{d}</span>
+                                <span style={{ fontSize: '13px', color: 'var(--text-dim)', lineHeight: 1.65 }}>{prose(d)}</span>
                               </div>
                             ))}
                           </div>
@@ -3452,7 +3380,7 @@ function AppIntelContent() {
 
                       {/* Outlook: Catalysts & Risks side by side */}
                       {(catalysts.length > 0 || risks.length > 0) && (
-                        <div style={{ display: 'flex', gap: '8px' }}>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {catalysts.length > 0 && (
                             <div style={{ flex: 1 }}>
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 700, color: '#10b981', letterSpacing: '0.06em', marginBottom: '6px' }}>
@@ -3460,8 +3388,8 @@ function AppIntelContent() {
                                 {locale === 'ko' ? '촉매' : 'CATALYSTS'}
                               </div>
                               {catalysts.slice(0, 2).map((c, i) => (
-                                <div key={i} style={{ fontSize: '13px', color: 'var(--text-dim)', lineHeight: 1.55, marginBottom: '4px' }}>
-                                  {c}
+                                <div key={i} className="mb-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm leading-6 text-slate-200">
+                                  {prose(c, true)}
                                 </div>
                               ))}
                             </div>
@@ -3473,8 +3401,8 @@ function AppIntelContent() {
                                 {locale === 'ko' ? '리스크' : 'RISKS'}
                               </div>
                               {risks.slice(0, 2).map((r, i) => (
-                                <div key={i} style={{ fontSize: '13px', color: 'var(--text-dim)', lineHeight: 1.55, marginBottom: '4px' }}>
-                                  {r}
+                                <div key={i} className="mb-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm leading-6 text-slate-200">
+                                  {prose(r, true)}
                                 </div>
                               ))}
                             </div>
@@ -3490,9 +3418,9 @@ function AppIntelContent() {
                             {locale === 'ko' ? '기회 요인' : locale === 'ja' ? '機会' : 'OPPORTUNITIES'}
                           </div>
                           {opportunities.slice(0, 2).map((o, i) => (
-                            <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', marginBottom: '4px' }}>
+                            <div key={i} className="mb-2 flex items-start gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2">
                               <span style={{ color: '#22d3ee', fontSize: '5px', marginTop: '8px', flexShrink: 0 }}>&#9679;</span>
-                              <span style={{ fontSize: '13px', color: 'var(--text-dim)', lineHeight: 1.55 }}>{o}</span>
+                              <span style={{ fontSize: '14px', color: 'var(--text-dim)', lineHeight: 1.7 }}>{prose(o, true)}</span>
                             </div>
                           ))}
                         </div>
@@ -3501,9 +3429,10 @@ function AppIntelContent() {
                       {/* News Impact — causal impact chain */}
                       {newsItems.length > 0 && (
                         <div style={{ marginTop: '14px' }}>
-                          <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.06em', marginBottom: '8px' }}>
+                          <h3 className="mb-2 flex items-center gap-2 border-b border-slate-700 pb-2 text-sm font-bold text-slate-200">
+                            <FileText size={15} aria-hidden="true" />
                             {locale === 'ko' ? '뉴스 임팩트' : locale === 'ja' ? 'ニュース影響' : 'NEWS IMPACT'}
-                          </div>
+                          </h3>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                             {newsItems.map((n, i) => {
                               const headline = n.headline?.[L] || n.headline?.en || '';
@@ -3512,8 +3441,8 @@ function AppIntelContent() {
                               if (!headline) return null;
                               return (
                                 <div key={i} style={{ padding: '10px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: '10px', border: '1px solid transparent' }}>
-                                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-dim)', lineHeight: 1.5, marginBottom: impact ? '4px' : '0' }}>{headline}</div>
-                                  {impact && <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5, marginBottom: chain.length ? '8px' : '0' }}>{impact}</div>}
+                                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-dim)', lineHeight: 1.5, marginBottom: impact ? '4px' : '0' }}>{prose(headline)}</div>
+                                  {impact && <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5, marginBottom: chain.length ? '8px' : '0' }}>{prose(impact)}</div>}
                                   {chain.length > 0 && (
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
                                       {chain.slice(0, 3).map((step, j) => (
@@ -3538,9 +3467,10 @@ function AppIntelContent() {
                       {/* Edge Alerts */}
                       {edgeAlerts.length > 0 && (
                         <div style={{ marginTop: '14px' }}>
-                          <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.06em', marginBottom: '8px' }}>
+                          <h3 className="mb-2 flex items-center gap-2 border-b border-slate-700 pb-2 text-sm font-bold text-slate-200">
+                            <Zap size={15} aria-hidden="true" />
                             {locale === 'ko' ? '엣지 알림' : locale === 'ja' ? 'エッジアラート' : 'EDGE ALERTS'}
-                          </div>
+                          </h3>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                             {edgeAlerts.map((e, i) => {
                               const tone = edgeTone(e.type);
@@ -3548,12 +3478,12 @@ function AppIntelContent() {
                               const detail = e.detail?.[L] || e.detail?.en || '';
                               if (!title) return null;
                               return (
-                                <div key={i} style={{ padding: '10px 12px', background: tone.bg, borderRadius: '10px', border: `1px solid ${tone.b}` }}>
+                                <div key={i} style={{ padding: '10px 12px', background: tone.bg, borderRadius: '10px', border: `1px solid ${tone.b}`, borderLeft: `3px solid ${tone.c}` }}>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: detail ? '3px' : '0' }}>
-                                    <span style={{ fontSize: '12px', color: tone.c }}>&#9650;</span>
-                                    <span style={{ fontSize: '12.5px', fontWeight: 700, color: tone.c }}>{title}</span>
+                                    <span aria-hidden="true" style={{ fontSize: '12px', color: tone.c }}>▲▼</span>
+                                    <span style={{ fontSize: '14px', fontWeight: 700, color: tone.c }}>{prose(title)}</span>
                                   </div>
-                                  {detail && <div style={{ fontSize: '12px', color: 'var(--text-dim)', lineHeight: 1.5, paddingLeft: '18px' }}>{detail}</div>}
+                                  {detail && <div style={{ fontSize: '14px', color: 'var(--text-dim)', lineHeight: 1.7, paddingLeft: '18px' }}>{prose(detail)}</div>}
                                 </div>
                               );
                             })}
@@ -3573,7 +3503,7 @@ function AppIntelContent() {
                           alignItems: 'center',
                           justifyContent: 'space-between'
                         }}>
-                          <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+                          <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-200"><Target size={15} aria-hidden="true" />
                             {locale === 'ko' ? '내일 전망' : locale === 'ja' ? '明日の見通し' : 'NEXT DAY OUTLOOK'}
                           </span>
                           <span style={{
@@ -3619,7 +3549,7 @@ function AppIntelContent() {
                                     <span style={{ fontSize: '9px', color: kColor, fontWeight: 700, letterSpacing: '0.02em' }}>{kindLabel}</span>
                                     <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600 }}>{instrument}</span>
                                   </span>
-                                  <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 800, fontFamily: 'var(--font-mono, monospace)', marginLeft: '2px' }}>{kl.value}</span>
+                                  <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 800, fontFamily: 'var(--font-mono, monospace)', marginLeft: '2px' }}>{prose(kl.value)}</span>
                                 </div>
                               );
                             })}
