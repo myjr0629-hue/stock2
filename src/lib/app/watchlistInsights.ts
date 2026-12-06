@@ -21,6 +21,7 @@
 
 import { isNonTradingDay, EARLY_CLOSE_DATES, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { LEVEL_BANDS, formatLevelPrice, levelCellState } from '@/lib/optionLevelGate';
+import { etWallToMs } from '@/lib/earningsWeek';
 import { normalizeQuoteSession } from '@/utils/calcPriceDisplay';
 
 export type WlLocale = 'ko' | 'en' | 'ja';
@@ -507,7 +508,11 @@ export function tradingDaysUntil(expiry: string, nowMs: number): number {
 }
 
 /** 시각 미정 실적이 «지났다»고 보는 시각 — 시간외 거래가 끝나는 20:00 ET(장 전·장중·장 마감 후 어느 쪽이든 그 전에 나온다) */
-const EARNINGS_UNKNOWN_DONE_MIN = 20 * 60;
+function earningsCutoffMinutes(date: string, hour?: string | null) {
+  if (hour === 'bmo') return 9 * 60 + 30;
+  if (hour === 'amc') return sessionCloseMinutes(date);
+  return 20 * 60;
+}
 
 /**
  * 실적 발표가 «아직 안 지났나» — 기기 날짜가 아니라 ET 날짜 + 발표 시각으로 판정한다(A5).
@@ -521,9 +526,32 @@ export function earningsPending(date: string, hour: string | null | undefined, n
   const d = date.slice(0, 10);
   const { date: today, minutes } = etParts(nowMs);
   if (d !== today) return d > today;
-  if (hour === 'bmo') return minutes < 9 * 60 + 30;
-  if (hour === 'amc') return minutes < sessionCloseMinutes(d);
-  return minutes < EARNINGS_UNKNOWN_DONE_MIN;
+  return minutes < earningsCutoffMinutes(d, hour);
+}
+
+export function stockCardEtTime(row: { etTime?: unknown; confirmedEtTime?: unknown; dateFrom?: unknown; date?: unknown }) {
+  // 날짜가 교정되면 원천 시각은 이전 일정의 값이다.
+  if ((!row.dateFrom || row.dateFrom === row.date) && typeof row.etTime === 'string' && row.etTime) return row.etTime;
+  return typeof row.confirmedEtTime === 'string' ? row.confirmedEtTime : undefined;
+}
+
+export type StockRelease = { date: string; hour?: string | null; etTime?: string; epsActual?: number | null; revenueActual?: number | null };
+export function stockReleaseAt(release: StockRelease): number | null {
+  if (release.epsActual != null || release.revenueActual != null || typeof release.date !== 'string') return null;
+  const time = typeof release.etTime === 'string' && /^(\d{2}:\d{2})(?::([0-5]\d))?$/.exec(release.etTime);
+  if (time) {
+    const minute = etWallToMs(release.date, time[1]);
+    if (minute !== null) return minute + Number(time[2] ?? 0) * 1000;
+  }
+  const date = release.date.slice(0, 10);
+  const cutoff = earningsCutoffMinutes(date, release.hour);
+  const hhmm = [Math.floor(cutoff / 60), cutoff % 60].map(n => String(n).padStart(2, '0')).join(':');
+  return etWallToMs(date, hhmm);
+}
+
+export function stockReleasePending(release: StockRelease, now: number) {
+  const at = stockReleaseAt(release);
+  return at !== null && now < at;
 }
 
 type Copy = (loc: WlLocale) => { long: Seg[]; short: Seg[] };

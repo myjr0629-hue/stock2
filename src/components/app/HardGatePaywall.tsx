@@ -6,12 +6,13 @@ import { PRO_ENTITLEMENT_ID } from '@/config/iap';
 import { hardGateDecision } from '@/lib/app/hardGate';
 import { readAnnualTrialSwitch } from '@/lib/app/annualTrialDefault';
 import { shellPlatform } from '@/lib/app/legalOneTap';
+import { wlUI } from '@/lib/app/watchlistUI';
 import { storeProSignal } from '@/lib/app/gatePaywall';
 import { confirmExpiredStorePro, getProSnapshot, useWatchlistPro } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { initRevenueCat, getProOffers, isStoreFlowActive, isProFromCustomerInfo, type PlanOffer } from '@/services/revenueCat';
 import type { GateValue } from '@/lib/app/gateValue';
-import type { AdPassOffer } from '@/lib/app/hardGateAdPass';
+import type { AdPassOffer, HardGateSource } from '@/lib/app/hardGateAdPass';
 import { useHardGateReward } from './useHardGateReward';
 import { ProPaywall } from './ProPaywall';
 
@@ -54,8 +55,8 @@ export async function prepareHardGate(started: number, refresh = false) {
   return { decision, offers, annualOn, pending } as const;
 }
 
-export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, adPassOffer = null, visible = true, src = 'hard_gate' }: {
-  locale: string; offers: PlanOffer[]; annualOn: boolean; gateValue?: GateValue | null; onDone: () => void; adPassOffer?: AdPassOffer | null; visible?: boolean; src?: 'hard_gate' | 'hard_gate_all';
+export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, oneStockTicker, adPassOffer = null, visible = true, src = 'hard_gate' }: {
+  locale: string; offers: PlanOffer[]; annualOn: boolean; gateValue?: GateValue | null; onDone: () => void; adPassOffer?: AdPassOffer | null; visible?: boolean; src?: HardGateSource; oneStockTicker?: string | null;
 }) {
   const shared = useSyncExternalStore(storeProSignal.subscribe, storeProSignal.active, () => false);
   const { isPro } = useWatchlistPro();
@@ -63,5 +64,7 @@ export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, a
   useBannerSuppression(true);
   useEffect(() => { if (shared || isPro) onDone(); }, [shared, isPro, onDone]);
   if (shared || isPro) return null;
-  return <ProPaywall hardGate gateValue={gateValue} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
+  const sheet = wlUI.getSnapshot().sheet;
+  const pendingBell = sheet?.oneStockPending && sheet.kind === 'alertUpsell';
+  return <ProPaywall {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
 }

@@ -431,8 +431,8 @@ function WatchlistInner() {
     wlUI.openSheet(alertSheetForBell(pro, { ticker: r.t, levels: r.verified, levelsOut, levelsDelayAsOf, meta }), el);
   }, []);
   // 잠긴 두 번째 칩 → PRO 안내(«행마다 인사이트 칩 2개» — 칩 차등이 켜졌을 때만 잠긴 칩이 있다)
-  const onLockTap = useCallback((el: HTMLElement) => {
-    wlUI.openSheet({ kind: 'proGeneric', src: 'chip_lock', focus: 'chips' }, el);
+  const onLockTap = useCallback((ticker: string, el: HTMLElement) => {
+    wlUI.openSheet({ kind: 'proGeneric', ticker, src: 'chip_lock', focus: 'chips' }, el);
   }, []);
 
   // 뼈대 — 최종 행과 같은 칸(로고 30 · 티커/이름 · 지도 36px · 가격 두 줄 · 칩 줄 26px)이라 값이 와도 높이가 변하지 않는다
@@ -537,7 +537,7 @@ function WatchlistInner() {
           {/* 잠금 칩이 설 수 있는 줄은 자르지 않는다(벨처럼 누름 영역이 줄 밖으로 나간다) — 칩이 있는 줄은 접히지 않으므로 안전 */}
           <div className={`${p.r2} ${r.locked || next ? '' : p.r2Clip}`}>
             {chipsWait || noLine ? chipSkel
-              : r.chips.length > 0 || next ? <ChipLine key={r.chipSig} chips={r.chips} next={next} locked={interactive ? r.locked : null} onLockTap={onLockTap} />
+              : r.chips.length > 0 || next ? <ChipLine key={r.chipSig} chips={r.chips} next={next} locked={interactive ? r.locked : null} onLockTap={el => onLockTap(r.t, el)} />
               : <span className={p.chipSlot} />}
           </div>
         </div>

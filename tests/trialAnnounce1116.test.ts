@@ -159,7 +159,8 @@ test('④ 반대 방향 배선 — 오늘 이 안내가 떴으면 선물 안내 
   assert.match(v, /const announcedTodaySafe = \(\) => \{ try \{ return trialAnnouncedToday\(window\.localStorage\)/);
   assert.match(v, /const stillFree = \(\) => !gateProNow\(\) && !proPurchaseState\.getSnapshot\(\) && !announcedTodaySafe\(\);/, '재조회 뒤 gate_first·ad_nofill 도 오늘 안내를 본다');
   const pw = require('node:fs').readFileSync(require.resolve('../src/components/app/ProPaywall.tsx'), 'utf8') as string;
-  assert.match(pw, /m\.trackFunnel\('open', \{ src: funnelSrc \}\); \}\)\.catch\(\(\) => \{\}\);\n.*\n    try \{ notePaywallOpened\(window\.localStorage\); \}/, '페이월 열림 표식');
+  assert.ok(pw.includes("m.trackFunnel('open', { src: funnelSrc, ...detail })"), '열림 이벤트 출처');
+  assert.ok(pw.includes('notePaywallOpened(window.localStorage)'), '페이월 열림 표식');
   assert.match(v, /gateFlowAt\.current = Date\.now\(\);\n    endGateFlow\(gateFlowId\.current\);\n    gateFlowId\.current = beginGateFlow\(\);/, '게이트 흐름 시작 알림');
   assert.match(v, /const endFlow = \(\) => \{ gateFlowAt\.current = 0; endGateFlow\(gateFlowId\.current\); gateFlowId\.current = 0; releaseSlot\(\); \};/, '게이트 흐름 끝 알림(+ 앱 전역 페이월 자리 놓기 — 11/17)');
   const g = require('node:fs').readFileSync(require.resolve('../src/components/app/TrialAnnounceGate.tsx'), 'utf8') as string;

@@ -1,6 +1,6 @@
 import type { MiniStore } from './trialAnnounce';
 
-const MARKED_AT_KEY = 'signumhq.app.hardGate.markedAt.v1';
+export const HARD_GATE_MARKED_AT_KEY = 'signumhq.app.hardGate.markedAt.v1';
 export const HARD_GATE_RUNS_KEY = 'signumhq.app.hardGate.runs.v1';
 const RESUME_MS = 30 * 60_000;
 const MAX_GRACE_MS = 72 * 60 * 60_000;
@@ -27,10 +27,10 @@ export function createHardGateRuns() {
       let count: number | null = null;
       if (store) {
         try {
-          const stamp = store.getItem(MARKED_AT_KEY);
-          if (stamp === null) store.setItem(MARKED_AT_KEY, String(markedAt));
+          const stamp = store.getItem(HARD_GATE_MARKED_AT_KEY);
+          if (stamp === null) store.setItem(HARD_GATE_MARKED_AT_KEY, String(markedAt));
           else if (Number.isSafeInteger(Number(stamp)) && Number(stamp) > 0) markedAt = Number(stamp);
-          else store.setItem(MARKED_AT_KEY, String(markedAt));
+          else store.setItem(HARD_GATE_MARKED_AT_KEY, String(markedAt));
         } catch { /* 횟수 기록이 실패해도 표식 시각은 따로 보존한다. */ }
         try {
           const raw = store.getItem(HARD_GATE_RUNS_KEY);

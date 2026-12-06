@@ -23,18 +23,30 @@ function readSwitch(url: string): Promise<boolean> {
     .catch(() => false);
 }
 
-type GateConfig = { on: boolean; delay: number };
+type GateConfig = { on: boolean; oneStock: boolean; delay: number };
 let switchRead: { run: typeof hardGateRuns.current; result: Promise<GateConfig> } | undefined;
 let config: GateConfig | undefined;
 export function hardGateConfig(): Promise<GateConfig> {
   const run = hardGateRuns.current;
   if (switchRead && switchRead.run === run) return switchRead.result;
   config = undefined;
+  const firstRun = run?.count === 1;
+  // 기존 관문 설정 GET 은 origin/main 과 같다. 무료 종목 스위치는 그 결과가 «이번 실행은 관문 없음(유예)»일 때만
+  // 별도 GET 으로 읽는다 — 관문이 떠야 하는 실행의 응답 시각·값에는 영향 0.
   const result = fetchResponseWithDeadline('/api/app/hard-gate', 2000, { cache: 'no-store' })
     .then(async response => response.ok ? await response.json() : null)
     .catch(() => null)
-    .then(data => {
-      const settings = { on: data?.on === true, delay: hardGateDelay(data?.delay) };
+    .then(async data => {
+      const on = data?.on === true;
+      const delay = hardGateDelay(data?.delay);
+      // 스위치 GET 을 기다리는 동안에도 회차 계측(activeHardGateRun)은 main 과 같게 — 기본 설정을 먼저 적어 둔다.
+      if (run === hardGateRuns.current) config = { on, delay, oneStock: false };
+      const oneStock = firstRun && on && !!run && hardGateDue(run, delay) === 'pass'
+        ? await fetchResponseWithDeadline('/api/app/one-stock-switch', 2000, { cache: 'no-store' })
+          .then(async response => response.ok && (await response.json())?.on === true)
+          .catch(() => false)
+        : false;
+      const settings = { on, delay, oneStock };
       if (run === hardGateRuns.current) config = settings;
       return settings;
     });

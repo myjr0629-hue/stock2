@@ -145,7 +145,7 @@ t('내 종목 행 — 벨은 칩 줄(.r2)이 아니라 가격 칸 · PRO 카드�
   assert.doesNotMatch(src, /ws\.bell\b/);
   assert.match(src, /ws\.pxBell/);
   assert.doesNotMatch(src, /pbAlertT|pbAlertS/);
-  assert.match(src, /<div className=\{`\$\{p\.r2\} \$\{r\.locked \? '' : p\.r2Clip\}`\}>/);
+  assert.match(src, /<div className=\{`\$\{p\.r2\} \$\{r\.locked \|\| next \? '' : p\.r2Clip\}`\}>/);
 });
 t('알림 권유 문구 — 무료 신호(콜 월 돌파·감마 플립 교차·실적 D-1)를 PRO 혜택으로 팔지 않는다', () => {
   const copy = fs.readFileSync(path.join(ROOT, 'src/components/app/watchlist/copy.ts'), 'utf8');

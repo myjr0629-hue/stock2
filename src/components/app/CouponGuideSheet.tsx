@@ -13,6 +13,7 @@
 //   · 맨 위 층만 Esc·Tab(useLayer — 아래 «내 종목» 시트는 inert) · 열리면 닫기 단추에 초점, 닫히면 누른 자리로.
 // ============================================================================
 
+import { isHardGateSource } from '@/lib/app/hardGateAdPass';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import p from './ProPaywall.module.css';
 import s from './CouponGuideSheet.module.css';
@@ -135,7 +136,7 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
     setBusy(false);
     // 관문에서 연 Play 결제를 취소하면 — 광고 하루 이용이 켜져 있을 때만 — 아래 페이월의 하루 이용 버튼을 다시 누를 수 있게 닫는다.
     //   스위치가 꺼져 있으면 예전처럼 같은 안내에서 확인란을 다시 체크해 재시도한다(12/3 검토 지적).
-    if (r === 'pro' || (r === 'cancelled' && (req.src === 'hard_gate' || req.src === 'hard_gate_all') && adPassSwitchOn())) {
+    if (r === 'pro' || (r === 'cancelled' && isHardGateSource(req.src) && adPassSwitchOn())) {
       onClose();
       return;
     }

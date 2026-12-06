@@ -184,7 +184,7 @@ async function test(name: string, fn: () => Promise<void> | void) {
     assert.equal(subscribe(render()).props.disabled, true);
     assert.equal(closed, 0);
   });
-  for (const src of ['hard_gate', 'hard_gate_all']) {
+  for (const src of ['hard_gate', 'hard_gate_all', 'hard_gate_onestock']) {
     await test(`${src} 광고 하루 이용 켜짐 · 쿠폰 결제 취소 뒤 위에 남은 안내 시트를 닫는다`, async () => {
       require('../src/lib/app/hardGateAdPass').noteAdPassSwitch(2);
       const gate = () => render('ko', src);

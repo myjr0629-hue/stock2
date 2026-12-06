@@ -29,14 +29,15 @@ test('① 판정 표 — PRO 면 광고 없이 열림 · 비PRO 는 체인 범�
   for (const [ad, pro, blurred] of rows) assert.equal(maxPainBlurred(!ad, wallOpen(ad, pro)), blurred, `ad=${ad} pro=${pro}`);
 });
 
-test('② 소스 계약 — ValueWall 은 isUnlocked(광고 해제 또는 PRO)를 onOpenChange 로 알린다', () => {
+test('② 소스 계약 — ValueWall은 실제 열림 판정을 onOpenChange로 알린다', () => {
   const v = read('src/components/app/ValueWall.tsx');
   assert.match(v, /const isUnlocked = unlocked \|\| gatePro;/, 'PRO 판정은 그대로');
   assert.match(v, /onOpenChange\?: \(open: boolean\) => void;/);
-  assert.match(v, /useEffect\(\(\) => \{ onOpenChange\?\.\(isUnlocked\); \}, \[isUnlocked, onOpenChange\]\);/);
-  // 알림 effect 는 첫 return(if (isUnlocked)) 앞 — 훅 순서가 열림/잠김에 따라 바뀌지 않게
-  const fx = v.indexOf('onOpenChange?.(isUnlocked)');
-  const early = v.indexOf('  if (isUnlocked) {\n    return (');
+  assert.match(v, /const open = isUnlocked \|\| sampleOpen;/);
+  assert.match(v, /useEffect\(\(\) => \{ onOpenChange\?\.\(open\); \}, \[open, onOpenChange\]\);/);
+  // 알림 effect 는 첫 return(if (open)) 앞 — 훅 순서가 열림/잠김에 따라 바뀌지 않게
+  const fx = v.indexOf('onOpenChange?.(open)');
+  const early = v.indexOf('  if (open) {\n    return (');
   assert.ok(fx > 0 && early > fx, '훅은 조건부 return 앞');
 });
 

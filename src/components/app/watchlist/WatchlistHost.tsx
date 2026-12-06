@@ -8,12 +8,15 @@
 // 시트 본문은 열릴 때만 불러온다(레이아웃 번들을 가볍게).
 // ============================================================================
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { usePathname } from '@/i18n/routing';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
+import { storeProSignal } from '@/lib/app/gatePaywall';
+import { proPurchaseState } from '@/lib/app/proPurchaseState';
+import { useOneStockSession } from '../useOneStock';
 import { useWatchlistUI, wlUI } from '@/lib/app/watchlistUI';
 import { alertSheetIdFor, finishAlertPaywall } from '@/lib/app/watchlistAlertFlow';
 import { notifyProPurchased, useWatchlistPro } from '@/lib/app/proEntitlement';
@@ -119,8 +122,13 @@ export function WatchlistHost() {
   const lastPath = useRef(pathname);
   useEffect(() => {
     if (lastPath.current !== pathname) {
-      lastPath.current = pathname;
-      if (wlUI.getSnapshot().sheet) wlUI.closeSheet();
+      const sheet = wlUI.getSnapshot().sheet;
+      // 종목 관문에서 문서를 읽는 동안에는 담기·벨 요청과 복귀할 원래 경로를 보관한다.
+      const readingDocument = sheet?.oneStockPending && /\/app-view\/(terms|privacy)\/?$/.test(pathname ?? '');
+      if (!readingDocument) {
+        lastPath.current = pathname;
+        if (sheet) wlUI.closeSheet();
+      }
       if (wlUI.getSnapshot().paywall) wlUI.closePaywall();
     }
   }, [pathname]);
@@ -128,7 +136,7 @@ export function WatchlistHost() {
   // 시트가 열리면 측정
   const trackedSheet = useRef<number | null>(null);
   useEffect(() => {
-    if (!sheet || trackedSheet.current === sheet.id) return;
+    if (!sheet || sheet.oneStockPending || trackedSheet.current === sheet.id) return;
     trackedSheet.current = sheet.id;
     if (sheet.kind === 'alertUpsell' || sheet.kind === 'proGeneric') {
       trackWatchlist('wl_upsell_sheet', { src: sheet.src, t: sheet.kind === 'alertUpsell' ? sheet.ticker ?? '' : '' });
@@ -197,7 +205,8 @@ export function WatchlistHost() {
         </div>
       )}
 
-      {sheet && (
+      {sheet?.oneStockPending && <PendingOneStockSheet id={sheet.id} onBecamePro={onBecamePro} />}
+      {sheet && !sheet.oneStockPending && (
         <BottomSheet
           key={sheet.id}
           open
@@ -235,6 +244,24 @@ export function WatchlistHost() {
       {ui.paywall && <HostPaywall key={ui.paywall.id} id={ui.paywall.id} loc={loc} lead={ui.paywall.lead} alerts={alertsOn} onBecamePro={onBecamePro} />}
     </>
   );
+}
+
+// 구매가 승인됐지만 권한이 늦으면 기존 관문이 먼저 닫힌다. 원래 요청은 권한 확인까지 보관한다.
+function PendingOneStockSheet({ id, onBecamePro }: { id: number; onBecamePro: () => void }) {
+  const session = useOneStockSession();
+  const { isPro } = useWatchlistPro();
+  const shared = useSyncExternalStore(storeProSignal.subscribe, storeProSignal.active, () => false);
+  const buying = useSyncExternalStore(proPurchaseState.subscribe, proPurchaseState.getSnapshot, () => false);
+  useEffect(() => {
+    if (wlUI.getSnapshot().sheet?.id !== id) return;
+    if (isPro || shared) {
+      notifyProPurchased(true);
+      onBecamePro();
+    } else if (!session?.gated && !buying) {
+      wlUI.closeSheet(id);
+    }
+  }, [id, isPro, shared, session, buying, onBecamePro]);
+  return null;
 }
 
 /**

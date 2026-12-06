@@ -25,6 +25,8 @@ import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
 import { useHardGateAdPass } from './useHardGateAdPass';
 import { ExistingHardGate } from './ExistingHardGate';
+import { oneStockRun, type OneStockSession } from '@/lib/app/oneStock';
+import { useOneStockOffer, usePublishedOneStock } from './useOneStock';
 import { useHardGateTier } from './useHardGateTier';
 import type { HardGatePaywall } from './HardGatePaywall';
 import { ONB_BACK_EVENT } from '@/lib/app/onbBack';
@@ -64,7 +66,7 @@ const STORAGE_KEY = 'signumhq.app.onboarding.v1';
 let finishedHardGateRun: HardGateRun | null = null;
 const reportedRuns = new WeakSet<HardGateRun>();
 export type NewGatePaywalls = 'normal' | 'daily' | 'none';
-type GateSheet = { Sheet: typeof HardGatePaywall; gateValue: GateValue | null; offers: PlanOffer[]; annualOn: boolean };
+type GateSheet = { blockedSession?: OneStockSession; oneStockTicker?: string | null; Sheet: typeof HardGatePaywall; gateValue: GateValue | null; offers: PlanOffer[]; annualOn: boolean };
 
 /** sessionStorage — 막혀 있으면 null(진행 상태 보존·노출 가드가 예전 동작으로 돌아간다) */
 function sessionStore(): Storage | null {
@@ -279,7 +281,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const config = settings && settings.run === run ? settings.config : null;
   const delayedCohort = !!run && config?.on === true;
   const due = run && config ? hardGateDue(run, config.delay) : 'pass';
-  const gateSwitch = run && !config ? null : delayedCohort && !gateFinished && due !== 'pass';
+  const scheduledGateSwitch = run && !config ? null : delayedCohort && !gateFinished && due !== 'pass';
   const [existing, setExisting] = useState(false);
   const [onboarded, setOnboarded] = useState(false);
   const gateStarted = useRef<number | null>(null);
@@ -610,8 +612,25 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 신규 관문을 준비하거나 웹 PRO인 동안 자동 페이월이 그 위에 열리지 않게 한다.
   // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
   // 다음 회차의 설정을 읽는 동안 이미 열린 결제 화면은 유지한다.
+  const oneStockTarget = !gateFinished && oneStockRun(run, config, shellPlatform());
+  const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat');
+  const sample = oneStock.prepared;
+  const sampleGate = !!sample?.session?.gated;
+  const gateSwitch = sampleGate || scheduledGateSwitch;
   const gateActive = afterOnboarding && (gateSwitch ?? (gateSheet !== null));
   const adPass = useHardGateAdPass(gateActive);
+  const published = afterOnboarding && !adPass.passed && !webEntitled
+    ? (gateActive ? gateSheet?.blockedSession : null) ?? sample?.session ?? null : null;
+  usePublishedOneStock(published);
+  useLayoutEffect(() => {
+    if (!pathname?.endsWith('/app-view/cmd')) published?.takeCardTarget();
+  }, [pathname, published]);
+  useLayoutEffect(() => {
+    if (sampleGate && !adPass.passed && sample?.Sheet && sample.plans) {
+      setGateSheet({ Sheet: sample.Sheet, offers: sample.plans.offers, annualOn: sample.plans.annualOn,
+        gateValue: null, oneStockTicker: sample.session?.ticker, blockedSession: sample.session });
+    }
+  }, [sampleGate, sample, adPass.passed]);
   const paywalls: NewGatePaywalls = adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
     : due === 'pass' && config && tierDecision === 'revenuecat' && (run.count ?? 0) > 1 ? 'daily' : 'none';
   useEffect(() => {
@@ -619,7 +638,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     return () => onNewGatePaywalls?.('normal');
   }, [paywalls, onNewGatePaywalls]);
 
-  const checkGate = gateSwitch === true && afterOnboarding && !adPass.passed;
+  const checkGate = !sampleGate && gateSwitch === true && afterOnboarding && !adPass.passed;
   useEffect(() => {
     if (adPass.passed || !afterOnboarding || gateSwitch === false) {
       setGateSheet(null);
@@ -645,7 +664,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       if (!alive || !result || run !== hardGateRuns.current) return;
       if (result.decision === 'gate') {
         const gateValue = await value;
-        if (alive && run === hardGateRuns.current) setGateSheet({ ...result, gateValue });
+        if (alive && run === hardGateRuns.current) setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
         return;
       }
       if (result.pending && sheetOpen.current) return;
@@ -668,12 +687,20 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     </ExistingHardGate>;
   }
 
+  if (mounted && afterOnboarding && oneStockTarget && !legalDoc && !webEntitled &&
+      (tierDecision === 'loading' || !sample)) {
+    return <div className={styles.overlay} role="dialog" aria-modal="true" aria-busy="true">
+      <div className={styles.shell}><div className={styles.localeWait} aria-hidden="true" /></div>
+    </div>;
+  }
   if (mounted && gateActive && !adPass.passed) {
     if (webEntitled) return null;
     // 문서는 기존 경로에서 읽고, 돌아오면 같은 구매 화면·선택으로 복귀한다.
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>
       {gateSheet && !adPass.checkingGrant && tierDecision !== 'loading'
-        ? <gateSheet.Sheet gateValue={gateSheet.gateValue} adPassOffer={adPass.offer} visible={!legalDoc} locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
+        ? <gateSheet.Sheet key={gateSheet.oneStockTicker ? 'one-stock' : 'scheduled'}
+            src={gateSheet.oneStockTicker ? 'hard_gate_onestock' : 'hard_gate'} oneStockTicker={gateSheet.oneStockTicker}
+            gateValue={gateSheet.gateValue} adPassOffer={adPass.offer} visible={!legalDoc} locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
         : <div className={styles.overlay} role="dialog" aria-modal="true" aria-busy="true">
             <div className={styles.shell}><div className={styles.localeWait} aria-hidden="true" /></div>
           </div>}
@@ -681,7 +708,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   }
 
   const firstRunAllowed = !delayedCohort || (due === 'pass' && (run.count ?? 1) === 1 && tierDecision === 'revenuecat');
-  if (mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
+  if (!oneStock.replaceTrial && mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
     return <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />;
   }
 

@@ -204,7 +204,9 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
 
   const finishDone = () => {
     if (!picks.length) return;
-    commitPicks(getWatchlistStore(), picks, FREE_LIMIT);
+    let storage: Storage | null = null;
+    try { storage = window.localStorage; } catch { /* 저장 차단 시 메모리 목록을 사용 */ }
+    commitPicks(getWatchlistStore(), picks, FREE_LIMIT, storage);
     // 계측 — 하루 합계만(고른 수 · 카드 상태). 종목 이름은 싣지 않는다
     const n = pickSrc(picks.length);
     if (n) trackFunnel('onb_pick', { src: n });

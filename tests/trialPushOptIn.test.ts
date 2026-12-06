@@ -327,7 +327,7 @@ t('레이아웃: 자리는 하나 · 내 종목은 실제 행에만 표식 · �
   const wl = read('src/app/[locale]/app-view/watchlist/page.tsx');
   assert.ok(/<div className=\{p\.aiw\} \{\.\.\.\(interactive \? \{ \[WL_AI_ATTR\]: '' \} : \{\}\)\}>/.test(wl));
   assert.ok(/useEffect\(\(\) => \{ if \(aiShownKey && !empty\) noteTrialValueMoment\(\); \}, \[aiShownKey, empty\]\);/.test(wl));
-  assert.ok(/previewRows\.map\(\(r\) => renderRow\(r, false\)\)/.test(wl));
+  assert.ok(/previewRows\.map\(\(r, index\) => renderRow\(r, index, false\)\)/.test(wl));
 });
 t('계측: 다섯 단계·두 출처는 닫힌 목록 · 판독기 목록 일치 · 구매 표에서 빠짐', () => {
   for (const st of ['trial_push_shown', 'trial_push_accept', 'trial_push_os_granted', 'trial_push_os_denied', 'trial_push_dismiss']) assert.ok(isFunnelStage(st), st);
@@ -337,8 +337,8 @@ t('계측: 다섯 단계·두 출처는 닫힌 목록 · 판독기 목록 일치
   assert.deepEqual(r.STAGES, [...FUNNEL_STAGES]);
   assert.deepEqual(r.SRCS, [...FUNNEL_SRCS]);
   const js = read('scripts/mkt-funnel.js');
-  assert.ok(/NON_FUNNEL_STAGES = new Set\(\[\.\.\.TRIAL_STAGES, \.\.\.TRIAL_OFF_STAGES, \.\.\.TRIAL_PUSH_STAGES,/.test(js));
-  assert.ok(/NON_FUNNEL_SRCS = new Set\(\[\.\.\.TRIAL_PUSH_SRCS,/.test(js));
+  assert.ok(/NON_FUNNEL_STAGES = new Set\(\[[^\]]*\.\.\.TRIAL_STAGES, \.\.\.TRIAL_OFF_STAGES, \.\.\.TRIAL_PUSH_STAGES,/.test(js));
+  assert.ok(/NON_FUNNEL_SRCS = new Set\(\[[^\]]*\.\.\.TRIAL_PUSH_SRCS,/.test(js));
   const sheet = read('src/components/app/TrialPushOptInSheet.tsx');
   assert.ok(/trackFunnel\('trial_push_accept', \{ src \}\)/.test(sheet) && /trackFunnel\('trial_push_dismiss', \{ src \}\)/.test(sheet));
   assert.ok(/trackFunnel\('trial_push_shown', \{ src \}\)/.test(read('src/components/app/TrialPushOptInGate.tsx')));

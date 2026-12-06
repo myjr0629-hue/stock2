@@ -1,0 +1,114 @@
+import { stockReleasePending, type StockRelease } from './watchlistInsights';
+import { normalizeTicker } from './watchlist';
+import { hardGateDue, type HardGateRun } from './hardGateDelay';
+
+export const ONE_STOCK_KEY = 'signumhq.app.oneStock.v1';
+export const ONE_STOCK_PICKS_KEY = 'signumhq.app.oneStock.picks.v1';
+
+export function oneStockRun(run: HardGateRun | null, config: { on: boolean; oneStock: boolean; delay: number } | null, platform: string) {
+  return !!(run?.count === 1 && config?.on && config.oneStock && hardGateDue(run, config.delay) === 'pass'
+    && (platform === 'ios' || platform === 'android'));
+}
+
+export type StockCard = StockRelease & { ticker: string; pct: number };
+export function validStockCard(card: StockCard | undefined | null, now = Date.now()): card is StockCard {
+  return !!card && !!card.ticker && normalizeTicker(card.ticker) === card.ticker &&
+    /^\d{4}-\d{2}-\d{2}$/.test(card.date) && stockReleasePending(card, now) && Number.isFinite(card.pct) && card.pct > 0;
+}
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+type Event = 'onestock_card_shown' | 'onestock_open';
+type Source = 'card' | 'self';
+type Progress = { gated?: boolean; shown?: boolean; gateCounted?: boolean };
+const progressByRun = new WeakMap<HardGateRun, Progress>();
+export function oneStockProgress(run: HardGateRun) {
+  const progress = progressByRun.get(run) ?? {};
+  progressByRun.set(run, progress);
+  return progress;
+}
+
+// 한 WebView 실행의 소유자. 최초 표식은 다시 읽어 일치해야 효력이 생긴다.
+export function createOneStockSession(store: Store, allowed: () => boolean, changed: () => void,
+  record: (event: Event, src: Source) => void, progress: Progress = {}) {
+  let ticker: string | null = null;
+  let failed = false;
+  let cardTarget: string | null = null;
+  const raw = store.getItem(ONE_STOCK_KEY);
+  if (raw !== null) {
+    const saved = JSON.parse(raw);
+    if (!saved?.ticker || normalizeTicker(saved.ticker) !== saved.ticker || !Number.isSafeInteger(saved.at) || saved.at <= 0) throw Error('invalid marker');
+    ticker = saved.ticker;
+  } else {
+    const probe = ONE_STOCK_KEY + '.check';
+    store.setItem(probe, '1');
+    if (store.getItem(probe) !== '1') throw Error('storage unavailable');
+    store.removeItem(probe);
+  }
+  function lock(raw: string) {
+    const other = normalizeTicker(raw);
+    if (!other || !ticker || other === ticker || failed || !allowed()) return false;
+    if (!progress.gated) { progress.gated = true; changed(); }
+    return true;
+  }
+  return {
+    get ticker() { return ticker; },
+    get gated() { return !!progress.gated; },
+    get failed() { return failed; },
+    get available() { return !failed && !progress.gated && allowed(); },
+    lock,
+    showCard() {
+      if (progress.shown || ticker || !this.available) return;
+      progress.shown = true;
+      record('onestock_card_shown', 'card');
+    },
+    claimGateView() {
+      if (!progress.gated || progress.gateCounted) return false;
+      progress.gateCounted = true;
+      return true;
+    },
+    fromCard(target: string) { cardTarget = target; },
+    takeCardTarget(target?: string) {
+      const matches = cardTarget !== null && target === cardTarget;
+      cardTarget = null;
+      return matches;
+    },
+    open(raw: string, source: Source = 'self') {
+      const target = normalizeTicker(raw);
+      if (!target || !this.available) return;
+      if (ticker) { lock(target); return; }
+      try {
+        const mark = JSON.stringify({ ticker: target, at: Date.now() });
+        if (store.getItem(ONE_STOCK_KEY) !== null) throw Error('marker changed');
+        store.setItem(ONE_STOCK_KEY, mark);
+        if (store.getItem(ONE_STOCK_KEY) !== mark) throw Error('marker unavailable');
+      } catch { failed = true; changed(); return; }
+      ticker = target;
+      record('onestock_open', source);
+      changed();
+    },
+  };
+}
+
+export type OneStockSession = ReturnType<typeof createOneStockSession>;
+const listeners = new Set<() => void>();
+let current: OneStockSession | null = null;
+let version = 0;
+export function notifyOneStock() { version++; listeners.forEach(listen => listen()); }
+export function publishOneStock(session: OneStockSession | null) {
+  if (current === session) return;
+  current = session;
+  notifyOneStock();
+}
+export const oneStockVersion = () => version;
+export const currentOneStock = () => current;
+export const onOneStockChange = (listen: () => void) => { listeners.add(listen); return () => { listeners.delete(listen); }; };
+export const gateOtherStock = (ticker?: string | null) => !!ticker && !!current?.lock(ticker);
+
+export function oneStockCopy(locale: string) {
+  return locale === 'ko' ? { title: '무료 PRO 분석 1회', earnings: '실적일', move: '옵션 예상 변동폭', open: '무료로 열기', sub: 'AI 해석·퀀트 시그널·기관 보유까지 PRO 전체를 이 종목에서 무료로 봅니다.',
+    gate: (t: string, trial: boolean) => `방금 본 ${t} 분석을 모든 종목에 — ${trial ? '무료 체험' : 'PRO'}` }
+    : locale === 'ja' ? { title: '1銘柄のPRO分析を無料で', earnings: '決算日', move: 'オプション予想変動幅', open: '無料で見る', sub: 'AI解説・クオンツシグナル・機関保有まで、この銘柄でPROのすべてを無料で見られます。',
+      gate: (t: string, trial: boolean) => `${t}で見た分析をすべての銘柄で — ${trial ? '無料体験' : 'PRO'}` }
+    : { title: 'One free PRO analysis', earnings: 'Earnings', move: 'Options-implied move', open: 'Open for free', sub: 'See the full PRO view for this stock free: AI read, quant signals and institutional holdings.',
+      gate: (t: string, trial: boolean) => `Get the analysis you saw for ${t} on every stock — ${trial ? 'start your free trial' : 'PRO'}` };
+}

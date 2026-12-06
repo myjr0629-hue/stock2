@@ -86,6 +86,8 @@ export interface EarningsRow {
   hour: string;           // 'amc' | 'bmo' | ''  — 없으면 빈 문자열(«시간 미정»)
   /** 공급사가 준 정확한 결과 공개 시각(ET). 통화 시각은 넣지 않는다. */
   etTime?: string;
+  /** 같은 발표의 회사 공지 시각(ET). 통화 시각과 구분한다. */
+  confirmedEtTime?: string;
   epsActual?: number;
   revenueActual?: number;
   epsEstimate: number | null;

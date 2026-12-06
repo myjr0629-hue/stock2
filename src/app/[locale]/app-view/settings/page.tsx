@@ -1,5 +1,9 @@
 'use client';
 
+import { HARD_GATE_KEY } from '@/lib/app/hardGate';
+import { HARD_GATE_RUNS_KEY, HARD_GATE_MARKED_AT_KEY } from '@/lib/app/hardGateDelay';
+import { AD_PASS_PERSIST_KEYS } from '@/lib/app/hardGateAdPass';
+import { ONE_STOCK_KEY, ONE_STOCK_PICKS_KEY } from '@/lib/app/oneStock';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -458,7 +462,7 @@ export default function SettingsPage() {
     try {
       // «내 종목»은 기기에만 있다(로그인 없음) — 캐시 지우기가 목록·알림 설정을 날리면 복구할 길이 없다.
       // ★11/18 체험자 알림 다시 묻기의 «기기당 1회» 기록도 지킨다(지우면 같은 기기에 다시 뜬다 · lib/app/trialPushOptIn)
-      const keysToKeep: string[] = ['signumhq.app.onboarding.v1', 'signumhq.push.prefs', 'signumhq.push.token', TRIAL_PUSH_OPTIN_KEY, ...WATCHLIST_PERSIST_KEYS];
+      const keysToKeep: string[] = [HARD_GATE_KEY, HARD_GATE_RUNS_KEY, HARD_GATE_MARKED_AT_KEY, ONE_STOCK_KEY, ONE_STOCK_PICKS_KEY, ...AD_PASS_PERSIST_KEYS, 'signumhq.app.onboarding.v1', 'signumhq.push.prefs', 'signumhq.push.token', TRIAL_PUSH_OPTIN_KEY, ...WATCHLIST_PERSIST_KEYS];
       const allKeys = Object.keys(localStorage);
       allKeys.forEach(k => {
         if (!keysToKeep.includes(k)) localStorage.removeItem(k);

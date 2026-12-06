@@ -961,6 +961,7 @@ export const SAME_EVENT_WINDOW_DAYS = 30;
 
 /** 덮을 행의 최소 모양 — 서비스의 EarningsRow 가 이 모양을 만족한다 */
 export interface OverlayRow {
+  confirmedEtTime?: string;
   ticker: string;
   date: string;
   hour: string;
@@ -1020,6 +1021,7 @@ export function applyConfirmedEarnings<R extends OverlayRow>(
       out.push({
         ticker: c.ticker, date: c.date, hour: c.hour,
         epsEstimate: null, revenueEstimate: null, quarter: null, year: null,
+        ...(c.etTime && { confirmedEtTime: c.etTime }),
         dateStatus: 'confirmed',
       } as unknown as R & { dateStatus: DateStatus });
       added.push(c.ticker);
@@ -1035,6 +1037,7 @@ export function applyConfirmedEarnings<R extends OverlayRow>(
       date: c.date,
       // 날짜가 바뀌면 옛 날짜로 채운 시각(Finnhub)은 이 발표의 것이 아니다 → 회사 공지 시각, 없으면 비운다
       hour: c.hour || (sameDate ? String(r0.hour || '') : ''),
+      ...(c.etTime && { confirmedEtTime: c.etTime }),
       dateStatus: 'confirmed',
     };
     if (!sameDate) {

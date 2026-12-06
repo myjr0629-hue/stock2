@@ -9,10 +9,11 @@
 // 지어내지 않는다: 카드의 숫자는 «이미 운영 중인 API 값»(레벨·가격·AI 저장본·실적 변동폭)을 그대로 채우기만 한다.
 // ============================================================================
 
+import { ONE_STOCK_PICKS_KEY } from './oneStock';
 import { normalizeTicker } from '@/lib/app/watchlist';
 import { aiLineState, fillAiLine, type AiLineEntry } from '@/lib/app/watchlistAiLine';
 import {
-  checkLevels, displayBasis, earningsPending, fmtMD, priceBasisLabel, type LevelsVerdict, type WlLocale,
+  checkLevels, displayBasis, earningsPending, stockCardEtTime, stockReleasePending, fmtMD, priceBasisLabel, type LevelsVerdict, type WlLocale,
 } from '@/lib/app/watchlistInsights';
 import type { LevelFields } from '@/components/app/watchlist/useWatchlistData';
 import { pickNextEarnings } from '@/lib/earningsDate';
@@ -61,13 +62,16 @@ interface StoreLike {
  * 고른 종목을 «내 종목»에 담는다 — 저장소에 직접(토스트·진동·평점 요청 없음: 온보딩 안의 담기는 사용자가 «담고 계속»을 눌러 한 것이다).
  * 이미 담긴 종목은 건너뛴다. 한도는 호출자가 준다(무료 5 — 고르는 최대 3 이므로 첫 실행엔 넘지 않는다).
  */
-export function commitPicks(store: StoreLike, picks: readonly string[], limit: number): { added: string[]; skipped: string[]; unsaved: boolean } {
+export function commitPicks(store: StoreLike, picks: readonly string[], limit: number, storage?: Pick<Storage, 'setItem'> | null): { added: string[]; skipped: string[]; unsaved: boolean } {
   const added: string[] = [];
   const skipped: string[] = [];
   for (const t of picks) {
     if (store.has(t)) { skipped.push(t); continue; }
     const r = store.add(t, 'onb', limit);
     if (r.ok) added.push(t); else skipped.push(t);
+  }
+  if (added.length) {
+    try { storage?.setItem(ONE_STOCK_PICKS_KEY, JSON.stringify(added)); } catch { /* 관심목록의 추가 시각으로 복원 */ }
   }
   return { added, skipped, unsaved: store.isMemoryOnly() };
 }
@@ -144,7 +148,7 @@ function impliedOf(raw: unknown): OnbImplied | null {
  * 고르는 규칙은 앱 전체 공용(pickNextEarnings — 내 종목·Command 와 같은 함수) · 지났는지는 ET 날짜 + 발표 시각(earningsPending).
  * 옵션 반영 변동폭(implied)은 서버가 행에 붙여 둔 값 그대로(웹 earnings-week 와 같은 원천) — 없으면 null.
  */
-export function imminentEarnings(rows: readonly unknown[] | null | undefined, ticker: string, nowMs: number): OnbEarnings | null {
+function nextEarningsRow(rows: readonly unknown[] | null | undefined, ticker: string, nowMs: number) {
   if (!Array.isArray(rows) || !rows.length) return null;
   const T = String(ticker || '').toUpperCase();
   const list = (rows as Array<Record<string, unknown>>).filter((r) => r && String(r.ticker || '').toUpperCase() === T);
@@ -154,11 +158,32 @@ export function imminentEarnings(rows: readonly unknown[] | null | undefined, ti
   if (!next) return null;
   const date = String(next.date || '').slice(0, 10);
   const hour = String(next.hour || '');
-  if (!YMD.test(date) || !earningsPending(date, hour, nowMs)) return null;
+  if (!YMD.test(date)) return null;
   const days = daysBetweenYmd(todayET, date);
   if (days == null || days < 0 || days > ONB_EARNINGS_WINDOW_DAYS) return null;
   const row = list.find((r) => String(r.date || '').slice(0, 10) === date);
-  return { date, hour, days, implied: impliedOf(row?.implied) };
+  return {
+    date, hour, days, implied: impliedOf(row?.implied), etTime: row && stockCardEtTime(row),
+    epsActual: next.epsActual, revenueActual: typeof row?.revenueActual === 'number' ? row.revenueActual : null,
+  };
+}
+
+export function imminentEarnings(rows: readonly unknown[] | null | undefined, ticker: string, nowMs: number): OnbEarnings | null {
+  const next = nextEarningsRow(rows, ticker, nowMs);
+  if (!next || !earningsPending(next.date, next.hour, nowMs)) return null;
+  const { date, hour, days, implied } = next;
+  return { date, hour, days, implied };
+}
+
+/** 사용자가 실제로 담은 순서에서 발표 전 옵션 예상값이 있는 첫 종목. */
+export function firstStockWithImplied(rows: readonly unknown[], picks: readonly string[], now: number) {
+  for (const ticker of picks) {
+    const next = nextEarningsRow(rows, ticker, now);
+    if (next?.implied && stockReleasePending(next, now)) {
+      return { ticker, date: next.date, hour: next.hour, ...(next.etTime && { etTime: next.etTime }), pct: next.implied.pct };
+    }
+  }
+  return null;
 }
 
 // ── 기본 선택 (2026-11-13) ────────────────────────────────────────────────

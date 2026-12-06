@@ -74,7 +74,7 @@ mockModule('@revenuecat/purchases-capacitor', { LOG_LEVEL: {}, Purchases: { inva
   getCustomerInfo: async () => ({ customerInfo: { entitlements: { active: {}, all: {} } } }) } });
 mockModule('../src/services/adManager', { adManager: { setBannerSuppressed() {}, showGateRewarded() { calls++; return reward(); } } });
 
-for (const required of [1, 2, 3] as const) for (const src of ['hard_gate', 'hard_gate_all'] as const)
+for (const required of [1, 2, 3] as const) for (const src of ['hard_gate', 'hard_gate_all', 'hard_gate_onestock'] as const)
 for (const platform of required === 1 ? ['android', 'ios'] : ['android'])
 test(`${platform} ${src} ${required}편 실제 호스트·시트·보상·ET 만료·off 복원`, async t => {
   t.mock.method(cap, 'getPlatform', () => platform);
@@ -114,7 +114,15 @@ test(`${platform} ${src} ${required}편 실제 호스트·시트·보상·ET 만
     for (const k of ['document', 'window', 'HTMLElement', 'IS_REACT_ACT_ENVIRONMENT']) Reflect.deleteProperty(globalThis, k);
   });
   const { AppFirstRunOnboarding } = require('../src/components/app/AppFirstRunOnboarding') as typeof import('../src/components/app/AppFirstRunOnboarding');
-  const app = h(AppFirstRunOnboarding, { onExistingGateSwitch() {} });
+  function SampleSheet() {
+    const { useHardGateAdPass } = require('../src/components/app/useHardGateAdPass');
+    const { HardGatePaywall } = require('../src/components/app/HardGatePaywall');
+    const pass = useHardGateAdPass(true);
+    return pass.passed || pass.checkingGrant ? null : h(HardGatePaywall, {
+      src, oneStockTicker: 'NVDA', locale: 'ko', offers, annualOn: false, onDone() {}, adPassOffer: pass.offer,
+    });
+  }
+  const app = src === 'hard_gate_onestock' ? h(SampleSheet) : h(AppFirstRunOnboarding, { onExistingGateSwitch() {} });
   const render = () => act(async () => root.render(app));
   const unmount = () => act(async () => root.render(null));
   const resume = () => act(async () => {
@@ -359,11 +367,11 @@ test('실제 스토어 취소만 당일 자격, TRIAL 구매만 두 출처의 �
   assert.equal(canOfferAdPass(adPassDay()), false);
   outcome = 'cancel'; await purchasePro('monthly', pkg, 'hard_gate_all');
   assert.equal(canOfferAdPass(adPassDay()), true);
-  for (outcome of ['TRIAL', 'NORMAL']) for (const src of ['hard_gate', 'hard_gate_all']) {
+  for (outcome of ['TRIAL', 'NORMAL']) for (const src of ['hard_gate', 'hard_gate_all', 'hard_gate_onestock']) {
     await purchasePro('monthly', pkg, src);
   }
   await new Promise(r => setImmediate(r));
-  assert.deepEqual(events.filter(e => e.stage === 'hg_trial_start').map(e => e.src), ['hard_gate', 'hard_gate_all']);
+  assert.deepEqual(events.filter(e => e.stage === 'hg_trial_start').map(e => e.src), ['hard_gate', 'hard_gate_all', 'hard_gate_onestock']);
 });
 
 test('mkt-funnel 실제 출력은 출처·플랫폼별 광고 완료 옆에 해당 체험 시작을 놓는다', async () => {
@@ -385,13 +393,13 @@ test('mkt-funnel 실제 출력은 출처·플랫폼별 광고 완료 옆에 해�
         if (stage === 'v') return { 'hg_adpass_fail|android|1.2': 6 };
         const index = stages.indexOf(stage);
         if (index < 0) return null;
-        const group = (src === 'hard_gate_all' ? 20 : 0) + (platform === 'android' ? 10 : 0);
+        const group = (src === 'hard_gate_all' ? 20 : src === 'hard_gate_onestock' ? 40 : 0) + (platform === 'android' ? 10 : 0);
         return group + 6 - index;
       }) }) };
     },
   });
   const rows = lines.filter(l => l.includes('광고 하루 이용 보임→시작'));
-  assert.deepEqual(rows, [0, 10, 20, 30].map(n =>
+  assert.deepEqual(rows, [0, 10, 40, 50, 20, 30].map(n =>
     `     광고 하루 이용 보임→시작 ${n + 6}→${n + 5} · 광고 편 완료 ${n + 4} · 하루 이용 확정 ${n + 3} · 실패 ${n + 2} · 체험 시작 ${n + 1}`));
   assert.deepEqual(lines.filter(l => l.startsWith('광고 하루 이용 실패 코드')), [
     '광고 하루 이용 실패 코드 (신규·기존 합계)  android/blocked_pending 4 · ios/unavailable 2',

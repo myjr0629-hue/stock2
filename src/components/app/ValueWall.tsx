@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import styles from './ValueWall.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
+import { gateOtherStock } from '@/lib/app/oneStock';
 import { AdFreeIcon } from '@/components/app/AdFreeIcon';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { ProPaywall } from './ProPaywall';
@@ -508,6 +509,8 @@ interface TeaserSignal {
 }
 
 interface ValueWallProps {
+  sampleOpen?: boolean;
+  ticker?: string;
   locale?: string;
   title: string;
   subtitle?: ReactNode;
@@ -530,7 +533,7 @@ interface ValueWallProps {
 }
 
 export function ValueWall({
-  locale,
+  locale, sampleOpen = false, ticker,
   title,
   subtitle,
   children,
@@ -553,13 +556,14 @@ export function ValueWall({
     isUnlocked, unlocking, purchasing, proError, proNothing, iapAvailable,
     handleUnlockPress, openPaywall, handleRestore, copy, portals,
   } = useAdUnlockGate(locale, onUnlock, unlockScope ?? title);
-  useEffect(() => { onOpenChange?.(isUnlocked); }, [isUnlocked, onOpenChange]);
+  const open = isUnlocked || sampleOpen;
+  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
   const resolvedCtaLabel = ctaLabel || copy.ctaLabel;
   const resolvedPreviewChipLabel = previewChipLabel || copy.previewChipLabel;
   const resolvedLegalNote = legalNote || copy.legalNote;
   const preview = lockedPreview !== undefined ? lockedPreview : children;
 
-  if (isUnlocked) {
+  if (open) {
     return (
       <div className={`${styles.revealed} ${compact ? styles.revealedCompact : ''} ${inset ? styles.inset : ''}`}>
         {children}
@@ -605,7 +609,7 @@ export function ValueWall({
             «가격은 있는데 못 산다»는 App Store 3.1.1 위반이다. 무료 광고 경로는 언제나 남는다. */}
         {iapAvailable && (
           <>
-            <button className={styles.proCta} onClick={openPaywall} disabled={purchasing || unlocking}>
+            <button className={styles.proCta} onClick={ticker ? () => { if (!gateOtherStock(ticker)) openPaywall(); } : openPaywall} disabled={purchasing || unlocking}>
               <AdFreeIcon size={13} />
               <span>{purchasing ? copy.modalWaitPrefix : copy.proCta}</span>
             </button>

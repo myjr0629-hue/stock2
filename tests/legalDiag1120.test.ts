@@ -99,7 +99,10 @@ t('화면 불변: 진짜·고정 체크 줄 마크업 그대로(onChange 2곳) �
   assert.ok(!/legalDiag|onb_tap|onb_check|onb_hide/.test(cssSrc), 'CSS 변경 없음');
 });
 t('수동 리스너: pointerdown 은 capture·passive(기본 동작을 막지 않음) · preventDefault/stopPropagation 없음 · 해제', () => {
-  const block = onbSrc.slice(onbSrc.indexOf('★11/20 법적 고지 진단 — 떠 있는 동안'), onbSrc.indexOf('★11/20 동의 체크를 켰다'));
+  const start = onbSrc.indexOf('★11/20 법적 고지 진단 — 떠 있는 동안');
+  const end = onbSrc.indexOf('}, [legalOn]);', start);
+  assert.ok(start >= 0 && end > start);
+  const block = onbSrc.slice(start, end);
   assert.ok(block.length > 200);
   assert.ok(/addEventListener\('pointerdown', onDown, \{ capture: true, passive: true \}\)/.test(block));
   assert.ok(/addEventListener\('visibilitychange', onVis\)/.test(block));

@@ -21,7 +21,7 @@ import { fetchLevels, mergeRow, useWlNow, type LevelFields } from '@/components/
 import type { AiLineEntry } from '@/lib/app/watchlistAiLine';
 import type { WlLocale } from '@/lib/app/watchlistInsights';
 import {
-  ONB_POPULAR, buildValueCard, defaultEarningsPicks, imminentEarnings, type OnbEarnings, type ValueCard,
+  ONB_POPULAR, buildValueCard, defaultEarningsPicks, imminentEarnings, firstStockWithImplied, type OnbEarnings, type ValueCard,
 } from '@/lib/app/firstRunValue';
 
 // ── 실적 캘린더 ───────────────────────────────────────────────────────────
@@ -35,14 +35,14 @@ let earnMem: { at: number; rows: unknown[]; genAt: number | null } | null = null
 const earnServerStale = (m: { genAt: number | null } | null, now = Date.now()): boolean => !!m && m.genAt != null && now - m.genAt > EARN_SERVER_STALE_MS;
 let earnInflight: Promise<unknown[] | null> | null = null;
 
-async function loadEarningsRows(): Promise<unknown[] | null> {
-  if (earnMem && Date.now() - earnMem.at < EARN_TTL_MS) return earnMem.rows;
+async function loadEarningsRows(maxAge = EARN_TTL_MS): Promise<unknown[] | null> {
+  if (earnMem && Date.now() - earnMem.at < maxAge) return earnMem.rows;
   if (earnInflight) return earnInflight;
   earnInflight = (async () => {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const tid = setTimeout(() => ctl?.abort(), EARN_TIMEOUT_MS);
     try {
-      const r = await fetch('/api/market/earnings-calendar', ctl ? { signal: ctl.signal } : undefined);
+      const r = await fetch('/api/market/earnings-calendar', { signal: ctl?.signal, ...(maxAge < EARN_TTL_MS && { cache: 'no-store' }) });
       if (!r.ok) return null;
       const j = await r.json();
       // 이 라우트는 오류도 200 {ok:true, rows:[], reason} 으로 알린다 — 빈 행은 «실적 없음»이 아니라 «못 읽음»이다
@@ -58,6 +58,14 @@ async function loadEarningsRows(): Promise<unknown[] | null> {
     }
   })();
   return earnInflight;
+}
+
+/** 카드는 5분 안의 원천 응답만 재사용한다. 요청 중이면 온보딩과 같은 응답을 기다린다. */
+export async function savedOneStockPick(picks: readonly string[]) {
+  const rows = await loadEarningsRows(5 * 60_000);
+  const now = Date.now();
+  if (!rows || earnServerStale(earnMem, now)) return null;
+  return firstStockWithImplied(rows, picks, now);
 }
 
 // ── 옵션 레벨 ─────────────────────────────────────────────────────────────

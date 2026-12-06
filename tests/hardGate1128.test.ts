@@ -34,7 +34,7 @@ test('대상 판정 · 코드/체험/공유 PRO · 결제 중 · 실패 안전',
   const check = (changes: Partial<HardGateFacts>, want: ReturnType<typeof hardGateDecision>) =>
     assert.equal(hardGateDecision({ ...free, ...changes }), want);
   check({}, 'gate'); check({ platform: 'android' }, 'gate');
-  check({ marked: false }, 'off'); check({ on: false, delay: 3 }, 'off'); check({ platform: 'web' }, 'off');
+  check({ marked: false }, 'off'); check({ on: false }, 'off'); check({ platform: 'web' }, 'off');
   check({ pro: true }, 'entitled'); check({ sharedPro: true }, 'entitled'); check({ pending: true }, 'entitled');
   check({ iapAvailable: false }, 'hg_noiap'); check({ offers: 0 }, 'hg_nooffer');
   check({ elapsed: 8001 }, 'hg_timeout'); check({ pro: null }, 'hg_status');
@@ -105,6 +105,23 @@ test('실제 관문 HTML · 연간 체험/정가 · 복원/쿠폰/약관/개인�
   }
 });
 
+test('3개 언어 종목 관문 헤더·닫기 규칙 · 다른 출처 HTML 동일', () => {
+  const { ProPaywall } = require('../src/components/app/ProPaywall');
+  const headers = { ko: '방금 본 MSFT 분석을 모든 종목에 — 무료 체험',
+    en: 'Get the analysis you saw for MSFT on every stock — start your free trial',
+    ja: 'MSFTで見た分析をすべての銘柄で — 無料体験' };
+  for (const [locale, headline] of Object.entries(headers)) {
+    const props = { locale, hardGate: true, onClose() {}, trialHead: true, annualTrialDefault: true,
+      offers: [{ plan: 'annual', priceString: '$59.99', trialDays: 7 }] };
+    const html = (extra: object) => renderToStaticMarkup(createElement(ProPaywall, { ...props, ...extra }));
+    const sample = html({ src:'hard_gate_onestock', oneStockTicker:'MSFT' });
+    assert.ok(sample.includes(headline));
+    assert.match(sample, /data-hard-gate-notice/);
+    assert.doesNotMatch(sample, /aria-label="(?:닫기|Close|閉じる)"/);
+    for (const src of ['hard_gate','hard_gate_all']) assert.equal(html({src, oneStockTicker:'MSFT'}), html({src}));
+  }
+});
+
 test('관문 입력 · ESC/바깥 탭 유지 · 두 법적 문서 이동 · 복원 출처', async () => {
   const { ProPaywall } = require('../src/components/app/ProPaywall');
   let closed = 0;
@@ -132,6 +149,22 @@ test('관문 입력 · ESC/바깥 탭 유지 · 두 법적 문서 이동 · 복�
   assert.equal(closed, 0);
   assert.equal(restored, 'hard_gate');
   assert.deepEqual(visits, ['/ko/app-view/terms', '/ko/app-view/privacy']);
+});
+
+test('정가만 표시하는 종목 관문은 3개 언어에서 체험을 안내하지 않는다', () => {
+  const { ProPaywall } = require('../src/components/app/ProPaywall');
+  const regular = { plan: 'monthly', priceString: '$10' };
+  for (const [locale, trial] of [['ko', '무료 체험'], ['ja', '無料体験'], ['en', 'free trial']]) {
+    const render = (src: string, offers: object[]) => renderToStaticMarkup(createElement(ProPaywall, {
+      locale, hardGate: true, oneStockTicker: 'MSFT', onClose() {}, src, offers,
+    }));
+    const paid = render('hard_gate_onestock', [regular]);
+    assert.match(paid, /MSFT[^<]+ — PRO<\/p>/);
+    assert.ok(!paid.includes(trial));
+    assert.ok(render('hard_gate', [regular]).includes(trial));
+    const mixed = render('hard_gate_onestock', [regular, { plan: 'annual', priceString: '$80', trialDays: 7 }]);
+    assert.ok(mixed.match(/data-one-stock-gate[^>]*>([^<]+)/)?.[1].includes(trial));
+  }
 });
 
 test('스토어 판정 연결 · 체험 없는 구매 상품 · 코드 PRO · 응답 도중 결제/공유 PRO · 가격 없는 상품', async t => {

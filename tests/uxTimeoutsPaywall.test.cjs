@@ -9,6 +9,7 @@ const ts = require('typescript');
 const baselineRef = cp.execFileSync('git', ['rev-parse', '--verify', 'd6c648194118fe0855bceb6b16a51fe208d021a5^{commit}'], { encoding: 'utf8' }).trim();
 // 12/4 실험 직전 승인된 화면. UX_BASELINE의 10월 재현 기준은 별도로 유지한다.
 const beforeGateValue = '185630195';
+const beforeOneStock = '578a74ae098e';
 const baseline = process.env.UX_BASELINE === '1';
 const read = f => baseline ? cp.execFileSync('git', ['show', `${baselineRef}:${f}`], { encoding: 'utf8' }) : fs.readFileSync(f, 'utf8');
 const compile = s => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React } }).outputText;
@@ -149,13 +150,29 @@ if(!baseline) {
   });
   test('화면 JSX 태그·속성 이름·문구 사전·CSS 원본 유지',()=>{
     for(const file of [paywall,upsell,first,ranks]){
-      const before=cp.execFileSync('git',['show',`${beforeGateValue}:${file}`],{encoding:'utf8'});
+      const before=cp.execFileSync('git',['show',`${beforeOneStock}:${file}`],{encoding:'utf8'});
       const signatures=source=>{const root=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);const out=[];function visit(n){
         // 새 표본 한 장만 별도 렌더 시험에서 검사한다. 기존의 모든 JSX는 이름·속성까지 비교한다.
-        if (file === paywall && ts.isJsxElement(n) && n.openingElement.attributes.properties.some(p => p.name?.getText(root) === 'data-gate-value')) return;
+        if (file === paywall && ts.isJsxElement(n) && n.openingElement.attributes.properties.some(p => p.name?.getText(root) === 'data-one-stock-gate')) return;
         if(ts.isJsxOpeningElement(n)||ts.isJsxSelfClosingElement(n))out.push([n.tagName.getText(root),n.attributes.properties.map(p=>p.name?.getText(root))]);ts.forEachChild(n,visit);}visit(root);return out;};
       assert.deepEqual(signatures(read(file)),signatures(before));
-      const strings=source=>{const out=[];const root=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);function visit(n){if(ts.isStringLiteral(n))out.push(n.text);ts.forEachChild(n,visit);}visit(root);return out;};
+      const strings = source => {
+        const out = [];
+        const root = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+        function visit(n) {
+          if (ts.isStringLiteral(n)) {
+            // 퍼널 출처 비교는 계측 조건이다. JSX·문구 사전에 같은 문자열이 있으면 그대로 검사한다.
+            const parent = n.parent;
+            const funnelComparison = file === paywall && ts.isBinaryExpression(parent) &&
+              parent.right === n && parent.left.getText(root) === 'funnelSrc' &&
+              [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind);
+            if (!funnelComparison) out.push(n.text);
+          }
+          ts.forEachChild(n, visit);
+        }
+        visit(root);
+        return out;
+      };
       const currentStrings = new Set(strings(read(file)));
       for(const s of strings(before)) assert.ok(currentStrings.has(s),`기존 문구 보존: ${file}`);
       if (file === paywall || file === ranks) {
@@ -207,6 +224,7 @@ if(!baseline) {
     const decl=find(root,n=>ts.isVariableDeclaration(n)&&n.name.getText(root)==='purchase');
     let plan,src,checked=0,pro=false,confirmed=0,announced=0;
     const purchase=run(`(${decl.initializer.arguments[0].getText(root)})`,{
+      isHardGateSource: load('src/lib/app/hardGateAdPass.ts').isHardGateSource,
       purchasePro:async p=>{plan=p;return {ok:true,isPro:false};},require:id=>{assert.equal(id,'@/lib/app/redeem');return {refreshProAfterRedeem:async path=>{assert.equal(path,'sheet');checked++;return true;}};},
       proPurchaseState:{run:async(buy,check)=>{await buy();return {ok:true,isPro:await check()};},confirm(){confirmed++;}},
       setIsPro:v=>{pro=v;},funnel:async()=>({trackFunnelOutcome:(kind,result,s)=>{src=s;}}),

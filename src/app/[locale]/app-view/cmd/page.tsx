@@ -13,6 +13,9 @@ import { AppTickerLogo } from '@/components/app/AppTickerLogo';
 import { AiBadge } from '@/components/app/AiBadge';
 import { GuruLensChip, GuruLensWhy, useTickerLens } from '@/components/app/GuruLens';
 import { SwipeableTabs } from '@/components/app/SwipeableTabs';
+import { useOneStockCommand, useOneStockCommandBlocked } from '@/components/app/useOneStock';
+import { oneStockCopy } from '@/lib/app/oneStock';
+import oneStockStyles from '@/components/app/OneStockCard.module.css';
 import { ValueWall } from '@/components/app/ValueWall';
 import { AppGexTimeline } from '@/components/app/AppGexTimeline';
 import { App5DayTape } from '@/components/app/App5DayTape';
@@ -2152,13 +2155,21 @@ const POPULAR_TICKERS = ['NVDA', 'TSLA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META'
 
 function CmdPageContent() {
   const searchParams = useSearchParams();
+  const ticker = (searchParams.get('t') || (() => {
+    try { return window.localStorage.getItem('app-active-ticker'); } catch { return null; }
+  })() || 'NVDA').toUpperCase();
+
+  const blocked = useOneStockCommandBlocked(ticker);
+  return blocked ? null : <CmdDetail ticker={ticker} />;
+}
+
+function CmdDetail({ ticker }: { ticker: string }) {
   const router = useRouter();
   const params = useParams();
   const locale = typeof params?.locale === 'string' ? params.locale : 'en';
   const tIndicators = useTranslations('indicators');
   const tCommon = useTranslations('common');
   const tDashboard = useTranslations('dashboard');
-  const ticker = (searchParams.get('t') || (typeof window !== 'undefined' ? localStorage.getItem('app-active-ticker') : null) || 'NVDA').toUpperCase();
 
   // Sync ticker to localStorage for Flow ↔ Command sync + track recently-viewed.
   const ivRankData = useIvPercentile(ticker);
@@ -2312,7 +2323,7 @@ function CmdPageContent() {
     setTechData(null);
     setTechSettled(false); setInsiderSettled(false); setGexSettled(false); setMacroGrace(false);
     const graceTimer = setTimeout(() => setMacroGrace(true), 6000);
-    return () => clearTimeout(graceTimer);
+    return () => { aiTickerRef.current = ''; clearTimeout(graceTimer); };
   }, [ticker]);
 
   useEffect(() => {
@@ -3151,8 +3162,11 @@ function CmdPageContent() {
   };
 
   // ★ [2026-10-07 앱 강화] 받은 적 없는 종목의 시세가 안 왔다 — 영원한 스켈레톤도, «$0.00 +0.00%» 0 값 화면도 아니다.
+  const hasQuote = data?.ticker === ticker && displayPrice > 0;
+  const quoteFailed = !loading && loadFailed && !hasQuote;
+  const sampleTicker = useOneStockCommand(ticker, !loading && hasQuote, quoteFailed);
   const retryLoad = () => { setLoading(true); setLoadFailed(false); setRetryTick((n) => n + 1); };
-  if (!loading && loadFailed && (!data || data.ticker !== ticker || !(displayPrice > 0))) {
+  if (quoteFailed) {
     const fail = locale === 'ko'
       ? { title: '불러오지 못했습니다', body: `${ticker} 시세·옵션 데이터를 받지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.`, retry: '다시 시도' }
       : locale === 'ja'
@@ -3238,6 +3252,7 @@ function CmdPageContent() {
 
       {/* ── PINNED TOP BAR: header + ticker quick-pick chips pin together ── */}
       <div className={s.topBar}>
+      {sampleTicker && data?.ticker === ticker && <div className={oneStockStyles.strip}>{oneStockCopy(locale).title} — {ticker}</div>}
       {/* ── HEADER ── */}
       <div className={s.header}>
         {/* 왼쪽 묶음: 뒤로가기 + AI 배지. 티커는 절대 중앙이라 여기가 넓어져도 안 밀린다. */}
@@ -3926,6 +3941,7 @@ function CmdPageContent() {
       {activeTab === 'verdict' && (
         <ValueWall
           locale={locale}
+          sampleOpen={sampleTicker && data.ticker === ticker}
           unlockScope="cmd_ai"
           title={locale === 'ko' ? 'AI 분석 잠금' : locale === 'ja' ? 'AI分析ロック' : 'AI Analysis Locked'}
           subtitle={locale === 'ko' ? '30초 광고를 시청하고 1시간 프리미엄 분석을 이용하세요' : locale === 'ja' ? '30秒の動画を視聴して1時間プレミアム分析をご利用ください' : 'Watch a 30-second video to unlock premium analysis for 1 hour'}
@@ -4078,6 +4094,7 @@ function CmdPageContent() {
       {activeTab === 'quant' && (
         <ValueWall
           locale={locale}
+          sampleOpen={sampleTicker && data.ticker === ticker}
           unlockScope="cmd_quant"
           title={locale === 'ko' ? '퀀트 시그널 잠금' : locale === 'ja' ? 'クオンツシグナルロック' : 'Quant Signals Locked'}
           subtitle={locale === 'ko' ? '30초 광고를 시청하고 1시간 프리미엄 분석을 이용하세요' : locale === 'ja' ? '30秒の動画を視聴して1時間プレミアム分析をご利用ください' : 'Watch a 30-second video to unlock premium analysis for 1 hour'}
@@ -4341,6 +4358,7 @@ function CmdPageContent() {
       {activeTab === 'holders' && (
         <ValueWall
           locale={locale}
+          sampleOpen={sampleTicker && data.ticker === ticker}
           unlockScope="cmd_holdings"
           title={locale === 'ko' ? '기관 보유 잠금' : locale === 'ja' ? '機関保有ロック' : 'Holdings Data Locked'}
           subtitle={locale === 'ko' ? '30초 광고를 시청하고 1시간 프리미엄 분석을 이용하세요' : locale === 'ja' ? '30秒の動画を視聴して1時間プレミアム分析をご利用ください' : 'Watch a 30-second video to unlock premium analysis for 1 hour'}

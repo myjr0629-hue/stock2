@@ -30,6 +30,7 @@ import s from './ProPaywall.module.css';
 import redeemStyles from './RedeemCodeLink.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
 import type { useHardGateReward } from './useHardGateReward';
+import { currentOneStock, oneStockCopy } from '@/lib/app/oneStock';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
 import { isGateValueSurface, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
@@ -398,13 +399,14 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ locale, onClose, hardGate = false, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
   locale: string;
   /** 퍼널 측정 — 이 페이월을 연 화면. 없으면 lead 로 짐작한다(«내 종목» 호스트 = wl_paywall · 프리뷰 가격 = preview) */
   src?: FunnelSrc;
   onClose: () => void;
   hardGate?: boolean;
   gateValue?: GateValue | null;
+  oneStockTicker?: string | null;
   gateVisible?: boolean;
   adPass?: ReturnType<typeof useHardGateReward>;
   /** 닫힐 때 초점을 돌려줄 요소 — 주면 마운트 때의 activeElement 대신 이것을 쓴다. 동적 로드로 늦게 마운트되면 그 사이
@@ -470,17 +472,20 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
   const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? 'value' : 'base') : undefined;
   const opened = useRef(false);
   useEffect(() => {
+    const waitForVisible = !!variant || funnelSrc === 'hard_gate_onestock';
     const record = () => {
-      if (!gateVisible || opened.current || (variant && document.visibilityState === 'hidden')) return;
+      if (!gateVisible || opened.current || (waitForVisible && document.visibilityState === 'hidden')) return;
       opened.current = true;
+      const sampleShown = funnelSrc === 'hard_gate_onestock' && currentOneStock()?.claimGateView();
       void funnel().then(m => {
         const detail = variant ? { locale: loc, variant } : {};
         m.trackFunnel('open', { src: funnelSrc, ...detail });
+        if (sampleShown) m.trackFunnel('onestock_gate', { src: funnelSrc });
         if (card) m.trackFunnel('gate_value_shown', { src: funnelSrc, ...detail });
       }).catch(() => {});
     };
     record();
-    if (variant && gateVisible && !opened.current) {
+    if (waitForVisible && gateVisible && !opened.current) {
       document.addEventListener('visibilitychange', record);
       return () => document.removeEventListener('visibilitychange', record);
     }
@@ -641,7 +646,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
     if (!selectedOffer) return;
     void funnel().then((m) => {
       m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) });
-      if (hardGate && funnelSrc !== 'hard_gate_all') {
+      if (hardGate && funnelSrc === 'hard_gate') {
         const event = hardGateOfferEvent(selectedOffer.plan, !!trialDays, shellPlatform(), selectedOffer.pkg.product);
         if (event) m.trackFunnel(event.stage, { src: event.src });
       }
@@ -754,6 +759,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
     } catch { return 'other' as const; }
   })();
   // 체험 화면에서 다른 카드를 눌러도 연간은 같은 자리에 둔다.
+  const samplePaidOnly = funnelSrc === 'hard_gate_onestock' && !plans.some(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0);
   const shownPlans = trialFirst ? [...plans].sort((a, b) => (a.plan === 'annual' ? 0 : 1) - (b.plan === 'annual' ? 0 : 1)) : plans;
 
   return (
@@ -773,6 +779,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
           {(head.lede || !trialScreen) && <p className={s.lede}>{head.lede}</p>}
         </div>
 
+        {oneStockTicker && funnelSrc === 'hard_gate_onestock' && <p data-one-stock-gate="" className={s.gateValue}>{oneStockCopy(loc).gate(oneStockTicker, (trialDays ?? 0) > 0)}</p>}
         {card && <div className={s.gateValue} data-gate-value="">
           <p className={s.gateInsight}><strong>{card.ticker}</strong> · {card.why}</p>
           <p className={s.gateBridge}>{GATE_VALUE_BRIDGE[loc]}</p>
@@ -947,7 +954,9 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, gateV
 
         <p className={s.fine} data-bf-pw-fine={bfSelected ? '' : undefined}>{bfSelected && bfCard ? bfc.fine(bfCard.offer, bfCard.regular) : offerSelected && offer ? oc.fine(offer.priceString, offer.regularPriceString) : trialDays && trialPlan ? t.trialFine(trialDays, trialPlan.priceString, trialPlan.plan) : multi ? planFineLine(loc, t, selected) : fineLine(loc, t)}</p>
         {/* 관문(신규 설치 체험 필수) — Google Play 구독 정책: 앱 이용에 구독이 필요함을 분명히 고지 */}
-        {hardGate && <p className={s.fine} data-hard-gate-notice>{loc === 'ko' ? 'SIGNUM 앱은 PRO 구독(무료 체험 포함) 또는 쿠폰 코드로 이용할 수 있습니다.' : loc === 'ja' ? 'SIGNUMアプリはPRO定期購読（無料体験を含む）またはクーポンコードでご利用いただけます。' : 'SIGNUM requires a PRO subscription (free trial included) or a coupon code to use.'}</p>}
+        {hardGate && <p className={s.fine} data-hard-gate-notice>{samplePaidOnly
+          ? (loc === 'ko' ? 'SIGNUM 앱은 PRO 구독 또는 쿠폰 코드로 이용할 수 있습니다.' : loc === 'ja' ? 'SIGNUMアプリはPRO定期購読またはクーポンコードでご利用いただけます。' : 'SIGNUM requires a PRO subscription or a coupon code to use.')
+          : loc === 'ko' ? 'SIGNUM 앱은 PRO 구독(무료 체험 포함) 또는 쿠폰 코드로 이용할 수 있습니다.' : loc === 'ja' ? 'SIGNUMアプリはPRO定期購読（無料体験を含む）またはクーポンコードでご利用いただけます。' : 'SIGNUM requires a PRO subscription (free trial included) or a coupon code to use.'}</p>}
 
         <div ref={linksRef} className={s.links}>
           <button type="button" className={s.link} onClick={handleRestore} disabled={busy}>

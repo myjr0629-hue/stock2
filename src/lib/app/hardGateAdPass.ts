@@ -1,6 +1,9 @@
 import { etDay } from './funnelSchema';
 
-export type HardGateSource = 'hard_gate' | 'hard_gate_all';
+export type HardGateSource = 'hard_gate' | 'hard_gate_all' | 'hard_gate_onestock';
+export function isHardGateSource(src: unknown): src is HardGateSource {
+  return src === 'hard_gate' || src === 'hard_gate_all' || src === 'hard_gate_onestock';
+}
 export type AdPassRequired = 1 | 2 | 3;
 export type AdPassOffer = { day: string; required: AdPassRequired };
 
@@ -12,15 +15,18 @@ export function adPassRequirement(value: unknown): 0 | AdPassRequired {
 }
 
 const prefix = 'signumhq.app.hardGate.adPass.';
+const adPassFields = ['granted', 'progress', 'firstView', 'repeatView', 'cancel'] as const;
+type AdPassField = typeof adPassFields[number];
+export const AD_PASS_PERSIST_KEYS = adPassFields.map(field => prefix + field);
 export const AD_PASS_CHANGE = 'signum:hg-adpass';
 
 export function adPassDay() { return etDay(new Date(Date.now())); }
 
-function read(key: string) {
+function read(key: AdPassField) {
   try { return window.localStorage.getItem(prefix + key); } catch { return null; }
 }
 
-function write(key: string, value: string) {
+function write(key: AdPassField, value: string) {
   try {
     window.localStorage.setItem(prefix + key, value);
     return read(key) === value;
@@ -45,7 +51,7 @@ function partialProgress(day: string) {
   try {
     const saved = JSON.parse(read('progress') ?? 'null');
     if (saved?.day === day && (saved.completed === 1 || saved.completed === 2) &&
-        (saved.src === 'hard_gate' || saved.src === 'hard_gate_all')) {
+        isHardGateSource(saved.src)) {
       return { completed: saved.completed as number, src: saved.src as HardGateSource };
     }
   } catch { /* 손상된 진행은 0부터 */ }

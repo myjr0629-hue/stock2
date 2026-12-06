@@ -176,6 +176,7 @@ async function checkReports(statsKey: string) {
         const keys = new URL(url).searchParams.get('keys')!.split(',');
         return { ok: true, json: () => ({ results: keys.map(k => {
           if (k.startsWith(statsKey)) return cache.get(k);
+          if (/^fx:(open|onestock_gate):hard_gate_onestock:ios:/.test(k)) return 1;
           if (!k.startsWith('fx:push_open:push_weekly:')) return null;
           const platform = k.split(':')[3];
           taps.add(platform); return platform === 'ios' ? 7 : 1;
@@ -183,8 +184,19 @@ async function checkReports(statsKey: string) {
       },
     });
     assert.deepEqual([...taps].sort(), ['android', 'ios', 'web']);
-    if (script === 'mkt-funnel') assert.match(lines.join('\n'), /주간 미리보기 푸시 탭 .*ios 7/);
-    else {
+    if (script === 'mkt-funnel') {
+      const report = lines.join('\n');
+      assert.match(report, /주간 미리보기 푸시 탭 .*ios 7/);
+      const [before, after] = report.split('── 종목 1개 무료 (횟수) ──');
+      const [sample, rest] = after.split('── 기존 사용자 관문');
+      assert.doesNotMatch(before + rest, /종목 1개 무료 관문/);
+      assert.match(before, /^합계 +1 /m);
+      assert.match(sample, /ios  카드 노출 0 .*관문 열림 1/);
+      assert.match(sample, /종목 1개 무료 관문 +ios +1 /);
+      const newInstall = before.split('── 신규 설치 관문 (횟수')[1].split('android')[0];
+      assert.match(newInstall, /열림 0 · 버튼/);
+      assert.match(newInstall, /열림 1\/2\/3\/4\+\/미상 0\/0\/0\/0\/0/);
+    } else {
       const row = JSON.parse(lines[0]).rows[week.today].weekly;
       assert.equal(row.taps.ios, 7); assert.equal(row.stats.sent, 47); assert.equal(row.stats.fail, 2);
     }
@@ -217,6 +229,18 @@ async function main() {
   assert.deepEqual(Object.keys((await (await call('dry=1&locale=ko')).json()).previews), ['ko']);
   assert.ok(reads.includes(calendarKey + ':last-good'));
   assert.equal(claims.size + counts.size + deliveries.length, 0);
+
+  // 주간 원천의 발표 완료 행은 카드 순위를 매기기 전에 제외한다. 푸시는 기존 순위를 쓴다.
+  const { readWeeklyStocks } = require('../src/services/weeklyPreviewStocks');
+  for (const actual of [{ epsActual:0 }, { revenueActual:0 }]) {
+    cache.set(calendarKey, { ...cal, rows: cal.rows.map(row => row.ticker === 'ONE'
+      ? { ...row, ...actual } : { ...row, confirmedEtTime:'16:15' }) });
+    const pending = await readWeeklyStocks(week, now, true);
+    assert.deepEqual(pending.map((stock: { ticker:string }) => stock.ticker), ['THREE','FOUR','FIVE']);
+    assert.equal(pending[0].etTime, '16:15');
+    assert.equal((await readWeeklyStocks(week, now))[0].ticker, 'ONE');
+  }
+  cache.delete(calendarKey);
 
   // 만료된 묶음, 저장된 종목별 관측만으로 순위·세 언어 출력. 시총 미상 동률은 티커순.
   const observation = (pct: number, expiry: string, session: string) => ({

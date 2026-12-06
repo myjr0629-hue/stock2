@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { useSyncExternalStore } from 'react';
+import { gateOtherStock } from './oneStock';
 import type { UndoToken } from '@/lib/app/watchlist';
 
 export interface RowMeta {
@@ -35,7 +36,7 @@ export type SheetRequest =
   | { kind: 'alertUpsell'; ticker?: string | null; src: string; levels?: VerifiedLevels | null; levelsOut?: boolean; levelsDelayAsOf?: string | null; meta?: RowMeta }
   | { kind: 'alertSettings'; ticker: string; levels?: VerifiedLevels | null; levelsOut?: boolean; levelsDelayAsOf?: string | null; meta?: RowMeta }
   /** focus 'chips' — 잠긴 두 번째 칩에서 열렸다(«모든 인사이트 칩»을 앞에) */
-  | { kind: 'proGeneric'; src: string; focus?: 'chips' }
+  | { kind: 'proGeneric'; ticker?: string; src: string; focus?: 'chips' }
   | { kind: 'mapInfo' };
 
 export type ToastRequest =
@@ -45,7 +46,7 @@ export type ToastRequest =
   | { kind: 'text'; text: { ko: string; en: string; ja: string }; tone?: 'ok' | 'warn' };
 
 export interface WatchlistUIState {
-  sheet: (SheetRequest & { id: number; trigger: HTMLElement | null }) | null;
+  sheet: (SheetRequest & { id: number; trigger: HTMLElement | null; oneStockPending?: true }) | null;
   toast: (ToastRequest & { id: number; duration: number }) | null;
   paywall: { lead: 'watchlist' | 'alerts' | 'ads'; id: number } | null;
 }
@@ -68,7 +69,9 @@ function activeElement(): HTMLElement | null {
 
 export const wlUI = {
   openSheet(req: SheetRequest, trigger?: HTMLElement | null) {
-    set({ sheet: { ...req, id: ++seq, trigger: trigger ?? activeElement() } });
+    const gated = (req.kind === 'limit' || req.kind === 'alertUpsell' || req.kind === 'proGeneric') && gateOtherStock(req.ticker);
+    if (gated && req.kind === 'proGeneric') return;
+    set({ sheet: { ...req, id: ++seq, trigger: trigger ?? activeElement(), ...(gated && { oneStockPending: true }) } });
   },
   closeSheet(id?: number) {
     if (id != null && state.sheet?.id !== id) return;

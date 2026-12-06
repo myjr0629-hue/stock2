@@ -9,6 +9,7 @@
 
 'use client';
 
+import { isHardGateSource } from '@/lib/app/hardGateAdPass';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { IAP_LIVE, type PlanId } from '@/config/iap';
@@ -129,7 +130,7 @@ export function useProStatus() {
   const purchase = useCallback(async (plan: PlanId = 'monthly', src?: FunnelSrc, pkg?: PlanOffer['pkg']): Promise<PurchaseOutcome> => {
     // ★11/16 pkg = 페이월이 체험을 그린 그 패키지(있을 때만 — 없으면 예전처럼 플랜으로 다시 찾는다)
     // 관문 쿠폰 시트도 같은 src를 쓰지만 표시 패키지를 넘기는 관문 구매 버튼만 시간을 잰다.
-    const result = await proPurchaseState.run(() => purchasePro(plan, pkg, src === 'hard_gate' || src === 'hard_gate_all' ? src : undefined), async () => {
+    const result = await proPurchaseState.run(() => purchasePro(plan, pkg, isHardGateSource(src) ? src : undefined), async () => {
       // 권한 지연 때만 기존 재조회 경로를 읽는다. 정상 구매·초기 화면에는 추가 조회가 없다.
       const { refreshProAfterRedeem } = await import('@/lib/app/redeem');
       return refreshProAfterRedeem('sheet');

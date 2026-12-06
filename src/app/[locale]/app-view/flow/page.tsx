@@ -3649,6 +3649,7 @@ export default function AppFlowPage() {
               <ValueWall
                 locale={locale}
                 compact
+                ticker={ticker}
                 unlockScope="flow_gex"
                 title={locale === 'ko' ? 'GEX 레짐 잠금해제' : locale === 'ja' ? 'GEXレジーム解除' : 'Unlock GEX Regime'}
                 subtitle={
@@ -4053,6 +4054,7 @@ export default function AppFlowPage() {
                   <div style={{ borderTop: '1px solid rgba(255,255,255,0.055)', paddingTop: '14px', marginTop: '14px', position: 'relative' }}>
                     <ValueWall
                       locale={locale}
+                      ticker={ticker}
                       unlockScope="flow_whale"
                       title={ui.unlockTitle}
                       subtitle={ui.unlockSub}
@@ -4393,6 +4395,7 @@ export default function AppFlowPage() {
                 teaser={{ label: whaleCopy.freePreview, value: `${flowTab === 'whale' ? (whaleMeta == null ? '—' : whaleDayCount) : insiderStats.count} ${whaleCopy.prints} / ${flowTab === 'whale' ? (whaleMeta == null ? '—' : formatCompactMoney(whaleBasis === 'eod-volume' ? whaleDayTotal : largestWhalePrint ?? 0, 1)) : formatCompactMoney(insiderStats.largest, 1)}` }}
                 ctaLabel={whaleCopy.unlockCta}
                 previewChipLabel={whaleCopy.freePreview}
+                ticker={ticker}
                 unlockScope="flow_chain"
                 onUnlock={() => setIsLocked(!adScopeUnlockedNow('flow_chain'))}
                 onOpenChange={setChainOpen}

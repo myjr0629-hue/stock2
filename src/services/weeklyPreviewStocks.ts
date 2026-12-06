@@ -7,6 +7,7 @@ import { FUNDAMENTALS_SWR_KEY, sourceFetchedAt } from '@/services/fundamentalsSe
 import { EARNINGS_IMPLIED_KEY, earningsObservationKey, impliedForRow, impliedRowKey, type ImpliedPack } from '@/lib/earnings/earningsImplied';
 import { isFrozenTime } from '@/lib/earnings/frozenExpected';
 import { readFrozenExpected } from '@/services/frozenExpectedService';
+import { stockCardEtTime, stockReleasePending } from '@/lib/app/watchlistInsights';
 import { topWeeklyStocks, type nextPreviewWeek } from '@/lib/push/weeklyPreview';
 
 function positiveNumber(value: unknown): number | null {
@@ -24,7 +25,7 @@ function capCopy(fields: CapFields | undefined, timestamp: number | undefined, k
 }
 
 // 캘린더 라우트, SWR fetcher, 옵션 계산기는 부르지 않는다. 캘린더가 비면 마지막 정상 저장본까지만 읽는다.
-export async function readWeeklyStocks(week: ReturnType<typeof nextPreviewWeek>, now: number) {
+export async function readWeeklyStocks(week: ReturnType<typeof nextPreviewWeek>, now: number, pendingOnly = false) {
   const [current, pack] = await Promise.all([
     getFromCache<EarningsCalendarPayload>(EARNINGS_CALENDAR_CACHE_KEY),
     getFromCache<ImpliedPack>(EARNINGS_IMPLIED_KEY),
@@ -33,16 +34,20 @@ export async function readWeeklyStocks(week: ReturnType<typeof nextPreviewWeek>,
     : await getFromCache<EarningsCalendarPayload>(EARNINGS_CALENDAR_LAST_GOOD_KEY);
   if (!calendar?.ok || !Array.isArray(calendar.rows)) return [];
   const calendarRows = calendarOnlyAddition(withConfirmedDates(calendar).rows, now).rows as EarningsCalendarPayload['rows'];
-  const rows = calendarRows.filter(r => r.date >= week.start && r.date <= week.end);
+  const inWeek = calendarRows.filter(r => r.date >= week.start && r.date <= week.end);
+  const rows = pendingOnly
+    ? inWeek.map(r => ({ ...r, etTime: stockCardEtTime(r) })).filter(r => stockReleasePending(r, now))
+    : inWeek;
   const frozen = await readFrozenExpected(rows, now, { pack, persist: false });
   const readings = await Promise.all(rows.map(async row => {
+    const event = { ticker: row.ticker, date: row.date, hour: row.hour, ...(pendingOnly && row.etTime && { etTime: row.etTime }) };
     const rowKey = impliedRowKey(row.ticker, row.date);
     if (isFrozenTime(row, now)) {
       const value = frozen.get(rowKey);
-      return value?.expiry ? { ticker: row.ticker, pct: value.pct, expiry: value.expiry, source: value.src, sourceKey: null } : null;
+      return value?.expiry ? { ...event, pct: value.pct, expiry: value.expiry, source: value.src, sourceKey: null } : null;
     }
     const packed = impliedForRow(row, pack, now);
-    if (packed) return { ticker: row.ticker, pct: packed.pct, expiry: packed.expiry, source: 'pack', sourceKey: EARNINGS_IMPLIED_KEY };
+    if (packed) return { ...event, pct: packed.pct, expiry: packed.expiry, source: 'pack', sourceKey: EARNINGS_IMPLIED_KEY };
 
     const sameDay = row.hour === 'bmo';
     const observed = await earningsEventObservation(row.ticker, row.date, sameDay, null, false, undefined, { inferLegacyFirst: false });
@@ -52,7 +57,7 @@ export async function readWeeklyStocks(week: ReturnType<typeof nextPreviewWeek>,
     if (!move || !first || !/^\d{4}-\d{2}-\d{2}$/.test(first) || move.expiry !== first || (observed.first && observed.first !== first)) return null;
     const pct = earningsObservationRow(row.ticker, move).impliedMovePct;
     if (pct == null || !(pct > 0)) return null;
-    return { ticker: row.ticker, pct, expiry: first, source: 'observation', sourceKey: earningsObservationKey(row.ticker, row.date, sameDay) };
+    return { ...event, pct, expiry: first, source: 'observation', sourceKey: earningsObservationKey(row.ticker, row.date, sameDay) };
   }));
   const stocks = readings.filter(s => s !== null);
   const keys = stocks.flatMap(s => [FUNDAMENTALS_SWR_KEY(s.ticker), `cache:command:unified:v4:${s.ticker}`]);

@@ -118,10 +118,18 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let now = start;
   let delay = 3;
   let enabled = true;
+  let oneStock = false;
+  let storeEntitled = false;
+  let stripeEntitled = false;
+  let page: null | string = null;
+
   let hasOffers = true;
   let purchasePending = false;
+  const flowListeners = new Set<() => void>();
   let checks = 0;
   let configReads = 0;
+  let configDelay: Promise<void> | null = null;
+  let commandReads = 0;
   const events: string[] = [];
   const trackFunnel = (st: string, { src }: { src: string }) => events.push(st + '/' + src);
   const offers = ['monthly', 'annual'].map(plan => ({ plan, priceString: '₩100', trialDays: 7, pkg: { product: { identifier: plan } } }));
@@ -129,19 +137,22 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   t.mock.method(performance, 'now', () => now - start);
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url === '/api/app/hard-gate-adpass') return Response.json({ required: 0 });
+    if (url === '/api/app/one-stock-card') return Response.json({ ticker: 'MSFT', date: '2027-01-04', hour: 'bmo', pct: 4.75 });
+    if (url === '/api/app/one-stock-switch') return Response.json({ on: oneStock });
     assert.equal(url, '/api/app/hard-gate');
     configReads++;
+    if (configDelay) await configDelay;
     return Response.json({ on: enabled, delay });
   });
   require.extensions['.css'] = m => { m.exports = {}; };
   mockModule('next-intl', { useLocale: () => 'ko' });
-  mockModule('next/navigation', { useRouter: () => ({}) });
+  mockModule('next/navigation', { useRouter: () => ({ push() {} }) });
   mockModule('next/dynamic', (load: () => Promise<ComponentType>) => lazy(async () => ({ default: await load() })));
   mockModule('../src/lib/appLocale', { resolveAppLocale: () => 'ko' });
   mockModule('../src/i18n/routing', { usePathname: () => '/app-view/dash' });
   mockModule('../src/lib/app/funnelBeacon', { trackFunnel });
   mockModule('../src/lib/app/funnel', { trackFunnel, noteFunnelSrc() {} });
-  mockModule('../src/components/app/useHardGateTier', { useHardGateTier: () => 'revenuecat' });
+  mockModule('../src/components/app/useHardGateTier', { useHardGateTier: () => stripeEntitled ? 'entitled' : 'revenuecat' });
   mockModule('../src/components/app/onboardingMode', { useOnbMode: () => 'v2' });
   mockModule('../src/hooks/useBannerSuppression', { useBannerSuppression() {} });
   mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => null });
@@ -150,20 +161,33 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   mockModule('../src/hooks/useProStatus', { useProStatus: () => ({ ready: true, trialsReady: true, isPro: false, iapAvailable: true, offers }) });
   mockModule('../src/lib/app/annualTrialDefault', { ...require('../src/lib/app/annualTrialDefault'), readAnnualTrialSwitch: async () => true });
   mockModule('../src/services/revenueCat', { fetchProStatus: async () => false, initRevenueCat: async () => true,
-    isProFromCustomerInfo: () => false, isStoreFlowActive: () => purchasePending, getProOffers: async () => { checks++; return hasOffers ? offers : []; } });
+    isProFromCustomerInfo: () => storeEntitled, isStoreFlowActive: () => purchasePending, subscribeStoreFlow(fn: () => void) { flowListeners.add(fn); return () => flowListeners.delete(fn); }, getProOffers: async () => { checks++; return hasOffers ? offers : []; } });
   mockModule('@capacitor/core', { Capacitor: cap });
   mockModule('@revenuecat/purchases-capacitor', { Purchases: { getCustomerInfo: async () => ({ customerInfo: { entitlements: { active: {} } } }) } });
   let finish!: () => void;
   mockModule('../src/components/app/FirstRunValueStep', { FirstRunNotifStep: ({ onLater }: { onLater: () => void }) => { finish = onLater; return null; } });
   let policy = '';
+  const draw = async () => {
+    const { AppFirstRunOnboarding } = require('../src/components/app/AppFirstRunOnboarding');
+    const { OneStockCard } = require('../src/components/app/OneStockCard');
+    const { useOneStockCommand, useOneStockCommandBlocked } = require('../src/components/app/useOneStock');
+    function Command({ ticker }: { ticker: string }) {
+      const blocked = useOneStockCommandBlocked(ticker);
+      require('react').useEffect(() => { if (!blocked) commandReads++; }, [blocked, ticker]);
+      return h('b', { 'data-access': useOneStockCommand(ticker, !blocked) ? 'sample-open' : 'sample-locked' });
+    }
+    await act(async () => root.render(h(Suspense, null,
+      page === null ? null : page === 'dash' ? h(OneStockCard, { locale: 'ko' }) : h(Command, { ticker: page }),
+      h(AppFirstRunOnboarding, {
+        onExistingGateSwitch() {}, onNewGatePaywalls: (v: string) => { policy = v; },
+      }))));
+  };
   const renderCold = async () => {
     await act(async () => root.render(null));
     for (const path of ['../src/lib/app/hardGateDelay', '../src/lib/app/hardGate', '../src/components/app/ProPaywall',
-      '../src/components/app/HardGatePaywall', '../src/components/app/AppFirstRunOnboarding']) delete require.cache[require.resolve(path)];
-    const { AppFirstRunOnboarding } = require('../src/components/app/AppFirstRunOnboarding');
-    await act(async () => root.render(h(Suspense, null, h(AppFirstRunOnboarding, {
-      onExistingGateSwitch() {}, onNewGatePaywalls: (v: string) => { policy = v; },
-    }))));
+      '../src/components/app/HardGatePaywall', '../src/components/app/AppFirstRunOnboarding',
+      '../src/components/app/useOneStock', '../src/components/app/OneStockCard']) delete require.cache[require.resolve(path)];
+    await draw();
   };
   const backgroundTrip = async (duration: number, source: 'both' | 'native' | 'visibility' = 'both') => {
     await act(async () => {
@@ -300,6 +324,119 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       }
     });
   }
+  await t.test('종목 1개 무료 · 실제 첫 실행 마침→카드→cmd→두 번째 관문→2회차', async () => {
+    await act(async () => root.render(null));
+    storage.clear();
+    session.clear();
+    events.length = 0;
+    Object.assign(win, { addEventListener() {}, removeEventListener() {} });
+    platform = 'ios';
+    oneStock = enabled = hasOffers = true;
+    delay = 2;
+    page = 'dash';
+    session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
+    await renderCold();
+    const readsBeforeFinish = configReads;
+    assert.doesNotMatch(container.toString(), /무료로 열기/);
+    await act(async () => finish());
+    assert.equal(configReads, readsBeforeFinish);
+    assert.match(container.toString(), /무료 PRO 분석 1회/);
+    assert.match(container.toString(), /±4\.8%/);
+    const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.textContent === '무료로 열기')!;
+    const props = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
+    await act(async () => (button as any)[props].onClick());
+    page = 'MSFT';
+    await draw();
+    assert.match(container.toString(), /sample-open/);
+    assert.equal(JSON.parse(storage.getItem('signumhq.app.oneStock.v1')!).ticker, page);
+    page = 'dash';
+    await draw();
+    assert.doesNotMatch(container.toString(), /무료로 열기|role="dialog"/);
+    page = 'MSFT';
+    await draw();
+    assert.match(container.toString(), /sample-open/);
+    page = 'NVDA';
+    await draw();
+    assert.match(container.toString(), /방금 본 MSFT 분석/);
+    assert.doesNotMatch(container.toString(), /aria-label="닫기"|sample-open/);
+    await draw();
+    assert.deepEqual(events.filter(e => e.startsWith('onestock_')), [
+      'onestock_card_shown/card', 'onestock_open/card', 'onestock_gate/hard_gate_onestock',
+    ]);
+    assert.equal(events.filter(e => e === 'open/hard_gate_onestock').length, 1);
+    assert.equal(events.filter(e => e === 'open/hard_gate' || e.startsWith('fr_judge/hg_run')).length, 0);
+    assert.ok(!events.includes('open/first_run'));
+    let respond!: () => void;
+    configDelay = new Promise<void>(resolve => { respond = resolve; });
+    const beforeResume = commandReads;
+    await backgroundTrip(31 * minute);
+    assert.match(container.toString(), /방금 본 MSFT 분석/);
+    assert.equal(commandReads, beforeResume, '새 설정 대기 중 cmd 데이터 훅 차단');
+    await act(async () => respond());
+    configDelay = null;
+    assert.match(container.toString(), /data-hard-gate/);
+    assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+    assert.deepEqual(events.filter(e => e.startsWith('fr_judge/hg_run')), ['fr_judge/hg_run2']);
+    assert.equal(commandReads, beforeResume, '연속된 관문 아래 차단 유지');
+    enabled = false;
+    await backgroundTrip(31 * minute);
+    assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+    assert.equal(commandReads, beforeResume + 1);
+    enabled = true;
+    page = 'MSFT';
+    await renderCold();
+    assert.ok(events.includes('open/hard_gate'));
+    assert.doesNotMatch(container.toString(), /방금 본 MSFT 분석|sample-open/);
+  });
+
+  for (const scenario of ['스토어 PRO', '공유·코드 PRO', '계정 PRO', '스토어 구매 중', '광고 하루 이용', '표식 저장 거부']) {
+    await t.test('첫 실행 종목 실험 제외 · ' + scenario, async () => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); events.length = 0;
+      page = 'dash';
+      oneStock = enabled = hasOffers = true;
+      platform = 'android';
+      delay = 2;
+      storeEntitled = scenario === '스토어 PRO';
+      stripeEntitled = scenario === '계정 PRO';
+      purchasePending = scenario === '스토어 구매 중';
+      const signal = require('../src/lib/app/gatePaywall').storeProSignal;
+      if (scenario === '공유·코드 PRO') signal.mark(now);
+      if (scenario === '광고 하루 이용') {
+        storage.setItem('signumhq.app.hardGate.adPass.granted', require('../src/lib/app/hardGateAdPass').adPassDay());
+      }
+      const oldSet = storage.setItem;
+      if (scenario === '표식 저장 거부') storage.setItem = (k, v) => {
+        if (k.startsWith('signumhq.app.oneStock.')) throw Error('blocked');
+        oldSet(k,v);
+      };
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
+      await renderCold();
+      await act(async () => finish());
+      page = 'AMD';
+      await draw();
+      assert.equal(storage.getItem('signumhq.app.oneStock.v1'), null);
+      assert.doesNotMatch(container.toString(), /무료로 열기|sample-open|방금 본/);
+      assert.deepEqual(events.filter(e => e.startsWith('onestock_')), []);
+      if (scenario === '표식 저장 거부') {
+        await act(async () => { await new Promise(r => setTimeout(r, 300)); });
+        assert.ok(events.includes('open/first_run'));
+      }
+      else assert.ok(!events.includes('open/first_run'));
+      if (scenario === '스토어 구매 중') {
+        await act(async () => { purchasePending = false; flowListeners.forEach(fn => fn()); });
+        await draw();
+        assert.match(container.toString(), /sample-open/, '취소 후 첫 분석');
+        page = 'MSFT';
+        await draw();
+        assert.match(container.toString(), /방금 본 AMD 분석/, '취소 후 두 번째 종목 관문');
+      }
+      storage.setItem = oldSet;
+      now += 1;
+      signal.revoke(now);
+    });
+  }
+
 });
 
 test('1·2회차에 시작한 실제 스토어 체험만 기록 · 일반 구매·공유·복원·3회차 제외', async t => {
@@ -319,7 +456,10 @@ test('1·2회차에 시작한 실제 스토어 체험만 기록 · 일반 구매
     setLogLevel() {}, configure() {}, purchasePackage: info, restorePurchases: info,
   } });
   delete require.cache[require.resolve('../src/services/revenueCat')];
-  const { purchasePro, restorePro } = require('../src/services/revenueCat');
+  const { purchasePro, restorePro, subscribeStoreFlow, isStoreFlowActive } = require('../src/services/revenueCat');
+  const transitions: boolean[] = [];
+  const unsubscribe = subscribeStoreFlow(() => transitions.push(isStoreFlowActive()));
+  t.after(unsubscribe);
   const pkg = { packageType: 'ANNUAL', product: { identifier: 'annual' } };
   const purchase = async () => {
     assert.deepEqual(await purchasePro('annual', pkg), { ok: true, isPro: true });
@@ -330,6 +470,7 @@ test('1·2회차에 시작한 실제 스토어 체험만 기록 · 일반 구매
   pkg.product.identifier = 'annual:annual-base';
   await purchase();
   await restorePro();
+  assert.deepEqual(transitions, [true, false, true, false, true, false]);
   for (count of [3, 4, null]) await purchase();
   count = 1;
   grants = { ...grants, ownershipType: 'FAMILY_SHARED' };

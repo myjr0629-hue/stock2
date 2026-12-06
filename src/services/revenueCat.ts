@@ -67,6 +67,19 @@ let configuring: Promise<boolean> | null = null;
  * 그 «복귀»에서 도는 밖-구매 동기화(lib/app/foregroundProSync.ts)가 진행 중인 구매와 겹치지 않게 이것을 본다.
  */
 let storeFlows = 0;
+const storeFlowListeners = new Set<() => void>();
+export function subscribeStoreFlow(listener: () => void) {
+  storeFlowListeners.add(listener);
+  return () => { storeFlowListeners.delete(listener); };
+}
+function changeStoreFlows(delta: 1 | -1) {
+  const active = isStoreFlowActive();
+  storeFlows += delta;
+  if (active === isStoreFlowActive()) return;
+  for (const listener of storeFlowListeners) {
+    try { listener(); } catch { /* 화면 구독 실패가 구매·복원을 중단하지 않게 한다. */ }
+  }
+}
 export function isStoreFlowActive(): boolean {
   return storeFlows > 0;
 }
@@ -286,7 +299,7 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
   if (!pkg) return { ok: false, isPro: false, error: 'no_offering' };
 
   const { Purchases } = await import('@revenuecat/purchases-capacitor');
-  storeFlows += 1;
+  changeStoreFlows(1);
   const run = activeHardGateRun();
   const purchaseAt = Date.now();
   const started = gateSrc === 'hard_gate' && shown ? performance.now() : null;
@@ -319,7 +332,7 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
     }
     return { ok: false, isPro: false, error: err?.message ?? 'purchase_failed', code: rcCode(e) };
   } finally {
-    storeFlows = Math.max(0, storeFlows - 1);
+    changeStoreFlows(-1);
   }
 }
 
@@ -327,7 +340,7 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
 export async function restorePro(): Promise<PurchaseOutcome> {
   if (!(await initRevenueCat())) return { ok: false, isPro: false, error: 'iap_unavailable' };
   const { Purchases } = await import('@revenuecat/purchases-capacitor');
-  storeFlows += 1;
+  changeStoreFlows(1);
   try {
     const { customerInfo } = await Purchases.restorePurchases();
     return { ok: true, isPro: isProFromCustomerInfo(customerInfo) };
@@ -335,7 +348,7 @@ export async function restorePro(): Promise<PurchaseOutcome> {
     const err = e as { message?: string };
     return { ok: false, isPro: false, error: err?.message ?? 'restore_failed', code: rcCode(e) };
   } finally {
-    storeFlows = Math.max(0, storeFlows - 1);
+    changeStoreFlows(-1);
   }
 }
 
@@ -372,7 +385,7 @@ export async function loadExpiredOffer(): Promise<ExpiredOffer | null> {
 export async function purchaseExpiredOffer(offer: ExpiredOffer): Promise<PurchaseOutcome> {
   if (!(await initRevenueCat())) return { ok: false, isPro: false, error: 'iap_unavailable' };
   const { Purchases } = await import('@revenuecat/purchases-capacitor');
-  storeFlows += 1;
+  changeStoreFlows(1);
   try {
     if (offer.platform === 'ios') {
       let signed: PurchasesPromotionalOffer | undefined;
@@ -391,7 +404,7 @@ export async function purchaseExpiredOffer(offer: ExpiredOffer): Promise<Purchas
     }
     return { ok: false, isPro: false, error: err?.message ?? 'purchase_failed', code: rcCode(e) };
   } finally {
-    storeFlows = Math.max(0, storeFlows - 1);
+    changeStoreFlows(-1);
   }
 }
 
