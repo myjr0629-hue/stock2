@@ -6,7 +6,7 @@ function mock(name: string, exports: unknown) {
   const id = require.resolve(name);
   require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
 }
-let native = true, fails = false, popup: object | null = null, popupThrows = false;
+let native = true, plat = 'android', fails = false, popup: object | null = null, popupThrows = false;
 const nativeUrls: string[] = [], fallbackUrls: string[] = [];
 const g = globalThis as any;
 g.window = { open: (url: string) => {
@@ -15,7 +15,7 @@ g.window = { open: (url: string) => {
   return popup;
 } };
 g.document = { documentElement: { classList: { contains: () => false } } };
-mock('@capacitor/core', { Capacitor: { isNativePlatform: () => native, getPlatform: () => native ? 'android' : 'web' } });
+mock('@capacitor/core', { Capacitor: { isNativePlatform: () => native, getPlatform: () => native ? plat : 'web' } });
 mock('@capacitor/browser', { Browser: { open: async ({ url }: { url: string }) => {
   nativeUrls.push(url);
   if (fails) throw new Error('offline');
@@ -63,6 +63,35 @@ async function test(name: string, fn: () => Promise<void>) {
       'https://play.google.com/store/account/subscriptions',
     ]);
     assert.deepEqual(nativeUrls, fallbackUrls);
+  });
+  await test('iOS 구독 관리: iOS 네이티브는 itms-apps 1회만(시간 폴백 없음) · 안드로이드·웹의 App Store 구독은 기존 https', async () => {
+    fails = false; popup = null; popupThrows = false;
+    const timers: Array<() => void> = [];
+    const realSetTimeout = g.window.setTimeout;
+    g.window.setTimeout = (fn: () => void) => { timers.push(fn); return 0; };
+    const hrefSets: string[] = []; let hrefVal = '';
+    g.window.location = { get href() { return hrefVal; }, set href(v: string) { hrefVal = v; if (v) hrefSets.push(v); } };
+    const settle = async () => { timers.splice(0).forEach((f) => f()); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+    const wrapperPath = require.resolve('../src/lib/app/subscriptionManagement');
+    const fresh = () => { const b = load(); delete require.cache[wrapperPath]; return { b, open: require(wrapperPath).openSubscriptionManagement }; };
+    // iOS 네이티브: 스킴 1회, 앱 전환 뒤 WebView 가 visible 이어도 인앱 브라우저 추가 열림 없음
+    native = true; plat = 'ios'; g.document.visibilityState = 'visible';
+    let { b, open } = fresh();
+    await open('APP_STORE'); await settle();
+    assert.equal(g.window.location.href, b.APPLE_SUBSCRIPTIONS_SCHEME);
+    assert.deepEqual(hrefSets, [b.APPLE_SUBSCRIPTIONS_SCHEME]);
+    assert.deepEqual(nativeUrls, []); assert.deepEqual(fallbackUrls, []);
+    // 안드로이드 네이티브에서 App Store 구독: 스킴 시도 없이 기존 https
+    plat = 'android'; g.window.location.href = ''; ({ open } = fresh());
+    await open('APP_STORE'); await settle();
+    assert.equal(g.window.location.href, '');
+    assert.deepEqual(nativeUrls, ['https://apps.apple.com/account/subscriptions']);
+    // 웹: 기존 https(window.open)
+    native = false; ({ open } = fresh());
+    await open('APP_STORE'); await settle();
+    assert.equal(g.window.location.href, ''); assert.deepEqual(fallbackUrls, ['https://apps.apple.com/account/subscriptions']);
+    native = true; plat = 'android';
+    g.window.setTimeout = realSetTimeout; delete g.window.location;
   });
   console.log(`\n✅ externalUrl: ${count}건 통과`);
 })().catch((error) => { console.error(error); process.exit(1); });

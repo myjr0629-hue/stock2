@@ -214,6 +214,20 @@ function openSystemUrl(schemeUrl: string, httpsFallback: string): void {
   }, 1500);
 }
 
+// ★2026-12-07 대표 실기기 보고: iOS 설정 «구독 관리»가 account.apple.com 웹페이지(인앱 브라우저)로 열리고,
+//   로그인해도 관리가 안 됐다. 원인은 openStoreReview 와 같다 — https 주소를 @capacitor/browser(SFSafariViewController)로
+//   열면 App Store 앱으로 넘어가지 않는다. 시스템 핸들러(itms-apps://)로 App Store 앱의 구독 화면을 연다.
+//   App Store 앱은 iOS 에서 지울 수 없으므로 iOS 네이티브에선 시간 폴백을 두지 않는다(관문 12/7: 앱 전환 뒤
+//   WebView 가 visible 로 남으면 1.5초 폴백이 인앱 브라우저를 한 번 더 여는 이중 열림). 스킴 내비게이션이
+//   예외로 실패할 때만 https. iOS 가 아닌 곳(웹·안드로이드에서 App Store 구독)은 기존 https 그대로.
+export const APPLE_SUBSCRIPTIONS_SCHEME = 'itms-apps://apps.apple.com/account/subscriptions';
+export const APPLE_SUBSCRIPTIONS_HTTPS = 'https://apps.apple.com/account/subscriptions';
+export async function openAppleSubscriptions(): Promise<void> {
+  if (!isNativeApp || platform !== 'ios') { await openExternalUrl(APPLE_SUBSCRIPTIONS_HTTPS); return; }
+  try { window.location.href = APPLE_SUBSCRIPTIONS_SCHEME; }
+  catch { await openExternalUrl(APPLE_SUBSCRIPTIONS_HTTPS); }
+}
+
 export async function openStoreReview(app: ReviewApp = 'signum'): Promise<void> {
   const id = STORE_IDS[app] || STORE_IDS.signum;
   const iosHttps = `https://apps.apple.com/app/id${id.ios}?action=write-review`;

@@ -16,7 +16,7 @@ const customerInfo = {
 let callback: (() => void) | null = null;
 mock('@capacitor/core', { Capacitor: { isNativePlatform: () => available, getPlatform: () => platform } });
 mock('../src/services/revenueCat', { initRevenueCat: async () => { calls.push('init'); return configured; } });
-mock('../src/lib/native/capacitorBridge', { openExternalUrl: async (url: string) => { opened.push(url); } });
+mock('../src/lib/native/capacitorBridge', { openExternalUrl: async (url: string) => { opened.push(url); }, openAppleSubscriptions: async () => { opened.push('itms-apps://apps.apple.com/account/subscriptions'); } });
 mock('@revenuecat/purchases-capacitor', { Purchases: {
   getCustomerInfo: async () => { calls.push('customer'); if (customerFailure) throw new Error('offline'); return { customerInfo }; },
   getStorefront: async () => { calls.push('storefront'); if (!country) throw new Error('unavailable'); return { countryCode: country }; },
@@ -119,8 +119,8 @@ async function main() {
     await openSubscriptionManagement(); ios = false; await openSubscriptionManagement();
     await openSubscriptionManagement('APP_STORE'); await openSubscriptionManagement('PLAY_STORE');
     assert.deepEqual(opened, [
-      'https://apps.apple.com/account/subscriptions', 'https://play.google.com/store/account/subscriptions',
-      'https://apps.apple.com/account/subscriptions', 'https://play.google.com/store/account/subscriptions',
+      'itms-apps://apps.apple.com/account/subscriptions', 'https://play.google.com/store/account/subscriptions',
+      'itms-apps://apps.apple.com/account/subscriptions', 'https://play.google.com/store/account/subscriptions',
     ]);
   });
   await test('server switch missing/on/off and no-cache response', async () => {
