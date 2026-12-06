@@ -3348,7 +3348,7 @@ function AppIntelContent() {
                             <BarChart3 size={15} aria-hidden="true" />
                             {locale === 'ko' ? '섹터 로테이션' : locale === 'ja' ? 'セクターローテーション' : 'SECTOR ROTATION'}
                           </h3>
-                          <ClosingSectorRotation locale={locale} useNumericChange groups={[
+                          <ClosingSectorRotation locale={locale} groups={[
                             { label: locale === 'ko' ? '강세' : 'LEADERS', rows: brief.sectorRotation.winners ?? [] },
                             { label: locale === 'ko' ? '약세' : 'LAGGARDS', rows: brief.sectorRotation.losers ?? [] },
                           ]} />

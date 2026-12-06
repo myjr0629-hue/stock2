@@ -8,12 +8,27 @@ const COPY = {
     ja: ['今日の判定', '何が起きたか', 'なぜ', '指標の意味', '次に注目すること', 'レポートを読む'],
 };
 
+type MacroIndicator = { key: string; value: number; changePct: number };
+
+export function closingMetrics(indicators: MacroIndicator[], locale: string) {
+    const nasdaqLabel = locale === 'ko' ? '나스닥 종합' : locale === 'ja' ? 'ナスダック総合' : 'NASDAQ Composite';
+    return ['S&P 500', 'NASDAQ', 'VIX'].flatMap(key => {
+        const row = indicators.find(m => (m.key === key || (key === 'S&P 500' && m.key === 'S&P500')) && Number.isFinite(m.value));
+        if (!row) return [];
+        return [{
+            key, sourceKey: row.key, label: key === 'NASDAQ' ? nasdaqLabel : key,
+            valueText: row.value.toLocaleString(locale, { maximumFractionDigits: 2 }),
+            changePct: row.changePct,
+        }];
+    });
+}
+
 interface Props {
     narrative?: Narrative;
     summary?: string;
     locale: string;
     accent?: string;
-    metrics?: { key: string; value: number; changePct: number }[];
+    metrics?: MacroIndicator[];
     tickers?: ReadonlySet<string>;
 }
 
@@ -40,15 +55,12 @@ export function ClosingNarrative({ narrative, summary, locale, accent = '#94a3b8
             </h4>}
             <p className="whitespace-pre-line text-xl font-bold leading-snug tracking-tight text-slate-50 sm:text-2xl">{renderClosingText(narrative?.verdict[loc] ?? summary ?? '', tickers)}</p>
             <div className="flex flex-wrap gap-x-1.5">
-                {['S&P 500', 'NASDAQ', 'VIX'].map(key => {
-                    const metric = metrics.find(m => m.key === key || (key === 'S&P 500' && m.key === 'S&P500'));
-                    if (!metric || !Number.isFinite(metric.value)) return null;
-                    const value = metric.value.toLocaleString(loc, { maximumFractionDigits: 2 });
-                    return <span key={key} data-close-metric={key} className="mt-2 inline-flex flex-col rounded-md border border-slate-600 bg-slate-800 px-2 py-1">
-                        <span className="text-[11px] font-bold tracking-wide text-slate-300">{key}</span>
-                        <span className="text-sm font-bold tabular-nums text-slate-50">{value}</span>
-                    </span>;
-                })}
+                {closingMetrics(metrics, loc).map(({ key, label, valueText }) => (
+                    <span key={key} data-close-metric={key} className="mt-2 inline-flex flex-col rounded-md border border-slate-600 bg-slate-800 px-2 py-1">
+                        <span className="text-[11px] font-bold tracking-wide text-slate-300">{label}</span>
+                        <span className="text-sm font-bold tabular-nums text-slate-50">{valueText}</span>
+                    </span>
+                ))}
             </div>
         </div>
         {paragraph(0)}

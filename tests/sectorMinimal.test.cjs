@@ -107,7 +107,7 @@ test('로테이션 양쪽: 숫자 필드 ±·0의 표시·막대, 없으면 기�
   for (const side of [0, 1]) {
     for (const pct of [2.5, -1.5, 0]) {
       const html = renderRow({ sector: 'M7', change: 'legacy +9%', changePct: pct }, side);
-      assert.ok(text(html).includes(`${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`));
+      assert.ok(text(html).includes(`${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(2)}%`));
       assert.ok(html.includes(`width:${pct === 0 ? 0 : 50}%`));
       assert.doesNotMatch(text(html), /legacy/);
     }

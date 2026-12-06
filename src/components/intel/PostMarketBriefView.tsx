@@ -2,9 +2,10 @@
 
 import { useSearchParams } from 'next/navigation';
 import { reportDate, crossBriefUrl } from '@/lib/app/reportLink';
-import { ClosingSectorRotation, closingSectorName } from './ClosingSectorRotation';
+import { ClosingSectorChange, ClosingSectorRotation, closingSectorName } from './ClosingSectorRotation';
 import { closingTickers, renderClosingText } from './closingReportText';
-import { ClosingNarrative } from '@/components/intel/ClosingNarrative';
+import { ClosingIndexCards } from './ClosingIndexCards';
+import { closingMetrics, ClosingNarrative } from '@/components/intel/ClosingNarrative';
 import React, { useState, useEffect, useRef } from 'react';
 import {
     ChevronDown, Sparkles, Loader2, FileText, Orbit, Bot, Zap, Activity,
@@ -333,6 +334,7 @@ export function PostMarketBriefView() {
     const d = brief?.structured;
     const closingDate = (!requestedDate || brief?.date === requestedDate) ? reportDate(brief?.date) : null;
     const macroIndicators = brief?.macroIndicators || [];
+    const verdictMetrics = closingMetrics(macroIndicators, locale);
     const vixTS = brief?.vixTermStructure;
     const upcomingEvents = brief?.upcomingEvents || [];
 
@@ -443,43 +445,7 @@ export function PostMarketBriefView() {
                                     <ClosingNarrative narrative={d.closingNarrative} summary={lt(d.marketOverview?.summary, locale)} locale={locale}
                                         metrics={macroIndicators} tickers={tickers} accent={TONE_ACCENTS[d.marketOverview?.tone] ?? TONE_ACCENTS.NEUTRAL} />
                                 </div>
-                                {/* S&P 500 / NASDAQ Index Cards */}
-                                {(() => {
-                                    const spx = macroIndicators.find((m: any) => m.key === 'S&P500');
-                                    const ndx = macroIndicators.find((m: any) => m.key === 'NASDAQ');
-                                    if (!spx && !ndx) return null;
-                                    return (
-                                        <div className="grid grid-cols-2 gap-3 mb-4">
-                                            {[spx, ndx].filter(Boolean).map((idx: any) => {
-                                                const isNeg = idx.changePct < 0;
-                                                const pctAbs = Math.abs(idx.changePct);
-                                                const barWidth = Math.min(pctAbs * 20, 100);
-                                                return (
-                                                    <div key={idx.key} className={`p-4 rounded-xl border ${isNeg ? 'border-rose-500/20' : 'border-emerald-500/20'}`}
-                                                        style={{ background: isNeg ? 'rgba(239,68,68,0.06)' : 'rgba(34,197,94,0.06)' }}>
-                                                        <div className="flex items-center justify-between mb-1">
-                                                            <span className="text-[12px] font-bold text-slate-300 uppercase tracking-wider">{idx.key === 'S&P500' ? 'S&P 500' : 'NASDAQ 100'}</span>
-                                                            {isNeg ? <TrendingDown className="w-4 h-4 text-rose-400" /> : <TrendingUp className="w-4 h-4 text-emerald-400" />}
-                                                        </div>
-                                                        <div className="flex items-baseline gap-2">
-                                                            <span className="text-[22px] font-black text-white font-mono">
-                                                                {idx.value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                                                            </span>
-                                                            <span className={`text-[14px] font-bold font-mono ${isNeg ? 'text-rose-400' : 'text-emerald-400'}`}>
-                                                                {isNeg ? '' : '+'}{idx.changePct.toFixed(2)}%
-                                                            </span>
-                                                        </div>
-                                                        {/* Mini change bar */}
-                                                        <div className="mt-2 h-1.5 rounded-full bg-white/5 overflow-hidden">
-                                                            <div className={`h-full rounded-full transition-all duration-700 ${isNeg ? 'bg-gradient-to-r from-rose-500/60 to-rose-400' : 'bg-gradient-to-r from-emerald-500/60 to-emerald-400'}`}
-                                                                style={{ width: `${barWidth}%` }} />
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    );
-                                })()}
+                                <ClosingIndexCards metrics={verdictMetrics} />
 
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                     {la(d.marketOverview?.keyDrivers, locale).map((driver: string, i: number) => (
@@ -522,7 +488,8 @@ export function PostMarketBriefView() {
                                                 <div key={gi} className="flex flex-wrap gap-2 p-1.5 rounded-xl border border-white/5 bg-white/[0.02]">
                                                     {g.items.map((m: any) => {
                                                         const isNeg = m.changePct < 0;
-                                                        const meta = INDICATOR_META[m.key];
+                                                        const index = verdictMetrics.find(idx => idx.key !== 'VIX' && idx.sourceKey === m.key);
+                                                        const meta = INDICATOR_META[index?.key ?? m.key];
                                                         const catColor = meta?.color || 'text-slate-300';
                                                         const borderCol = meta?.borderColor || 'border-white/10';
                                                         const bgCol = meta?.bgColor || 'rgba(255,255,255,0.03)';
@@ -537,11 +504,11 @@ export function PostMarketBriefView() {
                                                                             alt="" className="w-4 h-4 rounded-full object-cover"
                                                                             onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                                                                     )}
-                                                                    <span className={`text-[12px] font-bold uppercase tracking-wider ${catColor}`}>{m.key}</span>
+                                                                    <span className={`text-[12px] font-bold uppercase tracking-wider ${catColor}`}>{index?.label ?? m.key}</span>
                                                                 </div>
                                                                 <span className="text-[14px] font-black text-white font-mono block">
-                                                                    {m.key === 'US 10Y' ? `${m.value.toFixed(2)}%`
-                                                                        : m.value > 1000 ? m.value.toLocaleString(undefined, { maximumFractionDigits: 0 }) : m.value.toFixed(2)}
+                                                                    {index?.valueText ?? (m.key === 'US 10Y' ? `${m.value.toFixed(2)}%`
+                                                                        : m.value > 1000 ? m.value.toLocaleString(undefined, { maximumFractionDigits: 0 }) : m.value.toFixed(2))}
                                                                 </span>
                                                                 <span className={`text-[12px] font-bold font-mono ${isNeg ? 'text-rose-400' : 'text-emerald-400'}`}>
                                                                     {/* 금리 변화는 bp — 수익률의 상대 %(+1.08%)는 «+1.08%p»로 읽힌다 */}
@@ -636,7 +603,7 @@ export function PostMarketBriefView() {
                                                 style={{ background: 'rgba(16,185,129,0.06)' }}>
                                                 <div className="flex items-baseline justify-between gap-2 mb-1">
                                                     <span className="min-w-0 text-sm font-bold text-white [overflow-wrap:anywhere]">{closingSectorName(w.sector, locale)}</span>
-                                                    <span className="text-[13px] font-black text-emerald-400 font-mono">{prose(w.change)}</span>
+                                                    <span className="text-[13px] font-black text-slate-200 font-mono"><ClosingSectorChange row={w} /></span>
                                                 </div>
                                                 <p className="text-sm leading-6 text-slate-200">{prose(lt(w.reason, locale))}</p>
                                             </div>
@@ -652,7 +619,7 @@ export function PostMarketBriefView() {
                                                 style={{ background: 'rgba(239,68,68,0.06)' }}>
                                                 <div className="flex items-baseline justify-between gap-2 mb-1">
                                                     <span className="min-w-0 text-sm font-bold text-white [overflow-wrap:anywhere]">{closingSectorName(l.sector, locale)}</span>
-                                                    <span className="text-[13px] font-black text-rose-400 font-mono">{prose(l.change)}</span>
+                                                    <span className="text-[13px] font-black text-slate-200 font-mono"><ClosingSectorChange row={l} /></span>
                                                 </div>
                                                 <p className="text-sm leading-6 text-slate-200">{prose(lt(l.reason, locale))}</p>
                                             </div>

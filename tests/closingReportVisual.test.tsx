@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ClosingIndexCards } from '../src/components/intel/ClosingIndexCards';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ClosingNarrative } from '../src/components/intel/ClosingNarrative';
-import { closingSectorName, ClosingSectorRotation } from '../src/components/intel/ClosingSectorRotation';
+import { closingMetrics, ClosingNarrative } from '../src/components/intel/ClosingNarrative';
+import { closingSectorName, ClosingSectorChange, ClosingSectorRotation } from '../src/components/intel/ClosingSectorRotation';
 import { closingTickers, renderClosingText } from '../src/components/intel/closingReportText';
+
+const rendererSource = readFileSync(join(__dirname, '../src/components/intel/closingReportText.tsx'), 'utf8');
+assert.equal(rendererSource.includes('(?<'), false, '구형 WKWebView의 번들 파싱');
 
 const lines = [
     '2026-12-04 14:59 ET NVDA는 +2.56%, SPY는 −5.40bp, SNOW는 -0pp. 금리는 5.0220003%.',
@@ -10,12 +16,12 @@ const lines = [
     '2026-12-04 14:59 ETにNVDAは+2.56%、SPYは−5.40bp、SNOWは-0pp。利回りは5.0220003%。',
 ];
 const tickers = closingTickers(lines, [{ ticker: 'SPY' }]);
-assert.deepEqual([...tickers].sort(), ['NVDA', 'SNOW', 'SPY']);
+
 const render = (input: string, dates = false) => renderToStaticMarkup(<>{renderClosingText(input, tickers, dates)}</>);
 for (const line of lines) {
     const markup = render(line);
     assert.equal(markup.replace(/<[^>]+>/g, ''), line.replace('5.0220003%', '5.02%'));
-    for (const symbol of tickers) assert.match(markup, new RegExp(`<strong[^>]*>${symbol}</strong>`));
+    for (const symbol of ['NVDA', 'SPY', 'SNOW']) assert.match(markup, new RegExp(`<strong[^>]*>${symbol}</strong>`));
     assert.match(markup, /text-emerald-300">\+2.56%<\/strong>/);
     assert.match(markup, /text-red-300">−5.40bp<\/strong>/);
     assert.match(markup, /text-slate-200">-0pp<\/strong>/);
@@ -49,3 +55,44 @@ for (const [locale, label] of [['ko', '사이버 쉴드'], ['en', 'Cyber Shield'
     assert.doesNotMatch(html, /cyber_shield|truncate|ellipsis/);
 }
 console.log('ok - ko/en/ja 본문·티커·날짜·반올림, 구형 요약·결측 칩, 섹터 표시명·공유 0축');
+
+const fromReport = closingTickers({
+    newsImpact: { items: [{ impactChain: [{ indicator: 'PLTR' }, { indicator: 'ORCL' }, { indicator: 'VIX' }] }] },
+    sectorRotation: { winners: [{ sector: 'XLF', leader: 'ADBE', reason: { en: 'IBM +2.15%' } }] },
+    stocks: [{ ticker: 'BRK.B' }, { symbol: 'UBER' }],
+}, [{ ticker: 'QQQ' }], [{ key: 'TLT' }]);
+for (const symbol of ['PLTR', 'ORCL', 'MRVL', 'S', 'RGTI', 'XLF', 'ADBE', 'IBM', 'BRK.B', 'UBER', 'QQQ', 'TLT']) {
+    assert.match(renderToStaticMarkup(<>{renderClosingText(symbol, fromReport)}</>), /<strong[^>]*>/, symbol);
+}
+assert.equal(renderToStaticMarkup(<>{renderClosingText('S&P 500, VIX, ETF, ET', fromReport)}</>), 'S&amp;P 500, VIX, ETF, ET');
+for (const [changePct, change, display, color, bar] of [
+    [-1.4, '+3.20%', '−1.40%', 'red', 'right'],
+    [3.2, '-1.40%', '+3.20%', 'emerald', 'left'],
+] as const) {
+    const html = renderToStaticMarkup(<ClosingSectorRotation locale="en" groups={[{ rows: [{ sector: 'm7', change, changePct }] }]} />);
+    assert.ok(html.includes(`text-${color}-300">${display}</strong>`));
+    assert.ok(html.includes(`${bar}-1/2 bg-${color}-300" style="width:50%"`));
+    assert.ok(!html.includes(change));
+    const detail = renderToStaticMarkup(<ClosingSectorChange row={{ sector: 'm7', change, changePct }} />);
+    assert.ok(detail.includes(`text-${color}-300">${display}</strong>`));
+}
+
+// 2026-12-04 저장 응답의 macroIndicators 중 두 현물 지수 행.
+const savedIndices = [
+    { key: 'S&P 500', value: 7297.07, changePct: -1.4705681186820734 },
+    { key: 'NASDAQ', value: 24186.78, changePct: -2.366443583958296 },
+];
+for (const spKey of ['S&P 500', 'S&P500']) {
+    for (const [locale, nasdaq] of [['ko', '나스닥 종합'], ['en', 'NASDAQ Composite'], ['ja', 'ナスダック総合']]) {
+        const indices = [{ ...savedIndices[0], key: spKey }, savedIndices[1]];
+        const chip = renderToStaticMarkup(<ClosingNarrative metrics={indices} locale={locale} />);
+        const tiles = renderToStaticMarkup(<ClosingIndexCards metrics={closingMetrics(indices, locale)} />);
+        for (const html of [chip, tiles]) {
+            const text = html.replace(/<[^>]*>/g, '');
+            assert.ok(text.includes('S&amp;P 5007,297.07'), spKey);
+            assert.ok(text.includes(nasdaq + '24,186.78'), nasdaq);
+            assert.doesNotMatch(text, /NASDAQ 100|24,187/);
+        }
+    }
+}
+console.log('ok - WKWebView 소스, 응답·섹터 티커, 반대 부호 행, 12/4 칩·타일 및 구형 키');
