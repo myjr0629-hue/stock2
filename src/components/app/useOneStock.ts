@@ -3,11 +3,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createOneStockSession, currentOneStock, notifyOneStock, onOneStockChange, oneStockProgress, oneStockVersion, publishOneStock, type OneStockSession } from '@/lib/app/oneStock';
 import { usePathname } from 'next/navigation';
-import { gateSheetRequestPending } from '@/lib/app/trialAnnounce';
+import { coveringSheet } from '@/lib/app/coveringSheet';
 import { redeemReturnActive } from '@/lib/app/redeem';
 import { wlUI } from '@/lib/app/watchlistUI';
 import { couponGuide } from '@/lib/app/couponGuide';
-import { paymentSheetPending, subscribePaymentSheetActivity } from '@/lib/app/paymentSheetActivity';
+import { subscribePaymentSheetActivity } from '@/lib/app/paymentSheetActivity';
 import { waitForOtherModal } from '@/lib/app/trialOffLifecycle';
 import { normalizeTicker } from '@/lib/app/watchlist';
 import { shellPlatform } from '@/lib/app/legalOneTap';
@@ -85,17 +85,7 @@ const noCompetingSheet = () => false;
 const noSubscription = () => () => {};
 
 function competingSheet() {
-  const ui = wlUI.getSnapshot();
-  return paymentSheetPending() || gateSheetRequestPending() || redeemReturnActive()
-    || !!couponGuide.getSnapshot() || !!ui.paywall || !!ui.sheet;
-}
-
-// 종목 상세의 무료 열람 판정용: 화면을 실제로 가리는 시트만 본다. iOS 코드 입력 창은 앱 밖 시스템 창이라
-// 떠 있는 동안 앱이 일시정지(inForeground=false)되므로, 돌아온 뒤 PRO 재조회 중(redeemReturnActive)이라는
-// 이유로 사용자가 보고 있는 종목의 무료 열람을 막지 않는다(막으면 다음 종목이 첫 무료로 기록돼 원래 종목에 닫기 없는 관문).
-function coveringSheet() {
-  const ui = wlUI.getSnapshot();
-  return paymentSheetPending() || gateSheetRequestPending() || !!couponGuide.getSnapshot() || !!ui.paywall || !!ui.sheet;
+  return coveringSheet() || redeemReturnActive();
 }
 
 function subscribeCompetingSheet(update: () => void) {

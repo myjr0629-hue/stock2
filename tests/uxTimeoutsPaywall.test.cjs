@@ -171,6 +171,9 @@ if(!baseline) {
       const expected = signatures(before);
       if (file === paywall) {
         // 승인된 취소 카드와 그 카드를 닫는 입력만 기존 구조에 추가한다.
+        // iOS 코드 실패 체험 시트 머리에만 추가된 안내 한 줄.
+        const eyebrow = expected.findIndex(([tag]) => tag === 'span');
+        expected.splice(eyebrow, 0, ['p', ['className']]);
         const dialog = expected.find(([, attrs]) => attrs.includes('data-pro-paywall'))[1];
         dialog.splice(dialog.indexOf('role'), 0, 'onClickCapture');
         const note = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('role'));
@@ -293,7 +296,7 @@ if(!baseline) {
         assert.ok(current.startsWith(before), '기존 페이월 CSS 바이트 보존');
         const added = require('postcss').parse(current.slice(before.length));
         assert.deepEqual(added.nodes.map(n => [n.type, n.selector]), [
-          ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'],
+          ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'], ['rule', '.codeMiss'],
         ]);
       } else assert.equal(current, before, `원본 보존: ${file}`);
     }

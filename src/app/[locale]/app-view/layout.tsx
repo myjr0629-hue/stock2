@@ -10,6 +10,7 @@ import { WatchlistHost } from '@/components/app/watchlist/WatchlistHost';
 import { countRatingPush, ratingSessionEligible, RATING_MOMENT_PUSH, RATING_PUSH_MIN } from '@/lib/app/ratingMoments';
 import { promptRatingMoment } from '@/lib/native/capacitorBridge';
 import { ReviewPromptMoments } from '@/components/app/ReviewPromptMoments';
+import { CodeMissTrialHost } from '@/components/app/CodeMissTrialHost';
 import { CouponGuideHost } from '@/components/app/CouponGuideHost';
 import { GiftAnnounceHost } from '@/components/app/GiftAnnounceHost';
 import { InviteHost } from '@/components/app/InviteHost';
@@ -375,6 +376,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
       <ReviewPromptMoments />
       {/* 안드로이드 «🎟 쿠폰 코드 입력» 안내(→ 앱 안 구독 결제 창) — 하나만. 열릴 때만 시트를 불러온다(lib/app/couponGuide.ts) */}
       <CouponGuideHost />
+      <CodeMissTrialHost />
       {/* «🎁 친구에게 PRO 1개월 선물» 앱 내 1회 안내(대시보드·기기마다 1회 · 평점 회차·다른 시트와 겹치지 않게) — lib/gift/giftAnnounce.ts */}
       <GiftAnnounceHost />
       {/* 추천 보상 — 새 설치의 «도착» 알림(화면 없음) + 초대자의 «친구가 설치했어요» 선물함 알림(앱 안 알림·번호마다 한 번) — lib/invite · components/app/InviteHost */}

@@ -402,3 +402,10 @@
   line-height: 15px;
   color: #a7f3d0;
 }
+
+.codeMiss {
+  margin: 0 28px 8px 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}

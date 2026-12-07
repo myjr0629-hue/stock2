@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type Module from 'node:module';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+
+function mockModule(path: string, exports: unknown) {
+  const id = require.resolve(path);
+  require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
+}
+
+test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = Date.UTC(2026, 11, 8);
+  t.mock.method(Date, 'now', () => now);
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => values.get(k) ?? null,
+    setItem: (k: string, v: string) => { values.set(k, v); },
+  };
+  const { DOMImplementation } = require('@xmldom/xmldom');
+  const doc = new DOMImplementation().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
+  const documentEvents = new EventTarget();
+  doc.addEventListener = documentEvents.addEventListener.bind(documentEvents);
+  doc.removeEventListener = documentEvents.removeEventListener.bind(documentEvents);
+  doc.dispatchEvent = documentEvents.dispatchEvent.bind(documentEvents);
+  doc.documentElement.classList = { contains: () => false };
+  doc.visibilityState = 'visible';
+  let modal = false;
+  doc.querySelector = () => modal ? doc.documentElement : null;
+  const element = Object.getPrototypeOf(doc.documentElement);
+  Object.assign(element, { addEventListener() {}, removeEventListener() {}, focus() {}, dataset: {}, style: {} });
+  const container = doc.createElement('main');
+  doc.documentElement.appendChild(container);
+  const cap = { isNativePlatform: () => true, getPlatform: () => 'ios' };
+  const location = { hostname: 'app.test', pathname: '/ko/app-view/settings' };
+  const win = { document: doc, localStorage: storage, Capacitor: cap, location,
+    HTMLIFrameElement: class {}, setTimeout, clearTimeout, addEventListener() {}, removeEventListener() {} };
+  doc.defaultView = win;
+  Object.assign(globalThis, { window: win, document: doc, localStorage: storage, HTMLElement: element.constructor, Capacitor: cap, IS_REACT_ACT_ENVIRONMENT: true });
+  const root = createRoot(container);
+  t.after(async () => {
+    await act(async () => root.unmount());
+    for (const k of ['window', 'document', 'localStorage', 'HTMLElement', 'Capacitor', 'IS_REACT_ACT_ENVIRONMENT']) Reflect.deleteProperty(globalThis, k);
+  });
+
+  let locale = 'ko';
+  let accountPro = false;
+  let pro = false;
+  let eligibility = 2;
+  let purchase: 'ok' | 'cancel' | 'error' = 'ok';
+  let duringEligibility: (() => void) | undefined;
+  let onResume!: (s: { isActive: boolean }) => void;
+  const events: string[] = [];
+  const offer = { plan: 'monthly', priceString: '$9.99', pkg: { product: { identifier: 'monthly',
+    introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } } };
+  require.extensions['.css'] = m => { m.exports = { __esModule: true, default: new Proxy({}, { get: (_, k) => k }) }; };
+  mockModule('../src/contexts/TierContext', { useTier: () => ({ tier: accountPro ? 'pro' : 'guest', isLoggedIn: accountPro, loading: false }) });
+  mockModule('next-intl', { useLocale: () => locale });
+  mockModule('next/navigation', { usePathname: () => location.pathname, useRouter: () => ({ push() {} }) });
+  mockModule('@capacitor/core', { Capacitor: cap });
+  mockModule('@capacitor/app', { App: { addListener: async (_: string, cb: typeof onResume) => { onResume = cb; } } });
+  mockModule('@revenuecat/purchases-capacitor', { Purchases: {
+    presentCodeRedemptionSheet: async () => {}, invalidateCustomerInfoCache: async () => {},
+    syncPurchases: async () => {}, addCustomerInfoUpdateListener: async () => 'test', removeCustomerInfoUpdateListener: async () => {},
+    getCustomerInfo: async () => ({ customerInfo: { entitlements: { active: pro ? { pro: { isActive: true } } : {} } } }),
+    checkTrialOrIntroductoryPriceEligibility: async () => { duringEligibility?.(); return { monthly: { status: eligibility } }; },
+  } });
+  const rc = require('../src/services/revenueCat');
+  mockModule('../src/services/revenueCat', { ...rc, initRevenueCat: async () => true,
+    rawProOffers: async () => [offer], fetchProStatus: async () => pro,
+    purchasePro: async (_plan: string, pkg: unknown) => {
+      assert.equal(pkg, offer.pkg);
+      return { ok: purchase === 'ok', isPro: purchase === 'ok', cancelled: purchase === 'cancel' };
+    } });
+  mockModule('../src/lib/app/annualTrialDefault', { ...require('../src/lib/app/annualTrialDefault'), readAnnualTrialSwitch: async () => false });
+  mockModule('../src/lib/app/funnelBeacon', { noteFunnelSrc() {},
+    trackFunnel: (stage: string, { src }: { src: string }) => events.push(stage + '/' + src) });
+  mockModule('../src/lib/native/capacitorBridge', { openExternalUrl: async () => {} });
+  mockModule('../src/hooks/useBannerSuppression', { useBannerSuppression() {} });
+  mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => null });
+  mockModule('../src/lib/app/blackFriday', { ...require('../src/lib/app/blackFriday'), bfRedeemUrl: () => 'about:blank', bfLive: () => true });
+  mockModule('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
+  const redeem = require('../src/lib/app/redeem');
+  const { CodeMissTrialHost } = require('../src/components/app/CodeMissTrialHost');
+  const { beginPaymentSheetRequest } = require('../src/lib/app/paymentSheetActivity');
+  const { ONBOARDED_KEY } = require('../src/lib/app/trialAnnounce');
+  const stamp = 'signumhq.code_miss.shown_at';
+  const draw = () => act(async () => root.render(createElement(CodeMissTrialHost)));
+  const tick = (ms: number) => act(async () => { now += ms; t.mock.timers.tick(ms); });
+  const open = (callback?: () => void) => act(async () => { assert.equal(await redeem.openRedeem('settings', locale, callback), 'sheet'); });
+  const backgroundTrip = async () => {
+    doc.visibilityState = 'hidden';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    onResume({ isActive: false });
+    await act(async () => {
+      doc.visibilityState = 'visible';
+      doc.dispatchEvent(new Event('visibilitychange'));
+      onResume({ isActive: true });
+    });
+  };
+  const finishChecks = async () => { await backgroundTrip(); await tick(3000); await tick(8000); };
+  const shown = () => container.getElementsByTagName('h1').length;
+  const count = (s: string) => events.filter(e => e === s).length;
+  const click = async (find: (el: Element) => boolean) => {
+    const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(find);
+    assert.ok(button);
+    const key = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
+    await act(async () => (button as any)[key].onClick());
+  };
+  const close = () => click(el => !!el.getAttribute('aria-label'));
+  const onboard = () => storage.setItem(ONBOARDED_KEY, 'accepted');
+  onboard();
+  await draw();
+
+  await t.test('자격 있음 · 마지막 재조회 뒤에만 한 번 · 3개 언어 · 코드 재시도', async () => {
+    await open();
+    await backgroundTrip(); await tick(3000); await tick(7999);
+    assert.equal(shown(), 0);
+    await tick(1);
+    for (const [lang, line] of Object.entries({
+      ko: '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.',
+      en: "Code didn't work? Try all of PRO free for 7 days instead.",
+      ja: 'コードが使えませんでしたか？代わりにPROの全機能を7日間無料でお試しください。',
+    })) {
+      locale = lang; await draw();
+      assert.equal(shown(), 1);
+      assert.ok(container.textContent.includes(line));
+      assert.match(container.toString(), /data-trial-steps/);
+      assert.match(container.toString(), /data-redeem-link/);
+    }
+    assert.equal(count('open/code_miss'), 1);
+    await click(el => el.textContent === redeem.redeemCopy('ja').label);
+    await finishChecks();
+    assert.equal(count('fr_judge/cm_sheet'), 1);
+    await close(); locale = 'ko';
+  });
+
+  await t.test('24시간 내 두 번째 미노출 · 정확히 24시간 후 다시 가능', async () => {
+    const first = Number(storage.getItem(stamp));
+    now = first + 86_400_000 - 11_001;
+    await open(); await finishChecks();
+    assert.equal(count('fr_judge/cm_day'), 1);
+    assert.equal(shown(), 0);
+    now = first + 86_400_000 - 11_000;
+    await open(); await finishChecks();
+    assert.equal(shown(), 1); await close();
+  });
+
+  await t.test('자격 없음·UNKNOWN · purchaseOnly 복귀는 뒤늦게 자격이 생겨도 미노출', async () => {
+    values.delete(stamp);
+    for (const [status, reason] of [[1, 'cm_noelig'], [0, 'cm_unknown']] as const) {
+      eligibility = status;
+      await open(() => {}); await finishChecks();
+      assert.equal(shown(), 0); assert.equal(count('fr_judge/' + reason), 1);
+      eligibility = 2;
+      await finishChecks();
+      assert.equal(shown(), 0);
+    }
+  });
+  await t.test('웜 코드 복귀와 열기 전 PRO였던 경우 미노출', async () => {
+    assert.ok(await redeem.openWarmBfRedeem('annual'));
+    await finishChecks(); assert.equal(shown(), 0);
+    pro = true; await open(); pro = false;
+    await finishChecks(); assert.equal(shown(), 0);
+  });
+  await t.test('시트 요청·자격 조회 중 열린 모달·온보딩·결제 중·저장 실패 시 버림', async () => {
+    await open(); const finish = beginPaymentSheetRequest();
+    await finishChecks(); finish();
+    assert.equal(shown(), 0);
+    duringEligibility = () => { modal = true; };
+    await open(); await finishChecks(); modal = false; duringEligibility = undefined;
+    assert.equal(count('fr_judge/cm_sheet'), 3);
+    values.delete(ONBOARDED_KEY);
+    await open(); await finishChecks(); onboard();
+    assert.equal(count('fr_judge/cm_onb'), 1);
+    await rc.withStoreFlow(async () => { await open(); await finishChecks(); });
+    assert.equal(count('fr_judge/cm_busy'), 1);
+    const writer = t.mock.method(storage, 'setItem', (key: string, value: string) => {
+      if (key !== stamp) values.set(key, value);
+    });
+    await open(); await finishChecks(); writer.mock.restore();
+    assert.equal(count('fr_judge/cm_store'), 1);
+    assert.equal(shown(), 0);
+    assert.equal(storage.getItem(stamp), null);
+  });
+  await t.test('코드로 PRO 전환 시 체험 미노출', async () => {
+    await open(); pro = true; await finishChecks();
+    assert.equal(shown(), 0);
+    assert.equal(count('fr_judge/cm_pro'), 1);
+    assert.equal(count('code_pro/settings'), 1);
+    pro = false;
+    require('../src/lib/app/proEntitlement').confirmExpiredStorePro(++now);
+  });
+  await t.test('로그인 계정의 PRO 등급도 미노출', async () => {
+    accountPro = true; await draw();
+    await open(); await finishChecks();
+    assert.equal(shown(), 0);
+    assert.equal(count('fr_judge/cm_pro'), 2);
+    accountPro = false; await draw();
+  });
+  await t.test('취소·오류 후 재시도, 성공 시 닫힘과 buy_ok(code_miss)', async () => {
+    await open(); await finishChecks();
+    for (const [result, stage] of [['cancel', 'buy_cancel'], ['error', 'buy_err'], ['ok', 'buy_ok']] as const) {
+      purchase = result;
+      assert.equal(shown(), 1);
+      await click(el => el.textContent === '7일 무료로 시작');
+      assert.equal(count(stage + '/code_miss'), 1);
+    }
+    assert.equal(shown(), 0);
+    assert.equal(count('cta/code_miss'), 3);
+  });
+});

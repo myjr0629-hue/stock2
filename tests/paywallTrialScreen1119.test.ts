@@ -168,3 +168,16 @@ test('관문·첫 실행의 실제 카드와 같은 화면의 open/shown/cta · 
   assert.equal(html({ src: 'first_run', gateValue: mismatched }), html({ src: 'first_run' }));
   assert.equal(html({ locale: 'ja', src: 'settings', gateValue: mismatched }), html({ locale: 'ja', src: 'settings' }));
 });
+
+test('코드 대안은 다른 페이월과 같은 일정·고지·버튼에 실제 체험 일수 한 줄만 추가한다', () => {
+  const offers = [M, { ...A, trialDays: 14 }];
+  const code = html({ src: 'code_miss', trialHead: true, offers });
+  assert.match(code, /대신 PRO 전체를 14일 무료로 써 보세요/);
+  assert.match(code, /aria-checked="true" data-plan="annual"/);
+  assert.ok(code.includes('14일 무료로 시작'));
+  for (const locale of ['ko', 'en', 'ja']) {
+    const base = { locale, trialHead: true, offers: TRIAL };
+    const extra = html({ ...base, src: 'code_miss' });
+    assert.equal(extra.replace(/<p class="codeMiss">[^<]+<\/p>/, ''), html({ ...base, src: 'first_run' }));
+  }
+});

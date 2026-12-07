@@ -67,6 +67,12 @@ import { previewFlag } from '@/lib/app/proEntitlement';
 
 type PaywallLocale = 'ko' | 'en' | 'ja';
 
+const CODE_MISS_INTRO = {
+  ko: (d: number) => `코드가 적용되지 않았나요? 대신 PRO 전체를 ${d}일 무료로 써 보세요.`,
+  en: (d: number) => `Code didn't work? Try all of PRO free for ${d} days instead.`,
+  ja: (d: number) => `コードが使えませんでしたか？代わりにPROの全機能を${d}日間無料でお試しください。`,
+};
+
 const COPY: Record<PaywallLocale, {
   close: string;
   eyebrow: string;
@@ -619,7 +625,10 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   //   ★11/11 수리(코덱스 야간 11/10): 예전 multi 는 «월간이 있을 때만» 참이라, 스토어가 연간·평생만 주면 multi=false →
   //   selectedOffer=monthly=null → 버튼이 잠겨 아무것도 살 수 없었다. 이제 월간이 아닌 플랜이 하나라도 오면 카드로 그리고 그 플랜을 산다.
   const plans: PaywallPlan[] = (previewPlans ?? offers).filter((p) => !subscriptionOnly || p.plan !== 'lifetime');
-  const trialFirst = trialHead && !context && !keepOpenWhilePro ? trialDefaultPlan(plans, annualTrialDefault) : null;
+  const defaultTrial = trialHead && !context && !keepOpenWhilePro ? trialDefaultPlan(plans, annualTrialDefault) : null;
+  // 코드 대안은 첫 선택부터 실제 무료 체험이어야 한다(연간만 자격이 있는 경우 포함).
+  const trialFirst = src === 'code_miss' && !plans.some(p => p.plan === defaultTrial && p.trialDays && p.priceString)
+    ? plans.find(p => p.plan !== 'lifetime' && p.trialDays && p.priceString)?.plan ?? null : defaultTrial;
   const { multi, selected: pickedPlan } = paywallSelection(plans, picked ?? trialFirst);
   // 기본 선택 = 연간(있으면) — 없으면 월간 — 둘 다 없으면 첫 플랜(평생)
   const selected: PlanId = pickedPlan;
@@ -852,6 +861,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         </button>}
 
         <div className={s.head}>
+          {src === 'code_miss' && trialScreen && <p className={s.codeMiss}>{CODE_MISS_INTRO[loc](trialDays)}</p>}
           <span className={s.eyebrow}>{trialAnnounce && trialHead && trialDays && !context && !keepOpenWhilePro ? t.trialAnnounceEyebrow : t.eyebrow}</span>
           {/* ★11/11 만료 페이월 제목엔 날짜가 들어간다 — 한국어가 «11 / 월»로 갈라지지 않게 낱말 단위 줄바꿈(그 모드에서만) */}
           <h1 className={s.title} style={context ? { wordBreak: 'keep-all' } : undefined}>{head.title}</h1>
