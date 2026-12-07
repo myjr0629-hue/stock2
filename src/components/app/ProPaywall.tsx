@@ -53,6 +53,8 @@ import { RedeemCodeLink } from './RedeemCodeLink';
 import { markSessionError } from '@/lib/app/ratingMoments';
 import { activeHardGateRun } from '@/lib/app/hardGate';
 import { hardGateRuns, hardGateRunSrc, openedHardGateRuns } from '@/lib/app/hardGateDelay';
+// 회차별 fr_judge(hg_runN) 1회 — 같은 회차 재마운트 중복 방지(12/7)
+const judgedHardGateRuns = new WeakSet<object>();
 import { goToWatchlistAfterTrial, purchaseWithTrialStart } from '@/lib/app/trialStartWatchlist';
 import { wlUI } from '@/lib/app/watchlistUI';
 import { afterSheetHistory } from '@/components/app/watchlist/BottomSheet';
@@ -477,7 +479,11 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, oneSt
       if (!gateVisible || opened.current || (waitForVisible && document.visibilityState === 'hidden')) return;
       opened.current = true;
       const run = hardGateRuns.current;
-      if (run && (funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock')) openedHardGateRuns.add(run);
+      if (run && (funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock')) {
+        // 같은 회차에서 재마운트되면 열림을 다시 세지 않는다(12/7 g6 검토 2)
+        if (openedHardGateRuns.has(run)) return;
+        openedHardGateRuns.add(run);
+      }
       const sampleShown = funnelSrc === 'hard_gate_onestock' && currentOneStock()?.claimGateView();
       void funnel().then(m => {
         const detail = variant ? { locale: loc, variant } : {};
@@ -497,7 +503,9 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, oneSt
     // ★11/16 밤 «오늘 페이월 봄» 표식 — 기존 사용자 체험 안내(trial_announce)가 같은 날 겹치지 않게(lib/app/trialAnnounce · 화면 영향 없음)
     try { notePaywallOpened(window.localStorage); } catch { /* 저장소 막힘 */ }
     const run = hardGate && funnelSrc === 'hard_gate' ? activeHardGateRun() : null;
-    if (run) void funnel().then(m => {
+    if (run && !judgedHardGateRuns.has(run)) judgedHardGateRuns.add(run);
+    else return;
+    void funnel().then(m => {
       m.trackFunnel('fr_judge', { src: hardGateRunSrc(run.count) });
       if (run.due === 'age') m.trackFunnel('fr_judge', { src: 'hg_age72' });
     }).catch(() => {});

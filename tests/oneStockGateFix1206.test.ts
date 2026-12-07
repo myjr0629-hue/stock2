@@ -846,3 +846,17 @@ test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청�
   assert.deepEqual(urls, []);
   assert.deepEqual(events, []);
 });
+
+test('스위치 off 가 확인되면 delay 조회가 멈춰 있어도 바로 200 off(비상 끄기 지연 없음)', async () => {
+  mock('../src/services/redisClient', {
+    getAuthoritativeCache: async (key: string) => key === 'hard-gate:delay'
+      ? new Promise(() => {})
+      : { ok:true, value:0 },
+  });
+  for (const file of ['../src/services/gateConfigRead', gateRoute]) delete require.cache[require.resolve(file)];
+  const started = Date.now();
+  const response = await require(gateRoute).GET();
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { on:false, ok:true });
+});
