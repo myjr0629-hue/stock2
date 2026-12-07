@@ -47,7 +47,9 @@ assert.ok(shock);
 assert.equal(shock.stage, 1);
 assert.equal(shock.direction, 'down');
 assert.deepEqual(shock.evidenceIds, ['fixture-0']);
-assert.equal(detect(backdrop(-1.4), historyAt(now), now), null);
+assert.equal(detect(backdrop(-0.99), historyAt(now), now), null); // 대표 12/8: 정산가 대비 ±1.0% 부터
+assert.equal(detect(backdrop(-1.0), historyAt(now), now)?.stage, 1);
+assert.equal(detect(backdrop(-1.4), historyAt(now), now)?.stage, 1);
 assert.equal(detect(backdrop(-2.6), historyAt(now), now)?.stage, 2);
 assert.equal(detect(backdrop(2.13), historyAt(now), now)?.direction, 'up');
 const regular = Date.parse('2026-12-04T14:30:00Z');

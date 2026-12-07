@@ -3,7 +3,7 @@ import { isUsMarketHoliday } from '../marketCalendar';
 import { etClock, etWallTimeToMs, isEquityFuturesOpen, isTradingDate, REG_OPEN_MIN, shiftDate } from '../marketSession';
 import type { FactLocale } from '../ai/factContract';
 
-export const LIMITS = { settle: 1.5, severe: 2.5, hour: 1, window: 60 * 60_000, fresh: 15 * 60_000, ttl: 18 * 3600 };
+export const LIMITS = { settle: 1.0, severe: 2.5, hour: 1, window: 60 * 60_000, fresh: 15 * 60_000, ttl: 18 * 3600 };
 export const locales = ['ko', 'en', 'ja'] as const;
 export type Locale = FactLocale;
 export interface News { id: string; headline: string; source: string; publishedAt: string }
