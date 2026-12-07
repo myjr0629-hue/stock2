@@ -14,6 +14,8 @@ import { initRevenueCat, getProOffers, isStoreFlowActive, isProFromCustomerInfo,
 import type { GateValue } from '@/lib/app/gateValue';
 import type { AdPassOffer, HardGateSource } from '@/lib/app/hardGateAdPass';
 import { useHardGateReward } from './useHardGateReward';
+import type { AskAction, AskMoment, OneStockSession } from '@/lib/app/oneStock';
+import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { ProPaywall } from './ProPaywall';
 
 const sharedProNow = () => storeProSignal.active() || getProSnapshot().isPro;
@@ -55,8 +57,8 @@ export async function prepareHardGate(started: number, refresh = false) {
   return { ...verdict, offers, annualOn, pending } as const;
 }
 
-export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, oneStockTicker, adPassOffer = null, visible = true, src = 'hard_gate' }: {
-  locale: string; offers: PlanOffer[]; annualOn: boolean; gateValue?: GateValue | null; onDone: () => void; adPassOffer?: AdPassOffer | null; visible?: boolean; src?: HardGateSource; oneStockTicker?: string | null;
+export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, oneStockTicker, ask, askSession, adPassOffer = null, visible = true, src = 'hard_gate' }: {
+  ask?: AskMoment; askSession?: OneStockSession; locale: string; offers: PlanOffer[]; annualOn: boolean; gateValue?: GateValue | null; onDone: () => void; adPassOffer?: AdPassOffer | null; visible?: boolean; src?: HardGateSource; oneStockTicker?: string | null;
 }) {
   const shared = useSyncExternalStore(storeProSignal.subscribe, storeProSignal.active, () => false);
   const { isPro } = useWatchlistPro();
@@ -66,5 +68,9 @@ export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, o
   if (shared || isPro) return null;
   const sheet = wlUI.getSnapshot().sheet;
   const pendingBell = sheet?.oneStockPending && sheet.kind === 'alertUpsell';
-  return <ProPaywall {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
+  function recordAsk(action: AskAction) {
+    const src = ask && askSession?.claimAskEvent(ask, action);
+    if (src) trackFunnel('onestock_why', { src });
+  }
+  return <ProPaywall onAskAction={ask ? recordAsk : undefined} dismissAsk={ask === 'a' ? askSession?.dismissAsk : undefined} {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
 }

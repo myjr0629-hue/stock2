@@ -999,7 +999,7 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
   });
   await t('공유 단추 3곳: 행 «형제» 단추(버튼 안에 버튼 없음) · 하단 내비·광고 자리·페이월 파일은 건드리지 않았다', () => {
     const pick = read('src/components/app/TodayPicksCard.tsx');
-    assert.ok(/<TodayPickRow p=\{p\} ui=\{ui\} onOpen=\{onOpen\} \/>\s*\n\s*<InviteShareButton kind="pick"/.test(pick), 'pick: 행 다음 형제');
+    assert.ok(/<TodayPickRow\b[^>]*\blocked=\{locked\}[^>]*\/>\s*\{!locked && p\.ticker && <InviteShareButton kind="pick"/.test(pick), 'pick: 행 다음 형제');
     const wl = read('src/app/[locale]/app-view/watchlist/page.tsx');
     // 주석 길이·기존 aiRows 래퍼에 좌우되는 글자 수 제한 대신 실제 JSX 형제 관계를 검사한다.
     const lineShareLayout = (source: string): boolean => {

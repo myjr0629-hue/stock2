@@ -175,7 +175,7 @@ test('④ 배선: 스위치 라우트·미리 읽기·시트 단추 cta·이미 
   const redeem = read('src/lib/app/redeem.ts');
   const bfo = redeem.slice(redeem.indexOf('export async function openBlackFridayRedeem'), redeem.indexOf('export async function openWarmBfRedeem'));
   assert.match(bfo, /warmRenewOffNow\(\)/);
-  assert.match(bfo, /if \(!wasNonPro && renewOff\) armReturn\('url', src, false, true, true\);/);
+  assert.match(bfo, /if \(!wasNonPro && renewOff\) armReturn\(\{ path: 'url', src, wasNonPro: false, warm: true, warmCount: true \}\);/);
   const gate = read('src/components/app/WarmBfGate.tsx');
   for (const why of ['wb_try', 'wb_off', 'wb_noprice', 'wb_ok', 'wb_late']) assert.ok(gate.includes(`trackWarmWhy('${why}')`), why);
   assert.match(gate, /if \(typeof t === 'string'\) \{ trackWarmWhy\(t\); return null; \}/);

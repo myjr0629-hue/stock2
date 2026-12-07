@@ -16,7 +16,9 @@ import { OneStockCard } from '@/components/app/OneStockCard';
 import { FuturesShockCard, useFuturesShock } from './FuturesShockCard';
 import { CashMarketStatusLabel } from './CashMarketStatusLabel';
 import { AdBanner } from '@/components/app/AdBanner';
-import { useAdUnlockGate } from '@/components/app/ValueWall';
+import { useOneStockSession } from '@/components/app/useOneStock';
+import { gateLockedFeature } from '@/lib/app/oneStock';
+import { onLockedPanelClick, useAdUnlockGate } from '@/components/app/ValueWall';
 import { RedeemCodeLink } from '@/components/app/RedeemCodeLink';
 import { GiftDashButton } from '@/components/app/GiftDashButton';
 import { AdFreeIcon } from '@/components/app/AdFreeIcon';
@@ -587,6 +589,8 @@ interface TickerNewsItem {
 }
 
 export default function AppDashPage() {
+  const stockSession = useOneStockSession();
+  const canAsk = stockSession?.askEnabled && stockSession.available;
   const locale = useLocale();
   const router = useRouter();
   const { status: marketStatusInfo, loading: marketStatusLoading } = useMarketStatus();
@@ -2063,7 +2067,7 @@ export default function AppDashPage() {
           {/* ★12/5 대표: 두 브리핑이 함께 뜨면 급락 브리핑을 위에, 선물 브리핑은 그 아래 한 줄로 접는다(누르면 펼침).
               선물 카드는 늘 같은 자리(급락 브리핑 다음)에 둔다 — 브리핑이 늦게 와도 다시 마운트되지 않아 노출이 두 번 세지지 않는다. */}
           {shownSelloff && <SelloffCard brief={shownSelloff} locale={locale} />}
-          <FuturesShockCard data={shock} locale={shockLoc} isPro={adGate.isPro} expanded={shockOpen} setExpanded={setShockOpen} onPaywall={() => adGate.openPaywall('dash_gate')} compact={!!shownSelloff} />
+          <FuturesShockCard data={shock} locale={shockLoc} isPro={adGate.isPro} expanded={shockOpen} setExpanded={setShockOpen} onPaywall={() => { if (!gateLockedFeature()) adGate.openPaywall('dash_gate'); }} compact={!!shownSelloff} />
           <OneStockCard locale={locale} />
 
           {/* TOP SIGNAL — 실제 뉴스 티커. 뉴스가 없으면 줄 자체를 안 그린다. */}
@@ -2364,11 +2368,19 @@ export default function AppDashPage() {
             {institutionalSignals.map((sig, i) => {
               const open = adGate.isUnlocked || i === 0;
               return (
-                <div key={sig.key}
+                <div key={sig.key} onClick={open ? undefined : onLockedPanelClick}
                      className={`${n9.e9Sig} ${open ? n9.open : n9.locked}`}
                      style={{ ['--c' as string]: GATE_SIG_C[i] }}>
                   <div className={n9.e9SigTop}>
-                    <span className={n9.e9SigT}>{sig.label}</span>
+                    <span className={n9.e9SigT} {...(!open && canAsk && {
+                      role: 'button', tabIndex: 0,
+                      onKeyDown: (event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          gateLockedFeature();
+                        }
+                      },
+                    })}>{sig.label}</span>
                     {/* ★ 라벨은 업계 표준어로 짧게 두고, 뜻은 눌러서 본다.
                         줄로 붙이면 4칸짜리 게이트가 설명문으로 가득 찬다.
                         e9SigT 가 min-width:0 + ellipsis 라 이 버튼은 자리를 «밀지» 않는다.

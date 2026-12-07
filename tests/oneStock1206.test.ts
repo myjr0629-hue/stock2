@@ -133,7 +133,7 @@ test('기존 관문·첫 실행 스위치·카드 GET 분리, 공개 카드 캐�
   const switchGET = require('../src/app/api/app/one-stock-switch/route').GET;
   for (enabled of [false, true]) {
     const response = await switchGET();
-    assert.deepEqual(await response.json(), { ok:true, on:enabled });
+    assert.deepEqual(await response.json(), { ok:true, on:enabled, ask:true });
     assert.equal(response.headers.get('cache-control'), 'no-store');
   }
   assert.equal(switches, 2);

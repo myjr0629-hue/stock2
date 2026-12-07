@@ -104,7 +104,7 @@ const nav = (Module as any)._load;
 (Module as any)._load = function (name: string, parent: any, main: any) {
     if (name === 'next/navigation') return { useRouter: () => ({ push() {}, back() {} }) };
     if (name.endsWith('.module.css')) return { __esModule: true, default: new Proxy({}, { get: (_t, k) => String(k) }) };
-    if (name === './ValueWall') return { useAdUnlockGate: () => gate };
+    if (name === './ValueWall') return { useAdUnlockGate: () => gate, useLockedPanelKeyboard: () => undefined };
     if (name === './AdFreeIcon') return { AdFreeIcon: () => null };
     if (name === './RedeemCodeLink') return { RedeemCodeLink: () => null };
     return nav.call(this, name, parent, main);

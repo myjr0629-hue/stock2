@@ -2,7 +2,7 @@ import { hardGateDelay, hardGateRuns, hardGateDue } from './hardGateDelay';
 import { trackFunnel } from './funnelBeacon';
 import { LEGAL_SEEN_KEY } from './legalDiag';
 import { FIRST_RUN_SHOWN_KEY, ONBOARDED_KEY, type MiniStore } from './trialAnnounce';
-import { fetchResponseWithDeadline } from './requestDeadline';
+import { fetchResponseWithDeadline, withinDeadline } from './requestDeadline';
 
 export const HARD_GATE_KEY = 'signumhq.app.hardGate.v1';
 export const HARD_GATE_WAIT_MS = 8000;
@@ -28,9 +28,9 @@ function readSwitch(url: string): Promise<boolean> {
     .catch(() => false);
 }
 
-type GateConfig = { on: boolean; oneStock: boolean; delay: number; readFailed?: true; oneStockRead?: 'on' | 'off' | 'fail' | 'none' };
+type GateConfig = { on: boolean; oneStock: boolean; ask?: true; delay: number; readFailed?: true; oneStockRead?: 'on' | 'off' | 'fail' | 'none' };
 type ConfigReadSrc = 'hg_cfg_fail' | 'hg_cfg_retry_ok' | 'hg_cfg_cached';
-type SwitchValue = { on: boolean; delay?: number };
+type SwitchValue = { on: boolean; ask?: true; delay?: number };
 type Run = typeof hardGateRuns.current;
 const CONFIG_BUDGET_MS = 5000;
 const CONFIG_TTL_MS = 24 * 60 * 60_000;
@@ -46,6 +46,23 @@ function cachedSwitch(key: string): SwitchValue | null {
       && ((!entry.on && entry.delay === undefined) || entry.delay === hardGateDelay(entry.delay))) return { on: entry.on, delay: entry.delay };
   } catch { /* 비어 있거나 기기 저장소를 읽을 수 없다. */ }
   return null;
+}
+
+// on 헤더를 받은 뒤 ask 본문이 기존 2초·5초 기한에 걸려도 종목을 재시도하거나 끄지 않는다.
+async function readOneStockSwitch(timeout: number) {
+  const controller = new AbortController();
+  let confirmed: { on: boolean } | null = null;
+  try {
+    return await withinDeadline(async () => {
+      const response = await fetch('/api/app/one-stock-switch', { cache: 'no-store', signal: controller.signal });
+      if (!response.ok) return null;
+      const header = response.headers.get('x-one-stock-on');
+      if (header !== '0' && header !== '1') return response.json();
+      confirmed = { on: header === '1' };
+      return withinDeadline(() => response.json(), 50);
+    }, timeout);
+  } catch { return confirmed; }
+  finally { controller.abort(); }
 }
 
 async function readGateSettings(run: Run): Promise<GateConfig> {
@@ -70,8 +87,9 @@ async function readGateSettings(run: Run): Promise<GateConfig> {
       }
       const timeout = attempt === 0 ? Math.min(2000, remaining) : remaining;
       try {
-        const response = await fetchResponseWithDeadline('/api/app/' + name, timeout, { cache: 'no-store' });
-        const body = response.ok ? await response.json() : null;
+        const body = name === 'one-stock-switch' ? await readOneStockSwitch(timeout)
+          : await fetchResponseWithDeadline('/api/app/hard-gate', timeout, { cache: 'no-store' })
+            .then(response => response.ok ? response.json() : null);
         if (body?.ok !== false && typeof body?.on === 'boolean' &&
             !(name === 'hard-gate' && body.ok === true && body.on && body.delay !== hardGateDelay(body.delay))) {
           const value = { on: body.on, delay: !body.on && body.delay === undefined ? undefined : hardGateDelay(body.delay) };
@@ -83,7 +101,8 @@ async function readGateSettings(run: Run): Promise<GateConfig> {
             }
           }
           if (attempt === 1) report('hg_cfg_retry_ok');
-          return value;
+          // ask는 현재 실행의 성공 응답에서만 켠다. 저장값으로 복구하지 않는다.
+          return name === 'one-stock-switch' && body.ask === true ? { ...value, ask: true } : value;
         }
       } catch { /* 통신 오류·기한 초과·잘못된 본문도 같은 예산에서 재시도한다. */ }
       report('hg_cfg_fail');
@@ -102,7 +121,7 @@ async function readGateSettings(run: Run): Promise<GateConfig> {
   if (run === hardGateRuns.current) config = settings;
   if (run?.count === 1 && settings.on && hardGateDue(run, settings.delay) === 'pass') {
     const stock = await read('one-stock-switch');
-    return { ...settings, oneStock: stock?.on === true, oneStockRead: stock === null ? 'fail' : stock.on ? 'on' : 'off' };
+    return { ...settings, oneStock: stock?.on === true, ...(stock?.on && stock.ask && { ask: true as const }), oneStockRead: stock === null ? 'fail' : stock.on ? 'on' : 'off' };
   }
   return settings;
 }

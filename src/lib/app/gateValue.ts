@@ -6,6 +6,7 @@ export interface GateValue {
   locale: Loc;
   ticker: string;
   why: string;
+  expiresAt?: number;
 }
 
 export const GATE_VALUE_BRIDGE: Record<Loc, string> = {
@@ -26,14 +27,14 @@ export function selectGateValue(view: PicksView, locale: Loc, now = new Date()):
     && typeof p.ticker === 'string' && p.ticker.trim() && p.kind !== 'darkpool' && p.kind !== 'econ'
     && (p.expiresAt == null || p.expiresAt > now.getTime()));
   const pick = candidates.find(p => p.kind === 'gamma' || p.kind === 'whale') ?? candidates[0];
-  return pick ? { locale, ticker: pick.ticker.trim(), why: pick.why.trim() } : null;
+  return pick ? { locale, ticker: pick.ticker.trim(), why: pick.why.trim(), expiresAt: pick.expiresAt } : null;
 }
 
 /** 자격·가격 조회와 병렬로 시작한다. 읽기 오류·지연은 관문 판정과 독립이다. */
-export async function readGateValue(locale: string): Promise<GateValue | null> {
+export async function readGateValue(locale: string, ask = false): Promise<GateValue | null> {
   const loc = locale === 'ko' || locale === 'ja' ? locale : 'en';
   try {
-    const response = await fetchResponseWithDeadline(`/api/today-picks?loc=${loc}&gateValue=1`, 2500, { cache: 'no-store' });
+    const response = await fetchResponseWithDeadline(`/api/today-picks?loc=${loc}&gateValue=1${ask ? '&ask=1' : ''}`, 2500, { cache: 'no-store' });
     if (!response.ok) return null;
     const data = await response.json();
     const card = data?.card;

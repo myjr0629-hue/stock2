@@ -13,7 +13,7 @@
 //   누르는 영역: 행은 서로 겹치지 않는 버튼(제목 줄을 넓히려고 ::after 로 영역을 늘리지도 않는다 — 첫 행의 윗부분을 가로챈다). tests/todayPicks.test.ts 가 소스로 고정한다.
 // ============================================================================
 import { useEffect, type ReactNode } from 'react';
-import { gateOtherStock } from '@/lib/app/oneStock';
+import { gateLockedFeature } from '@/lib/app/oneStock';
 import { useRouter } from 'next/navigation';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
 import { InviteShareButton } from '@/components/app/InviteShareButton';
@@ -61,7 +61,7 @@ export function TodayPickRow({ p, ui, onOpen, locked = false, locale }: { locked
       aria-label={locked ? copy.chipLockAria(`${p.ticker} ${p.label}. ${p.what}`) : `${p.ticker}, ${p.label}. ${p.what}. ${p.why}`}
       onClick={() => {
         if (!locked) onOpen(p.ticker, p.id);
-        else if (!gateOtherStock(p.kind === 'econ' ? null : p.ticker)) wlUI.openPaywall();
+        else if (!gateLockedFeature(p.kind === 'econ' ? null : p.ticker)) wlUI.openPaywall();
       }}
     >
       <span className={s.logo}>{p.kind === 'econ' ? <WlIcon name="cal" size={24} /> : <AppTickerLogo symbol={p.ticker} size={26} />}</span>

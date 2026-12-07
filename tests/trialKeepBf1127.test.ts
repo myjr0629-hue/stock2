@@ -82,16 +82,16 @@ for (const l of ['ko', 'en', 'ja']) {
 assert.equal(trialSaveCopy('ko').usage(4), '체험 중 4일 SIGNUM을 열었어요');
 
 // ── 9. 화면 배선(소스 대조) ──
-const src = readFileSync(new URL('../src/components/app/TrialRenewalOffNotice.tsx', import.meta.url), 'utf8');
+const src = readFileSync(require.resolve('../src/components/app/TrialRenewalOffNotice.tsx'), 'utf8');
 assert.ok(src.includes("m.loadWarm(localeRef.current, t)"), '시트 블프 줄은 검증 읽기의 대상으로 준비(고객 정보 재조회 없음)');
 assert.ok(src.includes('known={warm.known ?? undefined}'), '요금제 탭 웜 카드에도 검증된 대상을 넘긴다');
 assert.ok(src.includes("m.openWarmBfRedeem(plan, src)") && src.includes("'tk_bf' as const : 'tk_bf_m' as const"), '블프 단추 = 애플 오퍼 코드 창(tk_bf·tk_bf_m)');
 assert.ok(src.includes('wc.fine(endDate'), '3.1.2 고지(할인 범위·정가 자동 갱신·해지·애플 창 확인)');
 assert.ok(src.includes('onClick={onManage}') && src.includes('onClick={onLater}'), '구독 관리·나중에는 그대로(해지·닫기 쉬움)');
 assert.ok(!/countdown|setInterval/i.test(src), '카운트다운 없음');
-const gate = readFileSync(new URL('../src/components/app/WarmBfGate.tsx', import.meta.url), 'utf8');
+const gate = readFileSync(require.resolve('../src/components/app/WarmBfGate.tsx'), 'utf8');
 assert.ok(gate.includes('known ?? targetNow()'), 'loadWarm 은 known 이 있으면 다시 읽지 않는다');
-const fun = readFileSync(new URL('../scripts/mkt-funnel.js', import.meta.url), 'utf8');
+const fun = readFileSync(require.resolve('../scripts/mkt-funnel.js'), 'utf8');
 assert.ok(fun.includes("'trial_off_bf', '갱신 끈 체험 안내 · 블프 이어가기 1회"), '판독 스크립트에 블프 이어가기 줄');
 
 console.log('trialKeepBf1127 ok');

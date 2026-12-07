@@ -42,12 +42,12 @@ export function earningsExpiry(r: { date: string; hour: string; etTime?: string 
     return etWallTimeToMs(r.date, minutes);
 }
 
-export function buildView(doc: TodayPicksDoc | null, loc: Loc, off = false): PicksView {
+export function buildView(doc: TodayPicksDoc | null, loc: Loc, off = false, includeEarningsExpiry = doc?.sel === 'broad1'): PicksView {
     if (!doc || off) return { off, items: [], hasFinra: false };
     return {
         ...(doc.legacyIds ? { legacyIds: doc.legacyIds } : {}),
         off: false, slot: doc.slot, etDate: doc.etDate, at: doc.at, pickedAt: pickedAtLabel(doc.at),
-        items: doc.items.map(p => doc.sel === 'broad1' && p.facts.kind === 'earnings'
+        items: doc.items.map(p => includeEarningsExpiry && p.facts.kind === 'earnings'
             ? { ...viewOf(p, loc), expiresAt: earningsExpiry(p.facts) } : viewOf(p, loc)),
         ...(doc.alternates?.length ? { alternates: doc.alternates.map(p => viewOf(p, loc)) } : {}),
         hasFinra: doc.items.some((p) => p.kind === 'darkpool'),

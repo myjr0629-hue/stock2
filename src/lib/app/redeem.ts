@@ -79,7 +79,8 @@ const RETURN_WINDOW_MS = 30 * 60_000;   // 코드 입력을 연 뒤 30분 안의
 //   평점 «체험 시작» 순간으로 세지 않는다(관문 11111208 ①·11111224). 복원된 옛 구독은 아래 proPurchasedSince 가 거른다.
 // warm = ★11/24 웜 블프 카드(lib/app/warmBf) — 원래 PRO(코드·체험)인 사람이라 «PRO 확인»이 아니라 «자동 갱신 켜짐»일 때만 code_pro 를 센다
 //   warmCount = 열기 직전 «자동 갱신 꺼짐»이 확인됐나 — 아니면 웜 경로는 code_pro 를 아예 세지 않는다(관문 11240028 ①)
-let pending: { path: 'sheet' | 'url'; at: number; src?: FunnelSrc; wasNonPro: boolean; warm?: boolean; warmCount?: boolean } | null = null;
+type RedeemReturn = { path: 'sheet' | 'url'; at: number; src?: FunnelSrc; wasNonPro: boolean; warm?: boolean; warmCount?: boolean; purchaseOnly?: boolean; onPurchased?: () => void };
+let pending: RedeemReturn | null = null;
 
 /** 코드 화면을 열기 직전 — SDK 가 «성공적으로» 읽어 PRO 아님일 때만 true(못 읽으면 false). 열기를 오래 막지 않게 1.5초 상한. */
 export async function confirmedNonProNow(sdkPro?: () => Promise<boolean | null>, capMs = 1500): Promise<boolean> {
@@ -118,6 +119,7 @@ async function codeStartedProSince(since: number): Promise<boolean> {
   try {
     if (!(await initRevenueCat())) return false;
     const { Purchases } = await import('@revenuecat/purchases-capacitor');
+    await Purchases.invalidateCustomerInfoCache();
     const { customerInfo } = await Purchases.getCustomerInfo();
     return proPurchasedSince(customerInfo, since);
   } catch { return false; }
@@ -127,7 +129,7 @@ let refreshing = false;
 
 /** ★11/23 코드 입력 창을 열고 돌아올 때까지(30분 상한)·돌아와 PRO 재조회 중인가 — 하루 첫 페이월(daily_open)이 이 사이엔 뜨지 않게 읽는다(동작 변화 없음) */
 export function redeemReturnActive(now = Date.now()): boolean {
-  return refreshing || (!!pending && now - pending.at <= RETURN_WINDOW_MS);
+  return refreshing || (!!pending && !pending.purchaseOnly && now - pending.at <= RETURN_WINDOW_MS);
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -143,7 +145,7 @@ export async function refreshProAfterRedeem(path: 'sheet' | 'url', deps?: {
   wait?: (ms: number) => Promise<void>;
   /** «1년 PRO 이용권(자동 갱신 없음)» — 서버가 RC 기록을 보고 «구매 + 365일» PRO 를 붙인다(lib/promoYear/core). 다시 읽기 직전마다 1번. */
   claim?: () => Promise<void>;
-}, withPromoClaim = false): Promise<boolean> {
+}, withPromoClaim = false, onProInfo?: (info: unknown) => void): Promise<boolean> {
   let d = deps;
   if (!d) {
     if (!(await initRevenueCat())) return false;
@@ -158,6 +160,7 @@ export async function refreshProAfterRedeem(path: 'sheet' | 'url', deps?: {
           // ★11/16 스토어 응답을 이 조회의 시작 시각으로 공유 신호에(useProStatus 와 같은 규칙 — 가장 최신 응답이 이긴다).
           //   PRO → 대가 렌즈·게이트 즉시 열림 · 무료(만료·회수) → 즉시 반영. 조회 실패는 기록하지 않는다(PRO 보호)
           if (pro) storeProSignal.mark(askedAt); else storeProSignal.revoke(askedAt);
+          if (pro) onProInfo?.(customerInfo);
           return pro;
         } catch { return false; }
       },
@@ -202,14 +205,23 @@ function onAppActive() {
   const p = pending;
   if (!p || refreshing) return;
   if (Date.now() - p.at > RETURN_WINDOW_MS) { pending = null; return; }
-  pending = null;
+  const purchaseOnly = p.purchaseOnly === true;
+  // 마지막 재조회에도 미반영이면 다음 복귀에서 구매 시각만 확인한다(프로모션 재청구 없음).
+  if (p.wasNonPro && p.onPurchased) p.purchaseOnly = true;
+  else pending = null;
   refreshing = true;
-  void refreshProAfterRedeem(p.path, undefined, true)
+  let freshPurchase = false;
+  const confirmation = purchaseOnly ? codeStartedProSince(p.at)
+    : refreshProAfterRedeem(p.path, undefined, true, info => { freshPurchase = proPurchasedSince(info, p.at); });
+  void confirmation
     .then((pro) => {
       if (!pro) return;
+      if (pending === p) pending = null;
       notifyProPurchased(true);
-      // 코드로 체험 시작 = 평점 «좋은 순간»(11/11 · lib/app/ratingMoments) — 코드 화면을 연 뒤 새로 생긴 권한일 때만
-      if (p.wasNonPro) void codeStartedProSince(p.at).then((fresh) => { if (fresh) announceProActivated(); }).catch(() => {});
+      if (p.wasNonPro && (purchaseOnly || freshPurchase)) {
+        announceProActivated();
+        p.onPurchased?.();
+      }
       if (p.warm && !p.warmCount) return;
       if (p.warm) { void warmRenewConfirmed().then((ok) => { if (ok) void funnel().then((m) => m.trackFunnel('code_pro', { src: p.src })).catch(() => {}); }).catch(() => {}); return; }
       void funnel().then((m) => m.trackFunnel('code_pro', { src: p.src })).catch(() => {});
@@ -236,8 +248,8 @@ async function warmRenewConfirmed(): Promise<boolean> {
   return false;
 }
 
-function armReturn(path: 'sheet' | 'url', src?: FunnelSrc, wasNonPro = false, warm = false, warmCount = false) {
-  pending = { path, at: Date.now(), src, wasNonPro, warm, warmCount };
+function armReturn(request: Omit<RedeemReturn, 'at'>) {
+  pending = { ...request, at: Date.now() };
   if (listening || typeof window === 'undefined') return;
   listening = true;
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onAppActive(); });
@@ -250,7 +262,7 @@ function armReturn(path: 'sheet' | 'url', src?: FunnelSrc, wasNonPro = false, wa
  * 코드 입력 열기. src = 누른 자리(퍼널 측정 — 설정·페이월·가치 벽·게이트·«내 종목» 시트), locale = 안내 시트 언어(없으면 화면 경로의 언어).
  * 어떤 경로로 열었는지 돌려준다.
  */
-export async function openRedeem(src?: FunnelSrc, locale?: string): Promise<RedeemPath> {
+export async function openRedeem(src?: FunnelSrc, locale?: string, onPurchased?: () => void): Promise<RedeemPath> {
   void funnel().then((m) => m.trackFunnel('code_open', { src })).catch(() => {});
   const p = platformOf();
   if (p === 'ios') {
@@ -259,18 +271,18 @@ export async function openRedeem(src?: FunnelSrc, locale?: string): Promise<Rede
       if (await initRevenueCat()) {
         const { Purchases } = await import('@revenuecat/purchases-capacitor');
         wasNonPro = await confirmedNonProNow();
-        armReturn('sheet', src, wasNonPro);
+        armReturn({ path: 'sheet', src, wasNonPro, onPurchased });
         await Purchases.presentCodeRedemptionSheet();
         return 'sheet';
       }
     } catch { /* 플러그인에 메서드가 없는 빌드 — URL 로 */ }
-    armReturn('url', src, wasNonPro);
+    armReturn({ path: 'url', src, wasNonPro, onPurchased });
     void openExternalUrl(APPLE_REDEEM_URL);
     return 'url';
   }
   if (p === 'android') {
     // 안내 시트 → ① 등록 열기·사용자 확인 → ② 구독 시작. 구매·계측·PRO 갱신은 시트가 맡는다(components/app/CouponGuideSheet).
-    couponGuide.open({ src, locale });
+    couponGuide.open({ src, locale, onPurchased });
     return 'guide';
   }
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -290,7 +302,7 @@ export async function openComebackRedeem(code: unknown, src?: FunnelSrc): Promis
   void funnel().then((m) => m.trackFunnel('code_open', { src })).catch(() => {});
   let wasNonPro = false;
   try { if (await initRevenueCat()) wasNonPro = await confirmedNonProNow(); } catch { /* 확인 못 해도 연다 */ }
-  armReturn('url', src, wasNonPro);
+  armReturn({ path: 'url', src, wasNonPro });
   void openExternalUrl(url);
   return true;
 }
@@ -325,8 +337,8 @@ export async function openBlackFridayRedeem(plan: 'annual' | 'monthly', src?: Fu
   try {
     if (await initRevenueCat()) [wasNonPro, renewOff] = await Promise.all([confirmedNonProNow(), warmRenewOffNow().catch(() => false)]);
   } catch { /* 확인 못 해도 연다 */ }
-  if (!wasNonPro && renewOff) armReturn('url', src, false, true, true);
-  else armReturn('url', src, wasNonPro);
+  if (!wasNonPro && renewOff) armReturn({ path: 'url', src, wasNonPro: false, warm: true, warmCount: true });
+  else armReturn({ path: 'url', src, wasNonPro });
   void openExternalUrl(url);
   return true;
 }
@@ -350,7 +362,7 @@ export async function openWarmBfRedeem(plan: 'annual' | 'monthly', src?: FunnelS
   // 기다리는 사이 블프 기간이 끝났으면 만료된 코드 창을 열지 않는다(관문 11240041 ①)
   const { bfLive } = await import('@/lib/app/blackFriday');
   if (!bfLive(Date.now())) return false;
-  armReturn('url', src, false, true, wasOff);
+  armReturn({ path: 'url', src, wasNonPro: false, warm: true, warmCount: wasOff });
   void openExternalUrl(url);
   return true;
 }

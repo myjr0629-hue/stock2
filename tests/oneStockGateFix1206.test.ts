@@ -48,7 +48,7 @@ test('주 저장소의 키 없음은 정상 꺼짐, 시간 초과·오류는 사
   for (const file of ['../src/services/gateConfigRead', gateRoute, switchRoute]) delete require.cache[require.resolve(file)];
   const gate = require(gateRoute).GET;
   const stock = require(switchRoute).GET;
-  assert.deepEqual(await (await stock()).json(), { on:false, ok:true });
+  assert.deepEqual(await (await stock()).json(), { on:false, ask:false, ok:true });
   // 1.1초 정상 응답은 1.5초 기한 안이라 그대로 on(12/7 c4 관문 보류 1)
   primary = 'slow';
   const slow = gate();
@@ -65,7 +65,119 @@ test('주 저장소의 키 없음은 정상 꺼짐, 시간 초과·오류는 사
   primary = 'error';
   const failed = await stock();
   assert.equal(failed.status, 503);
-  assert.deepEqual(await failed.json(), { on:false, ok:false });
+  assert.deepEqual(await failed.json(), { on:false, ask:false, ok:false });
+});
+
+test('ask 조회만 실패하면 기본 무료 종목은 켜진 채 200이고 ask는 off', async () => {
+  mock('../src/services/redisClient', { getAuthoritativeCache: async (key: string) =>
+    key === 'gate:onestock:on' ? { ok:true, value:1 } : { ok:false, value:null } });
+  delete require.cache[require.resolve(switchRoute)];
+  const response = await require(switchRoute).GET();
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok:true, on:true, ask:false });
+});
+
+for (const gateMs of [4800, 4990]) test(`관문 재시도 ${gateMs}ms 뒤 ask 무응답에도 main과 같은 무료 종목을 연다`, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  t.mock.method(performance, 'now', () => Date.now() - 1000);
+  const store = storage();
+  Object.assign(globalThis, { window: { localStorage: store } });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'window'); });
+  const delayModule = '../src/lib/app/hardGateDelay';
+  delete require.cache[require.resolve(delayModule)];
+  require(delayModule).hardGateRuns.enter(store, false);
+  mock('../src/services/redisClient', { getAuthoritativeCache: async (key: string) =>
+    key === 'gate:onestock:ask' ? new Promise(() => {}) : { ok:true, value:1 } });
+  delete require.cache[require.resolve(switchRoute)];
+  delete require.cache[require.resolve('../' + clientFile)];
+  for (const [client, stock, askBudget] of [
+    [fromMain(clientFile), fromMain('src/app/api/app/one-stock-switch/route.ts'), 0],
+    [require('../' + clientFile), require(switchRoute), Math.min(50, 5000 - gateMs)],
+  ]) {
+    store.clear();
+    let attempts = 0;
+    const fetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
+      if (url === switchUrl) return stock.GET();
+      assert.equal(url, gateUrl);
+      if (++attempts === 1) return new Promise(() => {});
+      await new Promise(resolve => setTimeout(resolve, gateMs - 2000));
+      return Response.json({ on:true, ok:true, delay:2 });
+    });
+    const start = Date.now();
+    let result;
+    void client.hardGateConfig().then((value: { oneStock: boolean; ask?: true }) => {
+      result = [value.oneStock, !!value.ask, Date.now() - start];
+    });
+    for (const ms of [2000, gateMs - 2000]) {
+      t.mock.timers.tick(ms);
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    if (askBudget) {
+      assert.equal(result, undefined);
+      t.mock.timers.tick(askBudget);
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    assert.deepEqual(result, [true, false, gateMs + askBudget]);
+    assert.equal(attempts, 2);
+    fetch.mock.restore();
+  }
+});
+
+test('on과 ask는 함께 시작하고 각자 기한을 적용한다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  for (const [onMs, askMs, askFails, expectedAsk, endMs] of [
+    [10, 11, false, true, 11],
+    [11, 10, false, true, 11],
+    [10, 59, false, true, 59],
+    [10, 61, false, false, 60],
+    [10, 400, false, false, 60],
+    [400, 10, false, true, 400],
+    [350, 400, false, false, 350],
+    [400, 350, false, false, 400],
+    [10, 5, true, false, 10],
+  ] as const) {
+    const start = Date.now();
+    const started: number[] = [];
+    mock('../src/services/redisClient', { getAuthoritativeCache(key: string) {
+      started.push(Date.now() - start);
+      const isAsk = key.endsWith(':ask');
+      return new Promise((resolve, reject) => setTimeout(() => {
+        if (isAsk && askFails) reject(new Error('offline'));
+        else resolve({ ok: true, value: 1 });
+      }, isAsk ? askMs : onMs));
+    } });
+    delete require.cache[require.resolve(switchRoute)];
+    let result: unknown;
+    let headerAt: number | undefined;
+    void require(switchRoute).GET().then(async (response: Response) => {
+      headerAt = Date.now() - start;
+      result = [response.status, await response.json(), Date.now() - start];
+    });
+    assert.deepEqual(started, [0, 0]);
+    let elapsed = 0;
+    for (const next of [...new Set([onMs, askMs, 300, endMs])].sort((a, b) => a - b)) {
+      t.mock.timers.tick(next - elapsed);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      elapsed = next;
+    }
+    assert.equal(headerAt, onMs);
+    assert.deepEqual(result, [200, { on: true, ask: expectedAsk, ok: true }, endMs]);
+  }
+});
+
+test('on보다 먼저 도착한 ask도 300ms를 넘기면 꺼진다', async t => {
+  t.mock.timers.enable({ apis:['setTimeout'] });
+  let askMs = 299;
+  mock('../src/services/redisClient', { getAuthoritativeCache: (key: string) =>
+    new Promise(resolve => setTimeout(() => resolve({ ok:true, value:1 }), key.endsWith(':ask') ? askMs : 500)) });
+  delete require.cache[require.resolve(switchRoute)];
+  for (askMs of [299, 301]) {
+    const pending = require(switchRoute).GET();
+    t.mock.timers.tick(299);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(201);
+    assert.deepEqual(await (await pending).json(), { on:true, ok:true, ask:askMs < 300 });
+  }
 });
 
 for (const scenario of [
@@ -170,12 +282,12 @@ for (const answer of ['on', 'off', 'error', 'storage-timeout', 'http-error', 'ne
     }
     const success = answer === 'on' || answer === 'off';
     assert.deepEqual(await pending, {
-      on: true, delay: 2, oneStock: answer === 'on', oneStockRead: success ? answer : 'fail',
+      on: true, delay: 2, oneStock: answer === 'on', ...(answer === 'on' && { ask:true }), oneStockRead: success ? answer : 'fail',
     });
     const switches = success ? [switchUrl] : [switchUrl, switchUrl];
     assert.deepEqual(urls, [gateUrl, ...switches]);
     const reachedStore = answer !== 'http-error' && answer !== 'network-timeout';
-    assert.deepEqual(keys, ['hard-gate:on', 'hard-gate:delay', ...(reachedStore ? switches.map(() => 'gate:onestock:on') : [])]);
+    assert.deepEqual(keys, ['hard-gate:on', 'hard-gate:delay', ...(reachedStore ? switches.flatMap(() => ['gate:onestock:on', 'gate:onestock:ask']) : [])]);
   });
 }
 
@@ -308,6 +420,16 @@ test('delay만 실패하면 503·재시도 뒤 원래 delay=5를 유지하고 �
   assert.equal(JSON.parse(window.localStorage.getItem(key)!).delay, undefined);
 });
 
+test('ask는 성공한 현재 응답에서만 켜고 저장값 복구 때는 끈다', async t => {
+  const h = configHarness(t);
+  h.setResponse(async url => Response.json(url === gateUrl ? { on:true, delay:2 } : { on:true, ask:true }));
+  assert.equal((await h.startRun()).ask, true);
+  h.setResponse(async url => url === gateUrl ? Response.json({ on:true, delay:2 }) : new Response(null, { status:503 }));
+  const recovered = await h.startRun();
+  assert.equal(recovered.oneStock, true);
+  assert.equal(!!recovered.ask, false);
+});
+
 test('HTTP 200의 ok:false도 두 스위치에서 실패로 처리하고 재시도·저장값·명시 off 순서를 지킨다', async t => {
   const h = configHarness(t);
   assert.equal((await h.startRun()).oneStock, true);
@@ -332,7 +454,7 @@ function storage() {
   }) as Storage;
 }
 
-function mount(t: import('node:test').TestContext) {
+function mount(t: import('node:test').TestContext, ask = false) {
   const { DOMImplementation } = require('@xmldom/xmldom');
   const doc = new DOMImplementation().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
   const target = new EventTarget();
@@ -357,7 +479,7 @@ function mount(t: import('node:test').TestContext) {
   const root = createRoot(container);
   const events: string[] = [];
   const sources: string[] = [];
-  const session = createOneStockSession(localStorage, () => true, notifyOneStock, (stage, source) => { events.push(stage); sources.push(source); });
+  const session = createOneStockSession(localStorage, () => true, notifyOneStock, (stage, source) => { events.push(stage); sources.push(source); }, {}, ask);
   publishOneStock(session);
   t.after(async () => {
     await act(async () => root.unmount());
@@ -625,8 +747,204 @@ test('종목 관문 머리 줄은 세 언어에서 실제 월간·연간 선택�
   }
 });
 
-test('다른 종목 Flow의 광고 버튼은 보상으로 해당 범위를 열고 PRO 버튼은 종목 관문을 연다', async t => {
-  const { root, container, session } = mount(t);
+test('닫을 수 있는 A·B의 구독 고지는 일반 페이월과 같고 닫기 불가 B는 기존 관문과 같다', async t => {
+  const { root, container } = mount(t, true);
+  t.mock.method(require('../src/hooks/useProStatus'), 'useProStatus', () => ({ isPro:false, ready:true, offers:[] }));
+  const { ProPaywall } = require('../src/components/app/ProPaywall');
+  for (const locale of ['ko', 'en', 'ja']) {
+    const draw = async (extra: object) => {
+      await act(async () => root.render(h(ProPaywall, {
+        key: locale, locale, src:'hard_gate_onestock', offers:[{ plan:'monthly', priceString:'$10' }],
+        onClose() {}, ...extra,
+      })));
+      const paragraphs = Array.from(container.getElementsByTagName('p') as ArrayLike<Element>);
+      const notice = paragraphs.find(el => el.hasAttribute('data-hard-gate-notice'));
+      const general = container.getElementsByTagName('button');
+      const terms = general[general.length - 1].parentNode!.previousSibling as Element;
+      return { fine: (notice ? terms.previousSibling : terms)?.textContent, required:notice?.textContent };
+    };
+    const standard = await draw({});
+    const mandatory = await draw({ hardGate:true });
+    assert.ok(standard.fine && mandatory.required);
+    assert.equal(standard.required, undefined);
+    assert.deepEqual(await draw({ hardGate:true, dismissAsk() {}, onAskAction() {} }), standard);
+    assert.deepEqual(await draw({ hardGate:true, onAskAction() {} }), mandatory);
+  }
+});
+
+test('Android A·B 쿠폰 링크에서 연 결제의 출처는 원래 관문이 닫혀도 유지된다', async t => {
+  const { root, container, session } = mount(t, true);
+  const { HardGatePaywall } = require('../src/components/app/HardGatePaywall');
+  const { couponGuide } = require('../src/lib/app/couponGuide');
+  const cap = require('@capacitor/core').Capacitor;
+  t.mock.method(cap, 'isNativePlatform', () => true);
+  t.mock.method(cap, 'getPlatform', () => 'android');
+  t.mock.method(require('../src/hooks/useProStatus'), 'useProStatus', () => ({ ready:true, isPro:false, offers:[], refreshOffers() {} }));
+  const events: string[] = [];
+  t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', (stage: string, { src }: { src: string }) => {
+    if (stage === 'onestock_why') events.push(src);
+  });
+  session.open('AMD');
+  for (const ask of ['a','b'] as const) {
+    assert.equal(session.requestAsk(ask), true);
+    await act(async () => root.render(h(HardGatePaywall, {
+      ask, askSession:session, src:'hard_gate_onestock', locale:'ko', oneStockTicker:'AMD', annualOn:false, offers:[], onDone() {},
+    })));
+    const linkRow = Array.from(container.getElementsByTagName('p') as ArrayLike<Element>)
+      .find(el => el.hasAttribute('data-redeem-link'))!;
+    await clickButton(linkRow.getElementsByTagName('button')[0]);
+    const req = couponGuide.getSnapshot();
+    assert.equal(req.src, 'hard_gate_onestock');
+    await act(async () => root.render(null));
+    if (ask === 'a') session.dismissAsk();
+    req.onPurchased();
+    req.onPurchased();
+    assert.deepEqual(events.splice(0), ['os_ask_' + ask + '_show', 'os_ask_' + ask + '_code', 'os_ask_' + ask + '_buy']);
+    couponGuide.close(req.id);
+  }
+});
+
+test('iOS 마지막 권한 재조회(A)·그 뒤 다음 복귀(B)의 신규 구독을 한 번만 센다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { root, container, session } = mount(t, true);
+  const cap = require('@capacitor/core').Capacitor;
+  t.mock.method(cap, 'isNativePlatform', () => true);
+  t.mock.method(cap, 'getPlatform', () => 'ios');
+  const { PRO_ENTITLEMENT_ID } = require('../src/config/iap');
+  let purchasedAt = 0;
+  const present = t.mock.fn(async () => {});
+  const purchaseModule = require.resolve('@revenuecat/purchases-capacitor');
+  const originalModule = require.cache[purchaseModule];
+  t.after(() => {
+    if (originalModule) require.cache[purchaseModule] = originalModule;
+    else delete require.cache[purchaseModule];
+  });
+  mock('@revenuecat/purchases-capacitor', { Purchases: {
+    presentCodeRedemptionSheet: present,
+    async invalidateCustomerInfoCache() {},
+    async getCustomerInfo() {
+      const active = purchasedAt ? { [PRO_ENTITLEMENT_ID]: { latestPurchaseDateMillis: purchasedAt } } : {};
+      return { customerInfo: { entitlements: { active } } };
+    },
+  } });
+  t.mock.method(require('../src/services/revenueCat'), 'initRevenueCat', async () => true);
+  t.mock.method(require('../src/hooks/useProStatus'), 'useProStatus', () => ({ ready:true, isPro:false, offers:[], refreshOffers() {} }));
+  const activated = t.mock.method(require('../src/lib/app/proEntitlement'), 'notifyProPurchased', () => {});
+  t.mock.method(require('../src/lib/app/gatePaywall').storeProSignal, 'mark', () => {});
+  const events: string[] = [];
+  t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', (stage: string, { src }: { src: string }) => {
+    if (stage === 'code_pro') events.push(stage + '/' + src);
+    if (stage === 'onestock_why') events.push(src);
+  });
+  const { HardGatePaywall } = require('../src/components/app/HardGatePaywall');
+  const claims = t.mock.method(session, 'claimAskEvent');
+  session.open('AMD');
+  for (const ask of ['a', 'b'] as const) {
+    purchasedAt = 0;
+    assert.equal(session.requestAsk(ask), true);
+    await act(async () => root.render(h(HardGatePaywall, {
+      ask, askSession:session, src:'hard_gate_onestock', locale:'ko', oneStockTicker:'AMD', annualOn:false, offers:[], onDone() {},
+    })));
+    const row = Array.from(container.getElementsByTagName('p') as ArrayLike<Element>).find(el => el.hasAttribute('data-redeem-link'))!;
+    await clickButton(row.getElementsByTagName('button')[0]);
+    await act(async () => root.render(null));
+    if (ask === 'a') session.dismissAsk();
+    const resume = () => document.dispatchEvent(new Event('visibilitychange'));
+    resume();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(3000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    resume(); // 같은 재조회 중의 중복 복귀
+    if (ask === 'a') purchasedAt = Date.now();
+    t.mock.timers.tick(8000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(claims.mock.calls.filter(c => c.arguments[0] === ask && c.arguments[1] === 'buy').length, Number(ask === 'a'));
+    if (ask === 'b') purchasedAt = Date.now();
+    for (let i = 0; i < 2; i++) {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    assert.equal(claims.mock.calls.filter(({ arguments: args }) => args[0] === ask && args[1] === 'buy').length, 1);
+    assert.deepEqual(events.splice(0).sort(), [
+      'os_ask_' + ask + '_show', 'os_ask_' + ask + '_code', 'os_ask_' + ask + '_buy', 'code_pro/hard_gate_onestock',
+    ].sort());
+  }
+  assert.equal(present.mock.callCount(), 2);
+  assert.equal(activated.mock.callCount(), 2);
+
+  // 기존 구독자와 복원된 과거 구매는 원래 code_pro만 센다.
+  const purchase = t.mock.fn();
+  for (const wasPro of [false, true]) {
+    purchasedAt = wasPro ? 1 : 0;
+    assert.equal(await require('../src/lib/app/redeem').openRedeem('settings', 'ko', purchase), 'sheet');
+    purchasedAt = 1;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(events.splice(0), ['code_pro/settings']);
+  }
+  assert.equal(purchase.mock.callCount(), 0);
+});
+
+test('ValueWall·GuruLens 잠금 본문은 ask가 켜질 때만 키보드로 B를 열고 자식 버튼의 키는 통과시킨다', async t => {
+  const { root, container, localStorage } = mount(t);
+  t.mock.method(require('../src/hooks/useProStatus'), 'useProStatus', () => ({ ready:true, isPro:false, iapAvailable:true, offers:[] }));
+  t.mock.method(require('@capacitor/core').Capacitor, 'isNativePlatform', () => true);
+  const { ValueWall, onLockedPanelClick } = require('../src/components/app/ValueWall');
+  const { GuruLensProOnly } = require('../src/components/app/GuruLens');
+  for (const view of [h(ValueWall, { locale:'ko', title:'Flow' }), h(GuruLensProOnly, { locale:'ko', rows:2, locked:true })]) {
+    await act(async () => root.render(view));
+    for (const enabled of [false, true]) for (const key of ['Enter', ' ']) {
+      const session = createOneStockSession(localStorage, () => true, notifyOneStock, () => {}, {}, enabled);
+      await act(async () => publishOneStock(session));
+      const props = (el: any) => el[Object.keys(el).find(k => k.startsWith('__reactProps$'))!];
+      const veil = Array.from(container.getElementsByTagName('div') as ArrayLike<Element>).find(el => props(el)?.onClick === onLockedPanelClick)!;
+      const roles = Array.from(veil.getElementsByTagName('div')).filter(el => el.getAttribute('role') === 'button');
+      assert.equal(veil.hasAttribute('role'), false);
+      assert.equal(roles.length, Number(enabled));
+      if (!enabled) continue;
+      const panel = roles[0];
+      assert.equal(panel.getAttribute('tabindex'), '0');
+      assert.ok(panel.textContent);
+      assert.equal(panel.getElementsByTagName('button').length, 0);
+      assert.ok(veil.getElementsByTagName('button').length >= 2);
+      const child = veil.getElementsByTagName('button')[0];
+      const preventDefault = t.mock.fn();
+      props(panel).onKeyDown({ key, currentTarget:panel, target:child, preventDefault });
+      props(panel).onKeyDown({ key:'Escape', currentTarget:panel, target:panel, preventDefault });
+      assert.equal(session.ask, undefined);
+      assert.equal(preventDefault.mock.callCount(), 0);
+      await act(async () => props(panel).onKeyDown({ key, currentTarget:panel, target:panel, preventDefault }));
+      assert.equal(preventDefault.mock.callCount(), 1);
+      assert.equal(session.ask, 'b');
+    }
+  }
+});
+
+test('실제 QUANT 탭 클릭은 무료 열람 중에는 통과하고, 잠긴 상태에서는 B 관문을 요청한다', async t => {
+  const { root, container, localStorage } = mount(t);
+  const session = createOneStockSession(localStorage, () => true, notifyOneStock, () => {}, {}, true);
+  publishOneStock(session);
+  ticker = 'QCOM';
+  let sampleOpen = true;
+  t.mock.method(require('../src/components/app/useOneStock'), 'useOneStockCommand', () => sampleOpen);
+  t.mock.method(globalThis, 'fetch', async (url: string) =>
+    Response.json(url.startsWith('/api/live/ticker?') ? { ticker, price:100 } : {}));
+  const Cmd = require('../src/app/[locale]/app-view/cmd/page').default;
+  const tap = async () => {
+    await act(async () => root.render(h(Cmd, { key:String(sampleOpen) })));
+    const tab = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(el => el.textContent === 'QUANT')!;
+    await clickButton(tab);
+  };
+  await tap();
+  assert.equal(session.ask, undefined);
+  sampleOpen = false;
+  await tap();
+  assert.equal(session.ask, 'b');
+  assert.equal(session.gated, true);
+});
+
+for (const ask of [false, true]) test('Flow 보상 광고와 두 번째 종목 PRO 버튼 · ask=' + ask, async t => {
+  const { root, container, session } = mount(t, ask);
   session.open('AMD');
   t.mock.method(require('../src/hooks/useProStatus'), 'useProStatus', () => ({
     isPro: false, ready: true, offers: [], iapAvailable: true,
@@ -639,7 +957,7 @@ test('다른 종목 Flow의 광고 버튼은 보상으로 해당 범위를 열�
   const draw = (scope: string) => act(async () => root.render(h(ValueWall, {
     key: scope, locale: 'ko', ticker: 'MSFT', title: 'Flow', unlockScope: scope, onUnlock: unlock,
   }, 'MSFT Flow')));
-  await draw('flow_chain');
+  await draw('flow_chain_' + ask);
   await clickButton(container.getElementsByTagName('button')[0]);
   assert.equal(reward.mock.callCount(), 1);
   assert.equal(unlock.mock.callCount(), 1);
@@ -648,7 +966,89 @@ test('다른 종목 Flow의 광고 버튼은 보상으로 해당 범위를 열�
   await draw('flow_dark');
   await clickButton(container.getElementsByTagName('button')[1]);
   assert.equal(session.gated, true);
+  assert.equal(session.ask, undefined);
   assert.equal(reward.mock.callCount(), 1);
+});
+
+for (const ask of [false, true]) test('대시보드 기관 신호의 잠금·광고 탭 · ask=' + ask, async t => {
+  const { root, container, localStorage } = mount(t, ask);
+  const dashboard = require('../src/app/[locale]/app-view/dash/page').default;
+  t.mock.method(Date, 'now', () => Date.UTC(2026, 11, 7, ask ? 12 : 8));
+  const prices = new Map();
+  t.mock.method(require('../src/providers/WebSocketProvider'), 'useRealtimeData', () => ({ prices, getPrice: () => null }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  t.mock.method(require('../src/hooks/useProStatus'), 'useProStatus', () => ({
+    ready: true, isPro: false, iapAvailable: false, offers: [],
+  }));
+  t.mock.method(require('@capacitor/core').Capacitor, 'isNativePlatform', () => true);
+  const reward = t.mock.method(require('../src/services/adManager').adManager, 'showRewarded', async () => true);
+  Object.assign(window, { dispatchEvent() {}, setInterval, clearInterval });
+  await act(async () => root.render(h(dashboard)));
+
+  const buttons = () => Array.from(container.getElementsByTagName('button') as ArrayLike<Element>);
+  const ad = buttons().find(el => el.textContent === '광고 보고 1시간 해제')!;
+  const signals = ad.previousSibling as Element;
+  const cards = Array.from(signals.childNodes as ArrayLike<Element>);
+  assert.equal(cards.length, 4);
+  const props = (el: any) => el[Object.keys(el).find(k => k.startsWith('__reactProps$'))!];
+  assert.equal(props(cards[0]).onClick, undefined);
+  // xmldom에는 Element.closest가 없어 실제 부모 체인에서 버튼·링크를 찾는다.
+  const proto = Object.getPrototypeOf(cards[0]);
+  Object.assign(globalThis, { Element: proto.constructor });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'Element'); delete proto.closest; });
+  proto.closest = function(selector: string) {
+    for (let el = this; el && el.tagName; el = el.parentNode) {
+      if (selector.split(', ').includes(el.tagName.toLowerCase())) return el;
+    }
+    return null;
+  };
+  for (const card of cards.slice(1)) {
+    const info = card.getElementsByTagName('button')[0];
+    const lock = card.getElementsByTagName('path')[0];
+    for (const target of [info, lock, card.lastChild]) {
+      const session = createOneStockSession(localStorage, () => true, notifyOneStock, () => {}, {}, ask);
+      await act(async () => { publishOneStock(session); props(card).onClick({ target }); });
+      assert.equal(session.ask, ask && target !== info ? 'b' : undefined);
+    }
+  }
+  for (const card of cards.slice(1)) {
+    const label = card.getElementsByTagName('span')[0];
+    for (const key of ['Enter', ' ']) {
+      const session = createOneStockSession(localStorage, () => true, notifyOneStock, () => {}, {}, ask);
+      await act(async () => publishOneStock(session));
+      assert.equal(label.getAttribute('role') === 'button', ask);
+      assert.equal(label.hasAttribute('tabindex'), ask);
+      if (ask) {
+        const preventDefault = t.mock.fn();
+        await act(async () => props(label).onKeyDown({ key, preventDefault }));
+        assert.equal(preventDefault.mock.callCount(), 1);
+        assert.equal(session.ask, 'b');
+      }
+    }
+  }
+  const session = createOneStockSession(localStorage, () => true, notifyOneStock, () => {}, {}, ask);
+  await act(async () => publishOneStock(session));
+  await clickButton(ad);
+  assert.equal(reward.mock.callCount(), 1);
+  assert.equal(session.ask, undefined);
+  assert.ok(!buttons().some(el => el.textContent === '광고 보고 1시간 해제'));
+});
+
+test('내 종목의 잠긴 칩·벨만 B를 요청한다', t => {
+  const { localStorage } = mount(t, true);
+  const { wlUI } = require('../src/lib/app/watchlistUI');
+  for (const [kind, src, lock] of [
+    ['limit', 'cmd', false], ['limit', 'restore', false], ['alertUpsell', 'not_pro', false],
+    ['proGeneric', 'probar', false], ['alertUpsell', 'bell', true], ['proGeneric', 'chip_lock', true],
+  ] as const) {
+    wlUI.closeSheet();
+    const session = createOneStockSession(localStorage, () => true, notifyOneStock, () => {}, {}, true);
+    publishOneStock(session);
+    wlUI.openSheet({ kind, src, ticker: 'MSFT' });
+    assert.equal(session.ask, lock ? 'b' : undefined, src);
+    if (!lock) assert.equal(wlUI.getSnapshot().sheet?.kind, kind);
+  }
+  wlUI.closeSheet();
 });
 
 for (const kind of ['limit', 'alertUpsell'] as const) test('종목 관문은 PRO 확인 뒤 원래 요청을 한 번 마무리한다 · ' + kind, async t => {
@@ -787,6 +1187,14 @@ function fromMain(file: string, ref = 'origin/main') {
   const mod = new Module(filename, module);
   mod.filename = filename;
   mod.paths = module.paths;
+  // main이 앞서 새 모듈을 도입했으면 비교본의 그 의존성도 같은 ref에서 읽는다.
+  const localRequire = mod.require.bind(mod);
+  mod.require = (id: string) => {
+    if (id.startsWith('@/')) {
+      try { require.resolve(id); } catch { return fromMain('src/' + id.slice(2) + '.ts', ref); }
+    }
+    return localRequire(id);
+  };
   const js = ts.transpileModule(source, { fileName: filename, compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
   } }).outputText;
@@ -795,6 +1203,7 @@ function fromMain(file: string, ref = 'origin/main') {
 }
 
 test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청·종목 이벤트 0', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 7, 8) });
   const { root, container, events } = mount(t);
   publishOneStock(null);
   t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', (stage: string) => {
@@ -832,19 +1241,43 @@ test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청�
   const { renderToStaticMarkup } = require('react-dom/server');
   const dashboard = 'src/app/[locale]/app-view/dash/page.tsx';
   const dash = require('../' + dashboard).default;
-  assert.equal(renderToStaticMarkup(h(dash)), renderToStaticMarkup(h(fromMain(dashboard).default)));
+  const originalDashboard = fromMain(dashboard).default;
+  Object.assign(window, { innerWidth:375, innerHeight:812 });
+  for (const locale of ['ko','en','ja']) {
+    t.mock.method(require('next/navigation'), 'useParams', () => ({ locale }));
+    t.mock.method(require('next-intl'), 'useLocale', () => locale);
+    assert.equal(renderToStaticMarkup(h(dash)), renderToStaticMarkup(h(originalDashboard)));
+  }
   const paywall = 'src/components/app/ProPaywall.tsx';
   const originalSheet = fromMain(paywall).ProPaywall;
   const sheet = require('../' + paywall).ProPaywall;
   for (const locale of ['ko','ja','en']) for (const trialDays of [null, 7]) {
     const props = { locale, src:'hard_gate', hardGate:true, offers:[{ plan:'monthly', priceString:'$9', trialDays }], onClose() {} };
     assert.equal(renderToStaticMarkup(h(sheet, props)), renderToStaticMarkup(h(originalSheet, props)));
+    const stock = { ...props, src:'hard_gate_onestock', oneStockTicker:'MSFT', trialHead:true };
+    assert.equal(renderToStaticMarkup(h(sheet, stock)), renderToStaticMarkup(h(originalSheet, stock)));
   }
   const { OneStockCard } = require('../src/components/app/OneStockCard');
   await act(async () => root.render(h(OneStockCard, { locale: 'ko' })));
   assert.equal(container.textContent, '');
   assert.deepEqual(urls, []);
   assert.deepEqual(events, []);
+
+  // 종목 무료가 켜져 있어도 ask=false면 무료 상세 렌더·요청은 main과 같다.
+  const sample = createOneStockSession(window.localStorage, () => true, notifyOneStock, () => {});
+  ticker = 'MSFT';
+  sample.open(ticker);
+  await act(async () => publishOneStock(sample));
+  t.mock.method(require('../src/hooks/useProStatus'), 'useProStatus', () => ({ isPro:false, ready:true, offers:[], iapAvailable:false }));
+  for (const locale of ['ko','en','ja']) {
+    t.mock.method(require('next/navigation'), 'useParams', () => ({ locale }));
+    t.mock.method(require('next-intl'), 'useLocale', () => locale);
+    const app = await render(current);
+    const baseline = await render(main);
+    assert.equal(app.html, baseline.html);
+    assert.ok(!app.urls.some(url => url.includes('gateValue=1') || url.includes('one-stock-switch')));
+    t.diagnostic(`ask=false 무료 상세 ${locale} · 375×812 HTML ${Buffer.byteLength(app.html)}바이트 일치`);
+  }
 });
 
 test('스위치 off 가 확인되면 delay 조회가 멈춰 있어도 바로 200 off(비상 끄기 지연 없음)', async () => {

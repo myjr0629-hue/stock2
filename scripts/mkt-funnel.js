@@ -23,7 +23,8 @@ const HG_OPTIONS = ['hg_opt_trial', 'hg_opt_base_free', 'hg_opt_base_none', 'hg_
 const VIEW_SCREENS = ['dash', 'earnings', 'flow', 'intel', 'guardian', 'heatmap', 'rankings', 'lenses', 'movers', 'cmd'];
 const PRICE_OFFER_STAGES = ['price_offer_shown', 'price_offer_tap', 'price_offer_success', 'price_offer_cancel', 'price_offer_error'];
 const ONE_STOCK_STAGES = ['onestock_card_shown', 'onestock_open', 'onestock_gate', 'onestock_why'];
-const ONE_STOCK_WHY = ['os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard'];
+const ASK_ACTIONS = ['show', 'cta', 'buy', 'close', 'ad', 'code', 'restore', 'terms', 'privacy', 'monthly', 'annual', 'lifetime'];
+const ONE_STOCK_WHY = [...['a', 'b'].flatMap(moment => ASK_ACTIONS.map(action => `os_ask_${moment}_${action}`)), 'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard'];
 const SHOCK_STAGES = ['shock_card_shown', 'shock_card_expand', 'shock_card_paywall'];
 const STAGES = [...ONE_STOCK_STAGES, ...SHOCK_STAGES, 'open', 'cta', 'gate_value_shown', 'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly', ...HG_SHOWN, ...HG_CANCEL, ...HG_AD_PASS, 'hg_all_check', 'hg_all_skip', 'buy_ok', 'buy_cancel', 'buy_err', 'restore_ok', 'restore_none', 'restore_err', 'code_open', 'code_cta', 'code_pro', 'push_open', 'view', 'active', 'ai_seen', 'ai_tap', 'onb_show', 'onb_done', 'onb_skip', 'onb_pick', 'onb_perm', 'onb_card', 'onb_nudge', 'onb_pin', 'onb_tap', 'onb_check', 'onb_hide', 'onb_back', 'trial_notice_show', 'trial_notice_manage', 'trial_notice_snooze', 'cancel_reason:show', 'cancel_reason:skip', 'cancel_reason:price', 'cancel_reason:not_used', 'cancel_reason:missing_feature', 'cancel_reason:other_app', 'cancel_reason:other', ...PRICE_OFFER_STAGES, 'trial_off_show', 'trial_off_manage', 'trial_off_close', 'trial_off_expired', 'trial_off_plans', 'trial_push_shown', 'trial_push_accept', 'trial_push_os_granted', 'trial_push_os_denied', 'trial_push_dismiss', 'fr_judge', 'reward_ok', 'rv_cap', 'rv_ask', 'rv_block', 'rv_why', 'wb_why', 'promo_ask_show', 'promo_ask_yes', 'promo_ask_no', 'tk_use', 'rw_then'];   // rv_* = 스토어 평점 요청(11/20, lib/app/reviewBeacon) · fr_judge = 첫 실행 체험 페이월 판정(11/20, 출처 fr_*) · reward_ok = 광고 잠금해제 주어짐(11/20, 출처 value_wall·ad_modal) · onb_* = 첫 실행 «가치 먼저» 단계(2026-10-12, 출처 onb_*) · code_* = 🎟 쿠폰 코드 입력(2026-10-05) · code_cta = 안드 안내 시트 [계속](2026-10-06) · push_open·active = 푸시 탭·앱 활성(2026-10-12) · ai_* = «내 종목» AI 한 줄 보임·누름(2026-10-12, 출처 wl_ai)
 const HG_SKIP_REASONS = ['hg_ent_pro', 'hg_ent_shared', 'hg_ent_pending', 'hg_off_mark', 'hg_off_switch', 'hg_off_plat'];
@@ -412,6 +413,8 @@ async function main() {
     for (const p of ['ios', 'android']) {
       const c = counts[p];
       console.log(`${p}  카드 노출 ${c.onestock_card_shown_card} · 첫 열람 카드/직접 ${c.onestock_open_card}/${c.onestock_open_self} · 관문 열림 ${c.onestock_gate_hard_gate_onestock}`);
+      const askCounts = moment => ASK_ACTIONS.map(action => c[`os_ask_${moment}_${action}`] || 0).join('/');
+      console.log(`     첫 실행 제안(노출/구독 버튼/결제/닫기/광고/코드/복원/약관/개인정보/월간/연간/평생)  A ${askCounts('a')} · B ${askCounts('b')}`);
       printAdPass(p, 'hard_gate_onestock');
       console.log(`     진단(12/6~)  대상 ${c.os_target} · 스위치 꺼짐(구버전은 저장소 실패 포함)/읽기 실패 ${c.os_switch_off}/${c.os_switch_fail} · 웹 권한·판정 불가 ${c.os_tier} → 준비됨 ${c.os_session} · 준비 실패·시간 초과 ${c.os_fallback} · PRO·결제 중 ${c.os_skip} · 광고 하루 이용 ${c.os_adpass} → 세션 연결(카드 표시 전·재마운트 시 중복 가능) ${c.os_pub} · 카드 후보 없음(원천 실패 포함) ${c.os_nocard} · 실제 카드 표시는 위 «카드 노출»`);
     }

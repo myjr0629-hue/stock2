@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createOneStockSession, currentOneStock, notifyOneStock, onOneStockChange, oneStockProgress, oneStockVersion, publishOneStock, type OneStockSession } from '@/lib/app/oneStock';
 import { normalizeTicker } from '@/lib/app/watchlist';
+import { shellPlatform } from '@/lib/app/legalOneTap';
 import { HARD_GATE_WAIT_MS } from '@/lib/app/hardGate';
 import { hardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { adPassDay, adPassGranted } from '@/lib/app/hardGateAdPass';
@@ -22,13 +23,13 @@ export function useOneStockSession() {
   return currentOneStock();
 }
 
-export function useOneStockOffer(run: HardGateRun | null, eligible: boolean) {
+export function useOneStockOffer(run: HardGateRun | null, eligible: boolean, askEnabled = false) {
   const [result, setResult] = useState<Prepared | null>(null);
   useOneStockSession();
   useEffect(() => {
     if (!eligible || !run) { setResult(null); return; }
     let alive = true;
-    const allowed = () => alive && hardGateRuns.current === run && !getProSnapshot().isPro && !storeProSignal.active()
+    const allowed = () => alive && hardGateRuns.current === run && (!askEnabled || shellPlatform() !== 'web') && !getProSnapshot().isPro && !storeProSignal.active()
       && !proPurchaseState.getSnapshot() && !isStoreFlowActive() && !adPassGranted(adPassDay());
     const check = async (): Promise<Prepared> => {
       const started = performance.now();
@@ -37,7 +38,7 @@ export function useOneStockOffer(run: HardGateRun | null, eligible: boolean) {
       if (!allowed() || plans.decision === 'entitled') return { run };
       if (plans.decision !== 'gate') return { run, fallback: true };
       const session = createOneStockSession(window.localStorage, allowed, notifyOneStock,
-        (stage, src) => trackFunnel(stage, { src }), oneStockProgress(run));
+        (stage, src) => trackFunnel(stage, { src }), oneStockProgress(run), askEnabled);
       return { run, session, plans, Sheet };
     };
     let lastAllowed: boolean | undefined;
@@ -61,7 +62,7 @@ export function useOneStockOffer(run: HardGateRun | null, eligible: boolean) {
     const cleanups = [subscribePro(update), storeProSignal.subscribe(update), proPurchaseState.subscribe(update), subscribeStoreFlow(update)];
     update();
     return () => { alive = false; cleanups.forEach(clean => clean()); };
-  }, [eligible, run]);
+  }, [eligible, run, askEnabled]);
   const prepared = eligible && result?.run === run ? result : null;
   return { prepared, replaceTrial: eligible && !prepared?.fallback && !prepared?.session?.failed };
 }
@@ -98,5 +99,29 @@ export function useOneStockCommand(ticker: string, rendered: boolean, loadFailed
     document.addEventListener('visibilitychange', openVisible);
     return () => document.removeEventListener('visibilitychange', openVisible);
   }, [session, available, ticker, rendered]);
-  return !!available && session?.ticker === ticker;
+  const reading = !!available && session?.ticker === ticker;
+  useEffect(() => {
+    if (!reading || !rendered || !session?.askEnabled || session.ask) return;
+    const main = document.querySelector<HTMLElement>('.app-main');
+    if (!main) return;
+    let since: number | null = document.visibilityState === 'visible' ? performance.now() : null;
+    const pause = () => { since = null; };
+    const resume = () => { if (since === null) since = performance.now(); };
+    const visibility = () => { if (document.visibilityState === 'visible') resume(); else pause(); };
+    const scroll = () => {
+      if (since !== null && performance.now() - since >= 20_000 && main.scrollHeight > main.clientHeight &&
+          main.scrollTop + main.clientHeight >= main.scrollHeight - 1) session.requestAsk('a');
+    };
+    main.addEventListener('scroll', scroll, { passive: true });
+    document.addEventListener('visibilitychange', visibility);
+    document.addEventListener('app:pause', pause);
+    document.addEventListener('app:resume', resume);
+    return () => {
+      main.removeEventListener('scroll', scroll);
+      document.removeEventListener('visibilitychange', visibility);
+      document.removeEventListener('app:pause', pause);
+      document.removeEventListener('app:resume', resume);
+    };
+  }, [reading, rendered, session, session?.ask, ticker]);
+  return reading;
 }

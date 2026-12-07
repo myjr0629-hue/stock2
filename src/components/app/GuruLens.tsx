@@ -14,7 +14,7 @@ import { useRouter } from 'next/navigation';
 import {
     GURU, LENS_NAME, T, chipCount, lensesHref, md, tickerLens, toLoc, whyLine, type TickerLens,
 } from '@/lib/app/guruLens';
-import { useAdUnlockGate } from './ValueWall';
+import { onLockedPanelClick, useAdUnlockGate, useLockedPanelKeyboard } from './ValueWall';
 import { useGuruLensPro } from '@/lib/app/guruLensPro';
 import { AdFreeIcon } from './AdFreeIcon';
 import { RedeemCodeLink } from './RedeemCodeLink';
@@ -87,6 +87,7 @@ export function GuruLensWhy({ data, locale, id }: { data: TickerLens; locale: st
  *  잠금 모양·구독 페이월·복원·코드 입력은 기존 ValueWall 의 Pro 경로(useAdUnlockGate)를 그대로 쓴다. 비PRO 는 흐린 미리보기 + Pro 구독 경로(스토어에서 살 수 있는 곳에서만 버튼). */
 export function GuruLensProOnly({ locale, rows, children, locked = false }: { locale: string; rows: number; children: ReactNode; locked?: boolean }) {
     const g = useAdUnlockGate(locale);
+    const keyboard = useLockedPanelKeyboard();
     const t = T[toLoc(locale)];
     // 데이터 요청과 같은 판정(공유 신호 우선 · 불확실하면 PRO 를 잠그지 않음) — lib/app/guruLensPro
     const pro = useGuruLensPro(g.isPro);
@@ -97,14 +98,14 @@ export function GuruLensProOnly({ locale, rows, children, locked = false }: { lo
             <div className={vw.blurred} aria-hidden="true">
                 {Array.from({ length: rows }, (_, i) => <div key={i} className={s.lockRow}><i /><b /><em /></div>)}
             </div>
-            <div className={vw.veil}>
+            <div className={vw.veil} onClick={onLockedPanelClick}>
                 <div className={vw.lockIcon}>
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <rect x="5" y="11" width="14" height="9" rx="2" stroke="var(--amber)" strokeWidth="1.8" />
                         <path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="var(--amber)" strokeWidth="1.8" strokeLinecap="round" />
                     </svg>
                 </div>
-                <div className={vw.title}>{t.lockTitle}</div>
+                <div className={vw.title} {...keyboard}>{t.lockTitle}</div>
                 <div className={vw.sub}>{t.lockSub}</div>
                 {g.iapAvailable && (
                     <>

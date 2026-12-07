@@ -33,7 +33,7 @@ const flow = 'src/lib/app/flowEmptyStates.ts';
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 // 현재 구매 함수는 체험 구매 래퍼를 거친다. 실제 구매 대신 호출해 SDK 결과를 그대로 돌려준다.
 const purchaseContext = {
-  mode: 'limit', bfSelected: false, offerSelected: false, selectedOffer: { plan: 'monthly' },
+  onAskAction: undefined, mode: 'limit', bfSelected: false, offerSelected: false, selectedOffer: { plan: 'monthly' },
   hardGate: false, trialScreen: false, trialDays: null, variant: undefined,
   onProConfirmed: undefined, keepOpenWhilePro: false, alive: { current: true }, closedByUser: { current: false },
   purchaseWithTrialStart: async ({ purchase, stillOpen }) => stillOpen() ? { res: await purchase(), claimed: false } : null,
@@ -154,7 +154,18 @@ if(!baseline) {
       const signatures=source=>{const root=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);const out=[];function visit(n){
         // 새 표본 한 장만 별도 렌더 시험에서 검사한다. 기존의 모든 JSX는 이름·속성까지 비교한다.
         if (file === paywall && ts.isJsxElement(n) && n.openingElement.attributes.properties.some(p => p.name?.getText(root) === 'data-one-stock-gate')) return;
-        if(ts.isJsxOpeningElement(n)||ts.isJsxSelfClosingElement(n))out.push([n.tagName.getText(root),n.attributes.properties.map(p=>p.name?.getText(root))]);ts.forEachChild(n,visit);}visit(root);return out;};
+        if(ts.isJsxOpeningElement(n)||ts.isJsxSelfClosingElement(n)) {
+          const attrs = n.attributes.properties.filter(p => {
+            if (file !== paywall) return true;
+            // ask 전용 닫기 표식·비활성 및 코드 버튼 계측. 일반 시트에서 모두 undefined다.
+            const name = p.name?.getText(root);
+            if (n.tagName.getText(root) === 'RedeemCodeLink' && ['onOpen', 'onPurchased'].includes(name) &&
+                p.initializer?.getText(root).startsWith('{onAskAction &&')) return false;
+            return !(n.tagName.getText(root) === 'button' && ['disabled','data-ask-dismiss'].includes(name) &&
+              p.initializer?.getText(root).startsWith('{dismissAsk ?'));
+          });
+          out.push([n.tagName.getText(root),attrs.map(p=>p.name?.getText(root))]);
+        }ts.forEachChild(n,visit);}visit(root);return out;};
       assert.deepEqual(signatures(read(file)),signatures(before));
       const strings = source => {
         const out = [];

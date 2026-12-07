@@ -114,6 +114,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   element.addEventListener = () => {};
   element.removeEventListener = () => {};
   element.focus = () => {};
+  element.addEventListener = () => {};
+  element.removeEventListener = () => {};
   element.dataset = {};
   element.style = {};
   const storage = memory();
@@ -148,6 +150,11 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   }
   const failedGateGET = require('../src/app/api/app/hard-gate/route').GET;
   let oneStock = false;
+  let ask = false;
+  let cardReads = 0;
+  let cardExpiry: number | undefined;
+  let cardDelay: Promise<void> | null = null;
+  let purchaseApproved = false;
   let storeEntitled = false;
   let stripeEntitled = false;
   let tierLoading = false;
@@ -173,7 +180,12 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url === '/api/app/hard-gate-adpass') return Response.json({ required: adPassRequired });
     if (url === '/api/app/one-stock-card') return Response.json({ ticker: 'MSFT', date: '2027-01-04', hour: 'bmo', pct: 4.75 });
-    if (url === '/api/app/one-stock-switch') return Response.json({ on: oneStock });
+    if (url === '/api/today-picks?loc=ko&gateValue=1&ask=1' && ask) {
+      cardReads++;
+      await cardDelay;
+      return Response.json({ card:{ locale:'ko', ticker:'MSFT', why:'시험 데이터', expiresAt:cardExpiry } });
+    }
+    if (url === '/api/app/one-stock-switch') return Response.json({ on: oneStock, ask });
     assert.equal(url, '/api/app/hard-gate');
     configReads++;
     if (losePlatform) platform = 'web';
@@ -192,7 +204,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   mockModule('next/navigation', { useRouter: () => ({ push() {} }) });
   mockModule('next/dynamic', (load: () => Promise<ComponentType>) => lazy(async () => ({ default: await load() })));
   mockModule('../src/lib/appLocale', { resolveAppLocale: () => 'ko' });
-  mockModule('../src/i18n/routing', { usePathname: () => route });
+  mockModule('../src/i18n/routing', { usePathname: () => page && page !== 'dash' ? '/app-view/cmd' : route });
   const beaconPath = require.resolve('../src/lib/app/funnelBeacon');
   let collectBeacons = false;
   mockModule('../src/lib/app/funnel', { trackFunnel, noteFunnelSrc() {} });
@@ -202,7 +214,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => null });
   mockModule('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
   mockModule('../src/services/adManager', { adManager: { setBannerSuppressed() {} } });
-  mockModule('../src/hooks/useProStatus', { useProStatus: () => ({ ready: true, trialsReady: true, isPro: false, iapAvailable: true, offers }) });
+  mockModule('../src/hooks/useProStatus', { useProStatus: () => ({ ready: true, trialsReady: true, isPro: false, iapAvailable: true, offers,
+    purchase: async () => ({ ok:purchaseApproved, isPro:false, cancelled:!purchaseApproved }),
+    restore: async () => ({ ok:true, isPro:false }) }) });
   mockModule('../src/lib/app/annualTrialDefault', { ...require('../src/lib/app/annualTrialDefault'), readAnnualTrialSwitch: async () => true });
   mockModule('../src/services/revenueCat', { fetchProStatus: async () => false, initRevenueCat: async () => true,
     isProFromCustomerInfo: () => storeEntitled, isStoreFlowActive: () => purchasePending, subscribeStoreFlow(fn: () => void) { flowListeners.add(fn); return () => flowListeners.delete(fn); }, getProOffers: async () => { checks++; return hasOffers ? offers : []; } });
@@ -211,6 +225,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let finish!: () => void;
   mockModule('../src/components/app/FirstRunValueStep', { FirstRunNotifStep: ({ onLater }: { onLater: () => void }) => { finish = onLater; return null; } });
   let policy = '';
+  const scroller = Object.assign(new EventTarget(), { scrollHeight: 1200, clientHeight: 700, scrollTop: 0 });
+  doc.querySelector = (selector: string) => selector === '.app-main' ? scroller : null;
   const draw = async () => {
     const { AppFirstRunOnboarding } = require('../src/components/app/AppFirstRunOnboarding');
     const { OneStockCard } = require('../src/components/app/OneStockCard');
@@ -443,12 +459,124 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     assert.doesNotMatch(container.toString(), /방금 본 MSFT 분석|sample-open/);
   });
 
+  for (const trigger of ['이동', '하단', '잠금', '다른 종목', '늦은 카드', 'A 만료', 'B 만료'] as const) {
+    await t.test('ask=true 실제 첫 실행 · ' + trigger, async () => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); events.length = why.length = 0;
+      const replacement = trigger === '다른 종목';
+      const expired = trigger === 'A 만료' || trigger === 'B 만료';
+      const locked = replacement || trigger === '잠금' || trigger === '늦은 카드' || trigger === 'B 만료';
+      cardExpiry = expired ? now + 60_000 : undefined;
+      cardReads = 0;
+      let deliverCard!: () => void;
+      cardDelay = trigger === '늦은 카드' ? new Promise(resolve => { deliverCard = resolve; }) : null;
+      platform = trigger === '하단' ? 'android' : 'ios';
+      ask = oneStock = enabled = hasOffers = true;
+      delay = 2;
+      page = 'dash';
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      await renderCold();
+      await act(async () => finish());
+      if (cardExpiry !== undefined) now = cardExpiry + 1000;
+      const locks = require('../src/lib/app/watchlistUI').wlUI;
+      if (locked) {
+        const { gateLockedFeature } = require('../src/lib/app/oneStock');
+        purchasePending = true;
+        assert.equal(gateLockedFeature(), false);
+        purchasePending = false;
+        const { adPassDay } = require('../src/lib/app/hardGateAdPass');
+        const grant = 'signumhq.app.hardGate.adPass.granted';
+        storage.setItem(grant, adPassDay());
+        assert.equal(gateLockedFeature(), false);
+        storage.removeItem(grant);
+        const { TodayPickRow } = require('../src/components/app/TodayPicksCard');
+        if (replacement) {
+          page = 'MSFT';
+          await draw();
+          assert.match(container.toString(), /sample-open/);
+        }
+        const tapped = TodayPickRow({ p:{ kind:replacement ? 'earnings' : 'econ', ticker:replacement ? 'AMD' : '', label:'', what:'', why:'' }, ui:{}, locale:'ko', locked:true, onOpen:assert.fail });
+        await act(async () => { tapped.props.onClick(); tapped.props.onClick(); });
+        assert.equal(locks.getSnapshot().paywall, null);
+        assert.equal(locks.getSnapshot().sheet, null);
+      } else {
+        page = 'MSFT';
+        await draw();
+        assert.match(container.toString(), /sample-open/);
+        if (trigger === '이동' || trigger === 'A 만료') {
+          page = 'dash';
+          await draw();
+        } else {
+          scroller.scrollTop = 500;
+          now += 10_000;
+          await backgroundTrip(25_000, 'native');
+          await act(async () => { scroller.dispatchEvent(new Event('scroll')); });
+          assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+          now += 19999;
+          await act(async () => { scroller.dispatchEvent(new Event('scroll')); });
+          assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+          now++;
+          await act(async () => { scroller.dispatchEvent(new Event('scroll')); });
+        }
+      }
+      assert.match(container.toString(), /data-hard-gate=/);
+      assert.match(container.toString(), /7일 무료로 시작/);
+      assert.equal(cardReads, 1);
+      if (expired) assert.doesNotMatch(container.toString(), /data-gate-value/);
+      if (locked) {
+        assert.doesNotMatch(container.toString(), /aria-label="닫기"/);
+        if (trigger === '늦은 카드') {
+          assert.doesNotMatch(container.toString(), /data-gate-value/);
+          assert.deepEqual(why.filter(e => e.startsWith('os_ask')), ['os_ask_b_show']);
+          doc.visibilityState = 'hidden';
+          await act(async () => deliverCard());
+          assert.equal(events.includes('gate_value_shown/hard_gate_onestock'), false);
+          await backgroundTrip(1000, 'visibility');
+        }
+        if (!expired) assert.match(container.toString(), /data-gate-value/);
+        await draw();
+        assert.equal(events.filter(e => e === 'open/hard_gate_onestock').length, 1);
+        assert.equal(events.filter(e => e === 'gate_value_shown/hard_gate_onestock').length, Number(!expired));
+        assert.equal(events.filter(e => e === 'onestock_gate/hard_gate_onestock').length, Number(replacement));
+        const tapButton = async (find: (el: Element) => boolean) => {
+          const el = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(find)!;
+          const props = Object.keys(el).find(k => k.startsWith('__reactProps$'))!;
+          await act(async () => (el as any)[props].onClick());
+        };
+        for (let i = 0; i < 2; i++) {
+          await tapButton(b => b.getAttribute('data-plan') === 'monthly');
+          await tapButton(b => b.textContent === '구매 복원');
+          await tapButton(b => b.textContent === '7일 무료로 시작');
+        }
+        purchaseApproved = true;
+        await tapButton(b => b.textContent === '7일 무료로 시작');
+        purchaseApproved = false;
+        assert.deepEqual(why.filter(e => e.startsWith('os_ask')), ['os_ask_b_show', 'os_ask_b_monthly', 'os_ask_b_restore', 'os_ask_b_cta', 'os_ask_b_buy']);
+        assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+      } else {
+        const close = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.hasAttribute('data-ask-dismiss'))!;
+        const props = Object.keys(close).find(k => k.startsWith('__reactProps$'))!;
+        await act(async () => (close as any)[props].onClick());
+        page = 'MSFT'; await draw();
+        assert.match(container.toString(), /sample-open/);
+        now += 25000;
+        await act(async () => { scroller.dispatchEvent(new Event('scroll')); });
+        page = 'dash'; await draw();
+        assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+        page = 'AMD'; await draw();
+        assert.match(container.toString(), /data-hard-gate=/);
+        assert.doesNotMatch(container.toString(), /data-ask-dismiss|sample-open/);
+        assert.deepEqual(why.filter(e => e.startsWith('os_ask')), ['os_ask_a_show', 'os_ask_a_close']);
+      }
+      ask = false;
+    });
+  }
   for (const scenario of ['스토어 PRO', '공유·코드 PRO', '계정 PRO', '스토어 구매 중', '광고 하루 이용', '표식 저장 거부']) {
     await t.test('첫 실행 종목 실험 제외 · ' + scenario, async () => {
       await act(async () => root.render(null));
       storage.clear(); session.clear(); events.length = 0;
       page = 'dash';
-      oneStock = enabled = hasOffers = true;
+      ask = oneStock = enabled = hasOffers = true;
       platform = 'android';
       delay = 2;
       storeEntitled = scenario === '스토어 PRO';
@@ -485,6 +613,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         await draw();
         assert.match(container.toString(), /방금 본 AMD 분석/, '취소 후 두 번째 종목 관문');
       }
+      ask = false;
       storage.setItem = oldSet;
       now += 1;
       signal.revoke(now);

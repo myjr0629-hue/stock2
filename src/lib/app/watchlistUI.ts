@@ -6,7 +6,7 @@
 // ============================================================================
 
 import { useSyncExternalStore } from 'react';
-import { gateOtherStock } from './oneStock';
+import { gateLockedFeature, gateOtherStock } from './oneStock';
 import type { UndoToken } from '@/lib/app/watchlist';
 
 export interface RowMeta {
@@ -69,7 +69,9 @@ function activeElement(): HTMLElement | null {
 
 export const wlUI = {
   openSheet(req: SheetRequest, trigger?: HTMLElement | null) {
-    const gated = (req.kind === 'limit' || req.kind === 'alertUpsell' || req.kind === 'proGeneric') && gateOtherStock(req.ticker);
+    const lockTapped = (req.kind === 'alertUpsell' && req.src === 'bell') || (req.kind === 'proGeneric' && req.src === 'chip_lock');
+    const restricted = req.kind === 'limit' || req.kind === 'alertUpsell' || req.kind === 'proGeneric';
+    const gated = restricted && (lockTapped ? gateLockedFeature(req.ticker) : gateOtherStock(req.ticker));
     if (gated && req.kind === 'proGeneric') return;
     set({ sheet: { ...req, id: ++seq, trigger: trigger ?? activeElement(), ...(gated && { oneStockPending: true }) } });
   },

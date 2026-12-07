@@ -47,7 +47,7 @@ mock('../src/hooks/useProStatus', { useProStatus: () => ({
 }) });
 mock('../src/hooks/useBannerSuppression', { useBannerSuppression: () => {} });
 mock('../src/components/app/watchlist/BottomSheet', { useBackToClose: () => {}, useLayer: () => () => true });
-mock('../src/lib/app/redeem', { PLAY_REDEEM_URL: 'https://play.google.com/redeem', refreshProAfterRedeem: async () => false });
+
 // 실제 openExternalUrl의 네이티브 실패 → window.open 폴백까지 실행한다.
 (globalThis as any).window = {
   location: { pathname: '/ko/app-view/settings' },
@@ -66,6 +66,8 @@ mock('@capacitor/browser', { Browser: { open: async ({ url }: { url: string }) =
 mock('../src/lib/app/proEntitlement', { isPreviewHost: () => preview, notifyProPurchased: () => {} });
 mock('../src/lib/app/funnel', { trackFunnel: () => {} });
 
+const redeemModule = require('../src/lib/app/redeem');
+mock('../src/lib/app/redeem', { ...redeemModule, refreshProAfterRedeem: async () => false });
 const { CouponGuideSheet } = require('../src/components/app/CouponGuideSheet');
 const { couponGuideCopy } = require('../src/lib/app/couponGuide');
 const { renderToStaticMarkup } = require('react-dom/server');
@@ -93,6 +95,34 @@ async function test(name: string, fn: () => Promise<void> | void) {
 }
 
 (async () => {
+  await test('Android 뒤로가기 한 번은 A·B 위의 쿠폰 안내만 닫는다', () => {
+    const { handleGateBack } = require('../src/components/native/NativeAppProvider');
+    for (const ask of ['a', 'b']) {
+      const tree = render('ko', 'hard_gate_onestock');
+      const closeButton = elements(tree).find(el => el.props?.['data-coupon-close'] === '');
+      assert.equal(tree.props['data-coupon-guide'], '');
+      let couponOpen = true;
+      let gateClosed = 0;
+      const guide = { querySelector: (s: string) => s === '[data-coupon-close]' ? {
+        click() { closeButton.props.onClick(); couponOpen = false; },
+      } : null };
+      const top = { closest: (s: string) => s === '[data-coupon-guide]' && couponOpen ? guide : null };
+      const dismiss = { closest: (s: string) => s === '[data-pro-paywall]' ? { contains: () => !couponOpen } : null,
+        click() { gateClosed++; } };
+      Object.assign(globalThis, { document: {
+        querySelector: (s: string) => s === '[data-hard-gate]' ? { querySelector: () => ask === 'a' ? dismiss : null } : null,
+        elementFromPoint: () => top,
+      } });
+      const before = closed;
+      assert.equal(handleGateBack(), true);
+      assert.equal(closed, before + 1);
+      assert.equal(gateClosed, 0);
+      assert.equal(handleGateBack(), true);
+      assert.equal(closed, before + 1);
+      assert.equal(gateClosed, Number(ask === 'a'));
+    }
+    Reflect.deleteProperty(globalThis, 'document');
+  });
   await test('ko/en/ja: 미적용 상태에도 두 단추는 보임 · 구매 비활성 · 경고 · 조건부 무료 요약', async () => {
     for (const locale of ['ko', 'en', 'ja']) {
       slots = [];
@@ -277,6 +307,27 @@ async function test(name: string, fn: () => Promise<void> | void) {
       await Promise.all([btn.props.onClick(), btn.props.onClick()]);
       assert.deepEqual(purchases, [['monthly', 'settings']]);
       assert.equal(subscribe(render(locale)).props.disabled, true);
+    }
+  });
+  await test('A·B 출처를 시트 요청에 고정하고 취소·실패 뒤 승인된 월간 구매만 한 번 집계', async () => {
+    const { couponGuide } = require('../src/lib/app/couponGuide');
+    for (const moment of ['a', 'b']) {
+      reset();
+      const events: string[] = [];
+      const onPurchased = () => events.push('os_ask_' + moment + '_buy');
+      assert.equal(await redeemModule.openRedeem('hard_gate_onestock', 'ko', onPurchased), 'guide');
+      const req = couponGuide.getSnapshot();
+      couponGuide.close(req.id);
+      const draw = () => { cursor = 0; return CouponGuideSheet({ req, onClose() {} }); };
+      await redeem(draw()).props.onClick();
+      for (const outcome of [{ ok:false, cancelled:true }, { ok:false }, { ok:true }]) {
+        purchaseOutcome = { ...outcome, isPro:false };
+        checkbox(draw()).props.onChange({ target:{ checked:true } });
+        const buy = subscribe(draw()).props.onClick;
+        await Promise.all([buy(), buy()]);
+        assert.deepEqual(events, outcome.ok ? ['os_ask_' + moment + '_buy'] : []);
+      }
+      assert.deepEqual(purchases, Array(3).fill(['monthly', 'hard_gate_onestock']));
     }
   });
   await test('새 안내 문구만 ko/en/ja에 추가', () => {

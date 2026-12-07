@@ -14,9 +14,9 @@ import { AiBadge } from '@/components/app/AiBadge';
 import { GuruLensChip, GuruLensWhy, useTickerLens } from '@/components/app/GuruLens';
 import { SwipeableTabs } from '@/components/app/SwipeableTabs';
 import { useOneStockCommand, useOneStockCommandBlocked } from '@/components/app/useOneStock';
-import { oneStockCopy } from '@/lib/app/oneStock';
+import { gateLockedFeature, currentOneStock, oneStockCopy } from '@/lib/app/oneStock';
 import oneStockStyles from '@/components/app/OneStockCard.module.css';
-import { ValueWall } from '@/components/app/ValueWall';
+import { ValueWall, adScopeUnlockedNow } from '@/components/app/ValueWall';
 import { AppGexTimeline } from '@/components/app/AppGexTimeline';
 import { App5DayTape } from '@/components/app/App5DayTape';
 import { MetricInfo } from '@/components/app/MetricInfo';
@@ -3165,6 +3165,12 @@ function CmdDetail({ ticker }: { ticker: string }) {
   const hasQuote = data?.ticker === ticker && displayPrice > 0;
   const quoteFailed = !loading && loadFailed && !hasQuote;
   const sampleTicker = useOneStockCommand(ticker, !loading && hasQuote, quoteFailed);
+  const openAnalysisTab = (tab: typeof activeTab) => {
+    const scope = { verdict: 'cmd_ai', quant: 'cmd_quant', holders: 'cmd_holdings' } as const;
+    if (tab !== 'overview' && !sampleTicker && currentOneStock()?.askEnabled &&
+        !adScopeUnlockedNow(scope[tab]) && gateLockedFeature()) return;
+    setActiveTab(tab);
+  };
   const retryLoad = () => { setLoading(true); setLoadFailed(false); setRetryTick((n) => n + 1); };
   if (quoteFailed) {
     const fail = locale === 'ko'
@@ -3786,13 +3792,13 @@ function CmdDetail({ ticker }: { ticker: string }) {
         <span className={s.segPill} style={{ left: `calc(3px + ${['overview', 'verdict', 'quant', 'holders'].indexOf(activeTab)} * (100% - 6px) / 4)` }}></span>
         <button 
           className={activeTab === 'overview' ? s.on : ''}
-          onClick={() => setActiveTab('overview')}
+          onClick={() => openAnalysisTab('overview')}
         >
           OVERVIEW
         </button>
         <button 
           className={activeTab === 'verdict' ? s.on : ''}
-          onClick={() => setActiveTab('verdict')}
+          onClick={() => openAnalysisTab('verdict')}
         >
           <span style={{
             background: 'linear-gradient(90deg, #a855f7, #ec4899, #3b82f6)',
@@ -3806,13 +3812,13 @@ function CmdDetail({ ticker }: { ticker: string }) {
         </button>
         <button 
           className={activeTab === 'quant' ? s.on : ''}
-          onClick={() => setActiveTab('quant')}
+          onClick={() => openAnalysisTab('quant')}
         >
           QUANT
         </button>
         <button 
           className={activeTab === 'holders' ? s.on : ''}
-          onClick={() => setActiveTab('holders')}
+          onClick={() => openAnalysisTab('holders')}
         >
           HOLDERS
         </button>
@@ -3820,8 +3826,8 @@ function CmdDetail({ ticker }: { ticker: string }) {
 
       {/* ── TAB CONTENT ── */}
       <SwipeableTabs
-        onSwipeLeft={() => { const TABS = ['overview', 'verdict', 'quant', 'holders'] as const; const i = TABS.indexOf(activeTab); if (i < TABS.length - 1) setActiveTab(TABS[i + 1] as typeof activeTab); }}
-        onSwipeRight={() => { const TABS = ['overview', 'verdict', 'quant', 'holders'] as const; const i = TABS.indexOf(activeTab); if (i > 0) setActiveTab(TABS[i - 1] as typeof activeTab); }}
+        onSwipeLeft={() => { const TABS = ['overview', 'verdict', 'quant', 'holders'] as const; const i = TABS.indexOf(activeTab); if (i < TABS.length - 1) openAnalysisTab(TABS[i + 1] as typeof activeTab); }}
+        onSwipeRight={() => { const TABS = ['overview', 'verdict', 'quant', 'holders'] as const; const i = TABS.indexOf(activeTab); if (i > 0) openAnalysisTab(TABS[i - 1] as typeof activeTab); }}
       >
       {activeTab === 'overview' && (
         <div className={`${s.animateIn} ${s.delay2}`}>

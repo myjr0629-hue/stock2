@@ -99,6 +99,8 @@ export const FUNNEL_SRCS = [
   'trial_expired_offer',            // ★11/12 그 페이월 안의 «월간 첫 달 할인» 카드(open = 카드가 보였다 · cta = 할인 카드로 결제 단추 · buy_* = 할인 결제 결과)
   'gate_first',                     // ★11/16 하루 첫 게이트 탭(«광고 보고 잠금해제»)이 광고 전에 연 페이월(lib/app/gatePaywall ①) — 닫으면 광고가 이어진다
   'ad_nofill',                      // ★11/16 네이티브 보상형 광고가 안 나왔을 때 대체 30초 창 전에 연 페이월(lib/app/gatePaywall ②)
+  'os_ask_a_show', 'os_ask_a_cta', 'os_ask_a_buy', 'os_ask_a_close', 'os_ask_a_ad', 'os_ask_a_code', 'os_ask_a_restore', 'os_ask_a_terms', 'os_ask_a_privacy', 'os_ask_a_monthly', 'os_ask_a_annual', 'os_ask_a_lifetime',
+  'os_ask_b_show', 'os_ask_b_cta', 'os_ask_b_buy', 'os_ask_b_close', 'os_ask_b_ad', 'os_ask_b_code', 'os_ask_b_restore', 'os_ask_b_terms', 'os_ask_b_privacy', 'os_ask_b_monthly', 'os_ask_b_annual', 'os_ask_b_lifetime',
   'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard', // onestock_why 전용
   'hard_gate_onestock', 'card', 'self', 'hard_gate', 'hard_gate_all', 'hg_entitled', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error',
   'hg_nr_existing', 'hg_nr_onb', 'hg_nr_switch', 'hg_nr_tier', 'hg_nr_adpass', 'hg_nr_granted', 'hg_nr_stale',
@@ -148,7 +150,8 @@ export type GateVariant = 'value' | 'base';
 export type GateLocale = 'ko' | 'en' | 'ja';
 
 export function gateFunnelDetail(stage: FunnelStage, src: FunnelSrc, locale: unknown, variant: unknown) {
-  if (!isGateValueSurface(src) || (locale !== 'ko' && locale !== 'en' && locale !== 'ja')) return null;
+  if (locale !== 'ko' && locale !== 'en' && locale !== 'ja') return null;
+  if (!isGateValueSurface(src) && !(src === 'hard_gate_onestock' && stage === 'gate_value_shown')) return null;
   if (variant !== 'base' && variant !== 'value') return null;
   if (stage !== 'open' && stage !== 'cta' && !(stage === 'gate_value_shown' && variant === 'value')) return null;
   return { locale, variant } as const;

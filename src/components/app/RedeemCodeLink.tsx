@@ -15,7 +15,7 @@ import type { FunnelSrc } from '@/lib/app/funnelSchema';
 import s from './RedeemCodeLink.module.css';
 import { BlackFridayLine } from './BlackFridayLine';
 
-export function RedeemCodeLink({ locale, src, className, children }: { locale: string; src?: FunnelSrc; className?: string; children?: ReactNode }) {
+export function RedeemCodeLink({ locale, src, className, children, onOpen, onPurchased }: { onPurchased?: () => void; onOpen?: () => void; locale: string; src?: FunnelSrc; className?: string; children?: ReactNode }) {
   // 서버 렌더·첫 그림에는 없다 — 마운트 뒤 네이티브(또는 프리뷰)일 때만(하이드레이션 불일치 없음)
   const [show, setShow] = useState(false);
   useEffect(() => { setShow(showRedeemEntry()); }, []);
@@ -25,7 +25,7 @@ export function RedeemCodeLink({ locale, src, className, children }: { locale: s
     <>
       <p className={className ? `${s.wrap} ${className}` : s.wrap} data-redeem-link="">
         <span className={s.ask}>{c.ask}</span>
-        <button type="button" className={s.btn} onClick={() => { void openRedeem(src, locale); }}>{c.label}</button>
+        <button type="button" className={s.btn} onClick={() => { onOpen?.(); void openRedeem(src, locale, onPurchased); }}>{c.label}</button>
         {children}
       </p>
       {/* ★11/22 블랙프라이데이 한 줄(iOS 앱·12/1까지만 — 그 밖엔 아무것도 그리지 않는다) → 같은 시트(components/app/BlackFridayHost) */}

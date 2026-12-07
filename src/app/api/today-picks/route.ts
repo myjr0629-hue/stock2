@@ -31,7 +31,7 @@ export async function GET(request: Request) {
             const flag = await withinDeadline(() => getAuthoritativeCache<unknown>('gate:value:on'), 1500);
             if (flag.ok && (flag.value === 1 || flag.value === '1')) {
                 const read = await withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS);
-                const view = buildView(read.doc, loc, read.off);
+                const view = buildView(read.doc, loc, read.off, q.get('ask') === '1' ? true : undefined);
                 card = selectGateValue(view, loc);
                 etDate = view.etDate;
             }

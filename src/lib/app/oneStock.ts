@@ -19,7 +19,9 @@ export function validStockCard(card: StockCard | undefined | null, now = Date.no
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 type Event = 'onestock_card_shown' | 'onestock_open';
 type Source = 'card' | 'self';
-type Progress = { gated?: boolean; shown?: boolean; gateCounted?: boolean };
+export type AskMoment = 'a' | 'b';
+export type AskAction = 'show' | 'cta' | 'buy' | 'close' | 'ad' | 'code' | 'restore' | 'terms' | 'privacy' | 'monthly' | 'annual' | 'lifetime';
+type Progress = { ask?: AskMoment; autoAsked?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
 const progressByRun = new WeakMap<HardGateRun, Progress>();
 export function oneStockProgress(run: HardGateRun) {
   const progress = progressByRun.get(run) ?? {};
@@ -29,7 +31,7 @@ export function oneStockProgress(run: HardGateRun) {
 
 // 한 WebView 실행의 소유자. 최초 표식은 다시 읽어 일치해야 효력이 생긴다.
 export function createOneStockSession(store: Store, allowed: () => boolean, changed: () => void,
-  record: (event: Event, src: Source) => void, progress: Progress = {}) {
+  record: (event: Event, src: Source) => void, progress: Progress = {}, askEnabled = false) {
   let ticker: string | null = null;
   let failed = false;
   let cardTarget: string | null = null;
@@ -44,10 +46,18 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
     if (store.getItem(probe) !== '1') throw Error('storage unavailable');
     store.removeItem(probe);
   }
-  function lock(raw: string) {
+  function isOtherStock(raw?: string | null) {
     const other = normalizeTicker(raw);
-    if (!other || !ticker || other === ticker || failed || !allowed()) return false;
-    if (!progress.gated) { progress.gated = true; changed(); }
+    return !!other && !!ticker && other !== ticker;
+  }
+  function lock(raw: string) {
+    if (!isOtherStock(raw) || failed || !allowed()) return false;
+    if (!progress.gated) {
+      progress.ask = undefined;
+      progress.gated = true;
+      progress.stockGate = true;
+      changed();
+    }
     return true;
   }
   return {
@@ -56,13 +66,41 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
     get failed() { return failed; },
     get available() { return !failed && !progress.gated && allowed(); },
     lock,
+    askEnabled,
+    get ask() { return progress.ask; },
+    requestAsk(moment: AskMoment, lockedTicker?: string | null) {
+      if (!askEnabled || failed || !allowed() || document.visibilityState !== 'visible') return false;
+      if (progress.ask === moment || progress.ask === 'b') return true;
+      if (progress.gated) return false;
+      if (moment === 'a' && (!ticker || progress.autoAsked)) return false;
+      progress.ask = moment;
+      if (moment === 'a') progress.autoAsked = true;
+      else {
+        progress.gated = true;
+        progress.stockGate = isOtherStock(lockedTicker);
+      }
+      changed();
+      return true;
+    },
+    dismissAsk() {
+      if (progress.ask !== 'a') return;
+      progress.ask = undefined;
+      changed();
+    },
+    claimAskEvent(moment: AskMoment, action: AskAction) {
+      const src = `os_ask_${moment}_${action}` as const;
+      const events = progress.events ??= new Set();
+      if (events.has(src)) return null;
+      events.add(src);
+      return src;
+    },
     showCard() {
       if (progress.shown || ticker || !this.available) return;
       progress.shown = true;
       record('onestock_card_shown', 'card');
     },
     claimGateView() {
-      if (!progress.gated || progress.gateCounted) return false;
+      if (!progress.stockGate || progress.gateCounted) return false;
       progress.gateCounted = true;
       return true;
     },
@@ -103,6 +141,9 @@ export const oneStockVersion = () => version;
 export const currentOneStock = () => current;
 export const onOneStockChange = (listen: () => void) => { listeners.add(listen); return () => { listeners.delete(listen); }; };
 export const gateOtherStock = (ticker?: string | null) => !!ticker && !!current?.lock(ticker);
+
+// 잠금 탭은 B를 우선하고, 기존에 종목 제한이 있던 진입점만 두 번째 종목을 검사한다.
+export const gateLockedFeature = (ticker?: string | null) => current?.requestAsk('b', ticker) === true || gateOtherStock(ticker);
 
 export function oneStockCopy(locale: string) {
   return locale === 'ko' ? { title: '무료 PRO 분석 1회', earnings: '실적일', move: '옵션 예상 변동폭', open: '무료로 열기', sub: 'AI 해석·퀀트 시그널·기관 보유까지 PRO 전체를 이 종목에서 무료로 봅니다.',

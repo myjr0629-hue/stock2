@@ -60,6 +60,13 @@ const react = require('react');
 let cursor = 0;
 let slots: unknown[] = [];
 const effects: Array<() => void> = [];
+function collectEffect(effect: () => void, deps: unknown[]) {
+  const i = cursor++;
+  const prev = slots[i] as unknown[] | undefined;
+  if (!prev || deps.some((value, index) => !Object.is(value, prev[index]))) effects.push(effect);
+  slots[i] = deps;
+}
+
 mockModule('react', {
   ...react,
   useState(initial: unknown) {
@@ -71,13 +78,8 @@ mockModule('react', {
     const i = cursor++;
     return slots[i] ??= { current: initial };
   },
-  useEffect(effect: () => void, deps: unknown[]) {
-    const i = cursor++;
-    const prev = slots[i] as unknown[] | undefined;
-    if (!prev || deps.some((value, index) => !Object.is(value, prev[index]))) effects.push(effect);
-    slots[i] = deps;
-  },
-  useLayoutEffect() {},
+  useEffect: collectEffect,
+  useLayoutEffect: collectEffect,
   useCallback: (fn: unknown) => fn,
 });
 require.extensions['.css'] = mod => { mod.exports = { __esModule: true, default: new Proxy({}, { get: (_, name) => name }) }; };

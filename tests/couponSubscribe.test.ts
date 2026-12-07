@@ -311,7 +311,7 @@ const t = async (name: string, fn: () => void | Promise<void>) => { await fn(); 
   console.log('━━━ 6. 배선(소스) ━━━');
   await t('redeem.ts: 안드로이드는 안내 시트만 연다 — Play 코드 사용 화면으로 웹뷰를 보내는 코드 0 · restorePurchases 0', () => {
     const r = src('src/lib/app/redeem.ts');
-    assert.ok(r.includes("couponGuide.open({ src, locale })") && r.includes("return 'guide'"));
+    assert.ok(r.includes("couponGuide.open({ src, locale, onPurchased })") && r.includes("return 'guide'"));
     assert.ok(!r.includes('openViaSystem') && !/location\.href\s*=/.test(r), 'Play 로 보내는 이동 없음');
     assert.ok(!/restorePurchases\s*\(/.test(r.replace(/\/\/.*$/gm, '')));
   });
@@ -341,7 +341,7 @@ const t = async (name: string, fn: () => void | Promise<void>) => { await fn(); 
   });
   await t('입구 셋 모두 언어를 넘긴다(설정·작은 링크·«내 종목» 시트)', () => {
     assert.ok(src('src/app/[locale]/app-view/settings/page.tsx').includes("openRedeem('settings', locale)"));
-    assert.ok(src('src/components/app/RedeemCodeLink.tsx').includes('openRedeem(src, locale)'));
+    assert.ok(src('src/components/app/RedeemCodeLink.tsx').includes('openRedeem(src, locale, onPurchased)'));
     assert.ok(src('src/components/app/watchlist/ProUpsellSheet.tsx').includes("openRedeem(mode === 'limit' ? 'wl_limit' : 'wl_upsell', loc)"));
   });
 

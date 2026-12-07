@@ -127,7 +127,11 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
     const r = await runCouponPurchase({
       redeemOpened: redeemOpenedRef.current,
       codeAppliedConfirmed,
-      purchase: () => purchase('monthly', req.src),
+      purchase: async () => {
+        const result = await purchase('monthly', req.src);
+        if (result.ok) req.onPurchased?.();
+        return result;
+      },
       recheck: () => refreshProAfterRedeem('sheet'),
       notifyPro: () => notifyProPurchased(true),
       track: (stage) => { void funnel().then((m) => m.trackFunnel(stage, { src: req.src })).catch(() => {}); },
@@ -144,7 +148,7 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
     if (r === 'pending') setNote(t.pending);
     else if (r === 'error') { markSessionError(); setNote(t.failed); }
     // 다른 진입점의 취소는 같은 안내에서 다시 확인할 수 있다.
-  }, [purchase, req.src, onClose, t.pending, t.failed, redeemOpened, codeAppliedConfirmed, monthly, preview]);
+  }, [purchase, req.src, req.onPurchased, onClose, t.pending, t.failed, redeemOpened, codeAppliedConfirmed, monthly, preview]);
 
   const after = monthly
     ? t.after(monthly.priceString)
@@ -160,7 +164,7 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
     >
       <div ref={sheetRef} className={`${p.sheet} ${s.box}`} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={trapTab}>
         {/* 닫기 — 첫 페인트에 보이고 44×44 이상 */}
-        <button ref={closeBtnRef} type="button" className={p.close} onClick={onClose} aria-label={t.close}>
+        <button ref={closeBtnRef} data-coupon-close="" type="button" className={p.close} onClick={onClose} aria-label={t.close}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
           </svg>

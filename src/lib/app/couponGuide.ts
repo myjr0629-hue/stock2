@@ -157,6 +157,7 @@ export function couponGuideCopy(locale: string, now = Date.now(), priceString?: 
 // ── 시트 열림 상태(앱 전체에 하나) ─────────────────────────────────────────────
 export interface CouponGuideRequest {
   id: number;
+  onPurchased?: () => void;
   src?: FunnelSrc;
   locale: CgLocale;
   /** 닫힐 때 초점을 돌려줄 요소(누른 단추) */
@@ -169,10 +170,11 @@ const listeners = new Set<() => void>();
 function emit() { listeners.forEach((l) => { try { l(); } catch { /* noop */ } }); }
 
 export const couponGuide = {
-  open(opts: { src?: FunnelSrc; locale?: string | null; trigger?: HTMLElement | null } = {}): CouponGuideRequest {
+  open(opts: { onPurchased?: () => void; src?: FunnelSrc; locale?: string | null; trigger?: HTMLElement | null } = {}): CouponGuideRequest {
     state = {
       id: ++seq,
       src: opts.src,
+      onPurchased: opts.onPurchased,
       locale: toCgLocale(opts.locale ?? pageLocale()),
       trigger: opts.trigger ?? focusedElement(),
     };

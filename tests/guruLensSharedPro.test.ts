@@ -74,7 +74,7 @@ const originalLoad = (Module as any)._load;
     if (name === 'next/navigation') return { useRouter: () => ({ push() {}, back() {} }),
         useParams: () => ({ locale: 'ko' }), useSearchParams: () => new URLSearchParams() };
     if (name.endsWith('.module.css')) return { __esModule: true, default: new Proxy({}, { get: (_t, k) => String(k) }) };
-    if (name === './ValueWall') return { useAdUnlockGate: () => gate };
+    if (name === './ValueWall') return { useAdUnlockGate: () => gate, useLockedPanelKeyboard: () => undefined };
     if (name === './AdFreeIcon' || name === './RedeemCodeLink') return new Proxy({}, { get: () => () => null });
     if (name === '@/components/app/AppTickerLogo') return { AppTickerLogo: ({ symbol }: any) => React.createElement('span', null, symbol) };
     if (name === '@/components/app/SessionErrorMark') return { SessionErrorMark: () => null };

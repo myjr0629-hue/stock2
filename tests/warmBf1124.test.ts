@@ -152,11 +152,11 @@ test('⑨ 배선 — 레이아웃 1개 · 요금제 탭 → 웜 카드(블프·A
   const notice = read('src/components/app/TrialRenewalOffNotice.tsx');
   assert.match(notice, /active\.store === 'APP_STORE' && bfLive\(Date\.now\(\)\)\) setWarm/);
   // ★11/27 웜 카드에 검증된 대상(known)을 넘기므로 정가 페이월엔 preview·kind 만 넘긴다(TrialRenewalOffNotice)
-  assert.match(notice, /onFallback=\{\(\) => \{ const w = warm; setWarm\(null\); setPaywall\(\{ preview: w\.preview, kind: w\.kind \}\); \}\}/, '대상 아님·스위치 꺼짐 = 예전 정가 페이월');
+  assert.match(notice, /onFallback=\{\(\) => \{ setWarm\(null\); setPaywall\(\{ preview: warm\.preview, kind: warm\.kind \}\); \}\}/, '대상 아님·스위치 꺼짐 = 예전 정가 페이월');
   assert.match(notice, /if \(!preview && warmShownTodaySafe\(\)\) \{ notice = null; lapsed = null; \}/, '웜 카드 본 날은 체험 중 안내·만료 페이월 쉼');
   assert.match(notice, /if \(!preview && warmShownTodaySafe\(\)\) return;\n        if \(!notice && lapsed\)/, '새 읽기 뒤 다시 확인(관문 11240032 ②)');
   const redeem = read('src/lib/app/redeem.ts');
-  assert.match(redeem, /armReturn\('url', src, false, true, wasOff\)/, '열기 직전 갱신 꺼짐 확인된 경우만 전환 계측(관문 11240021 ③)');
+  assert.match(redeem, /armReturn\(\{ path: 'url', src, wasNonPro: false, warm: true, warmCount: wasOff \}\)/, '열기 직전 갱신 꺼짐 확인된 경우만 전환 계측(관문 11240021 ③)');
   assert.match(redeem, /if \(p\.warm\) \{ void warmRenewConfirmed\(\)/);
   assert.match(redeem, /if \(p\.warm && !p\.warmCount\) return;/, '꺼짐 확인 못 했으면 웜 경로는 code_pro 를 세지 않는다(관문 11240028 ①)');
   const gate = read('src/components/app/WarmBfGate.tsx');
@@ -211,6 +211,6 @@ test('⑫ 관문 11240040 — 열린 카드도 블프 기간이 끝나면 닫고
 });
 
 test('⑬ 관문 11240041 — 만료 경계: 코드 창 열기 직전·카드 준비 끝에 기간 재확인', () => {
-  assert.match(read('src/lib/app/redeem.ts'), /if \(!bfLive\(Date\.now\(\)\)\) return false;\n  armReturn\('url', src, false, true, wasOff\);/);
+  assert.match(read('src/lib/app/redeem.ts'), /if \(!bfLive\(Date\.now\(\)\)\) return false;\n  armReturn\(\{ path: 'url', src, wasNonPro: false, warm: true, warmCount: wasOff \}\);/);
   assert.match(read('src/components/app/WarmBfGate.tsx'), /if \(!bfLive\(Date\.now\(\)\)\) return null;\n  if \(!preview\) trackWarmWhy\('wb_ok'\);\n  return \{ locale, target/);
 });

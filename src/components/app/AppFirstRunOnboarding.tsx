@@ -26,7 +26,7 @@ import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
 import { useHardGateAdPass } from './useHardGateAdPass';
 import { ExistingHardGate } from './ExistingHardGate';
-import { oneStockRun, type OneStockSession } from '@/lib/app/oneStock';
+import { oneStockRun, type AskMoment, type OneStockSession } from '@/lib/app/oneStock';
 import { adPassDay, adPassGranted } from '@/lib/app/hardGateAdPass';
 import { useOneStockOffer, usePublishedOneStock } from './useOneStock';
 import { useHardGateTier } from './useHardGateTier';
@@ -84,7 +84,7 @@ function reportOneStockWhy(run: HardGateRun, src: 'os_target' | 'os_switch_off' 
   trackFunnel('onestock_why', { src });
 }
 export type NewGatePaywalls = 'normal' | 'daily' | 'none';
-type GateSheet = { blockedSession?: OneStockSession; oneStockTicker?: string | null; Sheet: typeof HardGatePaywall; gateValue: GateValue | null; offers: PlanOffer[]; annualOn: boolean };
+type GateSheet = { ask?: AskMoment; blockedSession?: OneStockSession; oneStockTicker?: string | null; Sheet: typeof HardGatePaywall; gateValue: GateValue | null; offers: PlanOffer[]; annualOn: boolean };
 
 /** sessionStorage — 막혀 있으면 null(진행 상태 보존·노출 가드가 예전 동작으로 돌아간다) */
 function sessionStore(): Storage | null {
@@ -645,7 +645,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
   // 다음 회차의 설정을 읽는 동안 이미 열린 결제 화면은 유지한다.
   const oneStockTarget = !gateFinished && oneStockRun(run, config, shellPlatform());
-  const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat');
+  const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat', config?.ask === true && config.delay === 2);
   const sample = oneStock.prepared;
   useEffect(() => {
     if (!run || !config || run.count !== 1 || !config.on || due !== 'pass') return;
@@ -661,7 +661,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     reportOneStockWhy(run, sample.session ? 'os_session' : sample.fallback ? 'os_fallback'
       : adPassGranted(adPassDay()) ? 'os_adpass' : 'os_skip');
   }, [run, sample]);
-  const sampleGate = !!sample?.session?.gated;
+  const ask = sample?.session?.ask;
+  const sampleGate = !!sample?.session?.gated || !!ask;
   const gateSwitch = sampleGate || scheduledGateSwitch;
   const gateActive = afterOnboarding && (gateSwitch ?? (gateSheet !== null));
   const adPass = useHardGateAdPass(gateActive);
@@ -677,12 +678,30 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   useLayoutEffect(() => {
     if (!pathname?.endsWith('/app-view/cmd')) published?.takeCardTarget();
   }, [pathname, published]);
+  const readDetail = useRef<OneStockSession | null>(null);
+  useLayoutEffect(() => {
+    if (!published?.askEnabled) { readDetail.current = null; return; }
+    if (pathname?.endsWith('/app-view/cmd')) {
+      if (published.ticker) readDetail.current = published;
+    } else if (pathname && readDetail.current === published) {
+      readDetail.current = null;
+      published.requestAsk('a');
+    }
+  }, [pathname, published, published?.ticker]);
+
+  const [askValue, setAskValue] = useState<GateValue | null>(null);
+  useEffect(() => {
+    if (!published?.askEnabled) return;
+    let alive = true;
+    void readGateValue(locale, true).then(value => { if (alive) setAskValue(value); });
+    return () => { alive = false; };
+  }, [published, locale]);
   useLayoutEffect(() => {
     if (sampleGate && !adPass.passed && sample?.Sheet && sample.plans) {
       setGateSheet({ Sheet: sample.Sheet, offers: sample.plans.offers, annualOn: sample.plans.annualOn,
-        gateValue: null, oneStockTicker: sample.session?.ticker, blockedSession: sample.session });
+        ask, gateValue: null, oneStockTicker: sample.session?.ticker, blockedSession: sample.session });
     }
-  }, [sampleGate, sample, adPass.passed]);
+  }, [sampleGate, ask, sample, adPass.passed]);
   const paywalls: NewGatePaywalls = adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
     : due === 'pass' && config && tierDecision === 'revenuecat' && (run.count ?? 0) > 1 ? 'daily' : 'none';
   useEffect(() => {
@@ -770,12 +789,14 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   }
   if (mounted && gateActive && !adPass.passed) {
     if (webEntitled) return null;
+    const currentAskValue = askValue?.expiresAt != null && askValue.expiresAt <= Date.now() ? null : askValue;
     // 문서는 기존 경로에서 읽고, 돌아오면 같은 구매 화면·선택으로 복귀한다.
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>
       {gateSheet && !adPass.checkingGrant && tierDecision !== 'loading'
-        ? <gateSheet.Sheet key={gateSheet.oneStockTicker ? 'one-stock' : 'scheduled'}
-            src={gateSheet.oneStockTicker ? 'hard_gate_onestock' : 'hard_gate'} oneStockTicker={gateSheet.oneStockTicker}
-            gateValue={gateSheet.gateValue} adPassOffer={adPass.offer} visible={!legalDoc} locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
+        ? <gateSheet.Sheet key={gateSheet.ask ?? (gateSheet.oneStockTicker ? 'one-stock' : 'scheduled')}
+            ask={gateSheet.ask} askSession={gateSheet.ask ? gateSheet.blockedSession : undefined}
+            src={gateSheet.ask || gateSheet.oneStockTicker ? 'hard_gate_onestock' : 'hard_gate'} oneStockTicker={gateSheet.oneStockTicker}
+            gateValue={gateSheet.ask ? currentAskValue : gateSheet.gateValue} adPassOffer={adPass.offer} visible={!legalDoc} locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
         : <div className={styles.overlay} role="dialog" aria-modal="true" aria-busy="true">
             <div className={styles.shell}><div className={styles.localeWait} aria-hidden="true" /></div>
           </div>}

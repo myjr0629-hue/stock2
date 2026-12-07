@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import styles from './ValueWall.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
-import { gateOtherStock } from '@/lib/app/oneStock';
+import { gateLockedFeature, gateOtherStock } from '@/lib/app/oneStock';
+import { useOneStockSession } from './useOneStock';
 import { AdFreeIcon } from '@/components/app/AdFreeIcon';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { ProPaywall } from './ProPaywall';
@@ -17,6 +18,25 @@ import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { grantScopeUnlock, scopeUnlockedAt, unlockScopeName, noteRewardForFollow, migrateLegacyUnlock } from '@/lib/app/adUnlockScope';
 // ★11/23 오늘 «하루 첫 실행 페이월»(daily_open)을 봤어도 같다 — 같은 날 게이트에서 페이월을 다시 들이밀지 않는다(관문 11231803 ②)
 const announcedTodaySafe = () => { try { return trialAnnouncedToday(window.localStorage) || dailyPaywallShownOn(window.localStorage); } catch { return false; } };
+
+// 잠금 카드 본문을 누른 경우만 처리한다. 복원·코드·광고 버튼은 각 핸들러가 맡는다.
+export function onLockedPanelClick(event: MouseEvent<HTMLDivElement>) {
+  if (event.target instanceof Element && !event.target.closest('button, a, [role="dialog"]')) gateLockedFeature();
+}
+
+export function useLockedPanelKeyboard() {
+  const session = useOneStockSession();
+  if (!session?.askEnabled || !session.available) return undefined;
+  return {
+    role: 'button',
+    tabIndex: 0,
+    onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+      if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+      event.preventDefault();
+      gateLockedFeature();
+    },
+  };
+}
 
 const UNLOCK_KEY = 'signum_ad_unlock';
 const UNLOCK_MS = 60 * 60 * 1000;
@@ -556,6 +576,7 @@ export function ValueWall({
     isUnlocked, unlocking, purchasing, proError, proNothing, iapAvailable,
     handleUnlockPress, openPaywall, handleRestore, copy, portals,
   } = useAdUnlockGate(locale, onUnlock, unlockScope ?? title);
+  const keyboard = useLockedPanelKeyboard();
   const open = isUnlocked || sampleOpen;
   useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
   const resolvedCtaLabel = ctaLabel || copy.ctaLabel;
@@ -577,7 +598,7 @@ export function ValueWall({
         {preview}
       </div>
 
-      <div className={styles.veil}>
+      <div className={styles.veil} onClick={onLockedPanelClick}>
         {teaser && (
           <div className={styles.teaser}>
             <div>
@@ -595,7 +616,7 @@ export function ValueWall({
           </svg>
         </div>
 
-        <div className={styles.title}>{title}</div>
+        <div className={styles.title} {...keyboard}>{title}</div>
         <div className={styles.sub}>{subtitle || copy.defaultSubtitle}</div>
 
         <button className={styles.cta} onClick={handleUnlockPress} disabled={unlocking}>

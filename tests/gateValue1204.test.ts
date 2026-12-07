@@ -100,6 +100,10 @@ test('실제 비콘 → 서버 → 판독기에 쓰는 일별 키 · 구버전 �
   trackFunnel('open', { src: 'hard_gate' });
   await new Promise<void>(r => setImmediate(r));
   assert.equal(calls.length, 6);
+  trackFunnel('gate_value_shown', { src: 'hard_gate_onestock', locale: 'ko', variant: 'value' });
+  trackFunnel('gate_value_shown', { src: 'hard_gate_onestock', locale: 'ko', variant: 'base' });
+  await new Promise<void>(r => setImmediate(r));
+  assert.equal(calls.length, 7);
   for (const path of calls) {
     const response = await POST(new server.NextRequest(new URL(path, 'https://local.test'), { method: 'POST' }));
     assert.equal(response.status, 204);
@@ -107,6 +111,7 @@ test('실제 비콘 → 서버 → 판독기에 쓰는 일별 키 · 구버전 �
   }
   const ns = process.env.VERCEL_ENV === 'production' ? 'fx' : 'fxp';
   const key = (stage: string) => `${ns}:${stage}:hard_gate:web:${etDay()}`;
+  assert.equal(values.get(`${ns}:gate_value_shown:hard_gate_onestock:web:${etDay()}:gate:ko:value`), 1);
   assert.equal(values.get(key('open')), 3);
   assert.equal(values.get(key('cta')), 2);
   for (const variant of ['value', 'base']) for (const stage of ['open', 'cta']) {

@@ -48,6 +48,22 @@ export const useNativeApp = () => useContext(NativeAppContext);
 // ---------------------------------------------------------------------------
 // Provider
 // ---------------------------------------------------------------------------
+export function handleGateBack() {
+  const gate = document.querySelector('[data-hard-gate]');
+  if (!gate) return false;
+  const top = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+  const coupon = top?.closest('[data-coupon-guide]');
+  if (coupon) {
+    coupon.querySelector<HTMLButtonElement>('[data-coupon-close]')?.click();
+    return true;
+  }
+  const dismiss = gate.querySelector<HTMLButtonElement>('[data-ask-dismiss]');
+  if (dismiss && !dismiss.disabled) {
+    if (dismiss.closest('[data-pro-paywall]')?.contains(top) && !dismiss.closest('[inert]')) dismiss.click();
+  }
+  return true;
+}
+
 export function NativeAppProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -182,7 +198,7 @@ export function NativeAppProvider({ children }: { children: React.ReactNode }) {
           // ★11/22 첫 실행 안내가 떠 있으면 첫 뒤로 가기는 앱을 닫지 않고 그 화면에 알린다 — 2초 안에 또 누르면 앱을 내린다(lib/app/onbBack)
           let onbBackAt = 0;
           App.addListener('backButton', ({ canGoBack }) => {
-            if (document.querySelector('[data-hard-gate]')) return;
+            if (handleGateBack()) return;
             const now = Date.now();
             const act = onbBackAction(onboardingOpenNow(), now, onbBackAt);
             if (act === 'exit') {

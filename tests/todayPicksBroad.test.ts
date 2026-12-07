@@ -526,6 +526,13 @@ t('옛 저장본: sel 없는 문서(예상 변동 있는 실적·고래·다크�
         what: { ko: 'x', en: 'x', ja: 'x' }, why: { ko: 'y', en: 'y', ja: 'y' }, whyAi: false, push: { ko: 'z', en: 'z', ja: 'z' } },
     ], gen: { calls: 2, ok: 2, fallback: 0, ms: 1000 } };
   const v = view.buildView(old, 'ko');
+  const { selectGateValue } = require('../src/lib/app/gateValue');
+  const expiry = Date.parse('2026-11-18T14:30:00Z');
+  for (const doc of [old, { ...old, sel: 'broad1' as const }]) {
+    const gate = view.buildView(doc, 'ko', false, true);
+    assert.equal(selectGateValue(gate, 'ko', new Date(expiry - 1))?.expiresAt, expiry);
+    assert.equal(selectGateValue(gate, 'ko', new Date(expiry)), null);
+  }
   assert.equal(v.items.length, 2); assert.equal(v.items[0].what, '11/18 장 시작 전 실적 · 옵션 예상 변동 ±4.1%', '저장 문장 그대로'); assert.equal(v.items[0].why, '옛 AI 문장');
   assert.equal(v.items[0].label, '실적 임박'); assert.equal(v.items[0].asOf, '11/17 기준');
   assert.match(v.items[1].what, /12\/19 만기 \$700 콜/);
