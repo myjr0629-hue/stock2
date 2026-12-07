@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import Module from 'node:module';
 import path from 'node:path';
@@ -12,20 +11,62 @@ import { hardGateCohort } from '../src/lib/app/hardGate';
 
 const gateRoute = '../src/app/api/app/hard-gate/route';
 const mock = (path: string, exports: object) => {
+  if (path === '../src/services/redisClient') delete require.cache[require.resolve('../src/services/gateConfigRead')];
   const id = require.resolve(path);
   require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
 };
 require.extensions['.css'] = mod => { mod.exports = {}; };
 
-test('기존 관문 라우트는 origin/main과 바이트 단위로 같다', () => {
-  const original = execFileSync('git', ['show', 'origin/main:src/app/api/app/hard-gate/route.ts']);
-  assert.deepEqual(fs.readFileSync(require.resolve(gateRoute)), original);
-});
-
 const gateUrl = '/api/app/hard-gate';
 const switchUrl = '/api/app/one-stock-switch';
 const switchRoute = '../src/app/api/app/one-stock-switch/route';
 const clientFile = 'src/lib/app/hardGate.ts';
+
+test('관문 GET은 두 저장소 장애와 주 저장소의 키 없음을 구분한다', async () => {
+  let available = false;
+  mock('../src/services/redisClient', { getAuthoritativeCache: async () => ({ ok: available, value: null }) });
+  const { GET } = require(gateRoute);
+  for (available of [false, true]) {
+    const response = await GET();
+    assert.equal(response.status, available ? 200 : 503);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), available ? { on:false, ok:true, delay:3 } : { on:false, ok:false });
+  }
+});
+
+test('주 저장소의 키 없음은 정상 꺼짐, 시간 초과·오류는 사본을 쓰지 않고 503', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let primary: 'missing' | 'slow' | 'timeout' | 'error' = 'missing';
+  mock('../src/services/redisClient', {
+    getAuthoritativeCache: async (key: string) => {
+      if (primary === 'timeout') return new Promise(() => {});
+      if (primary === 'error') throw Error('offline');
+      if (primary === 'slow') return new Promise(r => setTimeout(() => r({ ok:true, value:key === 'hard-gate:delay' ? 1 : 1 }), 1100));
+      return { ok:true, value:null };
+    },
+  });
+  for (const file of ['../src/services/gateConfigRead', gateRoute, switchRoute]) delete require.cache[require.resolve(file)];
+  const gate = require(gateRoute).GET;
+  const stock = require(switchRoute).GET;
+  assert.deepEqual(await (await stock()).json(), { on:false, ok:true });
+  // 1.1초 정상 응답은 1.5초 기한 안이라 그대로 on(12/7 c4 관문 보류 1)
+  primary = 'slow';
+  const slow = gate();
+  t.mock.timers.tick(1100);
+  const slowResponse = await slow;
+  assert.equal(slowResponse.status, 200);
+  assert.deepEqual(await slowResponse.json(), { on:true, ok:true, delay:1 });
+  primary = 'timeout';
+  const pending = gate();
+  t.mock.timers.tick(1500);
+  const response = await pending;
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { on:false, ok:false });
+  primary = 'error';
+  const failed = await stock();
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { on:false, ok:false });
+});
 
 for (const scenario of [
   { name: '1회차 delay=1, 통신 1900ms·스위치 무응답', count: 1, delay: 1, on: true },
@@ -93,8 +134,9 @@ for (const scenario of [
 }
 
 for (const answer of ['on', 'off', 'error', 'storage-timeout', 'http-error', 'network-timeout'] as const) {
-  test('delay=2 첫 실행 유예에서 스위치 GET 한 번 · ' + answer, async t => {
+  test('delay=2 첫 실행 유예에서 종목 스위치 성공·실패별 요청 수 · ' + answer, async t => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+    t.mock.method(performance, 'now', () => Date.now() - 1000);
     const keys: string[] = [];
     mock('../src/services/redisClient', { getAuthoritativeCache: async (key: string) => {
       keys.push(key);
@@ -122,18 +164,164 @@ for (const answer of ['on', 'off', 'error', 'storage-timeout', 'http-error', 'ne
     const pending = hardGateConfig();
     assert.equal(hardGateConfig(), pending);
     await new Promise<void>(resolve => setImmediate(resolve));
-    t.mock.timers.tick(2000);
-    // oneStockRead(진단 전용): 라우트는 저장소 실패를 꺼짐(false)으로 답하므로 클라이언트에선 «꺼짐», HTTP 실패·무응답만 «못 읽음».
-    const read = answer === 'on' ? 'on' : answer === 'http-error' || answer === 'network-timeout' ? 'fail' : 'off';
-    const result = await pending;
-    // storage-timeout: 서버 1.5초 기한과 클라이언트 2초 기한이 모의 시계 한 번에 같이 지나 순서가 정해지지 않는다 — 꺼짐/못 읽음 둘 다 허용(판정 oneStock 은 어느 쪽이든 false).
-    if (answer === 'storage-timeout') assert.ok(result.oneStockRead === 'off' || result.oneStockRead === 'fail');
-    assert.deepEqual({ ...result, ...(answer === 'storage-timeout' && { oneStockRead: read }) }, { on:true, delay:2, oneStock:answer === 'on', oneStockRead:read });
-    assert.deepEqual(urls, [gateUrl, switchUrl]);
+    for (const ms of [1500, 500, 1500, 1500]) {
+      t.mock.timers.tick(ms);
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    const success = answer === 'on' || answer === 'off';
+    assert.deepEqual(await pending, {
+      on: true, delay: 2, oneStock: answer === 'on', oneStockRead: success ? answer : 'fail',
+    });
+    const switches = success ? [switchUrl] : [switchUrl, switchUrl];
+    assert.deepEqual(urls, [gateUrl, ...switches]);
     const reachedStore = answer !== 'http-error' && answer !== 'network-timeout';
-    assert.deepEqual(keys, ['hard-gate:on', 'hard-gate:delay', ...(reachedStore ? ['gate:onestock:on'] : [])]);
+    assert.deepEqual(keys, ['hard-gate:on', 'hard-gate:delay', ...(reachedStore ? switches.map(() => 'gate:onestock:on') : [])]);
   });
 }
+
+function configHarness(t: import('node:test').TestContext) {
+  const localStorage = storage();
+  Object.assign(globalThis, { window: { localStorage } });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'window'); });
+  const start = Date.UTC(2026, 11, 7);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: start });
+  t.mock.method(performance, 'now', () => Date.now() - start);
+  const requests: string[] = [];
+  const events: string[] = [];
+  t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', (stage: string, { src }: { src: string }) => {
+    assert.equal(stage, 'fr_judge');
+    events.push(src);
+  });
+  let respond = async (url: string) => Response.json(url === gateUrl ? { on: true, delay: 2 } : { on: true });
+  t.mock.method(globalThis, 'fetch', (url: string) => { requests.push(url); return respond(url); });
+  return {
+    events, requests, start,
+    setResponse(fn: typeof respond) { respond = fn; },
+    startRun(count = 1): Promise<Awaited<ReturnType<typeof import('../src/lib/app/hardGate').hardGateConfig>>> {
+      requests.length = events.length = 0;
+      for (const file of ['../src/lib/app/hardGateDelay', '../' + clientFile]) delete require.cache[require.resolve(file)];
+      const runs = require('../src/lib/app/hardGateDelay');
+      const runStore = storage();
+      if (count > 1) runStore.setItem(runs.HARD_GATE_RUNS_KEY, String(count - 1));
+      runs.hardGateRuns.enter(runStore, false);
+      const { hardGateConfig } = require('../' + clientFile);
+      const pending = hardGateConfig();
+      assert.equal(hardGateConfig(), pending);
+      return pending;
+    },
+  };
+}
+
+test('첫 본문 수신 시간 초과 뒤 1회 재시도 성공, 설정·회차 비콘 공유', async t => {
+  const h = configHarness(t);
+  h.setResponse(async () => h.requests.length === 1 ? new Response(new ReadableStream()) : Response.json({ on: true, delay: 2 }));
+  const result = h.startRun(2);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  t.mock.timers.tick(2000);
+  assert.deepEqual(await result, { on: true, delay: 2, oneStock: false, oneStockRead: 'none' });
+  assert.deepEqual(h.requests, [gateUrl, gateUrl]);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_retry_ok']);
+});
+
+test('두 GET의 전체 예산 5초, 두 번 실패 후 마지막 성공값 사용, 24시간 만료', async t => {
+  const h = configHarness(t);
+  const saved = await h.startRun();
+  assert.equal(saved.oneStock, true);
+  assert.deepEqual(h.events, []);
+  h.setResponse(() => new Promise(() => {}));
+  const pending = h.startRun();
+  t.mock.timers.tick(2000);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(h.requests, [gateUrl, gateUrl]);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(await pending, saved);
+  assert.equal(Date.now() - h.start, 5000);
+  assert.deepEqual(h.requests, [gateUrl, gateUrl]);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+
+  h.setResponse(async () => Response.json({ broken: true }));
+  t.mock.timers.setTime(h.start + 24 * 3600_000 - 1);
+  assert.deepEqual(await h.startRun(), saved);
+  assert.deepEqual(h.requests, [gateUrl, gateUrl, switchUrl, switchUrl]);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+  t.mock.timers.tick(1);
+  assert.deepEqual(await h.startRun(), { on: false, readFailed:true, delay: 3, oneStock: false, oneStockRead: 'none' });
+  assert.deepEqual(h.events, ['hg_cfg_fail']);
+});
+
+test('명시적인 관문·종목 off가 각각 저장 on을 대체하고 다음 오프라인 회차에도 유지된다', async t => {
+  const h = configHarness(t);
+  assert.equal((await h.startRun()).oneStock, true);
+  h.setResponse(async url => Response.json(url === gateUrl ? { on: true, delay: 2 } : { on: false }));
+  const stockOff = await h.startRun();
+  assert.equal(stockOff.on, true);
+  assert.equal(stockOff.oneStockRead, 'off');
+  assert.deepEqual(h.events, []);
+  h.setResponse(async () => new Response(null, { status: 503 }));
+  assert.deepEqual(await h.startRun(), stockOff);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+  h.setResponse(async () => Response.json({ on: false, delay: 1 }));
+  const gateOff = await h.startRun();
+  assert.equal(gateOff.on, false);
+  assert.deepEqual(h.requests, [gateUrl]);
+  assert.deepEqual(h.events, []);
+  h.setResponse(async () => { throw Error('offline'); });
+  assert.deepEqual(await h.startRun(), { ...gateOff, readFailed:true });
+  assert.deepEqual(h.requests, [gateUrl, gateUrl]);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+});
+
+test('delay만 실패하면 503·재시도 뒤 원래 delay=5를 유지하고 다음 회차의 저장 시각도 연장하지 않는다', async t => {
+  const h = configHarness(t);
+  let failDelay = false;
+  let off = false;
+  mock('../src/services/redisClient', {
+    getAuthoritativeCache: async (key: string) => key === 'hard-gate:delay'
+      ? { ok:!failDelay, value:failDelay ? null : 5 }
+      : { ok:true, value:off ? 0 : 1 },
+  });
+  delete require.cache[require.resolve(gateRoute)];
+  const gateGET = require(gateRoute).GET;
+  const statuses: number[] = [];
+  h.setResponse(async () => {
+    const response = await gateGET();
+    statuses.push(response.status);
+    return response;
+  });
+  const key = 'signumhq.app.hardGate.config.v1.hard-gate';
+  assert.equal((await h.startRun(2)).delay, 5);
+  const saved = window.localStorage.getItem(key);
+  failDelay = true;
+  for (const count of [3, 4]) {
+    t.mock.timers.tick(1000);
+    const config = await h.startRun(count);
+    assert.equal(config.on, true);
+    assert.equal(hardGateDue({ count, at:0, markedAt:0 }, config.delay), 'pass');
+    assert.equal(config.delay, 5);
+    assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+    assert.equal(window.localStorage.getItem(key), saved);
+  }
+  assert.deepEqual(statuses, [200, 503, 503, 503, 503]);
+  off = true;
+  assert.equal((await h.startRun(4)).on, false);
+  assert.deepEqual(h.events, []);
+  assert.equal(JSON.parse(window.localStorage.getItem(key)!).delay, undefined);
+});
+
+test('HTTP 200의 ok:false도 두 스위치에서 실패로 처리하고 재시도·저장값·명시 off 순서를 지킨다', async t => {
+  const h = configHarness(t);
+  assert.equal((await h.startRun()).oneStock, true);
+  h.setResponse(async url => {
+    if (url === gateUrl && h.requests.length === 2) return Response.json({ ok:true, on:true, delay:2 });
+    return Response.json({ ok:false, on:false });
+  });
+  assert.equal((await h.startRun()).oneStock, true);
+  assert.deepEqual(h.requests, [gateUrl, gateUrl, switchUrl, switchUrl]);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached']);
+  h.setResponse(async () => Response.json({ ok:true, on:false, delay:1 }));
+  assert.equal((await h.startRun()).on, false);
+  assert.deepEqual(h.requests, [gateUrl]);
+});
 
 function storage() {
   return Object.create({

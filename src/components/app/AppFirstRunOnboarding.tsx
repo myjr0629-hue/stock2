@@ -18,8 +18,8 @@ import { firstRunCopy } from '@/lib/app/firstRunCopy';
 import { legalContinueBlocked, legalPinNext, measureLegalAckCovered, nudgeLegalAck } from '@/lib/app/legalNudge';
 import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenBefore, rememberLegalShownLocale } from '@/lib/app/legalDiag';
 import { loadOnbMode, useOnbMode } from './onboardingMode';
-import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig } from '@/lib/app/hardGate';
-import { hardGateDue, hardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
+import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
@@ -66,6 +66,13 @@ const STORAGE_KEY = 'signumhq.app.onboarding.v1';
 // 같은 회차의 React 재마운트에서도 실패 안전·권한 확인 결과를 유지한다.
 let finishedHardGateRun: HardGateRun | null = null;
 const reportedRuns = new WeakSet<HardGateRun>();
+let skipReported = false;
+function reportHardGateSkip(run: HardGateRun | null, src: HardGateSkipReason) {
+  if (run !== hardGateRuns.current || skipReported || (run && openedHardGateRuns.has(run))) return;
+  skipReported = true;
+  trackFunnel('fr_judge', { src });
+}
+
 // ★12/6 종목 1개 무료 진단 — 실행당 단계마다 한 번(onestock_why). 화면·흐름은 바꾸지 않는다.
 const oneStockWhy = new WeakMap<HardGateRun, Set<string>>();
 const publishedSessions = new WeakSet<OneStockSession>();
@@ -290,7 +297,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const [settings, setSettings] = useState<{ run: HardGateRun; config: Awaited<ReturnType<typeof hardGateConfig>> } | null>(null);
   const config = settings && settings.run === run ? settings.config : null;
   const delayedCohort = !!run && config?.on === true;
-  const due = run && config ? hardGateDue(run, config.delay) : 'pass';
+  const due = run && config && !config.readFailed ? hardGateDue(run, config.delay) : 'pass';
   const scheduledGateSwitch = run && !config ? null : delayedCohort && !gateFinished && due !== 'pass';
   const [existing, setExisting] = useState(false);
   const [onboarded, setOnboarded] = useState(false);
@@ -337,13 +344,19 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     let classified = false;
     const detect = (resume = false) => {
       if (!classified && shellPlatform() !== 'web') {
-        const cohort = hardGateCohort(localStore(), show);
+        const cohort = hardGateCohort(localStore(), show, () => reportHardGateSkip(hardGateRuns.current, 'hg_off_mark'));
         classified = true;
         marked = cohort !== 'existing';
         setExisting(!marked);
         if (cohort === 'new') trackFunnel('fr_judge', { src: 'hg_mark' });
       }
-      if (marked) setRun(hardGateRuns.enter(localStore(), resume));
+      if (marked) {
+        const previous = hardGateRuns.current;
+        const next = hardGateRuns.enter(localStore(), resume);
+        // 첫 회차 객체가 생기기 전에 기록한 표식 실패도 같은 실행의 사유다.
+        if (previous && previous !== next) skipReported = false;
+        setRun(next);
+      }
     };
     try {
       const acceptedBefore = window.localStorage.getItem(STORAGE_KEY) === 'accepted';
@@ -668,6 +681,12 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     return () => onNewGatePaywalls?.('normal');
   }, [paywalls, onNewGatePaywalls]);
 
+  useEffect(() => {
+    if (afterOnboarding && run && config?.on === false && !config.readFailed && due !== 'pass') {
+      reportHardGateSkip(run, 'hg_off_switch');
+    }
+  }, [afterOnboarding, run, config, due]);
+
   const checkGate = !sampleGate && gateSwitch === true && afterOnboarding && !adPass.passed;
   useEffect(() => {
     if (adPass.passed || !afterOnboarding || gateSwitch === false) {
@@ -676,6 +695,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       return;
     }
     if (webEntitled) {
+      if (checkGate && run) reportHardGateSkip(run, 'hg_ent_pro');
       // 웹 권한은 로그인 계정 소유다. 로그아웃 뒤에는 새 시간 예산으로 RC를 확인한다.
       gateStarted.current = null;
       setGateSheet(null);
@@ -698,6 +718,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
         return;
       }
       if (result.pending && sheetOpen.current) return;
+      if (result.reason && run) reportHardGateSkip(run, result.reason);
       if (result.decision !== 'off' && result.decision !== 'entitled') trackFunnel('fr_judge', { src: result.decision });
       finishGate();
     }).catch(error => {

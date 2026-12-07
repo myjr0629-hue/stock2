@@ -128,12 +128,12 @@ test('기존 관문·첫 실행 스위치·카드 GET 분리, 공개 카드 캐�
   } });
   mock('../src/services/weeklyPreviewStocks', { readWeeklyStocks: async () => { reads++; return [{ ...stock, ticker:'AMD', revenueActual:0 }, { ...stock, ticker:'WFC', epsActual:0 }, stock]; } });
   const { GET } = require('../src/app/api/app/hard-gate/route');
-  assert.deepEqual(await (await GET()).json(), { on:true, delay:2 });
+  assert.deepEqual(await (await GET()).json(), { ok:true, on:true, delay:2 });
   assert.equal(switches, 0);
   const switchGET = require('../src/app/api/app/one-stock-switch/route').GET;
   for (enabled of [false, true]) {
     const response = await switchGET();
-    assert.deepEqual(await response.json(), { on:enabled });
+    assert.deepEqual(await response.json(), { ok:true, on:enabled });
     assert.equal(response.headers.get('cache-control'), 'no-store');
   }
   assert.equal(switches, 2);

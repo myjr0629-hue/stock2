@@ -52,7 +52,7 @@ import { WATCHLIST_CHIP_TIERING } from '@/lib/app/watchlistFlags';
 import { RedeemCodeLink } from './RedeemCodeLink';
 import { markSessionError } from '@/lib/app/ratingMoments';
 import { activeHardGateRun } from '@/lib/app/hardGate';
-import { hardGateRunSrc } from '@/lib/app/hardGateDelay';
+import { hardGateRuns, hardGateRunSrc, openedHardGateRuns } from '@/lib/app/hardGateDelay';
 import { goToWatchlistAfterTrial, purchaseWithTrialStart } from '@/lib/app/trialStartWatchlist';
 import { wlUI } from '@/lib/app/watchlistUI';
 import { afterSheetHistory } from '@/components/app/watchlist/BottomSheet';
@@ -476,6 +476,8 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, oneSt
     const record = () => {
       if (!gateVisible || opened.current || (waitForVisible && document.visibilityState === 'hidden')) return;
       opened.current = true;
+      const run = hardGateRuns.current;
+      if (run && (funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock')) openedHardGateRuns.add(run);
       const sampleShown = funnelSrc === 'hard_gate_onestock' && currentOneStock()?.claimGateView();
       void funnel().then(m => {
         const detail = variant ? { locale: loc, variant } : {};

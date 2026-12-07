@@ -61,3 +61,4 @@ export function hardGateRunSrc(count: number | null) {
 }
 
 export const hardGateRuns = createHardGateRuns();
+export const openedHardGateRuns = new WeakSet<HardGateRun>();

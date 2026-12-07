@@ -1,4 +1,5 @@
 import { hardGateDelay, hardGateRuns, hardGateDue } from './hardGateDelay';
+import { trackFunnel } from './funnelBeacon';
 import { LEGAL_SEEN_KEY } from './legalDiag';
 import { FIRST_RUN_SHOWN_KEY, ONBOARDED_KEY, type MiniStore } from './trialAnnounce';
 import { fetchResponseWithDeadline } from './requestDeadline';
@@ -7,14 +8,18 @@ export const HARD_GATE_KEY = 'signumhq.app.hardGate.v1';
 export const HARD_GATE_WAIT_MS = 8000;
 
 // 배포 뒤 시작한 설치는 스위치와 무관하게 한 번 표시한다. 이전에 법적 고지만 본 설치도 보호한다.
-export function hardGateCohort(store: MiniStore | null, starting: boolean): 'new' | 'marked' | 'existing' {
+export function hardGateCohort(store: MiniStore | null, starting: boolean, onMarkFailed?: () => void): 'new' | 'marked' | 'existing' {
+  let writingMark = false;
   try {
     if (store?.getItem(HARD_GATE_KEY) === '1') return 'marked';
     if (!store || !starting || store.getItem(ONBOARDED_KEY) === 'accepted' ||
         store.getItem(FIRST_RUN_SHOWN_KEY) !== null || store.getItem(LEGAL_SEEN_KEY) !== null) return 'existing';
+    writingMark = true;
     store.setItem(HARD_GATE_KEY, '1');
-    return store.getItem(HARD_GATE_KEY) === '1' ? 'new' : 'existing';
-  } catch { return 'existing'; }
+    if (store.getItem(HARD_GATE_KEY) === '1') return 'new';
+  } catch { /* 기존 설치 여부가 불명확하면 보호한다. */ }
+  if (writingMark) onMarkFailed?.();
+  return 'existing';
 }
 
 function readSwitch(url: string): Promise<boolean> {
@@ -23,38 +28,90 @@ function readSwitch(url: string): Promise<boolean> {
     .catch(() => false);
 }
 
-// oneStockRead: 무료 종목 스위치 GET 결과(진단용 — 판정에는 쓰지 않는다). none = 이번 실행은 읽지 않음.
-type GateConfig = { on: boolean; oneStock: boolean; delay: number; oneStockRead?: 'on' | 'off' | 'fail' | 'none' };
-let switchRead: { run: typeof hardGateRuns.current; result: Promise<GateConfig> } | undefined;
+type GateConfig = { on: boolean; oneStock: boolean; delay: number; readFailed?: true; oneStockRead?: 'on' | 'off' | 'fail' | 'none' };
+type ConfigReadSrc = 'hg_cfg_fail' | 'hg_cfg_retry_ok' | 'hg_cfg_cached';
+type SwitchValue = { on: boolean; delay?: number };
+type Run = typeof hardGateRuns.current;
+const CONFIG_BUDGET_MS = 5000;
+const CONFIG_TTL_MS = 24 * 60 * 60_000;
+let switchRead: { run: Run; result: Promise<GateConfig> } | undefined;
 let config: GateConfig | undefined;
+
+function cachedSwitch(key: string): SwitchValue | null {
+  try {
+    const entry = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    if (!entry) return null;
+    const age = Date.now() - entry.at;
+    if (typeof entry.on === 'boolean' && Number.isSafeInteger(entry.at) && age >= 0 && age < CONFIG_TTL_MS
+      && ((!entry.on && entry.delay === undefined) || entry.delay === hardGateDelay(entry.delay))) return { on: entry.on, delay: entry.delay };
+  } catch { /* 비어 있거나 기기 저장소를 읽을 수 없다. */ }
+  return null;
+}
+
+async function readGateSettings(run: Run): Promise<GateConfig> {
+  let gateReadFailed = false;
+  const deadline = performance.now() + CONFIG_BUDGET_MS;
+  const reported = new Set<ConfigReadSrc>();
+  function report(src: ConfigReadSrc) {
+    if (run && run === hardGateRuns.current && !reported.has(src)) {
+      reported.add(src);
+      trackFunnel('fr_judge', { src });
+    }
+  }
+
+  // 두 스위치의 성공 시각은 독립적이다. 한쪽의 성공이나 저장값 사용으로 다른 값의 수명을 늘리지 않는다.
+  async function read(name: 'hard-gate' | 'one-stock-switch'): Promise<SwitchValue | null> {
+    const key = 'signumhq.app.hardGate.config.v1.' + name;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) {
+        report('hg_cfg_fail');
+        break;
+      }
+      const timeout = attempt === 0 ? Math.min(2000, remaining) : remaining;
+      try {
+        const response = await fetchResponseWithDeadline('/api/app/' + name, timeout, { cache: 'no-store' });
+        const body = response.ok ? await response.json() : null;
+        if (body?.ok !== false && typeof body?.on === 'boolean' &&
+            !(name === 'hard-gate' && body.ok === true && body.on && body.delay !== hardGateDelay(body.delay))) {
+          const value = { on: body.on, delay: !body.on && body.delay === undefined ? undefined : hardGateDelay(body.delay) };
+          if (run === hardGateRuns.current) {
+            try { window.localStorage.setItem(key, JSON.stringify({ ...value, at: Date.now() })); }
+            catch {
+              // 교체에 실패한 예전 on이 뒤의 오프라인 실행에서 되살아나지 않게 한다.
+              try { window.localStorage.removeItem(key); } catch { /* 저장소 차단 */ }
+            }
+          }
+          if (attempt === 1) report('hg_cfg_retry_ok');
+          return value;
+        }
+      } catch { /* 통신 오류·기한 초과·잘못된 본문도 같은 예산에서 재시도한다. */ }
+      report('hg_cfg_fail');
+    }
+    if (name === 'hard-gate') gateReadFailed = true;
+    const cached = cachedSwitch(key);
+    if (cached) report('hg_cfg_cached');
+    return cached;
+  }
+
+  const gate = await read('hard-gate');
+  const settings: GateConfig = {
+    on: gate?.on ?? false, delay: gate?.delay ?? hardGateDelay(null), oneStock: false, oneStockRead: 'none',
+  };
+  if (gateReadFailed && !settings.on) settings.readFailed = true;
+  if (run === hardGateRuns.current) config = settings;
+  if (run?.count === 1 && settings.on && hardGateDue(run, settings.delay) === 'pass') {
+    const stock = await read('one-stock-switch');
+    return { ...settings, oneStock: stock?.on === true, oneStockRead: stock === null ? 'fail' : stock.on ? 'on' : 'off' };
+  }
+  return settings;
+}
+
 export function hardGateConfig(): Promise<GateConfig> {
   const run = hardGateRuns.current;
   if (switchRead && switchRead.run === run) return switchRead.result;
   config = undefined;
-  const firstRun = run?.count === 1;
-  // 기존 관문 설정 GET 은 origin/main 과 같다. 무료 종목 스위치는 그 결과가 «이번 실행은 관문 없음(유예)»일 때만
-  // 별도 GET 으로 읽는다 — 관문이 떠야 하는 실행의 응답 시각·값에는 영향 0.
-  const result = fetchResponseWithDeadline('/api/app/hard-gate', 2000, { cache: 'no-store' })
-    .then(async response => response.ok ? await response.json() : null)
-    .catch(() => null)
-    .then(async data => {
-      const on = data?.on === true;
-      const delay = hardGateDelay(data?.delay);
-      // 스위치 GET 을 기다리는 동안에도 회차 계측(activeHardGateRun)은 main 과 같게 — 기본 설정을 먼저 적어 둔다.
-      if (run === hardGateRuns.current) config = { on, delay, oneStock: false };
-      const oneStockRead: 'on' | 'off' | 'fail' | 'none' = firstRun && on && !!run && hardGateDue(run, delay) === 'pass'
-        ? await fetchResponseWithDeadline('/api/app/one-stock-switch', 2000, { cache: 'no-store' })
-          .then(async response => {
-            if (!response.ok) return 'fail' as const;
-            const body = await response.json();
-            return body?.on === true ? 'on' as const : body?.on === false ? 'off' as const : 'fail' as const;
-          })
-          .catch(() => 'fail' as const)
-        : 'none';
-      const settings = { on, delay, oneStock: oneStockRead === 'on', oneStockRead };
-      if (run === hardGateRuns.current) config = settings;
-      return settings;
-    });
+  const result = readGateSettings(run);
   switchRead = { run, result };
   return result;
 }
@@ -84,12 +141,22 @@ export type HardGateFacts = {
   pro: boolean | null; sharedPro: boolean; pending: boolean; offers: number; elapsed: number;
 };
 
-export function hardGateDecision(f: HardGateFacts) {
-  if (!f.marked || !f.on || (f.platform !== 'ios' && f.platform !== 'android')) return 'off';
-  if (f.pro || f.sharedPro || f.pending) return 'entitled';
-  if (f.elapsed >= HARD_GATE_WAIT_MS) return 'hg_timeout';
-  if (!f.iapAvailable) return 'hg_noiap';
-  if (f.pro !== false) return 'hg_status';
-  if (f.offers === 0) return 'hg_nooffer';
-  return 'gate';
+export function hardGateDecisionWithReason(f: HardGateFacts) {
+  if (!f.marked) return { decision: 'off', reason: 'hg_off_mark' } as const;
+  if (!f.on) return { decision: 'off', reason: 'hg_off_switch' } as const;
+  if (f.platform !== 'ios' && f.platform !== 'android') return { decision: 'off', reason: 'hg_off_plat' } as const;
+  if (f.pro) return { decision: 'entitled', reason: 'hg_ent_pro' } as const;
+  if (f.sharedPro) return { decision: 'entitled', reason: 'hg_ent_shared' } as const;
+  if (f.pending) return { decision: 'entitled', reason: 'hg_ent_pending' } as const;
+  const decision = f.elapsed >= HARD_GATE_WAIT_MS ? 'hg_timeout'
+    : !f.iapAvailable ? 'hg_noiap'
+    : f.pro !== false ? 'hg_status'
+    : f.offers === 0 ? 'hg_nooffer' : 'gate';
+  return { decision, reason: null } as const;
 }
+
+export function hardGateDecision(f: HardGateFacts) {
+  return hardGateDecisionWithReason(f).decision;
+}
+
+export type HardGateSkipReason = NonNullable<ReturnType<typeof hardGateDecisionWithReason>['reason']>;

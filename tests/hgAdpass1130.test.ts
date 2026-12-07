@@ -374,11 +374,12 @@ test('실제 스토어 취소만 당일 자격, TRIAL 구매만 두 출처의 �
   assert.deepEqual(events.filter(e => e.stage === 'hg_trial_start').map(e => e.src), ['hard_gate', 'hard_gate_all', 'hard_gate_onestock']);
 });
 
-test('mkt-funnel 실제 출력은 출처·플랫폼별 광고 완료 옆에 해당 체험 시작을 놓는다', async () => {
+test('mkt-funnel 실제 출력 · 출처·플랫폼별 광고 완료와 체험 시작 · 신규 관문 건너뜀과 꺼짐', async () => {
   const { readFileSync } = await import('node:fs');
   const { runInNewContext } = await import('node:vm');
   const lines: string[] = [];
   const stages = ['hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start'];
+  const reasons = ['hg_ent_pro', 'hg_ent_shared', 'hg_ent_pending', 'hg_off_mark', 'hg_off_switch', 'hg_off_plat'];
   const source = readFileSync('scripts/mkt-funnel.js', 'utf8');
   await runInNewContext(source + '\nproxyKey = () => ""; main()', {
     module: { exports: {} }, __dirname: 'scripts', AbortSignal,
@@ -391,6 +392,12 @@ test('mkt-funnel 실제 출력은 출처·플랫폼별 광고 완료 옆에 해�
         const [, stage, src, platform] = k.split(':');
         if (stage === 'c') return { 'hg_adpass_fail|android|blocked_pending': 4, 'hg_adpass_fail|ios|unavailable': 2, 'buy_err|ios|rc11': 7 };
         if (stage === 'v') return { 'hg_adpass_fail|android|1.2': 6 };
+        if (stage === 'fr_judge' && ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached'].includes(src)) {
+          return platform === 'ios' ? { hg_cfg_fail: 8, hg_cfg_retry_ok: 5, hg_cfg_cached: 2 }[src] : null;
+        }
+        if (stage === 'fr_judge' && reasons.includes(src)) {
+          return reasons.indexOf(src) + (platform === 'ios' ? 1 : platform === 'android' ? 11 : 21);
+        }
         const index = stages.indexOf(stage);
         if (index < 0) return null;
         const group = (src === 'hard_gate_all' ? 20 : src === 'hard_gate_onestock' ? 40 : 0) + (platform === 'android' ? 10 : 0);
@@ -398,6 +405,15 @@ test('mkt-funnel 실제 출력은 출처·플랫폼별 광고 완료 옆에 해�
       }) }) };
     },
   });
+  assert.deepEqual(lines.filter(l => l.includes('설정 읽기(회차당 각 1회)')), [
+    '     설정 읽기(회차당 각 1회)  첫 읽기 실패 8 · 재시도 성공 5 · 24시간 내 저장값 사용 2',
+    '     설정 읽기(회차당 각 1회)  첫 읽기 실패 0 · 재시도 성공 0 · 24시간 내 저장값 사용 0',
+  ]);
+  const skips = lines.filter(l => l.includes('PRO로 건너뜀'));
+  assert.equal(skips.length, 2);
+  assert.ok(skips[0].startsWith('ios ') && skips[0].endsWith('PRO로 건너뜀(본인/공유/결제 중) 1/2/3 · 꺼짐(표식/스위치/플랫폼) 4/5/6'));
+  assert.ok(skips[1].startsWith('android ') && skips[1].endsWith('PRO로 건너뜀(본인/공유/결제 중) 11/12/13 · 꺼짐(표식/스위치/플랫폼) 14/15/16'));
+  assert.ok(lines.includes('web  꺼짐(플랫폼) 26'));
   const rows = lines.filter(l => l.includes('광고 하루 이용 보임→시작'));
   assert.deepEqual(rows, [0, 10, 40, 50, 20, 30].map(n =>
     `     광고 하루 이용 보임→시작 ${n + 6}→${n + 5} · 광고 편 완료 ${n + 4} · 하루 이용 확정 ${n + 3} · 실패 ${n + 2} · 체험 시작 ${n + 1}`));

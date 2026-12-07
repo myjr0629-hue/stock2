@@ -68,7 +68,7 @@ function mockModule(path: string, exports: unknown) {
   require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
 }
 
-test('GET 설정 1~5·누락·오류 기본 3, delay 읽기 실패에도 on 독립', async () => {
+test('GET 설정 1~5·미설정 기본 3, delay 읽기 실패는 503', async () => {
   let delay: unknown;
   mockModule('../src/services/redisClient', { getAuthoritativeCache: async (key: string) => {
     if (key === 'hard-gate:on') return { ok: true, value: 1 };
@@ -78,12 +78,16 @@ test('GET 설정 1~5·누락·오류 기본 3, delay 읽기 실패에도 on 독�
   } });
   const { GET } = require('../src/app/api/app/hard-gate/route');
   for (const n of [1, 2, 3, 4, 5]) for (delay of [n, String(n)]) {
-    assert.deepEqual(await (await GET()).json(), { on: true, delay: n });
+    assert.deepEqual(await (await GET()).json(), { ok:true, on: true, delay: n });
   }
-  for (delay of [null, true, 0, 6, 1.5, '2.5', Error('read')]) {
+  for (delay of [null, true, 0, 6, 1.5, '2.5']) {
     assert.equal(hardGateDelay(delay), 3);
-    assert.deepEqual(await (await GET()).json(), { on: true, delay: 3 });
+    assert.deepEqual(await (await GET()).json(), { ok:true, on: true, delay: 3 });
   }
+  delay = Error('read');
+  const failed = await GET();
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { on:false, ok:false });
 });
 
 test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복귀', async t => {
@@ -118,6 +122,17 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let now = start;
   let delay = 3;
   let enabled = true;
+  let configUnavailable = false;
+  let failNextConfig = false;
+  // GET 구현을 거쳐 Redis 실패와 앱 건너뜀 계측을 함께 확인한다.
+  mockModule('../src/services/redisClient', {
+    getAuthoritativeCache: async (key: string) => key === 'hard-gate:on'
+      ? { ok:false, value:null } : { ok:true, value:delay },
+  });
+  for (const file of ['../src/services/gateConfigRead', '../src/app/api/app/hard-gate/route']) {
+    delete require.cache[require.resolve(file)];
+  }
+  const failedGateGET = require('../src/app/api/app/hard-gate/route').GET;
   let oneStock = false;
   let storeEntitled = false;
   let stripeEntitled = false;
@@ -128,6 +143,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   const flowListeners = new Set<() => void>();
   let checks = 0;
   let configReads = 0;
+  let losePlatform = false;
   let configDelay: Promise<void> | null = null;
   let commandReads = 0;
   const events: string[] = [];
@@ -143,7 +159,14 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     if (url === '/api/app/one-stock-switch') return Response.json({ on: oneStock });
     assert.equal(url, '/api/app/hard-gate');
     configReads++;
+    if (losePlatform) platform = 'web';
     if (configDelay) await configDelay;
+    if (configUnavailable || failNextConfig) {
+      failNextConfig = false;
+      const failed = await failedGateGET();
+      assert.equal(failed.status, 503);
+      return failed;
+    }
     return Response.json({ on: enabled, delay });
   });
   require.extensions['.css'] = m => { m.exports = {}; };
@@ -441,6 +464,169 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       signal.revoke(now);
     });
   }
+
+  for (const reason of ['hg_ent_pro', 'hg_ent_shared', 'hg_ent_pending', 'hg_off_mark', 'hg_off_switch', 'hg_off_plat']) {
+    await t.test('신규 관문 판정 1회 · 재마운트와 짧은 복귀 중복 없음 · ' + reason, async t => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); events.length = 0;
+      page = null;
+      platform = 'ios';
+      oneStock = stripeEntitled = false;
+      delay = 1;
+      enabled = reason !== 'hg_off_switch';
+      storeEntitled = reason === 'hg_ent_pro';
+      purchasePending = reason === 'hg_ent_pending';
+      losePlatform = reason === 'hg_off_plat';
+      now++;
+      if (reason === 'hg_ent_shared') {
+        const shared = require('../src/lib/app/gatePaywall').storeProSignal;
+        shared.mark(now);
+        t.after(() => shared.revoke(++now));
+      }
+      let markAttempts = 0;
+      if (reason === 'hg_off_mark') {
+        session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
+        const setItem = storage.setItem;
+        t.mock.method(storage, 'setItem', (k: string, v: string) => {
+          if (k === HARD_GATE_KEY) markAttempts++;
+          else setItem(k, v);
+        });
+      } else {
+        storage.setItem(HARD_GATE_KEY, '1');
+        storage.setItem(ONBOARDED_KEY, 'accepted');
+      }
+      await renderCold();
+      await act(async () => root.render(null));
+      platform = 'ios';
+      if (reason === 'hg_off_mark') {
+        session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
+      }
+      await draw();
+      await backgroundTrip(minute);
+      if (reason === 'hg_off_mark') assert.equal(markAttempts, 2);
+      const skips = () => events.filter(e => /^fr_judge\/hg_(ent_|off_)/.test(e));
+      assert.deepEqual(skips(), ['fr_judge/' + reason]);
+      assert.ok(!events.includes('open/hard_gate'));
+      if (reason === 'hg_off_switch') {
+        await backgroundTrip(31 * minute);
+        assert.deepEqual(skips(), ['fr_judge/hg_off_switch', 'fr_judge/hg_off_switch']);
+      }
+    });
+  }
+
+  const skips = () => events.filter(e => /^fr_judge\/hg_(ent_|off_|cfg_)/.test(e));
+  const resetInstall = async () => {
+    await act(async () => root.render(null));
+    storage.clear(); session.clear(); events.length = 0;
+    platform = 'ios';
+    page = null;
+    delay = 3;
+    enabled = hasOffers = true;
+    losePlatform = oneStock = purchasePending = storeEntitled = stripeEntitled = configUnavailable = false;
+    checks = 0;
+  };
+  const seedCompletedRuns = (count: number) => {
+    storage.setItem(HARD_GATE_KEY, '1');
+    storage.setItem(ONBOARDED_KEY, 'accepted');
+    if (count > 0) storage.setItem(HARD_GATE_RUNS_KEY, String(count));
+  };
+  await t.test('계정 PRO는 3회차 도달 시 관문 없이 본인 PRO 사유 한 번', async () => {
+    await resetInstall();
+    stripeEntitled = true;
+    // 2회차 유예에서는 건너뜀 사유를 세지 않는다.
+    seedCompletedRuns(1);
+    await renderCold();
+    assert.deepEqual(skips(), []);
+    await backgroundTrip(31 * minute);
+    await act(async () => root.render(null));
+    await draw();
+    assert.equal(events.filter(e => e === 'fr_judge/hg_reach3').length, 1);
+    assert.deepEqual(skips(), ['fr_judge/hg_ent_pro']);
+    assert.equal(checks, 0);
+    assert.ok(!events.includes('open/hard_gate'));
+  });
+  await t.test('3회차에 열린 관문 뒤 계정 PRO 확인과 재마운트에서 건너뜀 0회', async () => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    await renderCold();
+    assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+    stripeEntitled = true;
+    await draw();
+    await act(async () => root.render(null));
+    await draw();
+    assert.deepEqual(skips(), []);
+  });
+  await t.test('1회차 설정 503 두 번과 저장값 없음은 유예·스위치 꺼짐을 집계하지 않는다', async () => {
+    await resetInstall();
+    seedCompletedRuns(0);
+    configUnavailable = true;
+    const before = configReads;
+    await renderCold();
+    assert.equal(configReads - before, 2);
+    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail']);
+    assert.ok(!events.includes('fr_judge/hg_pass12'));
+  });
+  await t.test('1회차 첫 GET 503 뒤 delay=1 재시도 성공은 유예 없이 관문을 연다', async () => {
+    await resetInstall();
+    seedCompletedRuns(0);
+    delay = 1;
+    failNextConfig = true;
+    const before = configReads;
+    await renderCold();
+    assert.equal(configReads - before, 2);
+    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_retry_ok']);
+    assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+    assert.ok(!events.includes('fr_judge/hg_pass12'));
+  });
+  await t.test('3회차 설정 GET 503은 설정 조회 실패로 한 번 기록', async () => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    configUnavailable = true;
+    await renderCold();
+    await backgroundTrip(minute);
+    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail']);
+    assert.equal(checks, 0);
+    assert.equal(policy, 'normal');
+    assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+    assert.ok(require('../src/lib/app/funnelSchema').isFunnelSrc('hg_cfg_fail'));
+  });
+  await t.test('열린 관문에서 결제 중 31분 복귀하면 같은 화면 유지, 건너뜀 0회', async () => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    await renderCold();
+    const button = container.getElementsByTagName('button')[0];
+    assert.ok(button);
+    purchasePending = true;
+    await backgroundTrip(31 * minute);
+    assert.equal(container.getElementsByTagName('button')[0], button);
+    assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+    assert.deepEqual(skips(), []);
+  });
+  await t.test('표식 쓰기 실패 후 같은 실행에서 저장 성공해도 최초 사유만 집계', async t => {
+    await resetInstall();
+    delay = 1;
+    storeEntitled = true;
+    const setItem = storage.setItem;
+    let attempts = 0;
+    t.mock.method(storage, 'setItem', (key: string, value: string) => {
+      if (key === HARD_GATE_KEY && ++attempts === 1) throw Error('storage');
+      setItem(key, value);
+    });
+    const draft = JSON.stringify({ accepted: true, step: 'notif', loc: 'en' });
+    session.setItem(ONB_DRAFT_SESSION_KEY, draft);
+    await renderCold();
+    assert.deepEqual(skips(), ['fr_judge/hg_off_mark']);
+    await act(async () => root.render(null));
+    session.setItem(ONB_DRAFT_SESSION_KEY, draft);
+    await draw();
+    await act(async () => finish());
+    assert.equal(attempts, 2);
+    assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '1');
+    assert.equal(checks, 1);
+    assert.deepEqual(skips(), ['fr_judge/hg_off_mark']);
+    await backgroundTrip(31 * minute);
+    assert.deepEqual(skips(), ['fr_judge/hg_off_mark', 'fr_judge/hg_ent_pro']);
+  });
 
 });
 

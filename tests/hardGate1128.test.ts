@@ -3,7 +3,7 @@ import type Module from 'node:module';
 import { test } from 'node:test';
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HARD_GATE_KEY, hardGateCohort, hardGateDecision, hardGateSwitch, type HardGateFacts } from '../src/lib/app/hardGate';
+import { HARD_GATE_KEY, hardGateCohort, hardGateDecision, hardGateDecisionWithReason, hardGateSwitch, type HardGateFacts } from '../src/lib/app/hardGate';
 import { FIRST_RUN_PAYWALL_KEY } from '../src/lib/app/firstRunPaywall';
 import { LEGAL_SEEN_KEY } from '../src/lib/app/legalDiag';
 import { ONBOARDED_KEY } from '../src/lib/app/trialAnnounce';
@@ -33,6 +33,18 @@ test('대상 판정 · 코드/체험/공유 PRO · 결제 중 · 실패 안전',
     sharedPro: false, pending: false, offers: 1, elapsed: 7999 };
   const check = (changes: Partial<HardGateFacts>, want: ReturnType<typeof hardGateDecision>) =>
     assert.equal(hardGateDecision({ ...free, ...changes }), want);
+  const mixed = { ...free, marked: false, on: false, platform: 'web', pro: true, sharedPro: true, pending: true };
+  for (const [changes, reason] of [
+    [{}, 'hg_off_mark'], [{ marked: true }, 'hg_off_switch'],
+    [{ on: true }, 'hg_off_plat'], [{ platform: 'ios' }, 'hg_ent_pro'],
+    [{ pro: false }, 'hg_ent_shared'], [{ sharedPro: false }, 'hg_ent_pending'],
+    [{ pending: false }, null],
+  ] as const) {
+    Object.assign(mixed, changes);
+    const verdict = hardGateDecisionWithReason(mixed);
+    assert.equal(verdict.reason, reason);
+    assert.equal(verdict.decision, hardGateDecision(mixed));
+  }
   check({}, 'gate'); check({ platform: 'android' }, 'gate');
   check({ marked: false }, 'off'); check({ on: false }, 'off'); check({ platform: 'web' }, 'off');
   check({ pro: true }, 'entitled'); check({ sharedPro: true }, 'entitled'); check({ pending: true }, 'entitled');
@@ -45,7 +57,7 @@ function mockModule(path: string, exports: unknown) {
   require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
 }
 
-test('GET 기본 off · Redis/환경 1만 on · 오류 off · 앱 실행당 GET 1회', async t => {
+test('GET 기본 off · Redis/환경 1만 on · 오류 503 · 앱 실행당 GET 1회', async t => {
   let value: unknown = null;
   let ok = true;
   mockModule('../src/services/redisClient', { getAuthoritativeCache: async (key: string) => {
@@ -61,12 +73,13 @@ test('GET 기본 off · Redis/환경 1만 on · 오류 off · 앱 실행당 GET 
   for (value of [null, 0, '0', true, new Error(), 1, '1']) {
     const r = await GET();
     assert.equal(r.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(await r.json(), { on: value === 1 || value === '1', delay: 3 });
+    assert.equal(r.status, value instanceof Error ? 503 : 200);
+    assert.deepEqual(await r.json(), value instanceof Error ? { on:false, ok:false } : { ok:true, on: value === 1 || value === '1', delay: 3 });
   }
   ok = false;
-  assert.deepEqual(await (await GET()).json(), { on: false, delay: 3 });
+  assert.deepEqual(await (await GET()).json(), { on: false, ok:false });
   process.env.HARD_GATE_ON = '1';
-  assert.deepEqual(await (await GET()).json(), { on: true, delay: 3 });
+  assert.deepEqual(await (await GET()).json(), { on: true, ok:true, delay: 3 });
   const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) => {
     assert.equal(url, '/api/app/hard-gate');
     return GET();

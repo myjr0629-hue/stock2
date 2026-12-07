@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { PRO_ENTITLEMENT_ID } from '@/config/iap';
-import { hardGateDecision } from '@/lib/app/hardGate';
+import { hardGateDecisionWithReason } from '@/lib/app/hardGate';
 import { readAnnualTrialSwitch } from '@/lib/app/annualTrialDefault';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { wlUI } from '@/lib/app/watchlistUI';
@@ -47,12 +47,12 @@ export async function prepareHardGate(started: number, refresh = false) {
   ]) : [freshPro, [], false] as const;
   const offers = plans.filter(p => p.priceString.trim() && p.pkg?.product?.identifier);
   const pending = purchasePending();
-  const decision = hardGateDecision({
+  const verdict = hardGateDecisionWithReason({
     marked: true, on: true, platform, iapAvailable, pro, offers: offers.length,
     sharedPro: sharedProNow(), pending,
     elapsed: performance.now() - started,
   });
-  return { decision, offers, annualOn, pending } as const;
+  return { ...verdict, offers, annualOn, pending } as const;
 }
 
 export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, oneStockTicker, adPassOffer = null, visible = true, src = 'hard_gate' }: {
