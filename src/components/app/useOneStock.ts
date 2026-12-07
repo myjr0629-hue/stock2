@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createOneStockSession, currentOneStock, notifyOneStock, onOneStockChange, oneStockProgress, oneStockVersion, publishOneStock, type OneStockSession } from '@/lib/app/oneStock';
+import { waitForOtherModal } from '@/lib/app/trialOffLifecycle';
 import { normalizeTicker } from '@/lib/app/watchlist';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { HARD_GATE_WAIT_MS } from '@/lib/app/hardGate';
@@ -23,13 +24,13 @@ export function useOneStockSession() {
   return currentOneStock();
 }
 
-export function useOneStockOffer(run: HardGateRun | null, eligible: boolean, askEnabled = false) {
+export function useOneStockOffer(run: HardGateRun | null, eligible: boolean, askEnabled = false, askCEnabled = askEnabled) {
   const [result, setResult] = useState<Prepared | null>(null);
   useOneStockSession();
   useEffect(() => {
     if (!eligible || !run) { setResult(null); return; }
     let alive = true;
-    const allowed = () => alive && hardGateRuns.current === run && (!askEnabled || shellPlatform() !== 'web') && !getProSnapshot().isPro && !storeProSignal.active()
+    const allowed = () => alive && hardGateRuns.current === run && (!(askEnabled || askCEnabled) || shellPlatform() !== 'web') && !getProSnapshot().isPro && !storeProSignal.active()
       && !proPurchaseState.getSnapshot() && !isStoreFlowActive() && !adPassGranted(adPassDay());
     const check = async (): Promise<Prepared> => {
       const started = performance.now();
@@ -38,7 +39,7 @@ export function useOneStockOffer(run: HardGateRun | null, eligible: boolean, ask
       if (!allowed() || plans.decision === 'entitled') return { run };
       if (plans.decision !== 'gate') return { run, fallback: true };
       const session = createOneStockSession(window.localStorage, allowed, notifyOneStock,
-        (stage, src) => trackFunnel(stage, { src }), oneStockProgress(run), askEnabled);
+        (stage, src) => trackFunnel(stage, { src }), oneStockProgress(run), askEnabled, askCEnabled);
       return { run, session, plans, Sheet };
     };
     let lastAllowed: boolean | undefined;
@@ -62,7 +63,7 @@ export function useOneStockOffer(run: HardGateRun | null, eligible: boolean, ask
     const cleanups = [subscribePro(update), storeProSignal.subscribe(update), proPurchaseState.subscribe(update), subscribeStoreFlow(update)];
     update();
     return () => { alive = false; cleanups.forEach(clean => clean()); };
-  }, [eligible, run, askEnabled]);
+  }, [eligible, run, askEnabled, askCEnabled]);
   const prepared = eligible && result?.run === run ? result : null;
   return { prepared, replaceTrial: eligible && !prepared?.fallback && !prepared?.session?.failed };
 }
@@ -72,6 +73,45 @@ export function usePublishedOneStock(session: OneStockSession | null) {
     publishOneStock(session);
     return () => { if (currentOneStock() === session) publishOneStock(null); };
   }, [session]);
+}
+
+// 탭 버튼이 기록한 목적지에 실제 도착해야 C를 띄운다. 카드·일반 링크의 cmd 이동은 제외한다.
+export function useDashboardAsk(session: OneStockSession | null, pathname: string | null, paused: { current: boolean }) {
+  const opportunity = session?.askC;
+  const available = opportunity && session?.available;
+  const ticker = opportunity && session?.ticker;
+  useLayoutEffect(() => {
+    if (!session || !opportunity || !pathname) return;
+    const dashboard = pathname.endsWith('/app-view/dash');
+    const atDestination = !!opportunity.destination && pathname.endsWith(opportunity.destination);
+    if (!dashboard && !atDestination) return;
+    if (atDestination) opportunity.tabReached = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let stopWaiting: (() => void) | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      if (!session.askC || paused.current || document.visibilityState !== 'visible') return;
+      if (!opportunity.tabReached && (session.ticker || session.openingCard)) return;
+      if (document.querySelector('[aria-modal="true"]')) {
+        stopWaiting ??= waitForOtherModal(document, () => { stopWaiting = undefined; check(); });
+        return;
+      }
+      if (!opportunity.tabReached) {
+        const left = (opportunity.deadline ??= Date.now() + 45_000) - Date.now();
+        if (left > 0) { timer = setTimeout(check, left); return; }
+      }
+      session.requestAsk('c');
+    };
+    check();
+    document.addEventListener('visibilitychange', check);
+    document.addEventListener('app:resume', check);
+    return () => {
+      clearTimeout(timer);
+      stopWaiting?.();
+      document.removeEventListener('visibilitychange', check);
+      document.removeEventListener('app:resume', check);
+    };
+  }, [session, opportunity, pathname, paused, available, ticker]);
 }
 
 export function useOneStockCommandBlocked(ticker: string) {

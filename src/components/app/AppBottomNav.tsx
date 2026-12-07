@@ -3,6 +3,7 @@
 import { useLocale } from 'next-intl';
 import { usePathname, useRouter } from '@/i18n/routing';
 import { useInterstitialAd } from '@/hooks/useInterstitialAd';
+import { currentOneStock } from '@/lib/app/oneStock';
 import { bottomNavLabel } from '@/lib/app/bottomNavLabels';
 
 const TABS = [
@@ -89,7 +90,11 @@ export function AppBottomNav() {
             onClick={() => {
               // Haptic handled globally for all taps in the app-view layout
               // (Capacitor Haptics, iOS + Android). No per-button vibrate here.
-              if (!isActive) onTabSwitch();
+              if (!isActive) {
+                const opportunity = currentOneStock()?.askC;
+                if (opportunity) opportunity.destination = tab.path;
+                onTabSwitch();
+              }
               router.replace(tab.path);
             }}
           >

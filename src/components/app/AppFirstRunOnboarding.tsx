@@ -28,7 +28,7 @@ import { useHardGateAdPass } from './useHardGateAdPass';
 import { ExistingHardGate } from './ExistingHardGate';
 import { oneStockRun, type AskMoment, type OneStockSession } from '@/lib/app/oneStock';
 import { adPassDay, adPassGranted } from '@/lib/app/hardGateAdPass';
-import { useOneStockOffer, usePublishedOneStock } from './useOneStock';
+import { useDashboardAsk, useOneStockOffer, usePublishedOneStock } from './useOneStock';
 import { useHardGateTier } from './useHardGateTier';
 import type { HardGatePaywall } from './HardGatePaywall';
 import { ONB_BACK_EVENT } from '@/lib/app/onbBack';
@@ -335,6 +335,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 설정 읽기를 기다리는 동안 동의를 풀었는지 — 기다린 뒤 «지금» 값으로 다시 본다(onLegalNext)
   const acceptedRef = useRef(accepted);
   acceptedRef.current = accepted;
+  const nativePaused = useRef(false);
   const isDocumentRoute = pathname?.includes('/app-view/terms') ||
     pathname?.includes('/app-view/privacy') ||
     pathname?.includes('/app-view/onboarding');
@@ -378,8 +379,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (document.visibilityState === 'hidden') background();
     // 늦게 주입되는 네이티브 브리지와 중복 복귀 이벤트를 모두 처리한다.
     const retry = !classified ? window.setTimeout(() => detect(), 2000) : undefined;
-    document.addEventListener('app:resume', foreground);
-    document.addEventListener('app:pause', background);
+    const nativeResume = () => { nativePaused.current = false; foreground(); };
+    const nativePause = () => { nativePaused.current = true; background(); };
+    document.addEventListener('app:resume', nativeResume);
+    document.addEventListener('app:pause', nativePause);
     document.addEventListener('visibilitychange', visibility);
     setOneTap(legalOneTapOn(shellPlatform()));
     setVisible(show);
@@ -394,8 +397,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
     return () => {
       if (retry !== undefined) window.clearTimeout(retry);
-      document.removeEventListener('app:resume', foreground);
-      document.removeEventListener('app:pause', background);
+      document.removeEventListener('app:resume', nativeResume);
+      document.removeEventListener('app:pause', nativePause);
       document.removeEventListener('visibilitychange', visibility);
     };
   }, [isDocumentRoute, locale]);
@@ -645,7 +648,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
   // 다음 회차의 설정을 읽는 동안 이미 열린 결제 화면은 유지한다.
   const oneStockTarget = !gateFinished && oneStockRun(run, config, shellPlatform());
-  const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat', config?.ask === true && config.delay === 2);
+  const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat', config?.ask === true && config.delay === 2, config?.ask === true);
   const sample = oneStock.prepared;
   useEffect(() => {
     if (!run || !config || run.count !== 1 || !config.on || due !== 'pass') return;
@@ -689,13 +692,15 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
   }, [pathname, published, published?.ticker]);
 
+  useDashboardAsk(published, pathname, nativePaused);
+
   const [askValue, setAskValue] = useState<GateValue | null>(null);
   useEffect(() => {
-    if (!published?.askEnabled) return;
+    if (!published || !config?.ask) return;
     let alive = true;
     void readGateValue(locale, true).then(value => { if (alive) setAskValue(value); });
     return () => { alive = false; };
-  }, [published, locale]);
+  }, [published, locale, config?.ask]);
   useLayoutEffect(() => {
     if (sampleGate && !adPass.passed && sample?.Sheet && sample.plans) {
       setGateSheet({ Sheet: sample.Sheet, offers: sample.plans.offers, annualOn: sample.plans.annualOn,

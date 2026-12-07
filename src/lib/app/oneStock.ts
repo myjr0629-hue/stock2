@@ -19,9 +19,10 @@ export function validStockCard(card: StockCard | undefined | null, now = Date.no
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 type Event = 'onestock_card_shown' | 'onestock_open';
 type Source = 'card' | 'self';
-export type AskMoment = 'a' | 'b';
+export type AskMoment = 'a' | 'b' | 'c';
 export type AskAction = 'show' | 'cta' | 'buy' | 'close' | 'ad' | 'code' | 'restore' | 'terms' | 'privacy' | 'monthly' | 'annual' | 'lifetime';
-type Progress = { ask?: AskMoment; autoAsked?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
+type AskCOpportunity = { deadline?: number; destination?: string; tabReached?: boolean };
+type Progress = { askC?: AskCOpportunity; ask?: AskMoment; autoAsked?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
 const progressByRun = new WeakMap<HardGateRun, Progress>();
 export function oneStockProgress(run: HardGateRun) {
   const progress = progressByRun.get(run) ?? {};
@@ -31,7 +32,7 @@ export function oneStockProgress(run: HardGateRun) {
 
 // 한 WebView 실행의 소유자. 최초 표식은 다시 읽어 일치해야 효력이 생긴다.
 export function createOneStockSession(store: Store, allowed: () => boolean, changed: () => void,
-  record: (event: Event, src: Source) => void, progress: Progress = {}, askEnabled = false) {
+  record: (event: Event, src: Source) => void, progress: Progress = {}, askEnabled = false, askCEnabled = askEnabled) {
   let ticker: string | null = null;
   let failed = false;
   let cardTarget: string | null = null;
@@ -67,14 +68,19 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
     get available() { return !failed && !progress.gated && allowed(); },
     lock,
     askEnabled,
+    get askC(): AskCOpportunity | null {
+      if (!askCEnabled || failed || progress.autoAsked || progress.ask || progress.gated) return null;
+      return progress.askC ??= {};
+    },
+    get openingCard() { return cardTarget !== null; },
     get ask() { return progress.ask; },
     requestAsk(moment: AskMoment, lockedTicker?: string | null) {
-      if (!askEnabled || failed || !allowed() || document.visibilityState !== 'visible') return false;
+      if (!(moment === 'c' ? this.askC : askEnabled) || failed || !allowed() || document.visibilityState !== 'visible') return false;
       if (progress.ask === moment || progress.ask === 'b') return true;
       if (progress.gated) return false;
       if (moment === 'a' && (!ticker || progress.autoAsked)) return false;
       progress.ask = moment;
-      if (moment === 'a') progress.autoAsked = true;
+      if (moment !== 'b') progress.autoAsked = true;
       else {
         progress.gated = true;
         progress.stockGate = isOtherStock(lockedTicker);
@@ -83,7 +89,7 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
       return true;
     },
     dismissAsk() {
-      if (progress.ask !== 'a') return;
+      if (progress.ask !== 'a' && progress.ask !== 'c') return;
       progress.ask = undefined;
       changed();
     },

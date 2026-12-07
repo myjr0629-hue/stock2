@@ -160,6 +160,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let tierLoading = false;
   let adPassRequired = 0;
   let route = '/app-view/dash';
+  let showNav = false;
   let page: null | string = null;
 
   let hasOffers = true;
@@ -204,7 +205,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   mockModule('next/navigation', { useRouter: () => ({ push() {} }) });
   mockModule('next/dynamic', (load: () => Promise<ComponentType>) => lazy(async () => ({ default: await load() })));
   mockModule('../src/lib/appLocale', { resolveAppLocale: () => 'ko' });
-  mockModule('../src/i18n/routing', { usePathname: () => page && page !== 'dash' ? '/app-view/cmd' : route });
+  mockModule('../src/i18n/routing', { usePathname: () => page && page !== 'dash' ? '/app-view/cmd' : route,
+    useRouter: () => ({ replace(path: string) { route = path; } }) });
+  mockModule('../src/hooks/useInterstitialAd', { useInterstitialAd: () => ({ onTabSwitch() {} }) });
   const beaconPath = require.resolve('../src/lib/app/funnelBeacon');
   let collectBeacons = false;
   mockModule('../src/lib/app/funnel', { trackFunnel, noteFunnelSrc() {} });
@@ -237,6 +240,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       return h('b', { 'data-access': useOneStockCommand(ticker, !blocked) ? 'sample-open' : 'sample-locked' });
     }
     await act(async () => root.render(h(Suspense, null,
+      showNav && h(require('../src/components/app/AppBottomNav').AppBottomNav),
       page === null ? null : page === 'dash' ? h(OneStockCard, { locale: 'ko' }) : h(Command, { ticker: page }),
       h(AppFirstRunOnboarding, {
         onExistingGateSwitch() {}, onNewGatePaywalls: (v: string) => { policy = v; },
@@ -569,6 +573,118 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         assert.deepEqual(why.filter(e => e.startsWith('os_ask')), ['os_ask_a_show', 'os_ask_a_close']);
       }
       ask = false;
+    });
+  }
+  for (const trigger of ['45초', '탭', '백그라운드', '시트', '결제', 'PRO', 'ask 꺼짐', '무료 카드']) {
+    await t.test('제안 C · ' + trigger, async t => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); events.length = why.length = 0;
+      ask = trigger !== 'ask 꺼짐';
+      oneStock = enabled = hasOffers = showNav = true;
+      delay = trigger === '45초' ? 3 : 2;
+      platform = trigger === '탭' ? 'android' : 'ios';
+      page = 'dash'; route = '/app-view/dash';
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      const tick = async (ms: number) => {
+        now += ms;
+        await act(async () => t.mock.timers.tick(ms));
+      };
+      const click = async (find: (el: Element) => boolean) => {
+        const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(find)!;
+        const props = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
+        await act(async () => (button as any)[props].onClick());
+      };
+      const tab = async (index: number) => {
+        const nav = container.getElementsByTagName('nav')[0];
+        await click(el => el === nav.getElementsByTagName('button')[index]);
+      };
+      const shown = () => why.filter(e => e === 'os_ask_c_show').length;
+      const signal = require('../src/lib/app/gatePaywall').storeProSignal;
+      t.after(() => {
+        ask = showNav = purchasePending = false;
+        route = '/app-view/dash';
+        if (trigger === 'PRO') signal.revoke(++now);
+      });
+      await renderCold();
+      await tick(45_000);
+      assert.equal(shown(), 0, '온보딩 중 시간 제외');
+      await act(async () => finish());
+      assert.match(container.toString(), /무료로 열기/);
+      if (trigger === '무료 카드') {
+        await click(el => el.textContent === '무료로 열기');
+        await tick(45_000);
+        page = 'MSFT'; await draw();
+        await tick(45_000);
+        assert.match(container.toString(), /sample-open/);
+        assert.equal(shown(), 0);
+        return;
+      }
+      await tab(0); await draw();
+      await tick(44_999);
+      assert.equal(shown(), 0);
+      if (trigger === '탭' || !ask) {
+        await tab(1);
+        assert.equal(shown(), 0, '탭 목적지 도착 전');
+        page = null; await draw();
+      }
+      if (trigger === '백그라운드') {
+        await act(async () => doc.dispatchEvent(new Event('app:pause')));
+        await tick(1);
+        assert.equal(shown(), 0, '문서가 visible이어도 네이티브 pause면 보류');
+        doc.visibilityState = 'hidden';
+        await act(async () => doc.dispatchEvent(new Event('app:resume')));
+        assert.equal(shown(), 0, '문서가 hidden인 동안 보류');
+        doc.visibilityState = 'visible';
+        await act(async () => doc.dispatchEvent(new Event('visibilitychange')));
+      } else if (trigger === '시트') {
+        let otherModal = true;
+        let notify!: () => void;
+        const query = doc.querySelector.bind(doc);
+        t.mock.method(doc, 'querySelector', (sel: string) => sel === '[aria-modal="true"]' && otherModal ? container : query(sel));
+        const observer = globalThis.MutationObserver;
+        Object.assign(globalThis, { MutationObserver: class {
+          constructor(fn: () => void) { notify = fn; }
+          observe() {}
+          disconnect() {}
+        } });
+        t.after(() => { if (observer) globalThis.MutationObserver = observer; else Reflect.deleteProperty(globalThis, 'MutationObserver'); });
+        await tick(1);
+        assert.equal(shown(), 0);
+        otherModal = false; await act(async () => notify());
+      } else if (trigger === '결제') {
+        await act(async () => { purchasePending = true; flowListeners.forEach(fn => fn()); });
+        await tick(1);
+        assert.equal(shown(), 0);
+        await act(async () => { purchasePending = false; flowListeners.forEach(fn => fn()); });
+      } else if (trigger === 'PRO') {
+        await act(async () => signal.mark(now));
+        await tick(1);
+        await tab(1); page = null; await draw();
+        assert.equal(shown(), 0);
+        return;
+      } else if (trigger !== '탭') {
+        await tick(1);
+      }
+      if (!ask) { assert.equal(shown(), 0); return; }
+      assert.equal(shown(), 1);
+      assert.match(container.toString(), /7일 무료로 시작/);
+      if (trigger === '탭') {
+        await click(el => el.textContent === '7일 무료로 시작');
+        purchaseApproved = true;
+        try { await click(el => el.textContent === '7일 무료로 시작'); }
+        finally { purchaseApproved = false; }
+        assert.deepEqual(why.filter(e => e.startsWith('os_ask')), ['os_ask_c_show', 'os_ask_c_cta', 'os_ask_c_buy']);
+      } else {
+        await click(el => el.hasAttribute('data-ask-dismiss'));
+        assert.match(container.toString(), /무료로 열기/);
+        await tab(1); page = null; await draw();
+        await tick(45_000);
+        assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+        page = 'MSFT'; await draw();
+        assert.match(container.toString(), /sample-open/);
+        assert.deepEqual(why.filter(e => e.startsWith('os_ask')), ['os_ask_c_show', 'os_ask_c_close']);
+      }
     });
   }
   for (const scenario of ['스토어 PRO', '공유·코드 PRO', '계정 PRO', '스토어 구매 중', '광고 하루 이용', '표식 저장 거부']) {

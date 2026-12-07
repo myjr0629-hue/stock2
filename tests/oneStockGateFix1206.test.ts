@@ -90,9 +90,11 @@ for (const gateMs of [4800, 4990]) test(`관문 재시도 ${gateMs}ms 뒤 ask �
     key === 'gate:onestock:ask' ? new Promise(() => {}) : { ok:true, value:1 } });
   delete require.cache[require.resolve(switchRoute)];
   delete require.cache[require.resolve('../' + clientFile)];
-  for (const [client, stock, askBudget] of [
-    [fromMain(clientFile), fromMain('src/app/api/app/one-stock-switch/route.ts'), 0],
-    [require('../' + clientFile), require(switchRoute), Math.min(50, 5000 - gateMs)],
+  // A·B 병합 뒤 main도 ask 응답에 남은 시간 중 최대 50ms를 쓴다.
+  const askBudget = Math.min(50, 5000 - gateMs);
+  for (const [client, stock] of [
+    [fromMain(clientFile), fromMain('src/app/api/app/one-stock-switch/route.ts')],
+    [require('../' + clientFile), require(switchRoute)],
   ]) {
     store.clear();
     let attempts = 0;
@@ -112,11 +114,9 @@ for (const gateMs of [4800, 4990]) test(`관문 재시도 ${gateMs}ms 뒤 ask �
       t.mock.timers.tick(ms);
       await new Promise<void>(resolve => setImmediate(resolve));
     }
-    if (askBudget) {
-      assert.equal(result, undefined);
-      t.mock.timers.tick(askBudget);
-      await new Promise<void>(resolve => setImmediate(resolve));
-    }
+    assert.equal(result, undefined);
+    t.mock.timers.tick(askBudget);
+    await new Promise<void>(resolve => setImmediate(resolve));
     assert.deepEqual(result, [true, false, gateMs + askBudget]);
     assert.equal(attempts, 2);
     fetch.mock.restore();
@@ -490,7 +490,7 @@ function mount(t: import('node:test').TestContext, ask = false) {
 }
 
 let ticker = 'AMD';
-mock('../src/i18n/routing', { Link: 'a', usePathname: () => '/app-view/cmd' });
+mock('../src/i18n/routing', { Link: 'a', useRouter: () => ({}), usePathname: () => '/app-view/cmd' });
 mock('next/navigation', { useRouter: () => ({}), useParams: () => ({ locale: 'ko' }), useSearchParams: () => new URLSearchParams({ t: ticker }) });
 mock('next-intl', { useTranslations: () => (key: string) => key, useLocale: () => 'ko' });
 mock('../src/hooks/useFlowData', { useIvPercentile: () => null });
@@ -1242,11 +1242,15 @@ test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청�
   const dashboard = 'src/app/[locale]/app-view/dash/page.tsx';
   const dash = require('../' + dashboard).default;
   const originalDashboard = fromMain(dashboard).default;
+  const navFile = 'src/components/app/AppBottomNav.tsx';
+  const nav = require('../' + navFile).AppBottomNav;
+  const mainNav = fromMain(navFile).AppBottomNav;
   Object.assign(window, { innerWidth:375, innerHeight:812 });
   for (const locale of ['ko','en','ja']) {
     t.mock.method(require('next/navigation'), 'useParams', () => ({ locale }));
     t.mock.method(require('next-intl'), 'useLocale', () => locale);
     assert.equal(renderToStaticMarkup(h(dash)), renderToStaticMarkup(h(originalDashboard)));
+    assert.equal(renderToStaticMarkup(h(nav)), renderToStaticMarkup(h(mainNav)));
   }
   const paywall = 'src/components/app/ProPaywall.tsx';
   const originalSheet = fromMain(paywall).ProPaywall;

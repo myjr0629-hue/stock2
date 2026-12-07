@@ -26,6 +26,28 @@ function setup() {
   const create = () => createOneStockSession(store, () => allowed, () => {}, (event, src) => events.push(event + '/' + src));
   return { map, store, create, events, suspend() { allowed = false; } };
 }
+test('A·B·C 선행 노출 뒤 같은 실행의 새 세션에도 C 중복 없음 · 퍼널 행동 동일', t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible' } });
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'document', original); else Reflect.deleteProperty(globalThis, 'document'); });
+  const { FUNNEL_SRCS } = require('../src/lib/app/funnelSchema');
+  const actions = (moment: string) => FUNNEL_SRCS.filter((src: string) => src.startsWith(`os_ask_${moment}_`)).map((src: string) => src.slice(9));
+  assert.deepEqual(actions('c'), actions('a'));
+  assert.equal(actions('c').length, 12);
+  for (const first of ['a', 'b', 'c'] as const) {
+    const { store } = setup();
+    const progress = {};
+    const create = () => createOneStockSession(store, () => true, () => {}, () => {}, progress, true);
+    const session = create();
+    if (first === 'a') session.open('AMD');
+    assert.equal(session.requestAsk(first), true);
+    assert.equal(session.claimAskEvent(first, 'show'), `os_ask_${first}_show`);
+    if (first !== 'b') session.dismissAsk();
+    assert.equal(create().requestAsk('c'), false);
+    assert.equal(create().claimAskEvent(first, 'show'), null);
+    assert.equal(create().gated, first === 'b');
+  }
+});
 test('직접 연 종목만 허용 · 잠금 버튼은 첫 종목을 소비하지 않고 다른 종목에서 한 번 관문', () => {
   const f = setup();
   const session = f.create();
