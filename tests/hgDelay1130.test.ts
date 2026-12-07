@@ -93,13 +93,26 @@ test('GET 설정 1~5·미설정 기본 3, delay 읽기 실패는 503', async () 
 test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복귀', async t => {
   const { DOMImplementation } = require('@xmldom/xmldom');
   const doc = new DOMImplementation().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
-  const target = new EventTarget();
-  doc.addEventListener = target.addEventListener.bind(target);
-  doc.removeEventListener = target.removeEventListener.bind(target);
-  doc.dispatchEvent = target.dispatchEvent.bind(target);
+  function resetDocumentEvents() {
+    const target = new EventTarget();
+    doc.addEventListener = target.addEventListener.bind(target);
+    doc.removeEventListener = target.removeEventListener.bind(target);
+    doc.dispatchEvent = target.dispatchEvent.bind(target);
+  }
+  resetDocumentEvents();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (...args: Parameters<typeof setTimeout>) => {
+    const timer = schedule(...args);
+    timers.add(timer);
+    return timer;
+  });
+  const discardTimers = () => { timers.forEach(clearTimeout); timers.clear(); };
   doc.documentElement.classList = { toggle() {}, remove() {} };
   doc.visibilityState = 'visible';
   const element = Object.getPrototypeOf(doc.documentElement);
+  element.addEventListener = () => {};
+  element.removeEventListener = () => {};
   element.focus = () => {};
   element.dataset = {};
   element.style = {};
@@ -117,6 +130,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   const root = createRoot(container);
   t.after(async () => {
     await act(async () => root.unmount());
+    discardTimers();
     for (const k of ['window', 'document', 'HTMLElement', 'Capacitor', 'IS_REACT_ACT_ENVIRONMENT']) Reflect.deleteProperty(globalThis, k);
   });
   let now = start;
@@ -136,6 +150,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let oneStock = false;
   let storeEntitled = false;
   let stripeEntitled = false;
+  let tierLoading = false;
+  let adPassRequired = 0;
+  let route = '/app-view/dash';
   let page: null | string = null;
 
   let hasOffers = true;
@@ -154,7 +171,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   t.mock.method(Date, 'now', () => now);
   t.mock.method(performance, 'now', () => now - start);
   t.mock.method(globalThis, 'fetch', async (url: string) => {
-    if (url === '/api/app/hard-gate-adpass') return Response.json({ required: 0 });
+    if (url === '/api/app/hard-gate-adpass') return Response.json({ required: adPassRequired });
     if (url === '/api/app/one-stock-card') return Response.json({ ticker: 'MSFT', date: '2027-01-04', hour: 'bmo', pct: 4.75 });
     if (url === '/api/app/one-stock-switch') return Response.json({ on: oneStock });
     assert.equal(url, '/api/app/hard-gate');
@@ -171,13 +188,15 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   });
   require.extensions['.css'] = m => { m.exports = {}; };
   mockModule('next-intl', { useLocale: () => 'ko' });
+  mockModule('next/link', ({ href, children }: { href: string; children: React.ReactNode }) => h('a', { href }, children));
   mockModule('next/navigation', { useRouter: () => ({ push() {} }) });
   mockModule('next/dynamic', (load: () => Promise<ComponentType>) => lazy(async () => ({ default: await load() })));
   mockModule('../src/lib/appLocale', { resolveAppLocale: () => 'ko' });
-  mockModule('../src/i18n/routing', { usePathname: () => '/app-view/dash' });
-  mockModule('../src/lib/app/funnelBeacon', { trackFunnel });
+  mockModule('../src/i18n/routing', { usePathname: () => route });
+  const beaconPath = require.resolve('../src/lib/app/funnelBeacon');
+  let collectBeacons = false;
   mockModule('../src/lib/app/funnel', { trackFunnel, noteFunnelSrc() {} });
-  mockModule('../src/components/app/useHardGateTier', { useHardGateTier: () => stripeEntitled ? 'entitled' : 'revenuecat' });
+  mockModule('../src/components/app/useHardGateTier', { useHardGateTier: () => tierLoading ? 'loading' : stripeEntitled ? 'entitled' : 'revenuecat' });
   mockModule('../src/components/app/onboardingMode', { useOnbMode: () => 'v2' });
   mockModule('../src/hooks/useBannerSuppression', { useBannerSuppression() {} });
   mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => null });
@@ -209,7 +228,13 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   };
   const renderCold = async () => {
     await act(async () => root.render(null));
-    for (const path of ['../src/lib/app/hardGateDelay', '../src/lib/app/hardGate', '../src/components/app/ProPaywall',
+    // 콜드 스타트에는 이전 WebView의 타이머와 문서 리스너가 넘어가지 않는다.
+    discardTimers();
+    resetDocumentEvents();
+    delete require.cache[beaconPath];
+    const beacon = require(beaconPath);
+    if (!collectBeacons) mockModule(beaconPath, { ...beacon, trackFunnel });
+    for (const path of ['../src/lib/app/hardGateReach', '../src/lib/app/hardGateDelay', '../src/lib/app/hardGate', '../src/components/app/ProPaywall',
       '../src/components/app/HardGatePaywall', '../src/components/app/AppFirstRunOnboarding',
       '../src/components/app/useOneStock', '../src/components/app/OneStockCard']) delete require.cache[require.resolve(path)];
     await draw();
@@ -317,12 +342,13 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       assert.equal(checks, 1);
       assert.deepEqual(events.filter(e => e.endsWith('/hg_reach3')), ['fr_judge/hg_reach3']);
       if (scenario === '실패 안전 후 다음 회차') {
-        assert.ok(events.includes('fr_judge/hg_nooffer'));
+        assert.ok(!events.includes('fr_judge/hg_nooffer'));
         assert.doesNotMatch(container.toString(), /data-hard-gate=/);
         hasOffers = true;
         await backgroundTrip(31 * minute);
         assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '3');
         assert.equal(checks, 2);
+        assert.equal(events.filter(e => e === 'fr_judge/hg_nooffer').length, 1);
         assert.ok(events.includes('fr_judge/hg_run3'));
       } else {
         assert.ok(events.includes('fr_judge/hg_run2'));
@@ -505,7 +531,14 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       await backgroundTrip(minute);
       if (reason === 'hg_off_mark') assert.equal(markAttempts, 2);
       const skips = () => events.filter(e => /^fr_judge\/hg_(ent_|off_)/.test(e));
-      assert.deepEqual(skips(), ['fr_judge/' + reason]);
+      if (['hg_ent_pro', 'hg_ent_shared', 'hg_ent_pending', 'hg_off_plat'].includes(reason)) {
+        assert.deepEqual(skips(), []);
+        enabled = false;
+        await backgroundTrip(31 * minute);
+        assert.equal(skips().filter(hit => hit === 'fr_judge/' + reason).length, 1);
+      } else {
+        assert.deepEqual(skips(), ['fr_judge/' + reason]);
+      }
       assert.ok(!events.includes('open/hard_gate'));
       if (reason === 'hg_off_switch') {
         await backgroundTrip(31 * minute);
@@ -530,6 +563,135 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     storage.setItem(ONBOARDED_KEY, 'accepted');
     if (count > 0) storage.setItem(HARD_GATE_RUNS_KEY, String(count));
   };
+  for (const reason of ['hg_nr_onb', 'hg_nr_tier', 'hg_nr_granted', 'hg_nr_doc', 'hg_nr_unmount'] as const) {
+    await t.test('iOS 도달 뒤 떠난 화면의 사유를 재실행 때 한 번만 기록 · ' + reason, async () => {
+      await resetInstall();
+      seedCompletedRuns(2);
+      if (reason === 'hg_nr_onb') {
+        storage.removeItem(ONBOARDED_KEY);
+        session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
+      }
+      tierLoading = reason === 'hg_nr_tier' || reason === 'hg_nr_unmount';
+      route = reason === 'hg_nr_doc' ? '/app-view/terms' : '/app-view/dash';
+      adPassRequired = reason === 'hg_nr_granted' ? 1 : 0;
+      if (adPassRequired) {
+        storage.setItem('signumhq.app.hardGate.adPass.granted', require('../src/lib/app/hardGateAdPass').adPassDay());
+      }
+      now += minute; // 광고 스위치의 10초 캐시 밖
+      await renderCold();
+      assert.equal(events.filter(e => e === 'fr_judge/hg_reach3').length, 1);
+      assert.ok(!events.includes('open/hard_gate'));
+      assert.deepEqual(events.filter(e => e.includes('/hg_nr_')), []);
+      if (reason === 'hg_nr_unmount') await act(async () => root.render(null));
+      doc.dispatchEvent(new Event('app:pause'));
+      doc.dispatchEvent(new Event('app:pause'));
+      assert.deepEqual(events.filter(e => e.includes('/hg_nr_')), []);
+      await renderCold();
+      await backgroundTrip(minute);
+      assert.deepEqual(events.filter(e => e.includes('/hg_nr_')), ['fr_judge/' + reason]);
+      tierLoading = false;
+      route = '/app-view/dash';
+      adPassRequired = 0;
+      now += minute;
+    });
+  }
+  for (const scenario of ['설정 대기 중 끊김과 복구', '상품 조회 중 끊김', '백그라운드 뒤 표시', '표시 직후 백그라운드', '빈 상품'] as const) {
+    await t.test('iOS 도달 뒤 브리지 소실 · ' + scenario, async t => {
+      await resetInstall();
+      seedCompletedRuns(2);
+      const hits: string[] = [];
+      const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+        sendBeacon(url: string) {
+          const q = new URL(url, 'https://app.test').searchParams;
+          hits.push([q.get('p'), q.get('st'), q.get('s')].join('/'));
+          return true;
+        },
+      } });
+      t.after(() => {
+        if (nav) Object.defineProperty(globalThis, 'navigator', nav);
+        else Reflect.deleteProperty(globalThis, 'navigator');
+      });
+      collectBeacons = true;
+      require('../src/lib/app/adUnlockScope').noteRewardForFollow(storage, now);
+      t.mock.method(require('../src/lib/app/gateValue'), 'readGateValue', async () => ({ locale: 'ko', ticker: 'MSFT', why: 'test' }));
+      const funnelModule = require('../src/lib/app/funnel');
+      let release!: () => void;
+      const loading = new Promise<void>(resolve => { release = resolve; });
+      mockModule('../src/lib/app/funnel', { ...funnelModule, __esModule: true,
+        then(resolve: (value: unknown) => void) {
+          void loading.then(() => resolve({ ...funnelModule, trackFunnel: require(beaconPath).trackFunnel }));
+        },
+      });
+      t.after(() => { release(); collectBeacons = false; mockModule('../src/lib/app/funnel', funnelModule); });
+
+      let ready!: () => void;
+      const waiting = new Promise<void>(resolve => { ready = resolve; });
+      if (scenario === '설정 대기 중 끊김과 복구') {
+        losePlatform = true;
+        configDelay = waiting;
+      }
+      t.mock.method(require('../src/services/revenueCat'), 'getProOffers', async () => {
+        if (scenario === '상품 조회 중 끊김' || scenario === '빈 상품') platform = 'web';
+        if (scenario === '백그라운드 뒤 표시') await waiting;
+        return scenario === '빈 상품' ? [] : offers;
+      });
+      await renderCold();
+      if (configDelay) {
+        assert.equal(platform, 'web');
+        const beacon = require(beaconPath);
+        const send = beacon.trackFunnel;
+        t.mock.method(beacon, 'trackFunnel', (stage: string, opts: { src: string }) => {
+          send(stage, opts);
+          if (opts.src === 'hg_reach3') platform = 'ios';
+        });
+        await act(async () => ready());
+        configDelay = null;
+        losePlatform = false;
+      }
+      if (scenario === '백그라운드 뒤 표시') {
+        assert.ok(!container.toString().includes('data-pro-paywall'));
+        await backgroundTrip(1000); // 8초짜리 실제 상품 조회 기한 안에 복귀
+        await act(async () => ready());
+      }
+      assert.equal(container.toString().includes('data-pro-paywall'), scenario !== '빈 상품');
+      if (scenario === '표시 직후 백그라운드') {
+        platform = 'web';
+        doc.visibilityState = 'hidden';
+        doc.dispatchEvent(new Event('visibilitychange'));
+        doc.dispatchEvent(new Event('app:pause'));
+      }
+      release();
+      await act(async () => { await loading; });
+      doc.visibilityState = 'visible';
+      const gateHits = () => hits.filter(hit => /\/(?:hg_(?:reach3|run3|nr_.*|nooffer)|hard_gate|rw_open)$/.test(hit)).sort();
+      const expected = ['ios/fr_judge/hg_reach3'];
+      if (scenario !== '빈 상품') expected.push('ios/open/hard_gate', 'ios/fr_judge/hg_run3',
+        'ios/gate_value_shown/hard_gate', 'ios/rw_then/rw_open', 'ios/trial_default_annual/hard_gate');
+      assert.deepEqual(gateHits(), expected.sort());
+      if (scenario !== '빈 상품') platform = 'ios';
+      enabled = false;
+      await backgroundTrip(31 * minute);
+      await backgroundTrip(minute);
+      if (scenario === '빈 상품') expected.push('ios/fr_judge/hg_nooffer');
+      assert.deepEqual(gateHits(), expected.sort());
+    });
+  }
+  await t.test('iOS 안내 마침 순간 브리지가 응답하지 않아도 복귀 회차에서 관문을 연다', async t => {
+    await resetInstall();
+    delay = 2;
+    session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
+    await renderCold();
+    const bridge = t.mock.method(cap, 'isNativePlatform', () => false);
+    await act(async () => finish());
+    assert.equal(storage.getItem(ONBOARDED_KEY), 'accepted');
+    bridge.mock.restore();
+    await backgroundTrip(31 * minute);
+    assert.equal(events.filter(e => e === 'fr_judge/hg_reach3').length, 1);
+    assert.deepEqual(events.filter(e => /fr_judge\/hg_(nr_|ent_|off_|no|cfg_|timeout|error|status)/.test(e)), []);
+    assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+    assert.match(container.toString(), /data-pro-paywall/);
+  });
   await t.test('계정 PRO는 3회차 도달 시 관문 없이 본인 PRO 사유 한 번', async () => {
     await resetInstall();
     stripeEntitled = true;
@@ -541,7 +703,10 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     await act(async () => root.render(null));
     await draw();
     assert.equal(events.filter(e => e === 'fr_judge/hg_reach3').length, 1);
-    assert.deepEqual(skips(), ['fr_judge/hg_ent_pro']);
+    assert.deepEqual(skips(), []);
+    enabled = false;
+    await renderCold();
+    assert.equal(skips().filter(hit => hit === 'fr_judge/hg_ent_pro').length, 1);
     assert.equal(checks, 0);
     assert.ok(!events.includes('open/hard_gate'));
   });

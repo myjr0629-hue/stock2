@@ -179,11 +179,23 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await ta('iOS 앱은 보낸다 — 버전을 못 재면 지어내지 않고 na(1.5초 안에)', async () => {
     beacons.length = 0;
     g.window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios' };
-    f.trackFunnel('open', { src: 'settings' });
+    delete require.cache[require.resolve('../src/lib/app/funnelBeacon')]; // 새 WebView
+    const ios = require('../src/lib/app/funnelBeacon');
+    ios.trackFunnel('open', { src: 'settings' });
     await sleep(1800);
     assert.equal(beacons.length, 1);
     const v = q(beacons[0]);
     assert.equal(v.p, 'ios'); assert.equal(v.st, 'open'); assert.ok(v.v === 'na' || /^\d/.test(v.v));
+  });
+
+  await ta('셸 확인 뒤 브리지가 끊겨도 사유와 일반 열림은 같은 플랫폼이다', async () => {
+    beacons.length = 0;
+    const ios = require('../src/lib/app/funnelBeacon');
+    g.window.Capacitor = undefined;
+    ios.trackFunnel('fr_judge', { src: 'hg_nr_onb' });
+    ios.trackFunnel('open', { src: 'settings' });
+    await sleep(30);
+    assert.deepEqual(beacons.map(u => q(u).p), ['ios', 'ios']);
   });
 
   console.log(`\n✅ funnel: ${n}건 통과`);

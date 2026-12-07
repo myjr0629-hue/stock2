@@ -7,6 +7,7 @@
 // ============================================================================
 
 import { gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
 /**
@@ -23,23 +24,21 @@ let lastSrc: FunnelSrc = 'other';
 export function noteFunnelSrc(src: FunnelSrc) { lastSrc = src; }
 export function currentFunnelSrc(): FunnelSrc { return lastSrc; }
 
-function platformNow(): FunnelPlatform {
-  try {
-    const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string } }).Capacitor;
-    if (cap?.isNativePlatform?.()) {
-      const p = cap.getPlatform?.();
-      return p === 'ios' ? 'ios' : p === 'android' ? 'android' : 'web';
-    }
-  } catch { /* 웹 */ }
-  return 'web';
+let nativePlatform: Exclude<FunnelPlatform, 'web'> | undefined;
+
+// 앱 시작 때 확인한 셸을 비콘에 보존한다. 화면의 자격 판정에는 현재 브리지 값을 돌려준다.
+export function observeFunnelPlatform(): FunnelPlatform {
+  const platform = shellPlatform();
+  if (platform !== 'web') nativePlatform ??= platform;
+  return platform;
 }
 
 let versionP: Promise<string> | null = null;
 /** 바이너리 버전(@capacitor/app). 네이티브가 아니거나 1.5초 안에 못 재면 'na' — 지어내지 않는다. */
-function appVersion(): Promise<string> {
+function appVersion(platform: FunnelPlatform): Promise<string> {
   if (versionP) return versionP;
   versionP = (async () => {
-    if (platformNow() === 'web') return 'na';
+    if (platform === 'web') return 'na';
     try {
       const { App } = await import('@capacitor/app');
       const info = await Promise.race([
@@ -56,14 +55,14 @@ function appVersion(): Promise<string> {
 export function trackFunnel(stage: FunnelStage, opts: { src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant } = {}) {
   if (typeof window === 'undefined') return;
   try {
-    const plat = platformNow();
+    const plat = nativePlatform ?? observeFunnelPlatform();
     if (plat === 'android' && !FUNNEL_SEND_ANDROID) return;
     const src = isFunnelSrc(opts.src) ? opts.src : lastSrc; // 핸들러로 잘못 넘어온 클릭 이벤트 등은 버린다
     const code = opts.code ? normalizeCode(opts.code, stage) : '';
     const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant);
     if (stage === 'gate_value_shown' && !gate) return;
     const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}` : '';
-    void appVersion().then((v) => {
+    void appVersion(plat).then((v) => {
       const q = `/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}`;
       try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return; } catch { /* 폴백 */ }
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});

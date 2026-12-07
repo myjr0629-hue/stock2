@@ -57,7 +57,7 @@ const platform = { isNativePlatform: () => true, getPlatform: () => 'ios' };
 
 require.extensions['.css'] = m => { m.exports = {}; };
 mockModule('next/navigation', { useRouter: () => ({}) });
-mockModule('../src/lib/app/funnelBeacon', { trackFunnel: (stage: string, { src }: { src: string }) => events.push(stage + '/' + src) });
+mockModule('../src/lib/app/funnelBeacon', { ...require('../src/lib/app/funnelBeacon'), trackFunnel: (stage: string, { src }: { src: string }) => events.push(stage + '/' + src) });
 mockModule('../src/services/revenueCat', {
   initRevenueCat: async () => available, isStoreFlowActive: () => purchasesPending,
   isProFromCustomerInfo: () => !!active?.pro,

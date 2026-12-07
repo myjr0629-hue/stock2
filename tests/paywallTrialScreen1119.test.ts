@@ -22,14 +22,15 @@ let cursor = 0;
 let slots: any[] = [];
 let collectEffects = false;
 const effects: Array<() => void> = [];
+function collectEffect(fn: () => void) { cursor++; if (collectEffects) effects.push(fn); }
 const events: Array<[string, Record<string, string>]> = [];
 mock('react', {
   ...React,
   useState: (initial: any) => { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], (n: any) => { slots[i] = typeof n === 'function' ? n(slots[i]) : n; }]; },
   useRef: (initial: any) => { const i = cursor++; if (!(i in slots)) slots[i] = { current: initial }; return slots[i]; },
   useCallback: (fn: any) => fn,
-  useLayoutEffect: () => {},
-  useEffect: (fn: () => void) => { cursor++; if (collectEffects) effects.push(fn); },
+  useLayoutEffect: collectEffect,
+  useEffect: collectEffect,
 });
 require.extensions['.css'] = (mod) => { mod.exports = { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) }; };
 const win: any = { setTimeout: () => 0, clearTimeout: () => {} };

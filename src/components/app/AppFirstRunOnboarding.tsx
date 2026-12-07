@@ -8,7 +8,7 @@ import { resolveAppLocale } from '@/lib/appLocale';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
 import { markSignalSynced, signalSyncExtras } from '@/lib/app/signalSync';
 import dynamic from 'next/dynamic';
-import { trackFunnel } from '@/lib/app/funnelBeacon';
+import { observeFunnelPlatform, trackFunnel } from '@/lib/app/funnelBeacon';
 import {
   ONB_LOCALE_WAIT_MS, ONB_NUMBERED_STEPS, claimOnbShow, clearOnbDraft, isNativeShell, onbLocalePending, onbStepNo, permSrc,
   readOnbDraftForLocaleSwitch, stepAfterLegal, stepAfterValue, stepSrc, writeOnbDraft,
@@ -20,6 +20,7 @@ import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenB
 import { loadOnbMode, useOnbMode } from './onboardingMode';
 import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
+import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
@@ -70,7 +71,7 @@ let skipReported = false;
 function reportHardGateSkip(run: HardGateRun | null, src: HardGateSkipReason) {
   if (run !== hardGateRuns.current || skipReported || (run && openedHardGateRuns.has(run))) return;
   skipReported = true;
-  trackFunnel('fr_judge', { src });
+  reportGateDecision(run, src);
 }
 
 // ★12/6 종목 1개 무료 진단 — 실행당 단계마다 한 번(onestock_why). 화면·흐름은 바꾸지 않는다.
@@ -306,6 +307,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const sheetOpen = useRef(false);
   useLayoutEffect(() => { sheetOpen.current = gateSheet !== null; }, [gateSheet]);
   const finishGate = useCallback(() => {
+    reportGateUnopened(hardGateRuns.current, 'hg_nr_closed');
     finishedHardGateRun = hardGateRuns.current;
     setFinishedRun(finishedHardGateRun);
     setGateSheet(null);
@@ -343,7 +345,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     let marked = false;
     let classified = false;
     const detect = (resume = false) => {
-      if (!classified && shellPlatform() !== 'web') {
+      if (!classified && observeFunnelPlatform() !== 'web') {
+        if (!hardGateRuns.current) flushPreviousGateReach();
         const cohort = hardGateCohort(localStore(), show, () => reportHardGateSkip(hardGateRuns.current, 'hg_off_mark'));
         classified = true;
         marked = cohort !== 'existing';
@@ -354,7 +357,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
         const previous = hardGateRuns.current;
         const next = hardGateRuns.enter(localStore(), resume);
         // 첫 회차 객체가 생기기 전에 기록한 표식 실패도 같은 실행의 사유다.
-        if (previous && previous !== next) skipReported = false;
+        if (previous && previous !== next) {
+          flushPreviousGateReach();
+          skipReported = false;
+        }
         setRun(next);
       }
     };
@@ -628,7 +634,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   useEffect(() => {
     if (!delayedCohort || !run || reportedRuns.has(run)) return;
     reportedRuns.add(run);
-    if (run.count === config?.delay) trackFunnel('fr_judge', { src: 'hg_reach3' });
+    if (run.count === config?.delay) {
+      watchGateReach(run);
+      trackFunnel('fr_judge', { src: 'hg_reach3' });
+    }
     if (due === 'pass' && (run.count === 1 || run.count === 2)) trackFunnel('fr_judge', { src: 'hg_pass12' });
   }, [delayedCohort, run, due, config]);
 
@@ -687,6 +696,17 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
   }, [afterOnboarding, run, config, due]);
 
+  const legalDoc = /\/app-view\/(terms|privacy)\/?$/.test(pathname ?? '');
+  // 도달 뒤의 마지막 커밋 상태만 읽는다. 잠깐의 대기 후 정상 열림은 사유로 세지 않는다.
+  useEffect(() => {
+    const observedRun = run ?? (existing ? hardGateRuns.current : null);
+    noteGateBlocker(observedRun, gateReachBlocker({
+      existing, afterOnboarding, oneStock: oneStockTarget || sampleGate, passed: adPass.passed,
+      gateSwitch, legalDoc, checkingGrant: adPass.checkingGrant, tierLoading: tierDecision === 'loading',
+    }));
+  }, [run, existing, afterOnboarding, oneStockTarget, sampleGate, adPass.passed, gateSwitch, legalDoc, adPass.checkingGrant, tierDecision]);
+  useEffect(() => () => noteGateBlocker(run, 'hg_nr_unmount'), [run]);
+
   const checkGate = !sampleGate && gateSwitch === true && afterOnboarding && !adPass.passed;
   useEffect(() => {
     if (adPass.passed || !afterOnboarding || gateSwitch === false) {
@@ -717,20 +737,24 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
         if (alive && run === hardGateRuns.current) setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
         return;
       }
-      if (result.pending && sheetOpen.current) return;
+      if (result.pending && sheetOpen.current) {
+        reportGateUnopened(run, 'hg_nr_held');
+        return;
+      }
       if (result.reason && run) reportHardGateSkip(run, result.reason);
-      if (result.decision !== 'off' && result.decision !== 'entitled') trackFunnel('fr_judge', { src: result.decision });
+      if (result.decision !== 'off' && result.decision !== 'entitled') {
+        reportGateDecision(run, result.decision);
+      }
       finishGate();
     }).catch(error => {
       if (!alive || run !== hardGateRuns.current) return;
       alive = false; // 시간 초과 뒤 도착한 스토어 응답으로 다시 열지 않는다.
-      trackFunnel('fr_judge', { src: error?.name === 'AbortError' ? 'hg_timeout' : 'hg_error' });
+      reportGateDecision(run, error?.name === 'AbortError' ? 'hg_timeout' : 'hg_error');
       finishGate();
     });
     return () => { alive = false; };
   }, [run, afterOnboarding, checkGate, gateSwitch, locale, finishGate, webEntitled, adPass.passed]);
 
-  const legalDoc = /\/app-view\/(terms|privacy)\/?$/.test(pathname ?? '');
   if (mounted && existing && afterOnboarding) {
     return <ExistingHardGate locale={locale} documentRoute={legalDoc} onSwitch={onExistingGateSwitch} tierDecision={tierDecision}>
       {trialPaywall && !visible && !isDocumentRoute &&
@@ -780,8 +804,9 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   /** ★11/16 첫 실행을 마친 직후 — 네이티브면 체험 페이월 판정(FirstRunTrialPaywall). 웹·미리보기는 아무 일 없음 */
   const openTrialPaywall = () => {
+    // 이미 완료한 안내 상태는 순간적인 브리지 응답과 독립적으로 보존한다.
+    setOnboarded(true);
     if (isNativeShell()) {
-      setOnboarded(true);
       setTrialPaywall(true);
     }
   };

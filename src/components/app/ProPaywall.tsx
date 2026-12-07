@@ -51,6 +51,7 @@ import { FREE_LIMIT, MAX_ITEMS } from '@/lib/app/watchlist';
 import { WATCHLIST_CHIP_TIERING } from '@/lib/app/watchlistFlags';
 import { RedeemCodeLink } from './RedeemCodeLink';
 import { markSessionError } from '@/lib/app/ratingMoments';
+import { reportGateOpen, retainedGateRuns } from '@/lib/app/hardGateReach';
 import { activeHardGateRun } from '@/lib/app/hardGate';
 import { hardGateRuns, hardGateRunSrc, openedHardGateRuns } from '@/lib/app/hardGateDelay';
 // 회차별 fr_judge(hg_runN) 1회 — 같은 회차 재마운트 중복 방지(12/7)
@@ -472,22 +473,32 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, oneSt
   const [initialCard] = useState(gateValue);
   const card = isGateValueSurface(funnelSrc) && initialCard?.locale === loc ? initialCard : null;
   const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? 'value' : 'base') : undefined;
-  const opened = useRef(false);
-  useEffect(() => {
+  const scheduledRun = funnelSrc === 'hard_gate' ? hardGateRuns.current : null;
+  const opened = useRef<{ run: typeof scheduledRun } | null>(null);
+  useLayoutEffect(() => {
     const waitForVisible = !!variant || funnelSrc === 'hard_gate_onestock';
     const record = () => {
-      if (!gateVisible || opened.current || (waitForVisible && document.visibilityState === 'hidden')) return;
-      opened.current = true;
+      if (!gateVisible || (waitForVisible && document.visibilityState === 'hidden')) return;
+      if (opened.current) {
+        if (scheduledRun && opened.current.run !== scheduledRun) retainedGateRuns.add(scheduledRun);
+        return;
+      }
       const run = hardGateRuns.current;
+      opened.current = { run };
       if (run && (funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock')) {
         // 같은 회차에서 재마운트되면 열림을 다시 세지 않는다(12/7 g6 검토 2)
-        if (openedHardGateRuns.has(run)) return;
+        if (openedHardGateRuns.has(run)) {
+          if (scheduledRun) retainedGateRuns.add(scheduledRun);
+          return;
+        }
         openedHardGateRuns.add(run);
       }
+      const detail = variant ? { locale: loc, variant } : {};
+      // 표시 커밋에서 관찰을 닫는다. 동적 모듈을 기다리는 동안의 pause도 이미 열린 회차다.
+      if (scheduledRun) reportGateOpen(scheduledRun, detail);
       const sampleShown = funnelSrc === 'hard_gate_onestock' && currentOneStock()?.claimGateView();
       void funnel().then(m => {
-        const detail = variant ? { locale: loc, variant } : {};
-        m.trackFunnel('open', { src: funnelSrc, ...detail });
+        if (!scheduledRun) m.trackFunnel('open', { src: funnelSrc, ...detail });
         if (sampleShown) m.trackFunnel('onestock_gate', { src: funnelSrc });
         if (card) m.trackFunnel('gate_value_shown', { src: funnelSrc, ...detail });
       }).catch(() => {});
@@ -497,7 +508,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, gateValue, oneSt
       document.addEventListener('visibilitychange', record);
       return () => document.removeEventListener('visibilitychange', record);
     }
-  }, [gateVisible, funnelSrc, variant, card, loc]);
+  }, [gateVisible, funnelSrc, variant, card, loc, scheduledRun]);
   useEffect(() => {
     void funnel().then((m) => m.noteFunnelSrc(funnelSrc)).catch(() => {});
     // ★11/16 밤 «오늘 페이월 봄» 표식 — 기존 사용자 체험 안내(trial_announce)가 같은 날 겹치지 않게(lib/app/trialAnnounce · 화면 영향 없음)

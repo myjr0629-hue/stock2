@@ -61,7 +61,7 @@ mockModule('../src/components/app/onboardingMode', { useOnbMode: () => 'v2' });
 mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => null });
 mockModule('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
 mockModule('../src/hooks/useBannerSuppression', { useBannerSuppression() {} });
-mockModule('../src/lib/app/funnelBeacon', { trackFunnel });
+mockModule('../src/lib/app/funnelBeacon', { ...require('../src/lib/app/funnelBeacon'), trackFunnel });
 mockModule('../src/lib/app/funnel', { trackFunnel, noteFunnelSrc() {} });
 mockModule('../src/lib/app/annualTrialDefault', { ...require('../src/lib/app/annualTrialDefault'), readAnnualTrialSwitch: async () => false });
 mockModule('../src/config/iap', { ...require('../src/config/iap'), RC_API_KEY_ANDROID: 'fixture', RC_API_KEY_IOS: 'fixture' });
@@ -395,6 +395,8 @@ test('mkt-funnel 실제 출력 · 출처·플랫폼별 광고 완료와 체험 �
         if (stage === 'fr_judge' && ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached'].includes(src)) {
           return platform === 'ios' ? { hg_cfg_fail: 8, hg_cfg_retry_ok: 5, hg_cfg_cached: 2 }[src] : null;
         }
+        if (stage === 'fr_judge' && src === 'hg_nr_tier' && platform === 'ios') return 3;
+        if (stage === 'fr_judge' && src === 'hg_nr_stale' && platform === 'android') return 1;
         if (stage === 'fr_judge' && reasons.includes(src)) {
           return reasons.indexOf(src) + (platform === 'ios' ? 1 : platform === 'android' ? 11 : 21);
         }
@@ -409,6 +411,10 @@ test('mkt-funnel 실제 출력 · 출처·플랫폼별 광고 완료와 체험 �
     '     설정 읽기(회차당 각 1회)  첫 읽기 실패 8 · 재시도 성공 5 · 24시간 내 저장값 사용 2',
     '     설정 읽기(회차당 각 1회)  첫 읽기 실패 0 · 재시도 성공 0 · 24시간 내 저장값 사용 0',
   ]);
+  const unopened = lines.filter(l => l.includes('도달 뒤 미열림 사유'));
+  assert.equal(unopened.length, 2);
+  assert.match(unopened[0], /등급 대기 3 .*회차 교체 0/);
+  assert.match(unopened[1], /등급 대기 0 .*회차 교체 1/);
   const skips = lines.filter(l => l.includes('PRO로 건너뜀'));
   assert.equal(skips.length, 2);
   assert.ok(skips[0].startsWith('ios ') && skips[0].endsWith('PRO로 건너뜀(본인/공유/결제 중) 1/2/3 · 꺼짐(표식/스위치/플랫폼) 4/5/6'));
