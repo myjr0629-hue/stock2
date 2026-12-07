@@ -10,6 +10,7 @@
  */
 
 import { useMemo, useState, useCallback, useEffect } from "react";
+import { useOptionSessionRollover } from '@/hooks/useOptionSessionRollover';
 import useSWR from "swr";
 import { useLocale } from "next-intl";
 import { closeLabel } from '@/lib/marketSession';
@@ -81,16 +82,16 @@ export default function IVSkewCurve({
     );
     const [lastGood, setLastGood] = useState<AtmSnapshot | null>(null);
     const candidate = parentUsable ? parent : atmResponse ?? parent;
+    useOptionSessionRollover();
     const snapshot = selectIVSnapshot(candidate, lastGood, ticker, true);
     useEffect(() => {
         if (isNormalIVSnapshot(candidate) && candidate.ticker === ticker) {
             setLastGood(previous => {
                 const selected = selectIVSnapshot(candidate, previous, ticker, true);
-                return selected ? { ...selected, restored: false } : previous;
+                return selected;
             });
         }
     }, [candidate, ticker]);
-    // A restored chain keeps its own spot and expiry, including expired historical contracts.
     // WS quotes are not overlaid: their date/expiry/field basis can differ from this snapshot.
     // ATM basis = the chain's own session close; never the current quote of another session.
     const resolvedPrice = snapshot?.atmBasisSessionDate === snapshot?.sourceSessionDate

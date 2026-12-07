@@ -1,10 +1,11 @@
+import { optionExpirationFloor, isRecentOptionSession } from '@/lib/marketCalendar';
 import { NextRequest, NextResponse } from 'next/server';
 import { getETNow } from '@/services/timezoneUtils';
 import { fetchMassive, CACHE_POLICY } from "@/services/massiveClient";
 import { findWeeklyExpiration } from "@/services/holidayCache";
 import { swrFetch } from '@/lib/cache/redisSWR';
 import { getFromCache, setInCache } from '@/services/redisClient';
-import { sourceNumber, sourceDate, observationTime, dominantDate, datedSnapshot, isNormalIVSnapshot, selectIVSnapshot, type AtmSnapshot } from '@/lib/ivSkew';
+import { sourceNumber, sourceDate, observationTime, dominantDate, currentIVSnapshot, isNormalIVSnapshot, selectIVSnapshot, type AtmSnapshot } from '@/lib/ivSkew';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -53,7 +54,7 @@ function vendorIncomplete(res: any, expiry: string): boolean {
     const truncated = Array.isArray(d.expirationsTruncated) ? d.expirationsTruncated : null;
     const missing = Array.isArray(d.expirationsMissing) ? d.expirationsMissing : null;
     if (truncated?.includes(expiry) || missing?.includes(expiry)) return true;
-    return d.partial === true && !truncated && !missing;
+    return d.partial === true && !truncated?.length && !missing?.length;
 }
 
 export async function GET(req: NextRequest) {
@@ -97,40 +98,27 @@ export async function GET(req: NextRequest) {
                 }
             }
 
-            // 2. Fetch Options Chain — Call + Put separately
-            // [FIX] Add strike_price filter for wide-chain tickers (TSLA, AMZN, etc.)
-            // Without filter, limit=250 fills from lowest strikes ($50+) and never reaches ATM ($400+)
-            const todayStr = et.dateString;
-            const strikeLo = underlyingPrice > 0 ? Math.floor(underlyingPrice * 0.80) : 0;
-            const strikeHi = underlyingPrice > 0 ? Math.ceil(underlyingPrice * 1.20) : 99999;
-            const strikeFilter = underlyingPrice > 0
-                ? `&strike_price.gte=${strikeLo}&strike_price.lte=${strikeHi}`
-                : '';
-            const [callChainRes, putChainRes] = await Promise.all([
-                fetchMassiveWithRetry(`/v3/snapshot/options/${ticker}?expiration_date.gte=${todayStr}&contract_type=call&limit=250${strikeFilter}`, 3),
-                fetchMassiveWithRetry(`/v3/snapshot/options/${ticker}?expiration_date.gte=${todayStr}&contract_type=put&limit=250${strikeFilter}`, 3),
-            ]);
-
-            const callContracts = callChainRes.success && callChainRes.data?.results ? callChainRes.data.results : [];
-            const putContracts = putChainRes.success && putChainRes.data?.results ? putChainRes.data.results : [];
-
-            if (callContracts.length === 0 && putContracts.length === 0) {
+            // Intrinio returns both sides of each expiry in the same EOD response.
+            const floor = optionExpirationFloor();
+            const chain = await fetchMassiveWithRetry(`/v3/snapshot/options/${ticker}?expiration_date.gte=${floor}&limit=250`, 1);
+            const allContracts: any[] = Array.isArray(chain.data?.results) ? chain.data.results : [];
+            if (!allContracts.length) {
                 return {
                     ticker, timestampET: et.displayString, session,
                     underlyingPrice: underlyingPrice || null,
                     atmSlice: [], options_status: "PENDING", sourceGrade: "C",
-                    debug: { apiStatus: 500, attempts: (callChainRes.attempts || 0) + (putChainRes.attempts || 0), latencyMs: 0, error: callChainRes.error || putChainRes.error }
+                    debug: { apiStatus: 500, attempts: chain.attempts, latencyMs: 0, error: chain.error }
                 };
             }
-
-            const allContracts = [...callContracts, ...putContracts];
 
             // 3. [S-70] Find Weekly Expiration (Friday, or Thursday if holiday)
             const expiryOf = (c: any) => sourceDate(c.details?.expiration_date ?? c.expiration_date);
             // A contract without a valid expiry cannot be assigned to any expiry: the chain is
             // then incomplete (it may be a row of the selected expiry), never silently complete.
             const expiryMissing = allContracts.some((c: any) => expiryOf(c) === null);
-            const expirations = Array.from(new Set(allContracts.map(expiryOf).filter((e): e is string => e !== null))).sort();
+            const requested: unknown[] = Array.isArray(chain.data.expirationsRequested) ? chain.data.expirationsRequested : [];
+            const expirations = Array.from(new Set([...allContracts.map(expiryOf), ...requested.map(sourceDate)]
+                .filter((e): e is string => e !== null && e >= floor))).sort();
             const nearestExpiry = await findWeeklyExpiration(expirations);
 
             if (!nearestExpiry) {
@@ -162,11 +150,6 @@ export async function GET(req: NextRequest) {
                 return { expiration: nearestExpiry, strike, type, last, iv, gamma, oi,
                     ...observed, sourceSessionDate };
             });
-            // Judge completeness on all original rows of the expiry (before display filtering or
-            // ATM slicing) and on the vendor's own partial/truncated markers for that expiry.
-            const completeIVChain = !expiryMissing && !vendorIncomplete(callChainRes, nearestExpiry) &&
-                !vendorIncomplete(putChainRes, nearestExpiry) &&
-                isNormalIVSnapshot({ ticker, atmSlice: normalized });
             const sourceSessionDate = dominantDate(normalized.map((c: any) => c.sourceSessionDate));
             // Row-level: a row without that source date (or with a bad strike/type) is excluded alone.
             const validContracts = normalized.filter((c: any) => sourceNumber(c.strike) !== null && c.strike > 0 &&
@@ -175,7 +158,7 @@ export async function GET(req: NextRequest) {
                 (!!sourceSessionDate && sourceSessionDate < et.dateString);
             // ATM basis = that session's close for an EOD chain; never today's quote.
             let atmBasisPrice: number | null = null;
-            if (sourceSessionDate) {
+            if (sourceSessionDate && isRecentOptionSession(sourceSessionDate)) {
                 if (historical) atmBasisPrice = await sessionClose(ticker, sourceSessionDate, await previousPromise);
                 else if (sourceSessionDate === et.dateString && underlyingPrice > 0) atmBasisPrice = underlyingPrice;
             }
@@ -189,6 +172,11 @@ export async function GET(req: NextRequest) {
             const byStrike: Record<number, typeof normalized> = {};
             for (const c of validContracts) (byStrike[c.strike] ??= []).push(c);
             const atmSlice = selectedStrikes.flatMap(strike => byStrike[strike]);
+
+            // A missing IV in a far wing cannot invalidate the displayed ATM curve.
+            // Still reject ambiguous source rows and supplier truncation before saving.
+            const completeIVChain = !expiryMissing && validContracts.length === normalized.length &&
+                !vendorIncomplete(chain, nearestExpiry) && isNormalIVSnapshot({ ticker, atmSlice });
 
             const totalRows = atmSlice.length;
             const validRows = atmSlice.filter((c: any) => c.oi !== null).length;
@@ -214,7 +202,7 @@ export async function GET(req: NextRequest) {
                 sourceSessionDate,
                 optionsStatus: { status, coveragePct, updatedAt: et.displayString, reasonKR: status === 'OK' ? undefined : `자체 커버리지 ${coveragePct}%` },
                 sourceGrade: "A",
-                debug: { apiStatus: 200, pagesFetched: 2, contractsFetched: allContracts.length, attempts: (callChainRes.attempts || 1) + (putChainRes.attempts || 1), latencyMs: Math.max(callChainRes.latency || 0, putChainRes.latency || 0) }
+                debug: { apiStatus: 200, pagesFetched: chain.data.chainPages?.[nearestExpiry]?.pages ?? 1, contractsFetched: allContracts.length, attempts: chain.attempts, latencyMs: chain.latency }
             };
         },
         { ttlSeconds: 30, keyPrefix: 'swr' }
@@ -228,8 +216,8 @@ export async function GET(req: NextRequest) {
     }
     const previous = await previousPromise;
     const current = result.data as AtmSnapshot & Record<string, any>;
-    const selected = selectIVSnapshot(current, previous, ticker, true);
-    // Only a complete chain (all original rows + no vendor partial marker) may become last-good.
+    let selected = selectIVSnapshot(current, previous, ticker, true);
+    // Only a complete ATM window from a dated, untruncated expiry may become last-good.
     // A same-session chain that lost its basis cannot replace one that has it.
     // An identical same-session copy is not rewritten on every revalidation.
     const prevNormal = isNormalIVSnapshot(previous) && previous.ticker === ticker;
@@ -239,9 +227,15 @@ export async function GET(req: NextRequest) {
     const losesBasis = sameSession && previous!.atmBasisPrice != null && current.atmBasisPrice == null;
     if (isNormalIVSnapshot(current) && selected && !selected.restored && changed && !losesBasis) {
         await setInCache(lastGoodKey, current, 30 * DAY).catch(() => false);
+        // A slow cache write may straddle the exchange close.
+        selected = selectIVSnapshot(current, previous, ticker, true);
     }
     // Undated rows are never emitted (home table included): no source date, no row.
-    const body = selected ?? datedSnapshot(current, ticker) ?? { ...current, atmSlice: [] };
+    const body = selected ?? currentIVSnapshot(current, ticker) ?? {
+        ticker, timestampET: current.timestampET, session: current.session, atmSlice: [],
+        sourceSessionDate: null, atmBasisPrice: null, atmBasisSessionDate: null, completeIVChain: false,
+        options_status: "PENDING", sourceGrade: "C", debug: current.debug,
+    };
     // Quote fields always describe now; a restored chain never carries its old quote to the home screen.
     return NextResponse.json({ ...body, underlyingPrice: current.underlyingPrice ?? null,
         prevClose: current.prevClose ?? null, changePercent: current.changePercent ?? null, _cache: result._cache });

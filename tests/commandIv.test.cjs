@@ -16,8 +16,8 @@ function compile(source, imports = {}, globals = {}) {
     } });
     return exports;
 }
-const dates = compile(read('src/lib/ivSkew.ts'));
 const calendar = compile(read('src/lib/marketCalendar.ts'));
+const dates = compile(read('src/lib/ivSkew.ts'), { './marketCalendar': calendar });
 const rank = compile(read('src/lib/ivRank.ts'), { './marketCalendar': calendar, './ivSkew': dates });
 const iv = compile(read('src/lib/app/commandIv.ts'), { '@/lib/ivSkew': dates, '@/lib/ivRank': rank });
 const source = read('src/app/[locale]/app-view/cmd/page.tsx');

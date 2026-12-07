@@ -17,7 +17,7 @@
  *    자정을 «24시»로 준다(memory: intl-hour12-false-gives-24-at-midnight). 'M/D/YYYY, h:mm:ss AM'
  *    문자열을 new Date() 로 다시 파싱하는 방식은 사파리(WKWebView — UC·WIM 앱 셸)에서 보장되지 않는다.
  */
-import { etLastClosedSessionDate, isNonTradingDay, isUsMarketHoliday, sessionCloseMinutes } from './marketCalendar';
+import { etLastClosedSessionDate, optionExpirationFloor, isNonTradingDay, isUsMarketHoliday, sessionCloseMinutes } from './marketCalendar';
 
 export type SessionLoc = 'ko' | 'en' | 'ja';
 
@@ -72,6 +72,19 @@ export function etWallTimeToMs(date: string, minutes: number): number {
     }
     return Date.UTC(y, m - 1, d, 5, 0) + minutes * 60_000; // DST 전환 한 시간 틈 — 보수적으로 EST
 }
+
+export function nextOptionCloseMs(now = Date.now()): number {
+    const day = optionExpirationFloor(now);
+    return etWallTimeToMs(day, sessionCloseMinutes(day));
+}
+
+/** A CDN copy of a recovered option observation must also expire at the session boundary. */
+export function optionRecoveryCacheControl(maxAge: number, stale: number, now = Date.now()): string {
+    const budget = Math.max(0, Math.floor((nextOptionCloseMs(now) - now) / 1000) - 1);
+    const fresh = Math.min(maxAge, budget);
+    return `public, s-maxage=${fresh}, stale-while-revalidate=${Math.min(stale, budget - fresh)}`;
+}
+
 
 export function shiftDate(date: string, delta: number): string {
     const [y, m, d] = date.split('-').map(Number);

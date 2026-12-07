@@ -1,3 +1,5 @@
+import { canRestoreOptionChain } from './marketCalendar';
+
 /** Source-only ATM chain contract. Null is missing; zero is an observation. */
 export interface AtmContract {
     strike: number;
@@ -110,6 +112,12 @@ export function datedSnapshot(snapshot: AtmSnapshot | null | undefined, ticker: 
         ...(kept.length < rows.length ? { completeIVChain: false } : {}) };
 }
 
+/** Apply the exchange clock at read time, including to SWR and parent-provided rows. */
+export function currentIVSnapshot(snapshot: AtmSnapshot | null | undefined, ticker: string, now = Date.now()): AtmSnapshot | null {
+    const dated = datedSnapshot(snapshot, ticker);
+    return dated && canRestoreOptionChain(dated.sourceSessionDate, dated.atmSlice[0].expiration, now) ? dated : null;
+}
+
 export function isNormalIVSnapshot(snapshot: AtmSnapshot | null | undefined): snapshot is AtmSnapshot {
     if (!snapshot || snapshot.completeIVChain === false) return false;
     // Judge every original row: a dropped (undated/other-date/other-expiry) row, a missing IV,
@@ -122,9 +130,9 @@ export function isNormalIVSnapshot(snapshot: AtmSnapshot | null | undefined): sn
 }
 
 /** Whole-snapshot recovery: no merging fields, strikes, expiries, tickers or dates. */
-export function selectIVSnapshot(current: AtmSnapshot | null | undefined, previous: AtmSnapshot | null | undefined, ticker: string, preferComplete = false): AtmSnapshot | null {
-    const fresh = datedSnapshot(current, ticker);
-    const old = datedSnapshot(previous, ticker);
+export function selectIVSnapshot(current: AtmSnapshot | null | undefined, previous: AtmSnapshot | null | undefined, ticker: string, preferComplete = false, now = Date.now()): AtmSnapshot | null {
+    const fresh = currentIVSnapshot(current, ticker, now);
+    const old = currentIVSnapshot(previous, ticker, now);
     const usable = fresh && groupIVStrikes(fresh.atmSlice).length > 0;
     const oldNormal = !!old && isNormalIVSnapshot(old);
     // Skew display may keep the prior complete observation during an incomplete new session.

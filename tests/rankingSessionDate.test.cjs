@@ -36,7 +36,7 @@ function fnSource(file, name) {
     return fn.getText(ast);
 }
 const calendar = compile(read('src/lib/marketCalendar.ts'));
-const ivSkew = compile(read('src/lib/ivSkew.ts'));
+const ivSkew = compile(read('src/lib/ivSkew.ts'), { './marketCalendar': calendar });
 const engine = compile(read('src/lib/rankings/engine.ts'), { '@/lib/marketCalendar': calendar });
 const keys = compile(read('src/lib/rankings/cacheKey.ts'));
 const row = (chainDate, timestamp = now, extra = {}) => ({

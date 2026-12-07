@@ -123,6 +123,15 @@ export function etLastClosedSessionDate(ms: number = Date.now()): string {
     return s;
 }
 
+/** Accept the last completed session and its predecessor.
+ * Intraday feeds may also carry today's session before its close. */
+export function isRecentOptionSession(date: unknown, now = Date.now()): boolean {
+    if (typeof date !== 'string') return false;
+    const last = etLastClosedSessionDate(now);
+    return date === last || date === prevTradingDate(last) ||
+        (date === etDateOf(now) && !isNonTradingDay(date));
+}
+
 /**
  * 그 시점에 화면이 보여주는 «정규장»의 날짜 — 시간외 값(PRE CLOSE·POST)을 어느 날 것으로
  * 골라야 하는지의 기준이다.
@@ -181,6 +190,14 @@ export function cashSessionPhaseAt(ms: number): 'pre-open' | 'regular' | 'after-
  */
 export function isOptionExpiredAt(expiration: unknown, ms: number = Date.now()): boolean {
     return optionExpiryJudge(ms)(expiration);
+}
+
+/** A recovered chain needs a dated session and an identifiable, still-open expiry. */
+export function canRestoreOptionChain(session: unknown, expiration: unknown, now = Date.now()): boolean {
+    if (typeof expiration !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(expiration)) return false;
+    const day = new Date(expiration + 'T12:00:00Z');
+    return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === expiration &&
+        isRecentOptionSession(session, now) && !isOptionExpiredAt(expiration, now);
 }
 
 /** 레벨 체인·캐시의 최소 유효 만기. 오늘 마감부터 다음 거래일로 굴린다(주말·휴장·조기 폐장도 같은 달력). */

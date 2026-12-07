@@ -19,9 +19,12 @@ function compile(source, imports = {}, globals = {}) {
     } });
     return exports;
 }
-const model = compile(read('src/lib/ivSkew.ts'));
+const replayNow = Date.parse('2026-10-19T16:00:00Z');
+class ReplayDate extends Date { static now() { return replayNow; } }
+const calendar = compile(read('src/lib/marketCalendar.ts'), {}, { Date: ReplayDate });
+const model = compile(read('src/lib/ivSkew.ts'), { './marketCalendar': calendar }, { Date: ReplayDate });
 const plain = x => JSON.parse(JSON.stringify(x));
-const date = '2026-10-16', expiry = '2026-10-16';
+const date = '2026-10-16', expiry = '2026-10-30';
 const row = (strike, type, fields = {}) => ({
     strike, type, iv: type === 'call' ? 0.25 : 0.30, gamma: 0.01, oi: 100,
     expiration: expiry, sourceSessionDate: date, ...fields,
@@ -36,7 +39,8 @@ function apiHarness() {
     const modules = {
         'next/server': { NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
         '@/services/timezoneUtils': { getETNow: () => ({ hour: 12, minute: 0, isWeekend: false, dateString: state.date, displayString: state.date }) },
-        '@/services/holidayCache': { findWeeklyExpiration: async () => expiry },
+        '@/lib/marketCalendar': calendar,
+        '@/services/holidayCache': { findWeeklyExpiration: async exps => exps[0] || '' },
         '@/lib/cache/redisSWR': { swrFetch: async (key, fn) => {
             assert.match(key, /^options-atm:source-v4:/);
             if (state.mode === 'swrThrow') throw new Error('cache failure');
@@ -56,10 +60,9 @@ function apiHarness() {
                 return { from: state.closeDate, close: state.closePrice };
             }
             if (state.mode === 'chainsOffline') throw new Error('chain offline fixture');
-            const type = url.includes('contract_type=call') ? 'call' : 'put';
-            if (state.mode === 'oneSide' && type === 'put') throw new Error('partial fixture');
+            const sides = state.mode === 'oneSide' ? ['call'] : ['call', 'put'];
             const strikes = state.mode === 'oneStrike' ? [95] : state.strikes;
-            return { ...state.vendor, results: strikes.map(strike => ({
+            return { ...state.vendor, results: sides.flatMap(type => strikes.map(strike => ({
                 details: { strike_price: strike, contract_type: type, expiration_date: state.expiryAt(strike, type) },
                 // Compatibility fields can be zero-filled or realtime; neither is the dated EOD observation.
                 implied_volatility: 0.99, greeks: { gamma: 0.9 }, open_interest: 999,
@@ -70,7 +73,7 @@ function apiHarness() {
                     oi: state.mode === 'zero' ? 0 : state.mode === 'missing' ? null : 100,
                     close: 5,
                 } }) },
-            })) };
+            }))) };
         } },
     };
     const { GET } = compile(read('src/app/api/live/options/atm/route.ts'), modules);
@@ -102,7 +105,7 @@ test('total failure, no history: no generated strikes or neutral/zero IV', async
     assert.equal(h.writes.length, 0);
 });
 
-test('normal source persists; total failure restores exact dated, expired chain after 84 hours', async () => {
+test('normal source persists; total failure restores exact dated, unexpired chain after a weekend', async () => {
     const h = apiHarness();
     const original = await h.call();
     assert.equal(original.session, 'CLOSED');
@@ -221,6 +224,7 @@ function render(snapshot, props = {}, previous = null) {
         'react/jsx-runtime': require('react/jsx-runtime'),
         swr: { __esModule: true, default: () => ({ data: snapshot }) },
         'next-intl': { useLocale: () => 'ko' },
+        '@/hooks/useOptionSessionRollover': { useOptionSessionRollover: () => {} },
         '@/lib/ivSkew': model,
         '@/lib/marketSession': { closeLabel: (d, locale) => {
             assert.equal(d, date); assert.equal(locale, 'ko'); return '10/16(금) 마감 기준';
@@ -238,7 +242,7 @@ test('actual component render: empty chart retains labels/slots with —, no neu
     assert.equal((html.match(/<circle[^>]+cx=/g) ?? []).length, 2, 'only the 2 legend dots remain');
 });
 
-test('actual component render: zero dots/averages, source date and expired source expiry; no fresh parent expiry', () => {
+test('actual component render: zero dots/averages, source date and source expiry; no fresh parent expiry', () => {
     const snapshot = normal({ restored: true, atmSlice: normal().atmSlice.map(c => ({ ...c, iv: 0, gamma: 0, oi: 0 })) });
     const html = render(snapshot);
     assert.ok(html.includes('0.0%')); assert.ok(html.includes('10/16(금) 마감 기준'));
@@ -291,6 +295,7 @@ function renderWeb(response, props = {}, liveIV = new Map(), previous = null, ho
         'lucide-react': { TrendingUp: () => null },
         'next-intl': { useLocale: () => 'ko' },
         '@/lib/marketSession': { closeLabel: d => { assert.equal(d, date); return '10/16(금) 마감 기준'; } },
+        '@/hooks/useOptionSessionRollover': { useOptionSessionRollover: () => {} },
         '@/lib/ivSkew': model,
         '@/providers/WebSocketProvider': { useRealtimeData: () => ({ optionsQuotes: new Map(), connected: true }) },
     }).default;
@@ -447,18 +452,17 @@ test('gate 2: web true zero renders source dots, means, balanced verdict and zer
     }
 });
 
-test('original-row completeness includes missing IV outside visible ATM slice', async () => {
+test('missing wing IV outside complete ATM window allows the current curve', async () => {
     const h = apiHarness(); h.state.strikes = Array.from({ length: 31 }, (_, i) => 25 + i * 5);
     await h.call();
     h.state.ivAt = (strike, type) => strike === 175 ? null : type === 'call' ? 0.25 : 0.30;
     const fresh = apiHarness(); fresh.state.strikes = h.state.strikes; fresh.state.ivAt = h.state.ivAt;
     const raw = await fresh.call();
     assert.ok(raw.atmSlice.every(c => c.iv !== null), 'missing far strike lies outside displayed range');
-    assert.equal(raw.completeIVChain, false);
-    assert.equal(model.isNormalIVSnapshot(raw), false);
-    assert.equal(fresh.writes.length, 0);
-    const partial = await h.call();
-    assert.equal(partial.restored, true);
+    assert.equal(raw.completeIVChain, true);
+    assert.equal(model.isNormalIVSnapshot(raw), true);
+    assert.equal(fresh.writes.length, 1);
+    assert.ok(!(await h.call()).restored);
     assert.equal(h.writes.length, 1);
 });
 
@@ -562,7 +566,8 @@ test('gate 3-1: one undated row is excluded alone; the other dated IV rows stay 
 
 test('gate 3-2: vendor partial/truncated/failed marker for the expiry keeps the previous complete chain', async () => {
     for (const vendor of [{ partial: true, expirationsTruncated: [expiry] }, { partial: true, expirationsMissing: [expiry] },
-        { partial: true }, { vendorFailed: true, partial: true, expirationsMissing: [expiry] }]) {
+        { partial: true }, { partial: true, expirationsTruncated: [], expirationsMissing: [] },
+        { vendorFailed: true, partial: true, expirationsMissing: [expiry] }]) {
         const h = apiHarness(); h.state.strikes = [90, 95, 100, 105, 110, 115];
         const complete = await h.call();
         assert.equal(complete.atmSlice.length, 12); assert.equal(h.writes.length, 1);
@@ -783,3 +788,53 @@ test('NB2 collector fixed universe covers every app-fixed ticker', () => {
     const universe = collector.buildUniverse([], 400);
     assert.deepEqual(plain(app.APP_WARM_FIXED.filter(t => !universe.has(t))), []);
 });
+
+test('server, app and web reject stale or expired last-good even when SWR returns it as current', async () => {
+    for (const [session, exp] of [['2026-10-13', expiry], [date, '2026-10-16']]) {
+        const bad = normal({ sourceSessionDate: session, restored: true, atmBasisPrice: 100,
+            atmBasisSessionDate: session, atmSlice: normal().atmSlice.map(c => ({ ...c, sourceSessionDate: session, expiration: exp })) });
+        const h = apiHarness(); h.seed(bad); h.state.mode = 'total';
+        const empty = await h.call();
+        assert.equal(empty.atmSlice.length, 0); assert.equal(empty.atmBasisPrice, null);
+        assert.equal(h.writes.length, 0);
+        for (const html of [render(undefined, {}, bad), renderWeb(undefined, {}, new Map(), bad),
+            render(bad), renderWeb(bad), render(undefined, { atmSlice: bad.atmSlice,
+                sourceSessionDate: session, underlyingPriceSessionDate: session, underlyingPrice: 100 })]) {
+            assert.ok(!html.includes('25.0%') && !html.includes('EXP:'));
+        }
+        h.state.mode = 'normal'; h.state.expiryAt = () => exp; h.state.dateAt = () => session;
+        assert.equal((await h.call()).atmSlice.length, 0, 'fresh fetch or home fallback cannot re-emit rejected rows');
+    }
+});
+
+test('one-session recovery follows weekend, Thanksgiving and the early close', () => {
+    function restore(day, expiration, at) {
+        const rows = normal().atmSlice.map(c => ({ ...c, sourceSessionDate: day, expiration }));
+        return model.selectIVSnapshot(null, normal({ sourceSessionDate: day, atmSlice: rows }), 'TEST', true, Date.parse(at));
+    }
+    assert.ok(restore('2026-12-03', '2026-12-11', '2026-12-07T15:59:59-05:00')?.restored);
+    assert.equal(restore('2026-12-03', '2026-12-11', '2026-12-07T16:00:00-05:00'), null);
+    assert.ok(restore('2026-11-24', '2026-11-27', '2026-11-26T17:00:00-05:00')?.restored);
+    assert.ok(restore('2026-11-25', '2026-11-27', '2026-11-27T12:59:59-05:00')?.restored);
+    assert.equal(restore('2026-11-25', '2026-11-27', '2026-11-27T13:00:00-05:00'), null);
+    assert.ok(restore('2026-11-25', '2026-12-04', '2026-11-29T20:00:00-05:00')?.restored);
+});
+
+test('a mounted curve schedules a local recheck precisely at the early close', () => {
+    let time = Date.parse('2026-11-27T12:59:59-05:00'), next, cleanup, renders = 0;
+    class Clock extends Date { static now() { return time; } }
+    const marketSession = compile(read('src/lib/marketSession.ts'), { './marketCalendar': calendar });
+    const hook = compile(read('src/hooks/useOptionSessionRollover.ts'), {
+        react: { useReducer: () => [0, () => { renders++; }], useEffect: fn => { cleanup = fn(); } },
+        '@/lib/marketSession': marketSession, '@/lib/marketCalendar': calendar,
+    }, { Date: Clock, setTimeout: (fn, delay) => { next = { fn, delay }; return 1; },
+        clearTimeout: () => { next = null; } });
+    assert.equal(marketSession.optionRecoveryCacheControl(600, 3600, time), 'public, s-maxage=0, stale-while-revalidate=0');
+    hook.useOptionSessionRollover();
+    assert.equal(next.delay, 1000);
+    time += 1000; next.fn();
+    assert.equal(renders, 1);
+    assert.equal(time + next.delay, Date.parse('2026-11-30T16:00:00-05:00'));
+    cleanup(); assert.equal(next, null);
+});
+

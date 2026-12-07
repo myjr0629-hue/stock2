@@ -10,6 +10,7 @@
  */
 
 import { useMemo, useState, useCallback, useEffect } from "react";
+import { useOptionSessionRollover } from '@/hooks/useOptionSessionRollover';
 import useSWR from "swr";
 import { TrendingUp } from "lucide-react";
 import { useLocale } from "next-intl";
@@ -56,12 +57,13 @@ export default function IVSkewCurveWeb({ ticker, atmSlice: parentAtmSlice, under
     );
     const [lastGood, setLastGood] = useState<AtmSnapshot | null>(null);
     const candidate = parentHasIV ? parent : atmResponse ?? parent;
+    useOptionSessionRollover();
     const snapshot = selectIVSnapshot(candidate, lastGood, ticker);
     useEffect(() => {
         if (isNormalIVSnapshot(candidate) && candidate.ticker === ticker) {
             setLastGood(previous => {
                 const selected = selectIVSnapshot(candidate, previous, ticker);
-                return selected ? { ...selected, restored: false } : previous;
+                return selected;
             });
         }
     }, [candidate, ticker]);
