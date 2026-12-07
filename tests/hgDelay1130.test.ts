@@ -592,7 +592,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       ask = false;
     });
   }
-  for (const trigger of ['대시보드 대기', '탭', '첫 탭 연속 누름', '목적지 변경', '백그라운드', '네이티브 단독 복귀', '가시성 단독 복귀', '쿠폰 뒤 종목 변경', '쿠폰 닫고 열람', '쿠폰 뒤 남은 시트', '약관', '개인정보', '시트', '결제', 'PRO', 'ask 꺼짐', '무료 카드', '광고 응답 대기', '다른 구독 시트', 'iOS 쿠폰 복귀', '첫 종목분석 탭', 'C 뒤 실제 열람', 'C 뒤 A']) {
+  for (const trigger of ['대시보드 대기', '탭', '첫 탭 연속 누름', '목적지 변경', '백그라운드', '네이티브 단독 복귀', '가시성 단독 복귀', '쿠폰 뒤 종목 변경', '쿠폰 닫고 열람', '쿠폰 뒤 남은 시트', '약관', '개인정보', '시트', '결제', 'PRO', 'ask 꺼짐', '무료 카드', '광고 응답 대기', '다른 구독 시트', 'iOS 쿠폰 복귀', '첫 종목분석 탭', 'C 뒤 실제 열람', 'C 뒤 A', 'iOS 쿠폰 닫고 종목']) {
     await t.test('제안 C · ' + trigger, async t => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       await act(async () => root.render(null));
@@ -659,7 +659,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       assert.equal(shown(), 0);
       maxDialogs = 0;
       const initialReads = [checks, cardReads];
-      if (['광고 응답 대기', '다른 구독 시트', 'iOS 쿠폰 복귀', '첫 종목분석 탭', 'C 뒤 실제 열람', 'C 뒤 A'].includes(trigger)) {
+      if (['광고 응답 대기', '다른 구독 시트', 'iOS 쿠폰 복귀', 'iOS 쿠폰 닫고 종목', '첫 종목분석 탭', 'C 뒤 실제 열람', 'C 뒤 A'].includes(trigger)) {
         t.after(() => assert.deepEqual([checks, cardReads], initialReads, '기존 오퍼·카드 재조회 없음'));
       }
       if (trigger === '대시보드 대기') {
@@ -713,6 +713,26 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
           assert.equal(redeem.redeemReturnActive(), false);
           assert.deepEqual([duringRefresh, shown()], [0, 0]);
         } finally { storeEntitled = false; await act(async () => require('../src/lib/app/proEntitlement').confirmExpiredStorePro(++now)); }
+        return;
+      }
+      if (trigger === 'iOS 쿠폰 닫고 종목') {
+        // 관문 12/8 02:58 높음: C의 쿠폰 입력을 구매 없이 닫고 NVDA 를 열면 재조회 중이라 잠기고, MSFT 가 첫 무료로 기록되던 경로
+        await reachGuardian();
+        assert.equal(shown(), 1);
+        const redeem = require('../src/lib/app/redeem');
+        await act(async () => assert.equal(await redeem.openRedeem('settings', 'ko'), 'sheet'));
+        let answer!: () => void;
+        infoResponse = new Promise(r => { answer = r; });
+        await backgroundTrip(2);
+        assert.equal(redeem.redeemReturnActive(), true);
+        if (/data-ask-dismiss/.test(container.toString())) await click(el => el.hasAttribute('data-ask-dismiss'));
+        const marker = require('../src/lib/app/oneStock').ONE_STOCK_KEY;
+        page = 'NVDA'; await draw();
+        assert.equal(JSON.parse(storage.getItem(marker)!).ticker, 'NVDA', '재조회 중에도 보고 있는 종목이 무료 열람');
+        assert.match(container.toString(), /sample-open/);
+        page = 'MSFT'; await draw();
+        assert.equal(JSON.parse(storage.getItem(marker)!).ticker, 'NVDA', '재조회 중 다른 종목 이동이 첫 무료를 바꾸지 않음');
+        // 재조회 종료 뒤 상태는 'iOS 쿠폰 복귀'가 검증한다. 이 시나리오는 목록 맨 끝(복귀 창이 다른 시나리오로 새지 않게).
         return;
       }
       if (trigger === '첫 종목분석 탭') {

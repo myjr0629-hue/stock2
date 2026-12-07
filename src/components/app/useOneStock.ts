@@ -90,6 +90,14 @@ function competingSheet() {
     || !!couponGuide.getSnapshot() || !!ui.paywall || !!ui.sheet;
 }
 
+// 종목 상세의 무료 열람 판정용: 화면을 실제로 가리는 시트만 본다. iOS 코드 입력 창은 앱 밖 시스템 창이라
+// 떠 있는 동안 앱이 일시정지(inForeground=false)되므로, 돌아온 뒤 PRO 재조회 중(redeemReturnActive)이라는
+// 이유로 사용자가 보고 있는 종목의 무료 열람을 막지 않는다(막으면 다음 종목이 첫 무료로 기록돼 원래 종목에 닫기 없는 관문).
+function coveringSheet() {
+  const ui = wlUI.getSnapshot();
+  return paymentSheetPending() || gateSheetRequestPending() || !!couponGuide.getSnapshot() || !!ui.paywall || !!ui.sheet;
+}
+
 function subscribeCompetingSheet(update: () => void) {
   const cleanups = [subscribePaymentSheetActivity(update), wlUI.subscribe(update), couponGuide.subscribe(update)];
   return () => cleanups.forEach(clean => clean());
@@ -156,7 +164,7 @@ export function useOneStockCommand(ticker: string, rendered: boolean, loadFailed
   const afterC = !!session?.askedC;
   const foreground = useSyncExternalStore(subscribeForeground, inForeground, noCompetingSheet);
   const sheet = useSyncExternalStore(afterC ? subscribeCompetingSheet : noSubscription,
-    afterC ? competingSheet : noCompetingSheet, noCompetingSheet);
+    afterC ? coveringSheet : noCompetingSheet, noCompetingSheet);
   const [modalClosed, setModalClosed] = useState(0);
   const covered = session?.ask === 'c' || sheet;
   const cardVisit = useRef<{ session: OneStockSession; ticker: string } | null>(null);
@@ -166,7 +174,7 @@ export function useOneStockCommand(ticker: string, rendered: boolean, loadFailed
   }, [session, ticker, loadFailed]);
   useEffect(() => {
     if (!rendered || !available || covered || session.ticker || !foreground || !pathname?.endsWith('/app-view/cmd')) return;
-    if (!inForeground() || (afterC && competingSheet())) return;
+    if (!inForeground() || (afterC && coveringSheet())) return;
     if (afterC && document.querySelector('[aria-modal="true"]')) {
       // 시트가 닫히는 동안 종목이 바뀔 수 있으므로 최신 상세에서 다시 판정한다.
       return waitForOtherModal(document, () => setModalClosed(count => count + 1));
