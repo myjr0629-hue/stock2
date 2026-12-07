@@ -1,4 +1,4 @@
-import { etClock, etDateOfIso, lastClosedSessionDate } from './marketSession';
+import { etClock, etDateOfIso, etWallTimeToMs, isTradingDate, lastClosedSessionDate, shiftDate } from './marketSession';
 import { sessionCloseMinutes } from './marketCalendar';
 
 export type SelloffLocale = 'ko' | 'en' | 'ja';
@@ -74,9 +74,24 @@ export function sanitizeSelloff(x: unknown): SelloffBrief | null {
   return chips.length ? { date: b.date, chips } : null;
 }
 
+/** D 다음 거래일의 프리마켓 시작(04:00 ET) 시각(ms). */
+const PREMARKET_OPEN_MIN = 4 * 60;
+export function selloffWindowEnd(date: string): number {
+  let next = shiftDate(date, 1);
+  for (let i = 0; i < 10 && !isTradingDate(next); i++) next = shiftDate(next, 1);
+  return etWallTimeToMs(next, PREMARKET_OPEN_MIN);
+}
 /**
- * 표시 창(코디네이터 11/2 결정): 카드는 «가장 최근에 끝난 정규장 세션 D»가 급락 조건을 만족했을 때,
- * D 마감부터 다음 정규장 마감까지(다음 날 장중 포함) 보인다. 다음 세션이 마감되면 D 가 바뀌어 사라진다.
+ * 표시 창(대표 12/7 정정): D 마감 뒤부터 «다음 거래일 프리마켓 시작(04:00 ET)» 전까지만 보인다.
+ * 다음 세션이 시작되면 지난 세션 브리핑은 쓸모없는 과거 데이터이므로 내린다(그 시간대는 선물 카드 몫).
+ */
+export function selloffWindowOpen(date: string, now: number): boolean {
+  return now < selloffWindowEnd(date);
+}
+
+/**
+ * 판정(코디네이터 11/2 결정 · 창은 12/7 대표 정정으로 축소): 카드는 «가장 최근에 끝난 정규장 세션 D»가 급락 조건을 만족했을 때,
+ * D 마감부터 다음 거래일 프리마켓 시작(04:00 ET) 전까지 보인다(selloffWindowOpen).
  *
  * - 판정 값은 macro 응답 중 «D 마감 관측»(현물 indexBasis.cash, SOX·VIX factors)만 쓴다.
  * - 다음 정규장이 열리면 macro 의 값은 그날 장중 값으로 바뀐다 → D 의 값은 이 기기가 앞서 받은
@@ -111,7 +126,7 @@ export function selloffEvaluate(input: { now: number; macro: SelloffMacro | null
   const chips = slots.flatMap(o => o ? [o] : []);
   // 보관본은 «급락일 때만»이 아니라 D 의 최신 관측 전체다 — 정정돼 조건을 벗어나면 그 값으로 덮어써 다음 장중에 되살아나지 않는다.
   const record = chips.length ? { date, chips } : null;
-  return { brief: record && values.some((v, i) => hit(i, v)) ? record : null, record };
+  return { brief: record && values.some((v, i) => hit(i, v)) && selloffWindowOpen(date, now) ? record : null, record };
 }
 /**
  * 카드 제목 — 지수(S&P·나스닥) 급락이나 VIX 급등이 걸렸을 때만 «시장 급락», SOX 하나만 걸린 날은 «반도체 급락».
@@ -145,9 +160,9 @@ export function mergeSelloffRecord(input: { now: number; macro: SelloffMacro | n
 export function selloffBrief(macro: SelloffMacro | null, now = Date.now(), retained: SelloffBrief | null = null): SelloffBrief | null {
   return selloffForDisplay({ now, macro, retained });
 }
-/** 렌더 시점 창 검사 — 상태에 남은 브리핑도 다음 세션 마감(= D 가 바뀌는 순간) 뒤엔 그리지 않는다. */
+/** 렌더 시점 창 검사 — 상태에 남은 브리핑도 다음 거래일 프리마켓 시작(04:00 ET) 뒤엔 그리지 않는다. */
 export function currentSelloff(brief: SelloffBrief | null, now = Date.now()): SelloffBrief | null {
-  return brief?.date === lastClosedSessionDate(now) ? brief : null;
+  return brief?.date === lastClosedSessionDate(now) && selloffWindowOpen(brief.date, now) ? brief : null;
 }
 
 export async function readSelloffMacro(result: PromiseSettledResult<Response>, now = Date.now(), retained: SelloffBrief | null = null): Promise<{ macro: any; brief: SelloffBrief | null; record: SelloffBrief | null }> {
