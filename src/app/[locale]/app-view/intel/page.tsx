@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { reportDate, crossBriefUrl, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { ClosingNarrative } from '@/components/intel/ClosingNarrative';
+import type { CloseEvent } from '@/components/intel/ClosingVisuals';
 import { SECTOR_APP_COPY } from '@/lib/app/intelSectorCopy';
 import { ClosingSectorRotation } from '@/components/intel/ClosingSectorRotation';
 import { closingTickers, renderClosingText } from '@/components/intel/closingReportText';
@@ -1497,6 +1498,7 @@ function AppIntelContent() {
   const [crossMacro, setCrossMacro] = useState<{ key: string; value: number; changePct: number; category: string }[]>([]);
   const closingReportTickers = useMemo(() => closingTickers(crossBrief, crossBrief?.optionLevels, crossMacro), [crossBrief, crossMacro]);
   const [vixTerm, setVixTerm] = useState<{ vix: number; vix3m: number; ratio: number; state: string } | null>(null);
+  const [crossEvents, setCrossEvents] = useState<CloseEvent[]>([]);
 
   // Lock background scroll while the full-screen sector report modal is open.
   useEffect(() => {
@@ -1576,6 +1578,7 @@ function AppIntelContent() {
           if (data.success) {
             if (Array.isArray(data.macroIndicators)) setCrossMacro(data.macroIndicators);
             if (data.vixTermStructure) setVixTerm(data.vixTermStructure);
+            setCrossEvents(Array.isArray(data.upcomingEvents) ? data.upcomingEvents : []);
             if (data.generatedAt) setCrossBriefGeneratedAt(String(data.generatedAt));
           }
         } else throw new Error('Unavailable closing report');
@@ -1602,6 +1605,7 @@ function AppIntelContent() {
     setCrossBrief(null);
     setCrossMacro([]);
     setVixTerm(null);
+    setCrossEvents([]);
     setCrossBriefGeneratedAt('');
     fetchCrossBrief();
     return () => { active = false; window.clearTimeout(timeoutId); controller.abort(); };
@@ -3207,7 +3211,7 @@ function AppIntelContent() {
                         fontWeight: 400
                       }}>
                         <ClosingNarrative narrative={brief.closingNarrative} summary={summary} locale={locale}
-                          accent={toneColor} metrics={macroChips} tickers={closingReportTickers} />
+                          accent={toneColor} metrics={macroChips} tickers={closingReportTickers} events={crossEvents} vixTerm={vixTerm} />
                       </div>
                     </div>
 

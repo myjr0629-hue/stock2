@@ -1,5 +1,6 @@
 import { yieldChangeBp } from '@/lib/yieldChange';
 import { closingMetrics } from './ClosingNarrative';
+import { moveColor } from './ClosingVisuals';
 
 // Category glyphs for the macro grid — line icons (Lucide-style) so each indicator
 // reads at a glance instead of as a wall of text (volatility/equity/bond/commodity/fx).
@@ -27,7 +28,9 @@ export function AppClosingMacroTiles({ indicators, locale }: { indicators: Macro
         const bp = m.key === 'US 10Y' ? yieldChangeBp({ level: m.value, chgPct: m.changePct }) : null;
         const up = bp != null ? bp >= 0 : m.changePct >= 0;
         const flat = bp != null ? bp === 0 : Math.abs(m.changePct) < 0.005;
-        const c = flat ? 'var(--text-muted)' : up ? '#10b981' : '#ef4444';
+        // VIX 는 오르면 위험 — 상승을 붉게(대표 12/8 캡처: 하락장에서 VIX ▲ 가 초록이라 «좋은 신호»로 읽힘)
+        const good = bp != null ? up : moveColor(m.key, m.changePct) === '#10b981';
+        const c = flat ? 'var(--text-muted)' : good ? '#10b981' : '#ef4444';
         const val = metric?.valueText ?? (m.key === 'US 10Y' ? `${m.value.toFixed(2)}%`
           : Math.abs(m.value) >= 1000
           ? m.value.toLocaleString(undefined, { maximumFractionDigits: 0 })
@@ -36,11 +39,11 @@ export function AppClosingMacroTiles({ indicators, locale }: { indicators: Macro
           <div key={i} style={{
             display: 'flex', alignItems: 'center', flexWrap: metric ? 'wrap' : 'nowrap', gap: '8px',
             padding: '8px 10px', borderRadius: '11px',
-            background: flat ? 'rgba(255,255,255,0.025)' : up ? 'rgba(16,185,129,0.05)' : 'rgba(239,68,68,0.045)',
+            background: flat ? 'rgba(255,255,255,0.025)' : good ? 'rgba(16,185,129,0.05)' : 'rgba(239,68,68,0.045)',
             border: '1px solid transparent',
             borderLeft: `2.5px solid ${c}`
           }}>
-            <div style={{ width: 24, height: 24, borderRadius: 7, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: c, background: flat ? 'rgba(255,255,255,0.05)' : up ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.10)' }}>
+            <div style={{ width: 24, height: 24, borderRadius: 7, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: c, background: flat ? 'rgba(255,255,255,0.05)' : good ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.10)' }}>
               <MacroIcon category={m.category} size={13} />
             </div>
             <div style={{ minWidth: metric ? 'min-content' : 0, flex: 1 }}>

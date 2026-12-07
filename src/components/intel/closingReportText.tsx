@@ -88,7 +88,10 @@ export function renderClosingText(value: string | number | null | undefined, tic
             const signed = signedMeasure.exec(token);
             if (signed && !(signed[1] === '-' && /\d/.test(text[start - 1] ?? ''))) {
                 const flat = Number(signed[2].replaceAll(',', '')) === 0;
-                const color = flat ? 'text-slate-200' : ['+', '＋'].includes(signed[1]) ? 'text-emerald-300' : 'text-red-300';
+                // VIX(공포 지수)는 오르면 위험 — 바로 앞에 VIX 가 있으면 색을 뒤집는다(대표 12/8 캡처)
+                const riskUp = /VIX(?:[^.。!?,，]|\d\.\d)*$/u.test(text.slice(Math.max(0, start - 42), start));
+                const up = ['+', '＋'].includes(signed[1]);
+                const color = flat ? 'text-slate-200' : (riskUp ? !up : up) ? 'text-emerald-300' : 'text-red-300';
                 nodes.push(<strong key={start} className={`font-bold tabular-nums ${color}`}>{display}</strong>);
             } else nodes.push(display);
         }

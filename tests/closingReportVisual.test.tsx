@@ -9,6 +9,7 @@ import { closingTickers, renderClosingText } from '../src/components/intel/closi
 
 const rendererSource = readFileSync(join(__dirname, '../src/components/intel/closingReportText.tsx'), 'utf8');
 assert.equal(rendererSource.includes('(?<'), false, '구형 WKWebView의 번들 파싱');
+assert.equal(readFileSync(join(__dirname, '../src/components/intel/ClosingVisuals.tsx'), 'utf8').includes('(?<'), false, '구형 WKWebView의 번들 파싱(그래픽 조각)');
 
 const lines = [
     '2026-12-04 14:59 ET NVDA는 +2.56%, SPY는 −5.40bp, SNOW는 -0pp. 금리는 5.0220003%.',

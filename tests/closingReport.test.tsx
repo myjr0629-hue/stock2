@@ -297,11 +297,14 @@ t('두 생성기는 같은 프롬프트·구조 사용, 시각과 입력 근거 
 });
 t('화면: 판정+현황 뒤 펼침 안에 원인→지표→다음 일정 원문 전부 보존', () => {
     const html = renderToStaticMarkup(<ClosingNarrative narrative={narrative} locale="ko" />);
-    const [lead, expanded] = html.split('<details>').map(part => part.replace(/<[^>]+>/g, '').replaceAll('&amp;', '&'));
-    assert.ok(lead.includes(narrative.verdict.ko) && lead.includes(narrative.whatHappened.ko));
-    assert.ok(expanded.includes(narrative.why.ko) && expanded.includes(narrative.indicators.ko) && expanded.includes(narrative.watchNext.ko));
-    assert.ok(expanded.indexOf(narrative.why.ko) < expanded.indexOf(narrative.indicators.ko));
-    assert.ok(expanded.indexOf(narrative.indicators.ko) < expanded.indexOf(narrative.watchNext.ko));
+    // 12/8 문장 카드: 문장마다 줄을 나눠 그리므로 공백만 빼고 글자 하나도 빠지지 않았는지 본다
+    const flat = (v: string) => v.replace(/\s+/g, '');
+    const [lead, expanded] = html.split(/<details[^>]*>/).map(part => flat(part.replace(/<[^>]+>/g, '').replaceAll('&amp;', '&')));
+    const [verdict, what, why, ind, next] = [narrative.verdict.ko, narrative.whatHappened.ko, narrative.why.ko, narrative.indicators.ko, narrative.watchNext.ko].map(flat);
+    assert.ok(lead.includes(verdict) && lead.includes(what));
+    assert.ok(expanded.includes(why) && expanded.includes(ind) && expanded.includes(next));
+    assert.ok(expanded.indexOf(why) < expanded.indexOf(ind));
+    assert.ok(expanded.indexOf(ind) < expanded.indexOf(next));
     assert.equal(/line-clamp|text-overflow|overflow:\s*hidden/.test(html), false);
 });
 t('푸시: 판정 숫자 포함, 권유 거절, 숫자 없는 요약은 정적 대체', () => {
