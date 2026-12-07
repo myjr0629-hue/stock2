@@ -92,7 +92,10 @@ export function AppBottomNav() {
               // (Capacitor Haptics, iOS + Android). No per-button vibrate here.
               if (!isActive) {
                 const opportunity = currentOneStock()?.askC;
-                if (opportunity) opportunity.destination = tab.path;
+                // 두 번째 이동은 도착하지 못했거나 보류 중인 첫 제안을 취소한다.
+                if (opportunity && opportunity.destination !== tab.path) {
+                  opportunity.destination = opportunity.destination === undefined ? tab.path : null;
+                }
                 onTabSwitch();
               }
               router.replace(tab.path);

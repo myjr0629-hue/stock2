@@ -21,7 +21,7 @@ type Event = 'onestock_card_shown' | 'onestock_open';
 type Source = 'card' | 'self';
 export type AskMoment = 'a' | 'b' | 'c';
 export type AskAction = 'show' | 'cta' | 'buy' | 'close' | 'ad' | 'code' | 'restore' | 'terms' | 'privacy' | 'monthly' | 'annual' | 'lifetime';
-type AskCOpportunity = { deadline?: number; destination?: string; tabReached?: boolean };
+type AskCOpportunity = { destination?: string | null };
 type Progress = { askC?: AskCOpportunity; ask?: AskMoment; askedA?: boolean; askedC?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
 const progressByRun = new WeakMap<HardGateRun, Progress>();
 export function oneStockProgress(run: HardGateRun) {
@@ -72,6 +72,7 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
       if (!askCEnabled || failed || progress.askedA || progress.askedC || progress.ask || progress.gated) return null;
       return progress.askC ??= {};
     },
+    get askedC() { return !!progress.askedC; },
     get openingCard() { return cardTarget !== null; },
     get ask() { return progress.ask; },
     requestAsk(moment: AskMoment, lockedTicker?: string | null) {

@@ -491,7 +491,7 @@ function mount(t: import('node:test').TestContext, ask = false) {
 
 let ticker = 'AMD';
 mock('../src/i18n/routing', { Link: 'a', useRouter: () => ({}), usePathname: () => '/app-view/cmd' });
-mock('next/navigation', { useRouter: () => ({}), useParams: () => ({ locale: 'ko' }), useSearchParams: () => new URLSearchParams({ t: ticker }) });
+mock('next/navigation', { usePathname: () => '/ko/app-view/cmd', useRouter: () => ({}), useParams: () => ({ locale: 'ko' }), useSearchParams: () => new URLSearchParams({ t: ticker }) });
 mock('next-intl', { useTranslations: () => (key: string) => key, useLocale: () => 'ko' });
 mock('../src/hooks/useFlowData', { useIvPercentile: () => null });
 mock('../src/hooks/useMarketStatus', { useMarketStatus: () => ({ status: { market: 'closed' } }) });

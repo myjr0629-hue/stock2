@@ -211,10 +211,11 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   require.extensions['.css'] = m => { m.exports = {}; };
   mockModule('next-intl', { useLocale: () => 'ko' });
   mockModule('next/link', ({ href, children }: { href: string; children: React.ReactNode }) => h('a', { href }, children));
-  mockModule('next/navigation', { useRouter: () => ({ push() {} }) });
+  const pathname = () => /\/(terms|privacy)$/.test(route) ? route : page && page !== 'dash' ? '/app-view/cmd' : route;
+  mockModule('next/navigation', { usePathname: pathname, useRouter: () => ({ push(path: string) { route = path; } }) });
   mockModule('next/dynamic', (load: () => Promise<ComponentType>) => lazy(async () => ({ default: await load() })));
   mockModule('../src/lib/appLocale', { resolveAppLocale: () => 'ko' });
-  mockModule('../src/i18n/routing', { usePathname: () => page && page !== 'dash' ? '/app-view/cmd' : route,
+  mockModule('../src/i18n/routing', { usePathname: pathname,
     useRouter: () => ({ replace(path: string) { route = path; } }) });
   mockModule('../src/hooks/useInterstitialAd', { useInterstitialAd: () => ({ onTabSwitch() {} }) });
   const beaconPath = require.resolve('../src/lib/app/funnelBeacon');
@@ -224,7 +225,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   mockModule('../src/components/app/onboardingMode', { useOnbMode: () => 'v2' });
   mockModule('../src/hooks/useBannerSuppression', { useBannerSuppression() {} });
   mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => null });
-  mockModule('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
+  mockModule('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {}, useLayer: () => true, useBackToClose() {} });
   mockModule('../src/services/adManager', { adManager: { setBannerSuppressed() {}, isProActive: () => false } });
   mockModule('../src/hooks/useProStatus', { useProStatus: () => ({ ready: true, trialsReady: true, isPro: false, iapAvailable: true, offers,
     purchase: async () => ({ ok:purchaseApproved, isPro:false, cancelled:!purchaseApproved }),
@@ -256,6 +257,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     await act(async () => root.render(h(Profiler, { id: 'payment', onRender: () => { if (wall) maxDialogs = Math.max(maxDialogs, dialogs()); } }, h(Suspense, null,
       wall && h(DashboardWall),
       showNav && h(require('../src/components/app/AppBottomNav').AppBottomNav),
+      showNav && h(require('../src/components/app/CouponGuideHost').CouponGuideHost),
       page === null ? null : page === 'dash' ? h(OneStockCard, { locale: 'ko' }) : h(Command, { ticker: page }),
       h(AppFirstRunOnboarding, {
         onExistingGateSwitch() {}, onNewGatePaywalls: (v: string) => { policy = v; },
@@ -590,15 +592,15 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       ask = false;
     });
   }
-  for (const trigger of ['45초', '탭', '백그라운드', '시트', '결제', 'PRO', 'ask 꺼짐', '무료 카드', '광고 응답 대기', '다른 구독 시트', 'iOS 쿠폰 복귀', '첫 종목분석 탭', 'C 뒤 실제 열람', 'C 뒤 A']) {
+  for (const trigger of ['대시보드 대기', '탭', '첫 탭 연속 누름', '목적지 변경', '백그라운드', '네이티브 단독 복귀', '가시성 단독 복귀', '쿠폰 뒤 종목 변경', '쿠폰 닫고 열람', '쿠폰 뒤 남은 시트', '약관', '개인정보', '시트', '결제', 'PRO', 'ask 꺼짐', '무료 카드', '광고 응답 대기', '다른 구독 시트', 'iOS 쿠폰 복귀', '첫 종목분석 탭', 'C 뒤 실제 열람', 'C 뒤 A']) {
     await t.test('제안 C · ' + trigger, async t => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       await act(async () => root.render(null));
       storage.clear(); session.clear(); events.length = why.length = 0;
       ask = trigger !== 'ask 꺼짐';
       oneStock = enabled = hasOffers = showNav = true;
-      delay = trigger === '45초' ? 3 : 2;
-      platform = trigger === '탭' ? 'android' : 'ios';
+      delay = trigger === '대시보드 대기' ? 3 : 2;
+      platform = trigger === '탭' || trigger.startsWith('쿠폰') ? 'android' : 'ios';
       page = 'dash'; route = '/app-view/dash';
       session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
       const tick = async (ms: number) => {
@@ -613,6 +615,21 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       const tab = async (index: number) => {
         const nav = container.getElementsByTagName('nav')[0];
         await click(el => el === nav.getElementsByTagName('button')[index]);
+      };
+      const reachGuardian = async () => { await tab(1); page = null; await draw(); };
+      const holdOtherModal = () => {
+        let otherModal = true;
+        let notify!: () => void;
+        const query = doc.querySelector.bind(doc);
+        t.mock.method(doc, 'querySelector', (sel: string) => sel === '[aria-modal="true"]' && otherModal ? container : query(sel));
+        const observer = globalThis.MutationObserver;
+        Object.assign(globalThis, { MutationObserver: class {
+          constructor(fn: () => void) { notify = fn; }
+          observe() {}
+          disconnect() {}
+        } });
+        t.after(() => { if (observer) globalThis.MutationObserver = observer; else Reflect.deleteProperty(globalThis, 'MutationObserver'); });
+        return async () => { otherModal = false; await act(async () => notify()); };
       };
       const shown = () => why.filter(e => e === 'os_ask_c_show').length;
       const signal = require('../src/lib/app/gatePaywall').storeProSignal;
@@ -645,12 +662,25 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       if (['광고 응답 대기', '다른 구독 시트', 'iOS 쿠폰 복귀', '첫 종목분석 탭', 'C 뒤 실제 열람', 'C 뒤 A'].includes(trigger)) {
         t.after(() => assert.deepEqual([checks, cardReads], initialReads, '기존 오퍼·카드 재조회 없음'));
       }
+      if (trigger === '대시보드 대기') {
+        await tick(60_000);
+        assert.equal(shown(), 0, '탭 이동 없이 C 노출 없음');
+        await reachGuardian();
+      }
+      if (trigger === '첫 탭 연속 누름' || trigger === '목적지 변경') {
+        await tab(1);
+        await tab(trigger === '첫 탭 연속 누름' ? 1 : 3);
+        page = null; await draw();
+        assert.equal(shown(), trigger === '첫 탭 연속 누름' ? 1 : 0);
+        return;
+      }
       if (trigger === '광고 응답 대기') {
         let answer!: (free: boolean) => void;
         storeResponse = new Promise(r => { answer = r; });
         const before = queriedStore;
         await click(el => el.textContent === 'ad-test');
         assert.equal(queriedStore, before + 1);
+        await reachGuardian();
         await tick(1);
         const whileWaiting = shown();
         await act(async () => answer(false));
@@ -672,6 +702,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         await act(async () => assert.equal(await redeem.openRedeem('settings', 'ko'), 'sheet'));
         let answer!: () => void;
         infoResponse = new Promise(r => { answer = r; });
+        await reachGuardian();
         await backgroundTrip(2);
         assert.equal(redeem.redeemReturnActive(), true);
         await tick(1);
@@ -686,6 +717,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       }
       if (trigger === '첫 종목분석 탭') {
         await tab(2);
+        await tick(1);
+        assert.equal(shown(), 0, '종목분석 이동 도중 45초 경과');
         quoteReady = false;
         page = 'NVDA'; await draw();
         const mark = require('../src/lib/app/oneStock').ONE_STOCK_KEY;
@@ -715,8 +748,50 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         assert.deepEqual(events.filter(e => e.startsWith('onestock_open')), ['onestock_open/self']);
         return;
       }
+      if (trigger.startsWith('쿠폰') || trigger === '약관' || trigger === '개인정보') {
+        await reachGuardian();
+        assert.equal(shown(), 1);
+        quoteReady = false; page = 'NVDA'; await draw();
+        const marker = require('../src/lib/app/oneStock').ONE_STOCK_KEY;
+        if (trigger.startsWith('쿠폰')) {
+          await click(el => !!el.textContent?.includes('쿠폰 코드 입력'));
+          assert.match(container.toString(), /data-coupon-close/);
+          assert.doesNotMatch(container.toString(), /data-ask-dismiss/);
+          quoteReady = true; await draw();
+          assert.equal(storage.getItem(marker), null, '쿠폰 안내 뒤 도착한 시세');
+          assert.equal(events.filter(e => e.startsWith('onestock_open')).length, 0);
+          if (trigger === '쿠폰 뒤 종목 변경') {
+            page = 'MSFT'; await draw();
+            assert.equal(storage.getItem(marker), null);
+          }
+          if (trigger === '쿠폰 뒤 남은 시트') {
+            const closeLastModal = holdOtherModal();
+            await click(el => el.hasAttribute('data-coupon-close'));
+            assert.equal(storage.getItem(marker), null, '마지막 시트가 보이는 동안 보류');
+            await act(async () => doc.dispatchEvent(new Event('app:pause')));
+            await closeLastModal();
+            assert.equal(storage.getItem(marker), null, '가림이 사라져도 백그라운드에서는 보류');
+            await act(async () => doc.dispatchEvent(new Event('app:resume')));
+          } else {
+            await click(el => el.hasAttribute('data-coupon-close'));
+          }
+        } else {
+          await click(el => el.textContent === (trigger === '약관' ? '이용약관' : '개인정보처리방침'));
+          assert.ok(route.endsWith(trigger === '약관' ? '/terms' : '/privacy'));
+          quoteReady = true; await draw();
+          assert.equal(storage.getItem(marker), null);
+          page = 'MSFT'; route = '/app-view/cmd'; await draw();
+          assert.equal(storage.getItem(marker), null, '문서에서 돌아온 뒤 C가 아직 열려 있음');
+          await click(el => el.hasAttribute('data-ask-dismiss'));
+        }
+        assert.equal(JSON.parse(storage.getItem(marker)!).ticker, page);
+        assert.match(container.toString(), /sample-open/);
+        assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+        assert.deepEqual(events.filter(e => e.startsWith('onestock_open')), ['onestock_open/self']);
+        return;
+      }
       if (trigger === 'C 뒤 A') {
-        await tick(1);
+        await reachGuardian();
         await click(el => el.hasAttribute('data-ask-dismiss'));
         page = 'MSFT'; await draw();
         assert.match(container.toString(), /sample-open/);
@@ -730,8 +805,23 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         assert.equal(shown(), 0, '탭 목적지 도착 전');
         page = null; await draw();
       }
+      if (trigger.endsWith('단독 복귀')) {
+        await tab(1);
+        route = '/app-view/terms'; page = null; await draw();
+        await act(async () => doc.dispatchEvent(new Event('app:pause')));
+        route = '/app-view/guardian'; await draw();
+        await tick(60_000);
+        assert.equal(shown(), 0);
+        const event = trigger === '네이티브 단독 복귀' ? 'app:resume' : 'visibilitychange';
+        await act(async () => doc.dispatchEvent(new Event(event)));
+        assert.equal(shown(), 1, '단일 복귀에서 바로 노출');
+        await act(async () => doc.dispatchEvent(new Event(event)));
+        assert.equal(shown(), 1);
+        return;
+      }
       if (trigger === '백그라운드') {
         await act(async () => doc.dispatchEvent(new Event('app:pause')));
+        await reachGuardian();
         await tick(1);
         assert.equal(shown(), 0, '문서가 visible이어도 네이티브 pause면 보류');
         doc.visibilityState = 'hidden';
@@ -740,22 +830,13 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         doc.visibilityState = 'visible';
         await act(async () => doc.dispatchEvent(new Event('visibilitychange')));
       } else if (trigger === '시트') {
-        let otherModal = true;
-        let notify!: () => void;
-        const query = doc.querySelector.bind(doc);
-        t.mock.method(doc, 'querySelector', (sel: string) => sel === '[aria-modal="true"]' && otherModal ? container : query(sel));
-        const observer = globalThis.MutationObserver;
-        Object.assign(globalThis, { MutationObserver: class {
-          constructor(fn: () => void) { notify = fn; }
-          observe() {}
-          disconnect() {}
-        } });
-        t.after(() => { if (observer) globalThis.MutationObserver = observer; else Reflect.deleteProperty(globalThis, 'MutationObserver'); });
-        await tick(1);
+        const closeOtherModal = holdOtherModal();
+        await reachGuardian();
         assert.equal(shown(), 0);
-        otherModal = false; await act(async () => notify());
+        await closeOtherModal();
       } else if (trigger === '결제') {
         await act(async () => { purchasePending = true; flowListeners.forEach(fn => fn()); });
+        await reachGuardian();
         await tick(1);
         assert.equal(shown(), 0);
         await act(async () => { purchasePending = false; flowListeners.forEach(fn => fn()); });
@@ -779,6 +860,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         assert.deepEqual(why.filter(e => e.startsWith('os_ask')), ['os_ask_c_show', 'os_ask_c_cta', 'os_ask_c_buy']);
       } else {
         await click(el => el.hasAttribute('data-ask-dismiss'));
+        route = '/app-view/dash'; page = 'dash'; await draw();
         assert.match(container.toString(), /무료로 열기/);
         await tab(1); page = null; await draw();
         await tick(45_000);

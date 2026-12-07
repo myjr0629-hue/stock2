@@ -335,7 +335,6 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 설정 읽기를 기다리는 동안 동의를 풀었는지 — 기다린 뒤 «지금» 값으로 다시 본다(onLegalNext)
   const acceptedRef = useRef(accepted);
   acceptedRef.current = accepted;
-  const nativePaused = useRef(false);
   const isDocumentRoute = pathname?.includes('/app-view/terms') ||
     pathname?.includes('/app-view/privacy') ||
     pathname?.includes('/app-view/onboarding');
@@ -379,10 +378,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (document.visibilityState === 'hidden') background();
     // 늦게 주입되는 네이티브 브리지와 중복 복귀 이벤트를 모두 처리한다.
     const retry = !classified ? window.setTimeout(() => detect(), 2000) : undefined;
-    const nativeResume = () => { nativePaused.current = false; foreground(); };
-    const nativePause = () => { nativePaused.current = true; background(); };
-    document.addEventListener('app:resume', nativeResume);
-    document.addEventListener('app:pause', nativePause);
+    document.addEventListener('app:resume', foreground);
+    document.addEventListener('app:pause', background);
     document.addEventListener('visibilitychange', visibility);
     setOneTap(legalOneTapOn(shellPlatform()));
     setVisible(show);
@@ -397,8 +394,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
     return () => {
       if (retry !== undefined) window.clearTimeout(retry);
-      document.removeEventListener('app:resume', nativeResume);
-      document.removeEventListener('app:pause', nativePause);
+      document.removeEventListener('app:resume', foreground);
+      document.removeEventListener('app:pause', background);
       document.removeEventListener('visibilitychange', visibility);
     };
   }, [isDocumentRoute, locale]);
@@ -692,7 +689,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
   }, [pathname, published, published?.ticker]);
 
-  const competingSheet = useDashboardAsk(published, pathname, nativePaused);
+  const competingSheet = useDashboardAsk(published, pathname);
 
   const [askValue, setAskValue] = useState<GateValue | null>(null);
   useEffect(() => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createOneStockSession, currentOneStock, notifyOneStock, onOneStockChange, oneStockProgress, oneStockVersion, publishOneStock, type OneStockSession } from '@/lib/app/oneStock';
+import { usePathname } from 'next/navigation';
 import { gateSheetRequestPending } from '@/lib/app/trialAnnounce';
 import { redeemReturnActive } from '@/lib/app/redeem';
 import { wlUI } from '@/lib/app/watchlistUI';
@@ -94,9 +95,29 @@ function subscribeCompetingSheet(update: () => void) {
   return () => cleanups.forEach(clean => clean());
 }
 
+// 네이티브 WebView는 문서가 visible인 채 일시정지될 수 있다.
+let nativePaused = false;
+const inForeground = () => !nativePaused && document.visibilityState === 'visible';
+
+function subscribeForeground(update: () => void) {
+  const resume = () => { nativePaused = false; update(); };
+  const pause = () => { nativePaused = true; update(); };
+  const visibility = () => { if (document.visibilityState === 'visible') resume(); else pause(); };
+  document.addEventListener('app:resume', resume);
+  document.addEventListener('app:pause', pause);
+  document.addEventListener('visibilitychange', visibility);
+  return () => {
+    document.removeEventListener('app:resume', resume);
+    document.removeEventListener('app:pause', pause);
+    document.removeEventListener('visibilitychange', visibility);
+  };
+}
+
 // 탭 버튼이 기록한 목적지에 실제 도착해야 C를 띄운다. 카드·일반 링크의 cmd 이동은 제외한다.
-export function useDashboardAsk(session: OneStockSession | null, pathname: string | null, paused: { current: boolean }) {
+export function useDashboardAsk(session: OneStockSession | null, pathname: string | null) {
+  const foreground = useSyncExternalStore(subscribeForeground, inForeground, noCompetingSheet);
   const opportunity = session?.askC;
+  const destination = opportunity?.destination;
   const available = opportunity && session?.available;
   const ticker = opportunity && session?.ticker;
   const ask = session?.ask;
@@ -107,36 +128,16 @@ export function useDashboardAsk(session: OneStockSession | null, pathname: strin
     if (blocked && session?.ask === 'c') session.dismissAsk();
   }, [session, ask, blocked]);
   useLayoutEffect(() => {
-    if (!session || !opportunity || !pathname || pathname.endsWith('/app-view/cmd')) return;
-    const dashboard = pathname.endsWith('/app-view/dash');
-    const atDestination = !!opportunity.destination && pathname.endsWith(opportunity.destination);
-    if (!dashboard && !atDestination) return;
-    if (atDestination) opportunity.tabReached = true;
-    let timer: ReturnType<typeof setTimeout>;
-    let stopWaiting: (() => void) | undefined;
+    if (!session || !destination || !pathname?.endsWith(destination) || pathname.endsWith('/app-view/cmd')) return;
+    if (!available || ticker || blocked || !foreground) return;
     const check = () => {
-      clearTimeout(timer);
-      if (!session.askC || paused.current || document.visibilityState !== 'visible') return;
-      if (session.ticker || session.openingCard) return;
-      const left = opportunity.tabReached ? 0 : (opportunity.deadline ??= Date.now() + 45_000) - Date.now();
-      if (competingSheet()) return;
-      if (document.querySelector('[aria-modal="true"]')) {
-        stopWaiting ??= waitForOtherModal(document, () => { stopWaiting = undefined; check(); });
-        return;
+      if (session.askC?.destination === destination && !session.ticker && !session.openingCard && inForeground() && !competingSheet()) {
+        session.requestAsk('c');
       }
-      if (left > 0) { timer = setTimeout(check, left); return; }
-      session.requestAsk('c');
     };
+    if (document.querySelector('[aria-modal="true"]')) return waitForOtherModal(document, check);
     check();
-    document.addEventListener('visibilitychange', check);
-    document.addEventListener('app:resume', check);
-    return () => {
-      clearTimeout(timer);
-      stopWaiting?.();
-      document.removeEventListener('visibilitychange', check);
-      document.removeEventListener('app:resume', check);
-    };
-  }, [session, opportunity, pathname, paused, available, ticker, blocked]);
+  }, [session, destination, pathname, available, ticker, blocked, foreground]);
   return blocked;
 }
 
@@ -151,21 +152,27 @@ export function useOneStockCommandBlocked(ticker: string) {
 export function useOneStockCommand(ticker: string, rendered: boolean, loadFailed = false) {
   const session = useOneStockSession();
   const available = session?.available;
-  const covered = session?.ask === 'c';
+  const pathname = usePathname();
+  const afterC = !!session?.askedC;
+  const foreground = useSyncExternalStore(subscribeForeground, inForeground, noCompetingSheet);
+  const sheet = useSyncExternalStore(afterC ? subscribeCompetingSheet : noSubscription,
+    afterC ? competingSheet : noCompetingSheet, noCompetingSheet);
+  const [modalClosed, setModalClosed] = useState(0);
+  const covered = session?.ask === 'c' || sheet;
   const cardVisit = useRef<{ session: OneStockSession; ticker: string } | null>(null);
   useLayoutEffect(() => {
     if (session?.takeCardTarget(ticker)) cardVisit.current = { session, ticker };
     if (loadFailed || cardVisit.current?.session !== session || cardVisit.current?.ticker !== ticker) cardVisit.current = null;
   }, [session, ticker, loadFailed]);
   useEffect(() => {
-    if (!rendered || !available || covered || session.ticker) return;
-    const openVisible = () => {
-      if (document.visibilityState === 'visible') session.open(ticker, cardVisit.current ? 'card' : 'self');
-    };
-    openVisible();
-    document.addEventListener('visibilitychange', openVisible);
-    return () => document.removeEventListener('visibilitychange', openVisible);
-  }, [session, available, ticker, rendered, covered]);
+    if (!rendered || !available || covered || session.ticker || !foreground || !pathname?.endsWith('/app-view/cmd')) return;
+    if (!inForeground() || (afterC && competingSheet())) return;
+    if (afterC && document.querySelector('[aria-modal="true"]')) {
+      // 시트가 닫히는 동안 종목이 바뀔 수 있으므로 최신 상세에서 다시 판정한다.
+      return waitForOtherModal(document, () => setModalClosed(count => count + 1));
+    }
+    session.open(ticker, cardVisit.current ? 'card' : 'self');
+  }, [session, available, ticker, rendered, covered, afterC, foreground, pathname, modalClosed]);
   const reading = !!available && session?.ticker === ticker;
   useEffect(() => {
     if (!reading || !rendered || !session?.askEnabled || session.ask) return;
