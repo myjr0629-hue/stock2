@@ -36,6 +36,7 @@ import { notifyProPurchased, isPreviewHost, previewFlag } from '@/lib/app/proEnt
 import { storeProSignal } from '@/lib/app/gatePaywall';
 import { announceProActivated } from '@/lib/app/ratingMoments';
 import { couponGuide } from '@/lib/app/couponGuide';
+import { beginPaymentSheetRequest, notifyPaymentSheetActivity } from './paymentSheetActivity';
 import type { FunnelSrc } from '@/lib/app/funnelSchema';
 
 export const APPLE_REDEEM_URL = 'https://apps.apple.com/redeem?ctx=offercodes&id=6783130444';
@@ -210,6 +211,7 @@ function onAppActive() {
   if (p.wasNonPro && p.onPurchased) p.purchaseOnly = true;
   else pending = null;
   refreshing = true;
+  notifyPaymentSheetActivity();
   let freshPurchase = false;
   const confirmation = purchaseOnly ? codeStartedProSince(p.at)
     : refreshProAfterRedeem(p.path, undefined, true, info => { freshPurchase = proPurchasedSince(info, p.at); });
@@ -227,7 +229,7 @@ function onAppActive() {
       void funnel().then((m) => m.trackFunnel('code_pro', { src: p.src })).catch(() => {});
     })
     .catch(() => {})
-    .finally(() => { refreshing = false; });
+    .finally(() => { refreshing = false; notifyPaymentSheetActivity(); });
 }
 
 /** ★11/24 웜 카드에서 돌아온 뒤 — 캐시를 비운 새 읽기로 «자동 갱신 켜짐»을 0·3·8초에 확인(애플 → RC 반영 지연). 못 읽으면 false */
@@ -250,6 +252,7 @@ async function warmRenewConfirmed(): Promise<boolean> {
 
 function armReturn(request: Omit<RedeemReturn, 'at'>) {
   pending = { ...request, at: Date.now() };
+  notifyPaymentSheetActivity();
   if (listening || typeof window === 'undefined') return;
   listening = true;
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onAppActive(); });
@@ -265,21 +268,7 @@ function armReturn(request: Omit<RedeemReturn, 'at'>) {
 export async function openRedeem(src?: FunnelSrc, locale?: string, onPurchased?: () => void): Promise<RedeemPath> {
   void funnel().then((m) => m.trackFunnel('code_open', { src })).catch(() => {});
   const p = platformOf();
-  if (p === 'ios') {
-    let wasNonPro = false;
-    try {
-      if (await initRevenueCat()) {
-        const { Purchases } = await import('@revenuecat/purchases-capacitor');
-        wasNonPro = await confirmedNonProNow();
-        armReturn({ path: 'sheet', src, wasNonPro, onPurchased });
-        await Purchases.presentCodeRedemptionSheet();
-        return 'sheet';
-      }
-    } catch { /* 플러그인에 메서드가 없는 빌드 — URL 로 */ }
-    armReturn({ path: 'url', src, wasNonPro, onPurchased });
-    void openExternalUrl(APPLE_REDEEM_URL);
-    return 'url';
-  }
+  if (p === 'ios') return whileOpeningRedeem(() => openIosRedeem(src, onPurchased));
   if (p === 'android') {
     // 안내 시트 → ① 등록 열기·사용자 확인 → ② 구독 시작. 구매·계측·PRO 갱신은 시트가 맡는다(components/app/CouponGuideSheet).
     couponGuide.open({ src, locale, onPurchased });
@@ -290,11 +279,36 @@ export async function openRedeem(src?: FunnelSrc, locale?: string, onPurchased?:
   return 'web';
 }
 
+async function whileOpeningRedeem<T>(open: () => Promise<T>): Promise<T> {
+  const finish = beginPaymentSheetRequest();
+  try { return await open(); } finally { finish(); }
+}
+
+async function openIosRedeem(src?: FunnelSrc, onPurchased?: () => void): Promise<RedeemPath> {
+  let wasNonPro = false;
+  try {
+    if (await initRevenueCat()) {
+      const { Purchases } = await import('@revenuecat/purchases-capacitor');
+      wasNonPro = await confirmedNonProNow();
+      armReturn({ path: 'sheet', src, wasNonPro, onPurchased });
+      await Purchases.presentCodeRedemptionSheet();
+      return 'sheet';
+    }
+  } catch { /* 플러그인에 메서드가 없는 빌드 — URL 로 */ }
+  armReturn({ path: 'url', src, wasNonPro, onPurchased });
+  void openExternalUrl(APPLE_REDEEM_URL);
+  return 'url';
+}
+
 /**
  * ★11/21 «다시 시작» 할인 코드 푸시 탭(lib/push/comebackPush) — 코드를 미리 채운 애플 적용 주소를 연다(아이폰만).
  *   코드는 푸시 데이터(c)에서 받되 형식 검사만 통과하면 애플 적용 주소(고정 앞부분)에만 넣는다 — 서버가 준 주소는 받지 않는다. 돌아오면 URL 경로와 같은 PRO 재확인(armReturn('url')).
  */
 export async function openComebackRedeem(code: unknown, src?: FunnelSrc): Promise<boolean> {
+  return whileOpeningRedeem(() => presentComebackRedeem(code, src));
+}
+
+async function presentComebackRedeem(code: unknown, src?: FunnelSrc): Promise<boolean> {
   if (platformOf() !== 'ios') return false;
   const { comebackRedeemUrl } = await import('@/lib/app/comebackOffer');
   const url = comebackRedeemUrl(code);
@@ -322,6 +336,10 @@ export function showRedeemEntry(): boolean {
  *   아이폰 앱만. 프리뷰 호스트(?sgbf=1 확인 모드)는 새 탭으로 주소만 연다. 돌아오면 URL 경로와 같은 PRO 재확인(armReturn('url') → syncPurchases·다시 읽기).
  */
 export async function openBlackFridayRedeem(plan: 'annual' | 'monthly', src?: FunnelSrc): Promise<boolean> {
+  return whileOpeningRedeem(() => presentBlackFridayRedeem(plan, src));
+}
+
+async function presentBlackFridayRedeem(plan: 'annual' | 'monthly', src?: FunnelSrc): Promise<boolean> {
   const { bfRedeemUrl } = await import('@/lib/app/blackFriday');
   const url = bfRedeemUrl(plan);
   if (!url) return false;
@@ -348,6 +366,10 @@ export async function openBlackFridayRedeem(plan: 'annual' | 'monthly', src?: Fu
  *   openBlackFridayRedeem 과 같은 주소·같은 복귀 재조회. 다른 점은 성공 계측뿐: 돌아온 뒤 «자동 갱신 켜짐»일 때만 code_pro(src).
  */
 export async function openWarmBfRedeem(plan: 'annual' | 'monthly', src?: FunnelSrc): Promise<boolean> {
+  return whileOpeningRedeem(() => presentWarmBfRedeem(plan, src));
+}
+
+async function presentWarmBfRedeem(plan: 'annual' | 'monthly', src?: FunnelSrc): Promise<boolean> {
   const { bfRedeemUrl } = await import('@/lib/app/blackFriday');
   const url = bfRedeemUrl(plan);
   if (!url) return false;

@@ -1,3 +1,5 @@
+import { notifyPaymentSheetActivity } from './paymentSheetActivity';
+
 // ============================================================================
 // 기존 무료 사용자에게 «새로 생긴 PRO 7일 무료 체험» 1회 안내 (2026-11-16 밤 매출 스프린트 — 대표 «현 시점 가장 중요한 건 매출»)
 // ----------------------------------------------------------------------------
@@ -42,13 +44,26 @@ export const TRIAL_ANNOUNCE_VERIFY_MS = 3_000;
 
 // 게이트 흐름(ValueWall 탭 → PRO 재조회·보상형 광고 준비·대체 창) 진행 중 — 이 사이엔 DOM 시트가 없을 수 있어 따로 알린다(ValueWall gateBusy 와 같은 2분 상한)
 //   게이트가 여러 개(인스턴스마다 흐름)일 수 있어 흐름마다 번호를 받아 따로 지운다 — 한쪽이 끝나도 다른 쪽이 돌면 «진행 중»(관문 11162024)
-const gateFlows = new Map<number, number>();
+// 기존 자동 안내는 2분 상한을 쓰고, C는 요청이 끝나거나 소유자가 언마운트할 때까지 기다린다.
+const gateFlows = new Map<number, number | null>();
+export const gateSheetRequestPending = () => gateFlows.size > 0;
 let gateFlowSeq = 0;
 export const GATE_FLOW_MAX_MS = 120_000;
-export function beginGateFlow(now = Date.now()): number { const id = ++gateFlowSeq; gateFlows.set(id, now); return id; }
-export function endGateFlow(id: number): void { gateFlows.delete(id); }
+export function beginGateFlow(now = Date.now()): number {
+  const id = ++gateFlowSeq;
+  gateFlows.set(id, now);
+  notifyPaymentSheetActivity();
+  return id;
+}
+export function endGateFlow(id: number): void {
+  if (gateFlows.delete(id)) notifyPaymentSheetActivity();
+}
 export function gateFlowActive(now = Date.now()): boolean {
-  for (const [id, at] of gateFlows) { if (now - at < GATE_FLOW_MAX_MS) return true; gateFlows.delete(id); }
+  for (const [id, at] of gateFlows) {
+    if (at === null) continue;
+    if (now - at < GATE_FLOW_MAX_MS) return true;
+    gateFlows.set(id, null);
+  }
   return false;
 }
 

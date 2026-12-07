@@ -692,7 +692,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
   }, [pathname, published, published?.ticker]);
 
-  useDashboardAsk(published, pathname, nativePaused);
+  const competingSheet = useDashboardAsk(published, pathname, nativePaused);
 
   const [askValue, setAskValue] = useState<GateValue | null>(null);
   useEffect(() => {
@@ -793,7 +793,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     </div>;
   }
   if (mounted && gateActive && !adPass.passed) {
-    if (webEntitled) return null;
+    if (webEntitled || (gateSheet?.ask === 'c' && (competingSheet || gateSheet.blockedSession?.ask !== 'c'))) return null;
     const currentAskValue = askValue?.expiresAt != null && askValue.expiresAt <= Date.now() ? null : askValue;
     // 문서는 기존 경로에서 읽고, 돌아오면 같은 구매 화면·선택으로 복귀한다.
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>

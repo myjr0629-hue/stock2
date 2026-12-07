@@ -31,6 +31,7 @@ import { IndiaPrepaidCard } from './IndiaPrepaidCard';
 import redeemStyles from './RedeemCodeLink.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
 import type { useHardGateReward } from './useHardGateReward';
+import { beginPaymentSheetRequest } from '@/lib/app/paymentSheetActivity';
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
 import { isGateValueSurface, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
@@ -370,10 +371,10 @@ export function paywallLegalCopy(locale: string) {
  * 줄 끝에 매달렸다(9/29 최종 점검②). 구분점(data-sep)은 양옆 링크가 같은 줄일 때만 보인다. 링크 자체는 nowrap(CSS)이라
  * 접힘은 링크 사이에서만 난다. 폭이 바뀌면(회전·글자 확대·글꼴 도착 — 줄 높이가 바뀐다) 다시 잰다. «내 종목» 시트도 쓴다.
  */
-export function useLineEdgeDots(ref: RefObject<HTMLElement | null>) {
+export function useLineEdgeDots(ref: RefObject<HTMLElement | null>, visible = true) {
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !visible) return;
     const run = () => {
       const kids = Array.from(el.children) as HTMLElement[];
       kids.forEach((k, i) => {
@@ -388,7 +389,7 @@ export function useLineEdgeDots(ref: RefObject<HTMLElement | null>) {
     const ro = new ResizeObserver(run);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref]);
+  }, [ref, visible]);
 }
 
 /** ★11/26 블프 카드용 — iOS 앱인가 · 프리뷰 확인 모드(?sgbfpw=1 — 로컬·*.vercel.app 만, 운영 도메인에선 previewFlag 가 항상 false — 스위치도 켜짐으로 본다) */
@@ -403,7 +404,8 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+  dashboardAsk?: boolean;
   locale: string;
   /** 퍼널 측정 — 이 페이월을 연 화면. 없으면 lead 로 짐작한다(«내 종목» 호스트 = wl_paywall · 프리뷰 가격 = preview) */
   src?: FunnelSrc;
@@ -453,6 +455,15 @@ export function ProPaywall({ locale, onClose, hardGate = false, dismissAsk, onAs
       비면 훅 값. 다른 호출부는 넘기지 않는다 */
   offers?: PlanOffer[];
 }) {
+  const [waitingForC, setWaitingForC] = useState(() => !dashboardAsk && currentOneStock()?.ask === 'c');
+  useLayoutEffect(() => {
+    if (dashboardAsk) return;
+    const finish = beginPaymentSheetRequest();
+    const session = currentOneStock();
+    if (session?.ask === 'c') session.dismissAsk();
+    setWaitingForC(false);
+    return finish;
+  }, [dashboardAsk]);
   const router = useRouter();
   const loc: PaywallLocale = locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en';
   const t = SHOWN[loc];
@@ -483,7 +494,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, dismissAsk, onAs
   useLayoutEffect(() => {
     const waitForVisible = !!variant || funnelSrc === 'hard_gate_onestock';
     const record = () => {
-      if (!gateVisible || (waitForVisible && document.visibilityState === 'hidden')) return;
+      if (waitingForC || !gateVisible || (waitForVisible && document.visibilityState === 'hidden')) return;
       if (opened.current) {
         if (scheduledRun && opened.current.run !== scheduledRun) retainedGateRuns.add(scheduledRun);
         return;
@@ -515,7 +526,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, dismissAsk, onAs
       document.addEventListener('visibilitychange', record);
       return () => document.removeEventListener('visibilitychange', record);
     }
-  }, [gateVisible, funnelSrc, variant, card, loc, scheduledRun, onAskAction]);
+  }, [waitingForC, gateVisible, funnelSrc, variant, card, loc, scheduledRun, onAskAction]);
 
   const askCardShown = useRef(false);
   useLayoutEffect(() => {
@@ -763,7 +774,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, dismissAsk, onAs
   }, [router, loc, onNavigate, onAskAction]);
 
   const linksRef = useRef<HTMLDivElement>(null);
-  useLineEdgeDots(linksRef);
+  useLineEdgeDots(linksRef, !waitingForC);
 
   // ── 초점: 열리면 닫기 버튼(첫 페인트에 보이는 컨트롤), 닫히면 연 자리로 ──
   //   시트 위에 떠도 초점이 아래 시트에 남아 Tab·스크린리더가 가려진 시트를 돌지 않게.
@@ -827,6 +838,7 @@ export function ProPaywall({ locale, onClose, hardGate = false, dismissAsk, onAs
   const samplePaidOnly = funnelSrc === 'hard_gate_onestock' && !plans.some(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0);
   const shownPlans = trialFirst ? [...plans].sort((a, b) => (a.plan === 'annual' ? 0 : 1) - (b.plan === 'annual' ? 0 : 1)) : plans;
 
+  if (waitingForC) return <></>;
   return (
     <div className={s.overlay} data-pro-paywall data-paywall-src={context ? funnelSrc : undefined} onClickCapture={prepaid ? e => {
       if (e.target instanceof Element && e.target.closest('button') && !e.target.closest('[data-india-prepaid]')) setPrepaid(false);

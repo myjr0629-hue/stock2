@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type Module from 'node:module';
 import { test } from 'node:test';
-import { act, createElement as h, lazy, Suspense, type ComponentType } from 'react';
+import { act, createElement as h, lazy, Profiler, Suspense, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HARD_GATE_RUNS_KEY, createHardGateRuns, hardGateDelay, hardGateDue, hardGateRunSrc } from '../src/lib/app/hardGateDelay';
 import { HARD_GATE_KEY } from '../src/lib/app/hardGate';
@@ -122,10 +122,11 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   const session = memory();
   let platform = 'android';
   const cap = { isNativePlatform: () => true, getPlatform: () => platform };
-  const win = { document: doc, localStorage: storage, sessionStorage: session, Capacitor: cap,
+  const windowEvents = new EventTarget();
+  const win = { addEventListener: windowEvents.addEventListener.bind(windowEvents), removeEventListener: windowEvents.removeEventListener.bind(windowEvents), document: doc, localStorage: storage, sessionStorage: session, Capacitor: cap,
     HTMLIFrameElement: class {}, location: { hostname: 'app.test', pathname: '/ko/app-view/dash' }, setTimeout, clearTimeout };
   doc.defaultView = win;
-  Object.assign(globalThis, { window: win, document: doc, HTMLElement: element.constructor, Capacitor: cap, IS_REACT_ACT_ENVIRONMENT: true });
+  Object.assign(globalThis, { window: win, localStorage: storage, document: doc, HTMLElement: element.constructor, Capacitor: cap, IS_REACT_ACT_ENVIRONMENT: true });
   const container = doc.createElement('main');
   container.addEventListener = () => {};
   doc.documentElement.appendChild(container);
@@ -133,7 +134,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   t.after(async () => {
     await act(async () => root.unmount());
     discardTimers();
-    for (const k of ['window', 'document', 'HTMLElement', 'Capacitor', 'IS_REACT_ACT_ENVIRONMENT']) Reflect.deleteProperty(globalThis, k);
+    for (const k of ['window', 'localStorage', 'document', 'HTMLElement', 'Capacitor', 'IS_REACT_ACT_ENVIRONMENT']) Reflect.deleteProperty(globalThis, k);
   });
   let now = start;
   let delay = 3;
@@ -163,6 +164,14 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let showNav = false;
   let page: null | string = null;
 
+  const dialogs = () => Array.from(container.getElementsByTagName('div') as ArrayLike<Element>)
+    .filter(el => el.getAttribute('role') === 'dialog').length;
+  let maxDialogs = 0;
+  let wall = false;
+  let quoteReady = true;
+  let storeResponse: Promise<boolean> | null = null;
+  let infoResponse: Promise<void> | null = null;
+  let queriedStore = 0;
   let hasOffers = true;
   let purchasePending = false;
   const flowListeners = new Set<() => void>();
@@ -216,20 +225,25 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   mockModule('../src/hooks/useBannerSuppression', { useBannerSuppression() {} });
   mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => null });
   mockModule('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
-  mockModule('../src/services/adManager', { adManager: { setBannerSuppressed() {} } });
+  mockModule('../src/services/adManager', { adManager: { setBannerSuppressed() {}, isProActive: () => false } });
   mockModule('../src/hooks/useProStatus', { useProStatus: () => ({ ready: true, trialsReady: true, isPro: false, iapAvailable: true, offers,
     purchase: async () => ({ ok:purchaseApproved, isPro:false, cancelled:!purchaseApproved }),
     restore: async () => ({ ok:true, isPro:false }) }) });
   mockModule('../src/lib/app/annualTrialDefault', { ...require('../src/lib/app/annualTrialDefault'), readAnnualTrialSwitch: async () => true });
-  mockModule('../src/services/revenueCat', { fetchProStatus: async () => false, initRevenueCat: async () => true,
+  mockModule('../src/services/revenueCat', { fetchProStatus: async () => { queriedStore++; return (await storeResponse) ?? false; }, initRevenueCat: async () => true,
     isProFromCustomerInfo: () => storeEntitled, isStoreFlowActive: () => purchasePending, subscribeStoreFlow(fn: () => void) { flowListeners.add(fn); return () => flowListeners.delete(fn); }, getProOffers: async () => { checks++; return hasOffers ? offers : []; } });
   mockModule('@capacitor/core', { Capacitor: cap });
-  mockModule('@revenuecat/purchases-capacitor', { Purchases: { getCustomerInfo: async () => ({ customerInfo: { entitlements: { active: {} } } }) } });
+  mockModule('@revenuecat/purchases-capacitor', { Purchases: { presentCodeRedemptionSheet: async () => {}, invalidateCustomerInfoCache: async () => {}, getCustomerInfo: async () => { await infoResponse; return { customerInfo: { entitlements: { active: {} } } }; } } });
   let finish!: () => void;
   mockModule('../src/components/app/FirstRunValueStep', { FirstRunNotifStep: ({ onLater }: { onLater: () => void }) => { finish = onLater; return null; } });
   let policy = '';
   const scroller = Object.assign(new EventTarget(), { scrollHeight: 1200, clientHeight: 700, scrollTop: 0 });
   doc.querySelector = (selector: string) => selector === '.app-main' ? scroller : null;
+  function DashboardWall() {
+    const gate = require('../src/components/app/ValueWall').useAdUnlockGate('ko');
+    return h('div', null, h('button', { onClick: () => { void gate.handleUnlockPress(); } }, 'ad-test'),
+      h('button', { onClick: gate.openPaywall }, 'pro-test'), gate.portals);
+  }
   const draw = async () => {
     const { AppFirstRunOnboarding } = require('../src/components/app/AppFirstRunOnboarding');
     const { OneStockCard } = require('../src/components/app/OneStockCard');
@@ -237,14 +251,15 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     function Command({ ticker }: { ticker: string }) {
       const blocked = useOneStockCommandBlocked(ticker);
       require('react').useEffect(() => { if (!blocked) commandReads++; }, [blocked, ticker]);
-      return h('b', { 'data-access': useOneStockCommand(ticker, !blocked) ? 'sample-open' : 'sample-locked' });
+      return h('b', { 'data-access': useOneStockCommand(ticker, !blocked && quoteReady) ? 'sample-open' : 'sample-locked' });
     }
-    await act(async () => root.render(h(Suspense, null,
+    await act(async () => root.render(h(Profiler, { id: 'payment', onRender: () => { if (wall) maxDialogs = Math.max(maxDialogs, dialogs()); } }, h(Suspense, null,
+      wall && h(DashboardWall),
       showNav && h(require('../src/components/app/AppBottomNav').AppBottomNav),
       page === null ? null : page === 'dash' ? h(OneStockCard, { locale: 'ko' }) : h(Command, { ticker: page }),
       h(AppFirstRunOnboarding, {
         onExistingGateSwitch() {}, onNewGatePaywalls: (v: string) => { policy = v; },
-      }))));
+      })))));
   };
   const renderCold = async () => {
     await act(async () => root.render(null));
@@ -575,7 +590,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       ask = false;
     });
   }
-  for (const trigger of ['45초', '탭', '백그라운드', '시트', '결제', 'PRO', 'ask 꺼짐', '무료 카드']) {
+  for (const trigger of ['45초', '탭', '백그라운드', '시트', '결제', 'PRO', 'ask 꺼짐', '무료 카드', '광고 응답 대기', '다른 구독 시트', 'iOS 쿠폰 복귀', '첫 종목분석 탭', 'C 뒤 실제 열람', 'C 뒤 A']) {
     await t.test('제안 C · ' + trigger, async t => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       await act(async () => root.render(null));
@@ -602,10 +617,12 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       const shown = () => why.filter(e => e === 'os_ask_c_show').length;
       const signal = require('../src/lib/app/gatePaywall').storeProSignal;
       t.after(() => {
-        ask = showNav = purchasePending = false;
+        ask = showNav = purchasePending = wall = false;
+        storeResponse = infoResponse = null; quoteReady = true;
         route = '/app-view/dash';
         if (trigger === 'PRO') signal.revoke(++now);
       });
+      wall = trigger === '광고 응답 대기' || trigger === '다른 구독 시트';
       await renderCold();
       await tick(45_000);
       assert.equal(shown(), 0, '온보딩 중 시간 제외');
@@ -623,6 +640,91 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       await tab(0); await draw();
       await tick(44_999);
       assert.equal(shown(), 0);
+      maxDialogs = 0;
+      const initialReads = [checks, cardReads];
+      if (['광고 응답 대기', '다른 구독 시트', 'iOS 쿠폰 복귀', '첫 종목분석 탭', 'C 뒤 실제 열람', 'C 뒤 A'].includes(trigger)) {
+        t.after(() => assert.deepEqual([checks, cardReads], initialReads, '기존 오퍼·카드 재조회 없음'));
+      }
+      if (trigger === '광고 응답 대기') {
+        let answer!: (free: boolean) => void;
+        storeResponse = new Promise(r => { answer = r; });
+        const before = queriedStore;
+        await click(el => el.textContent === 'ad-test');
+        assert.equal(queriedStore, before + 1);
+        await tick(1);
+        const whileWaiting = shown();
+        await act(async () => answer(false));
+        assert.deepEqual([whileWaiting, shown(), dialogs(), maxDialogs], [0, 0, 1, 1]);
+        assert.ok(events.includes('open/gate_first'));
+        return;
+      }
+      if (trigger === '다른 구독 시트') {
+        await tab(1); page = null; await draw();
+        assert.equal(shown(), 1);
+        await click(el => el.textContent === 'pro-test');
+        assert.deepEqual([dialogs(), maxDialogs], [1, 1]);
+        assert.doesNotMatch(container.toString(), /data-ask-dismiss/);
+        assert.ok(events.includes('open/value_wall'));
+        return;
+      }
+      if (trigger === 'iOS 쿠폰 복귀') {
+        const redeem = require('../src/lib/app/redeem');
+        await act(async () => assert.equal(await redeem.openRedeem('settings', 'ko'), 'sheet'));
+        let answer!: () => void;
+        infoResponse = new Promise(r => { answer = r; });
+        await backgroundTrip(2);
+        assert.equal(redeem.redeemReturnActive(), true);
+        await tick(1);
+        const duringRefresh = shown();
+        storeEntitled = true;
+        try {
+          await act(async () => answer());
+          assert.equal(redeem.redeemReturnActive(), false);
+          assert.deepEqual([duringRefresh, shown()], [0, 0]);
+        } finally { storeEntitled = false; await act(async () => require('../src/lib/app/proEntitlement').confirmExpiredStorePro(++now)); }
+        return;
+      }
+      if (trigger === '첫 종목분석 탭') {
+        await tab(2);
+        quoteReady = false;
+        page = 'NVDA'; await draw();
+        const mark = require('../src/lib/app/oneStock').ONE_STOCK_KEY;
+        assert.equal(storage.getItem(mark), null);
+        quoteReady = true; await draw();
+        if (shown()) {
+          await click(el => el.hasAttribute('data-ask-dismiss'));
+          page = 'MSFT'; await draw();
+          assert.doesNotMatch(container.toString(), /data-hard-gate=/, '가려진 NVDA 때문에 MSFT가 잠김');
+        }
+        assert.equal(shown(), 0);
+        assert.match(container.toString(), /sample-open/);
+        assert.deepEqual(events.filter(e => e.startsWith('onestock_open')), ['onestock_open/self']);
+        return;
+      }
+      if (trigger === 'C 뒤 실제 열람') {
+        await tab(1); page = null; await draw();
+        assert.equal(shown(), 1);
+        page = 'NVDA'; await draw();
+        assert.equal(storage.getItem(require('../src/lib/app/oneStock').ONE_STOCK_KEY), null);
+        assert.ok(!events.includes('onestock_open/self'));
+        page = 'dash'; await draw();
+        await click(el => el.hasAttribute('data-ask-dismiss'));
+        page = 'MSFT'; await draw();
+        assert.match(container.toString(), /sample-open/);
+        assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+        assert.deepEqual(events.filter(e => e.startsWith('onestock_open')), ['onestock_open/self']);
+        return;
+      }
+      if (trigger === 'C 뒤 A') {
+        await tick(1);
+        await click(el => el.hasAttribute('data-ask-dismiss'));
+        page = 'MSFT'; await draw();
+        assert.match(container.toString(), /sample-open/);
+        page = 'dash'; await draw();
+        assert.equal(why.filter(e => e === 'os_ask_a_show').length, 1);
+        assert.match(container.toString(), /data-ask-dismiss/);
+        return;
+      }
       if (trigger === '탭' || !ask) {
         await tab(1);
         assert.equal(shown(), 0, '탭 목적지 도착 전');

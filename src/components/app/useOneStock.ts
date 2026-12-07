@@ -2,6 +2,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createOneStockSession, currentOneStock, notifyOneStock, onOneStockChange, oneStockProgress, oneStockVersion, publishOneStock, type OneStockSession } from '@/lib/app/oneStock';
+import { gateSheetRequestPending } from '@/lib/app/trialAnnounce';
+import { redeemReturnActive } from '@/lib/app/redeem';
+import { wlUI } from '@/lib/app/watchlistUI';
+import { couponGuide } from '@/lib/app/couponGuide';
+import { paymentSheetPending, subscribePaymentSheetActivity } from '@/lib/app/paymentSheetActivity';
 import { waitForOtherModal } from '@/lib/app/trialOffLifecycle';
 import { normalizeTicker } from '@/lib/app/watchlist';
 import { shellPlatform } from '@/lib/app/legalOneTap';
@@ -75,13 +80,34 @@ export function usePublishedOneStock(session: OneStockSession | null) {
   }, [session]);
 }
 
+const noCompetingSheet = () => false;
+const noSubscription = () => () => {};
+
+function competingSheet() {
+  const ui = wlUI.getSnapshot();
+  return paymentSheetPending() || gateSheetRequestPending() || redeemReturnActive()
+    || !!couponGuide.getSnapshot() || !!ui.paywall || !!ui.sheet;
+}
+
+function subscribeCompetingSheet(update: () => void) {
+  const cleanups = [subscribePaymentSheetActivity(update), wlUI.subscribe(update), couponGuide.subscribe(update)];
+  return () => cleanups.forEach(clean => clean());
+}
+
 // 탭 버튼이 기록한 목적지에 실제 도착해야 C를 띄운다. 카드·일반 링크의 cmd 이동은 제외한다.
 export function useDashboardAsk(session: OneStockSession | null, pathname: string | null, paused: { current: boolean }) {
   const opportunity = session?.askC;
   const available = opportunity && session?.available;
   const ticker = opportunity && session?.ticker;
+  const ask = session?.ask;
+  const watching = !!opportunity || ask === 'c';
+  const blocked = useSyncExternalStore(watching ? subscribeCompetingSheet : noSubscription,
+    watching ? competingSheet : noCompetingSheet, noCompetingSheet);
   useLayoutEffect(() => {
-    if (!session || !opportunity || !pathname) return;
+    if (blocked && session?.ask === 'c') session.dismissAsk();
+  }, [session, ask, blocked]);
+  useLayoutEffect(() => {
+    if (!session || !opportunity || !pathname || pathname.endsWith('/app-view/cmd')) return;
     const dashboard = pathname.endsWith('/app-view/dash');
     const atDestination = !!opportunity.destination && pathname.endsWith(opportunity.destination);
     if (!dashboard && !atDestination) return;
@@ -91,15 +117,14 @@ export function useDashboardAsk(session: OneStockSession | null, pathname: strin
     const check = () => {
       clearTimeout(timer);
       if (!session.askC || paused.current || document.visibilityState !== 'visible') return;
-      if (!opportunity.tabReached && (session.ticker || session.openingCard)) return;
+      if (session.ticker || session.openingCard) return;
+      const left = opportunity.tabReached ? 0 : (opportunity.deadline ??= Date.now() + 45_000) - Date.now();
+      if (competingSheet()) return;
       if (document.querySelector('[aria-modal="true"]')) {
         stopWaiting ??= waitForOtherModal(document, () => { stopWaiting = undefined; check(); });
         return;
       }
-      if (!opportunity.tabReached) {
-        const left = (opportunity.deadline ??= Date.now() + 45_000) - Date.now();
-        if (left > 0) { timer = setTimeout(check, left); return; }
-      }
+      if (left > 0) { timer = setTimeout(check, left); return; }
       session.requestAsk('c');
     };
     check();
@@ -111,7 +136,8 @@ export function useDashboardAsk(session: OneStockSession | null, pathname: strin
       document.removeEventListener('visibilitychange', check);
       document.removeEventListener('app:resume', check);
     };
-  }, [session, opportunity, pathname, paused, available, ticker]);
+  }, [session, opportunity, pathname, paused, available, ticker, blocked]);
+  return blocked;
 }
 
 export function useOneStockCommandBlocked(ticker: string) {
@@ -125,20 +151,21 @@ export function useOneStockCommandBlocked(ticker: string) {
 export function useOneStockCommand(ticker: string, rendered: boolean, loadFailed = false) {
   const session = useOneStockSession();
   const available = session?.available;
+  const covered = session?.ask === 'c';
   const cardVisit = useRef<{ session: OneStockSession; ticker: string } | null>(null);
   useLayoutEffect(() => {
     if (session?.takeCardTarget(ticker)) cardVisit.current = { session, ticker };
     if (loadFailed || cardVisit.current?.session !== session || cardVisit.current?.ticker !== ticker) cardVisit.current = null;
   }, [session, ticker, loadFailed]);
   useEffect(() => {
-    if (!rendered || !available || session.ticker) return;
+    if (!rendered || !available || covered || session.ticker) return;
     const openVisible = () => {
       if (document.visibilityState === 'visible') session.open(ticker, cardVisit.current ? 'card' : 'self');
     };
     openVisible();
     document.addEventListener('visibilitychange', openVisible);
     return () => document.removeEventListener('visibilitychange', openVisible);
-  }, [session, available, ticker, rendered]);
+  }, [session, available, ticker, rendered, covered]);
   const reading = !!available && session?.ticker === ticker;
   useEffect(() => {
     if (!reading || !rendered || !session?.askEnabled || session.ask) return;

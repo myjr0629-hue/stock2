@@ -22,7 +22,7 @@ type Source = 'card' | 'self';
 export type AskMoment = 'a' | 'b' | 'c';
 export type AskAction = 'show' | 'cta' | 'buy' | 'close' | 'ad' | 'code' | 'restore' | 'terms' | 'privacy' | 'monthly' | 'annual' | 'lifetime';
 type AskCOpportunity = { deadline?: number; destination?: string; tabReached?: boolean };
-type Progress = { askC?: AskCOpportunity; ask?: AskMoment; autoAsked?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
+type Progress = { askC?: AskCOpportunity; ask?: AskMoment; askedA?: boolean; askedC?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
 const progressByRun = new WeakMap<HardGateRun, Progress>();
 export function oneStockProgress(run: HardGateRun) {
   const progress = progressByRun.get(run) ?? {};
@@ -69,7 +69,7 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
     lock,
     askEnabled,
     get askC(): AskCOpportunity | null {
-      if (!askCEnabled || failed || progress.autoAsked || progress.ask || progress.gated) return null;
+      if (!askCEnabled || failed || progress.askedA || progress.askedC || progress.ask || progress.gated) return null;
       return progress.askC ??= {};
     },
     get openingCard() { return cardTarget !== null; },
@@ -78,9 +78,10 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
       if (!(moment === 'c' ? this.askC : askEnabled) || failed || !allowed() || document.visibilityState !== 'visible') return false;
       if (progress.ask === moment || progress.ask === 'b') return true;
       if (progress.gated) return false;
-      if (moment === 'a' && (!ticker || progress.autoAsked)) return false;
+      if (moment === 'a' && (!ticker || progress.askedA)) return false;
       progress.ask = moment;
-      if (moment !== 'b') progress.autoAsked = true;
+      if (moment === 'a') progress.askedA = true;
+      else if (moment === 'c') progress.askedC = true;
       else {
         progress.gated = true;
         progress.stockGate = isOtherStock(lockedTicker);
@@ -118,7 +119,7 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
     },
     open(raw: string, source: Source = 'self') {
       const target = normalizeTicker(raw);
-      if (!target || !this.available) return;
+      if (!target || !this.available || progress.ask === 'c') return;
       if (ticker) { lock(target); return; }
       try {
         const mark = JSON.stringify({ ticker: target, at: Date.now() });
