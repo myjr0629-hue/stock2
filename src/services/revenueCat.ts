@@ -17,6 +17,7 @@ import {
   RC_API_KEY_ANDROID,
   PRO_ENTITLEMENT_ID,
   PRO_MONTHLY_PRODUCT_ID,
+  INDIA_PREPAID_BASE_PLAN_ID,
   PRO_ANNUAL_PRODUCT_ID,
   PRO_LIFETIME_PRODUCT_ID,
   LAUNCH_PLANS,
@@ -33,6 +34,7 @@ import { trialDaysFor, type TrialProductLike } from '@/lib/app/proPlans';
 export type PurchaseOutcome = {
   ok: boolean;
   isPro: boolean;
+  busy?: true;
   cancelled?: boolean;
   error?: string;
   /** 퍼널 측정용 — RevenueCat 오류 코드("0"~"42") 를 rc<숫자> 로. 화면 동작에는 쓰지 않는다 */
@@ -80,6 +82,12 @@ function changeStoreFlows(delta: 1 | -1) {
     try { listener(); } catch { /* 화면 구독 실패가 구매·복원을 중단하지 않게 한다. */ }
   }
 }
+export async function withStoreFlow<T>(operation: () => Promise<T>): Promise<T> {
+  changeStoreFlows(1);
+  try { return await operation(); }
+  finally { changeStoreFlows(-1); }
+}
+
 export function isStoreFlowActive(): boolean {
   return storeFlows > 0;
 }
@@ -154,14 +162,30 @@ export function activePlans(): readonly PlanId[] {
   return preview ? MULTI_PLANS : LAUNCH_PLANS;
 }
 
+/** 정규 플랜·가격 후보에서 주간 선불과 비갱신 구독을 제외한다. */
+export function isRegularPlanPackage({ product }: PurchasesPackage): boolean {
+  const option = product?.defaultOption;
+  // 도입 할인은 1회여도 된다. 정가 단계가 갱신되는지 확인한다.
+  const regularPhase = option?.fullPricePhase ?? option?.pricingPhases?.at(-1);
+  const recurrence = regularPhase?.recurrenceMode;
+  return product?.productType !== 'NON_RENEWABLE_SUBSCRIPTION' &&
+    regularPhase?.billingPeriod?.iso8601 !== 'P1W' &&
+    recurrence !== 3 && String(recurrence) !== 'NON_RECURRING' &&
+    product?.identifier?.split(':')[1] !== INDIA_PREPAID_BASE_PLAN_ID &&
+    option?.storeProductId?.split(':')[1] !== INDIA_PREPAID_BASE_PLAN_ID &&
+    option?.id?.split(':')[0] !== INDIA_PREPAID_BASE_PLAN_ID &&
+    !option?.isPrepaid && option?.billingPeriod?.iso8601 !== 'P1W' && product?.subscriptionPeriod !== 'P1W';
+}
+
 /** 패키지 → 플랜 판정. packageType(RevenueCat 표준) 먼저, 없으면 상품 식별자 접두로. */
 export function matchPlanPackage(pkgs: readonly PurchasesPackage[], plan: PlanId): PurchasesPackage | undefined {
   const wantType = plan === 'annual' ? 'ANNUAL' : plan === 'lifetime' ? 'LIFETIME' : 'MONTHLY';
   const wantId = plan === 'annual' ? PRO_ANNUAL_PRODUCT_ID : plan === 'lifetime' ? PRO_LIFETIME_PRODUCT_ID : PRO_MONTHLY_PRODUCT_ID;
+  const candidates = pkgs.filter(isRegularPlanPackage);
   return (
-    pkgs.find((p) => String(p.packageType).toUpperCase() === wantType) ??
+    candidates.find((p) => String(p.packageType).toUpperCase() === wantType) ??
     // Play 는 상품ID 뒤에 base-plan 접미사가 붙을 수 있어 startsWith 로 본다
-    pkgs.find((p) => p.product?.identifier?.startsWith(wantId))
+    candidates.find((p) => p.product?.identifier?.startsWith(wantId))
   );
 }
 

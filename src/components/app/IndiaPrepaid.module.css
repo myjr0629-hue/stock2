@@ -1,0 +1,20 @@
+.prepaid {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  border-radius: 12px;
+  text-align: center;
+}
+.prepaid h3 { margin: 0 0 8px; color: #f1f5f9; font-size: 15px; }
+.prepaidOption {
+  display: block;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: 8px;
+  background: #12332f;
+  color: #ecfdf5;
+  font: inherit;
+  font-size: 14px;
+}

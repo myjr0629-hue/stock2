@@ -86,7 +86,7 @@ export function grantScopeUnlock(storage: StorageLike | null | undefined, scope:
 export const REWARD_FOLLOW_KEY = 'signum_rw_follow';
 export const REWARD_FOLLOW_MS = 24 * 60 * 60 * 1000;
 export type RewardFollowSrc = 'rw_open' | 'rw_cta' | 'rw_buy';
-const FOLLOW_OF: Record<string, RewardFollowSrc> = { open: 'rw_open', cta: 'rw_cta', buy_ok: 'rw_buy' };
+const FOLLOW_OF: Record<string, RewardFollowSrc> = { open: 'rw_open', cta: 'rw_cta', buy_ok: 'rw_buy', prepaid_success: 'rw_buy' };
 
 /** 해제가 주어졌다 — 24시간 창을 새로 연다(창마다 열림·버튼·결제를 한 번씩만 센다) */
 export function noteRewardForFollow(storage: StorageLike | null | undefined, now: number) {

@@ -59,13 +59,15 @@ for (const [file, name, working] of [[paywall, 'handleSubscribe', 'ctaBusy'], [u
     const root = ast(file);
     const decl = find(root, n => ts.isVariableDeclaration(n) && n.name.getText(root) === name);
     for (const [result, expected] of [[{ok:true,isPro:true},null], [{ok:false,isPro:false,cancelled:true},null], [{ok:false,isPro:false},'기존 실패 문구']]) {
-      let note;
+      let note, prepaidRequests = 0;
       const fn = run(`(${decl.initializer.arguments[0].getText(root)})`, {
         ...purchaseContext, busy:false, purchasePending:false, monthly:{}, funnelSrc:'other',sheetName:'limit',
+        showPrepaid:()=>{prepaidRequests++;},
         funnel:async()=>({trackFunnel(){}}),trackWatchlist(){},setBusy(){},setNote:v=>{note=v;},purchase:async()=>result,
         t:{failed:'기존 실패 문구'},c:{purchaseFailed:'기존 실패 문구'},
       });
       await fn(); assert.equal(note,expected);
+      assert.equal(prepaidRequests, Number(!baseline && file === paywall && !!result.cancelled));
     }
   });
   test(`4: ${name} 권한 대기 시 구매 버튼 비활성`, () => {
@@ -117,7 +119,7 @@ if(!baseline) {
     const buy=async()=>{calls++;await wait;return {ok:true,isPro:false};};
     const check=async()=>{checks++;return true;};
     const a=state.run(buy,check),b=state.run(buy,check);await flush();assert.equal(calls,1);assert.equal(state.getSnapshot(),true);
-    done();assert.equal((await a).isPro,true);assert.equal((await b).isPro,true);assert.equal(checks,1);assert.equal(state.getSnapshot(),false);
+    done();assert.equal((await a).isPro,true);assert.equal((await b).busy,true);assert.equal(checks,1);assert.equal(state.getSnapshot(),false);
   });
   test('4: 권한 지연·재조회 오류·화면 재진입에도 재구매 금지, 확인 후 해제',async()=>{
     const {createProPurchaseState}=load('src/lib/app/proPurchaseState.ts');
@@ -166,7 +168,16 @@ if(!baseline) {
           });
           out.push([n.tagName.getText(root),attrs.map(p=>p.name?.getText(root))]);
         }ts.forEachChild(n,visit);}visit(root);return out;};
-      assert.deepEqual(signatures(read(file)),signatures(before));
+      const expected = signatures(before);
+      if (file === paywall) {
+        // 승인된 취소 카드와 그 카드를 닫는 입력만 기존 구조에 추가한다.
+        const dialog = expected.find(([, attrs]) => attrs.includes('data-pro-paywall'))[1];
+        dialog.splice(dialog.indexOf('role'), 0, 'onClickCapture');
+        const note = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('role'));
+        assert.ok(note >= 0);
+        expected.splice(note, 0, ['IndiaPrepaidCard', ['locale', 'dismiss', 'shown', 'paywallOpen', 'busy', 'onStart', 'onError']]);
+      }
+      assert.deepEqual(signatures(read(file)), expected);
       const strings = source => {
         const out = [];
         const root = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -198,6 +209,76 @@ if(!baseline) {
   });
 }
 if(!baseline) {
+  test('선불 상품 불일치는 한 번 계측하고 노출하지 않는다 · 대상 밖은 계측 없음', async () => {
+    const root = ast('src/components/app/IndiaPrepaidCard.tsx');
+    const effect = find(root, n => ts.isCallExpression(n) && n.expression.getText(root) === 'useEffect');
+    for (const result of ['prepaid_hidden_mismatch', null]) {
+      const events = [], shown = [];
+      const doc = new EventTarget();
+      doc.visibilityState = 'visible';
+      const mount = run('(' + effect.arguments[0].getText(root) + ')', {
+        document: doc, loadIndiaPrepaid: async () => result, setOffer: offer => shown.push(offer),
+        trackFunnel: stage => events.push(stage),
+      });
+      mount()();
+      const unmount = mount();
+      await flush();
+      doc.dispatchEvent(new Event('visibilitychange'));
+      unmount();
+      assert.deepEqual(events, result ? [result] : []);
+      assert.deepEqual(shown, []);
+    }
+  });
+  test('선불 카드 닫기는 결과 뒤 · 떠난 카드의 늦은 결과도 한 번 집계', async () => {
+    const root = ast('src/components/app/IndiaPrepaidCard.tsx');
+    const handler = find(root, n => ts.isFunctionDeclaration(n) && n.name?.text === 'buy');
+    for (const stage of ['prepaid_hidden_mismatch', 'prepaid_success', 'prepaid_pending_ent', 'prepaid_pending', 'prepaid_cancel', 'prepaid_error']) {
+      for (const leave of [false, true]) {
+        let finish, dismissed = 0, errors = 0;
+        const events = [];
+        const panel = { current: {} };
+        const buy = run(handler.getText(root) + '; buy', {
+          busy: false, panel, latestTap: { current: 0 }, inflight: { current: false }, buyIndiaPrepaid: () => new Promise(done => { finish = done; }),
+          trackFunnel: event => events.push(event), onStart() {},
+          dismiss: () => { dismissed++; }, onError: () => { errors++; },
+        });
+        const pending = buy({});
+        assert.equal(dismissed, 0);
+        assert.deepEqual(events, ['prepaid_tap']);
+        if (leave) panel.current = null;
+        finish(stage);
+        await pending;
+        assert.deepEqual(events, ['prepaid_tap', stage]);
+        assert.equal(dismissed, Number(!leave && stage !== 'prepaid_error'));
+        assert.equal(errors, Number(!leave && stage === 'prepaid_error'));
+      }
+    }
+  });
+  test('Android 뒤로가기는 선불 카드를 먼저 닫고 다음 뒤로가기를 기존 화면에 넘긴다', () => {
+    const provider = ast('src/components/native/NativeAppProvider.tsx');
+    const listener = find(provider, n => ts.isCallExpression(n) && n.arguments[0]?.text === 'backButton');
+    const card = ast('src/components/app/IndiaPrepaidCard.tsx');
+    const effect = find(card, n => ts.isCallExpression(n) && n.expression.getText(card) === 'useLayoutEffect' &&
+      n.arguments[0].getText(card).includes('app:prepaid-back'));
+    for (const hardGate of [false, true]) {
+      const document = new EventTarget();
+      const panel = { current: { getClientRects: () => [{}], closest: () => null } };
+      document.querySelector = () => hardGate ? { contains: el => el === panel.current } : null;
+      let closed = 0, pops = 0;
+      const detach = run('(' + effect.arguments[0].getText(card) + ')', {
+        document, panel, offer: {}, latestTap: { current: 0 }, inflight: { current: false }, dismiss: () => { closed++; },
+      })();
+      const back = run('(' + listener.arguments[1].getText(provider) + ')', {
+        document, Event, handleGateBack: () => !!document.querySelector('[data-hard-gate]'), onbBackAt: 0, onbBackAction: () => 'normal', onboardingOpenNow: () => false,
+        window: { history: { back: () => { pops++; } } },
+      });
+      back({ canGoBack: true });
+      assert.deepEqual([closed, pops], [1, 0]);
+      detach();
+      back({ canGoBack: true });
+      assert.deepEqual([closed, pops], [1, Number(!hardGate)]);
+    }
+  });
   test('화면 CSS·첫 가치·내 종목 3언어 사전은 origin/main과 동일', () => {
     for (const file of [
       'src/components/app/ProPaywall.module.css',

@@ -59,7 +59,7 @@ export function ActivePriceCard({ locale, prepared, onClose }: { locale: string;
     if (result.ok) { close(); return; }
     tapped.current = false;
     setBusy(false);
-    setFailed(!result.cancelled);
+    setFailed(!result.busy && !result.cancelled);
   };
   const loc = locale === 'ko' || locale === 'ja' ? locale : 'en';
   const copy = expiredOfferCopy(loc);

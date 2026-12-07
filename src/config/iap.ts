@@ -41,6 +41,7 @@ export const PRO_ENTITLEMENT_ID = 'pro';
 //                 ※ 8/17 판(3.5배 → $34.99)은 이 값으로 대체됨.
 //                 근거 정본: .agent/GROWTH_EXECUTION_PLAN_2026-08-18.md §5
 export const PRO_MONTHLY_PRODUCT_ID = 'com.signumhq.app.pro.monthly';
+export const INDIA_PREPAID_BASE_PLAN_ID = 'prepaid-1w-in';
 export const PRO_ANNUAL_PRODUCT_ID = 'com.signumhq.app.pro.annual';
 /** ★ 2026-11-09 신설 — 평생(비소모성 1회 결제). 같은 RevenueCat 권한 'pro' 를 준다(갱신 없음). */
 export const PRO_LIFETIME_PRODUCT_ID = 'com.signumhq.app.pro.lifetime';

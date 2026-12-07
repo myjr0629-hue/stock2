@@ -116,6 +116,7 @@ export function ProUpsellSheet({ mode, loc, ticker, levels, alertsOn, titleId, o
     if (!out) return;
     const r = out.res;
     if (alive.current) setBusy(false);
+    if (r.busy) return;
     trackWatchlist('wl_purchase', { sheet: sheetName, ok: !!(r.ok && r.isPro), cancelled: !!r.cancelled });
     if (out.claimed) {
       // 시트가 아직 열려 있으면(PRO 반영 effect 보다 먼저 끝남) 그 effect 와 같은 마무리를 여기서 — 닫기만 하면 한도 시트의

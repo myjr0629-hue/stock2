@@ -64,10 +64,14 @@ export async function buyPriceOffer(
         const offer = await withinDeadline(loadExpiredOffer, 2500);
         if (offer && offer.platform === prepared.offer.platform && offer.pkg.product.currencyCode === prepared.offer.pkg.product.currencyCode &&
             offer.priceString === prepared.offer.priceString && offer.regularPriceString === prepared.offer.regularPriceString &&
-            stillOpen() && !proPurchaseState.getSnapshot() && document.visibilityState === 'visible') result = await purchase(offer, src);
+            stillOpen() && document.visibilityState === 'visible') {
+          if (proPurchaseState.getSnapshot()) return { ok: false, isPro: false, busy: true };
+          result = await purchase(offer, src);
+        }
       }
     }
   } catch { /* 할인 실패. 정가 구매로 이어가지 않는다. */ }
+  if (result.busy) return result;
   trackFunnel(result.ok ? 'price_offer_success' : result.cancelled ? 'price_offer_cancel' : 'price_offer_error', { src });
   return result;
 }

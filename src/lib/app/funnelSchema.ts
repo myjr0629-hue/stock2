@@ -16,6 +16,7 @@ export type ViewScreen = typeof VIEW_SCREENS[number];
 export const FUNNEL_STAGES = [
   'onestock_card_shown', 'onestock_open', 'onestock_gate',
   'onestock_why',  // ★12/6 종목 1개 무료 진단(실행당 한 번씩): os_target 대상 · os_switch_off 스위치 꺼짐(라우트가 저장소 실패도 꺼짐으로 답함) · os_switch_fail 스위치 HTTP 실패·무응답 · os_tier 웹 권한·판정 불가 · os_session 무료 종목 준비됨 · os_fallback 준비 단계 판정 실패·시간 초과(첫 종목 열 때 표식 쓰기 실패는 미포함) · os_skip PRO·결제 중 · os_adpass 광고 하루 이용 중 · os_pub 세션 연결(세션당 1 · 카드 표시 전 단계, 실제 표시는 onestock_card_shown) · os_nocard 카드 후보 없음(콜드 스타트당 1 · HTTP 실패 제외, 원천 실패로 null 인 경우 포함)
+  'prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prepaid_cancel', 'prepaid_pending', 'prepaid_error', 'prepaid_pending_ent', 'prepaid_hidden_mismatch',
   'shock_card_shown', 'shock_card_expand', 'shock_card_paywall',
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다
@@ -190,8 +191,9 @@ export function normalizeCode(c: unknown, stage?: FunnelStage): string {
 }
 
 /** 구매·복원 결과(PurchaseOutcome) → 퍼널 단계와 코드. */
-export type OutcomeLike = { ok: boolean; isPro: boolean; cancelled?: boolean; error?: string; code?: string };
-export function outcomeStage(kind: 'buy' | 'restore', o: OutcomeLike): { stage: FunnelStage; code?: string } {
+export type OutcomeLike = { ok: boolean; isPro: boolean; busy?: true; cancelled?: boolean; error?: string; code?: string };
+export function outcomeStage(kind: 'buy' | 'restore', o: OutcomeLike): { stage: FunnelStage; code?: string } | null {
+  if (kind === 'buy' && o.busy) return null;
   const code = o.code ? normalizeCode(o.code)
     : o.error === 'iap_unavailable' ? 'iap' : o.error === 'no_offering' ? 'nooffer' : 'x';
   if (kind === 'buy') {

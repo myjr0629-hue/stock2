@@ -109,6 +109,7 @@ export function AndroidBfSheet({ view, onClose, onFallback, confirm }: {
     let ok = false, cancelled = false;
     try {
       const r = await purchaseOffer(pick, src);
+      if (r.busy) { busyRef.current = false; setBusy(false); return; }
       ok = r.ok; cancelled = !!r.cancelled;
     } catch { /* 오류 = 정가 페이월 */ }
     if (ok) { busyRef.current = false; setBusy(false); close(); return; }

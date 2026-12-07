@@ -177,3 +177,16 @@ test('③ 관문 11201522 — 잠금 범위는 언어와 무관한 고정 이름
   assert.match(v, /legacy = migrateLegacyUnlock\(window\.localStorage, now\)/);
   assert.match(v, /if \(legacy > now\) memUnlocks\.set\('\*', legacy\);/);
 });
+
+test('해제 뒤 선불 성공은 일반 구매와 같은 24시간 창에서 한 번만 집계한다', () => {
+  for (const [first, next] of [['prepaid_success', 'buy_ok'], ['buy_ok', 'prepaid_success']]) {
+    const storage = mem();
+    sc.noteRewardForFollow(storage, 100);
+    for (const stage of ['prepaid_pending_ent', 'prepaid_pending', 'prepaid_cancel', 'prepaid_error'])
+      assert.equal(sc.rewardFollowUp(storage, stage, 101), null);
+    assert.equal(sc.rewardFollowUp(storage, first, 102), 'rw_buy');
+    assert.equal(sc.rewardFollowUp(storage, next, 103), null);
+    sc.noteRewardForFollow(storage, 104);
+    assert.equal(sc.rewardFollowUp(storage, 'prepaid_success', 105 + sc.REWARD_FOLLOW_MS), null);
+  }
+});

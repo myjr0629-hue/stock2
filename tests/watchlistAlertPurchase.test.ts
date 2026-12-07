@@ -41,6 +41,7 @@ mock('react', {
   },
   useCallback: (fn: any) => fn,
   useLayoutEffect: () => {},
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
   useEffect: (fn: () => void, deps?: any[]) => {
     const i = cursor++;
     const prev = slots[i] as { deps?: any[] } | undefined;
@@ -66,8 +67,9 @@ const offers = [
   { plan: 'annual', priceString: '₩89,000', pkg: { identifier: '$rc_annual' } },
   { plan: 'lifetime', priceString: '₩149,000', pkg: { identifier: '$rc_lifetime' } },
 ];
+const { proPurchaseState } = require('../src/lib/app/proPurchaseState') as typeof import('../src/lib/app/proPurchaseState');
 mock('../src/hooks/useProStatus', { useProStatus: () => ({
-  isPro, ready: true, offers, purchasePending: false, iapAvailable: true,
+  isPro, ready: true, offers, purchasePending: proPurchaseState.getSnapshot(), iapAvailable: true,
   refreshOffers: async () => {},
   purchase: async (plan: string) => { bought.push(plan); if (purchaseOutcome.ok && purchaseOutcome.isPro) isPro = true; return purchaseOutcome; },
   restore: async () => { if (restoreOutcome.ok && restoreOutcome.isPro) isPro = true; return restoreOutcome; },
@@ -76,7 +78,7 @@ mock('next/navigation', { useRouter: () => ({ push: (path: string) => routes.pus
 mock('../src/lib/app/funnel', { noteFunnelSrc: () => {}, trackFunnel: () => {}, trackFunnelOutcome: () => {} });
 mock('../src/lib/app/ratingMoments', { markSessionError: () => {} });
 mock('../src/components/app/RedeemCodeLink', { RedeemCodeLink: () => null });
-mock('../src/lib/app/watchlist', { FREE_LIMIT: 5, MAX_ITEMS: 100 });
+mock('../src/lib/app/watchlist', { FREE_LIMIT: 5, MAX_ITEMS: 100, useAppWatchlist: () => ({ count: 0, tickers: [] }) });
 mock('../src/lib/app/watchlistFlags', { WATCHLIST_CHIP_TIERING: false });
 const trialStart = require('../src/lib/app/trialStartWatchlist') as typeof import('../src/lib/app/trialStartWatchlist');
 let trialReads: any[] = [];
@@ -150,6 +152,57 @@ async function test(name: string, fn: () => Promise<void> | void) {
 }
 
 (async () => {
+  await test('선불 미완료 중 다시 연 내 종목 한도 시트에서 월간 탭 → 구매 호출 0', async () => {
+    const { ProUpsellSheet } = require('../src/components/app/watchlist/ProUpsellSheet');
+    (globalThis as any).window.location = { hostname: 'offline.invalid', pathname: '/ko/app-view/watchlist' };
+    let finish!: () => void;
+    const prepaid = proPurchaseState.runPrepaid(() => new Promise<void>(resolve => { finish = resolve; }));
+    try {
+      cursor = 0;
+      const tree = ProUpsellSheet({ mode: 'limit', loc: 'ko', alertsOn: false, titleId: 'limit',
+        onClose() {}, onNavigate() {}, onBecamePro() {} });
+      const cta = elements(tree).find(el => el.type === 'button' && el.props.className === 'cta');
+      assert.ok(cta);
+      assert.equal(cta.props.disabled, true);
+      await cta.props.onClick();
+      assert.deepEqual(bought, []);
+    } finally {
+      finish();
+      await prepaid;
+    }
+  });
+
+  await test('카드를 보고 돌아간 뒤 재취소해도 같은 페이월은 카드를 다시 마운트하지 않는다', async () => {
+    const { IndiaPrepaidCard } = require('../src/components/app/IndiaPrepaidCard');
+    const win = (globalThis as any).window;
+    win.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
+    const card = () => elements(render({})).find(el => el.type === IndiaPrepaidCard);
+    const cancel = async () => { await button(render({}), /PRO 시작하기/).props.onClick(); };
+    try {
+      assert.equal(card(), undefined);
+      await cancel();
+      const first = card();
+      assert.ok(first);
+      first.props.shown.current = true; // 카드의 첫 표시 layout effect.
+      first.props.dismiss();
+      assert.equal(card(), undefined);
+      await cancel();
+      assert.equal(card(), undefined);
+      assert.equal(bought.length, 2);
+
+      reset();
+      await cancel();
+      const next = card();
+      assert.ok(next);
+      assert.equal(next.props.shown.current, false);
+      assert.equal(next.props.paywallOpen(), true);
+      elements(render({})).find(el => el.type === 'button' && el.props.className === 'close').props.onClick();
+      assert.equal(next.props.paywallOpen(), false);
+    } finally {
+      delete win.Capacitor;
+    }
+  });
+
   await test('이미 PRO 면 벨에서 바로 같은 종목의 설정 · 무료면 그 종목 맥락을 실은 알림 안내', () => {
     assert.deepEqual(flow.alertSheetForBell(true, ctx), { kind: 'alertSettings', ...ctx });
     assert.deepEqual(flow.alertSheetForBell(false, ctx), { kind: 'alertUpsell', src: 'bell', ...ctx });

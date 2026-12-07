@@ -96,6 +96,78 @@ test('패키지 판정: packageType 이 CUSTOM 이어도 상품 ID 접두로(Pla
   assert.equal(rc.matchPlanPackage([playL, playA], 'monthly'), undefined);
 });
 
+test('current에 선불만 있으면 월간 가격과 구매 없음 · 섞여 있으면 정규 월간 선택', async () => {
+  const { rc } = load(undefined);
+  const prepaidId = 'prepaid-1w-in';
+  const monthlyId = 'com.signumhq.app.pro.monthly';
+  for (const marker of [
+    { identifier: monthlyId + ':' + prepaidId }, { subscriptionPeriod: 'P1W' },
+    { defaultOption: { id: prepaidId } }, { defaultOption: { isPrepaid: true } },
+    { defaultOption: { storeProductId: monthlyId + ':' + prepaidId } },
+    { defaultOption: { billingPeriod: { iso8601: 'P1W' } } },
+  ]) {
+    for (const packageType of ['CUSTOM', 'MONTHLY']) {
+      const prepaid = { identifier: 'india_prepaid_7d', packageType,
+        product: { identifier: monthlyId, priceString: '₹60', ...marker } };
+      available = [prepaid];
+      assert.deepEqual(await rc.getProOffers(), []);
+      assert.equal(await rc.getProPackage('monthly'), null);
+      bought = [];
+      assert.equal((await rc.purchasePro('monthly')).error, 'no_offering');
+      assert.deepEqual(bought, []);
+      available = [prepaid, pkgM];
+      assert.equal(await rc.getProPackage('monthly'), pkgM);
+    }
+  }
+});
+
+test('선불·주간·비갱신 상품은 모든 플랜의 표준 유형과 상품 ID 대체 판별에서 제외한다', () => {
+  const { rc } = load('1');
+  for (const [plan, regular] of [['monthly', pkgM], ['annual', pkgA], ['lifetime', pkgL]] as const) {
+    const id = regular.product.identifier;
+    for (const packageType of [regular.packageType, 'CUSTOM']) {
+      for (const marker of [
+        { identifier: id + ':prepaid-1w-in' }, { subscriptionPeriod: 'P1W' },
+        { productType: 'NON_RENEWABLE_SUBSCRIPTION' }, { defaultOption: { isPrepaid: true } },
+        { defaultOption: { billingPeriod: { iso8601: 'P1W' } } },
+        { defaultOption: { id: 'prepaid-1w-in:offer' } },
+        { defaultOption: { storeProductId: id + ':prepaid-1w-in' } },
+        { defaultOption: { fullPricePhase: { recurrenceMode: 3 } } },
+        { defaultOption: { pricingPhases: [{ recurrenceMode: 'NON_RECURRING' }] } },
+      ]) {
+        const prepaid = { ...regular, packageType, product: { identifier: id, priceString: '₹60.00', ...marker } };
+        assert.equal(rc.matchPlanPackage([prepaid], plan), undefined);
+        assert.deepEqual(rc.paywallOffers([prepaid], ['monthly', 'annual']), []);
+        assert.equal(rc.matchPlanPackage([prepaid, regular], plan), regular);
+      }
+    }
+    const promo = { ...regular, product: { ...regular.product,
+      defaultOption: { pricingPhases: [{ recurrenceMode: 3 }, { recurrenceMode: 1 }] } } };
+    assert.equal(rc.matchPlanPackage([promo], plan), promo);
+  }
+});
+
+test('블프·웜 블프의 정가 조회도 같은 상품 ID에 붙은 선불을 건너뛴다', async () => {
+  load('1');
+  mock('../src/components/app/BlackFridaySheet', { BlackFridaySheet: () => null });
+  const { storePrices } = require('../src/components/app/BlackFridayGate');
+  const prepaid = (regular: typeof pkgM) => ({ ...regular, product: { ...regular.product,
+    priceString: '₹60.00', productType: 'NON_RENEWABLE_SUBSCRIPTION' } });
+  const oldCap = (globalThis as any).Capacitor;
+  (globalThis as any).Capacitor = { isNativePlatform: () => true };
+  try {
+    available = [prepaid(pkgM), prepaid(pkgA)];
+    assert.deepEqual(await storePrices('ko'), { monthly: null, annual: null });
+    available.push(pkgM, pkgA);
+    const { monthly, annual } = await storePrices('ko');
+    assert.equal(monthly.priceString, pkgM.product.priceString);
+    assert.equal(annual.priceString, pkgA.product.priceString);
+  } finally {
+    if (oldCap === undefined) delete (globalThis as any).Capacitor;
+    else (globalThis as any).Capacitor = oldCap;
+  }
+});
+
 test('평생 폐지: 오퍼링에 평생이 있어도 평생 결제 경로 없음(no_offering) · 연간은 결제 · 복원은 권한 pro 로(평생 구매자도)', async () => {
   available = [pkgL, pkgA, pkgM];
   const { rc } = load('1');

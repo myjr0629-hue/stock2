@@ -22,6 +22,8 @@ import { storeProSignal } from '@/lib/app/gatePaywall';
 const funnel = () => import('@/lib/app/funnel');
 import {
   initRevenueCat,
+  isStoreFlowActive,
+  subscribeStoreFlow,
   isProFromCustomerInfo,
   purchasePro,
   restorePro,
@@ -36,6 +38,7 @@ import {
 
 export function useProStatus() {
   const [isPro, setIsPro] = useState(false);
+  const storeFlowActive = useSyncExternalStore(subscribeStoreFlow, isStoreFlowActive, () => false);
   const purchasePending = useSyncExternalStore(proPurchaseState.subscribe, proPurchaseState.getSnapshot, () => false);
   /**
    * «여기서 실제로 구매가 되는가».
@@ -180,5 +183,5 @@ export function useProStatus() {
     }
   }, []);
 
-  return { isPro, ready, offers, purchase, purchaseOffer, purchasePending, restore, iapAvailable, refreshOffers, trialsReady };
+  return { isPro, ready, offers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, iapAvailable, refreshOffers, trialsReady };
 }

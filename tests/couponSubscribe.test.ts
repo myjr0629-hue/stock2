@@ -332,8 +332,13 @@ const t = async (name: string, fn: () => void | Promise<void>) => { await fn(); 
     assert.ok(f.includes("addEventListener('app:resume'") && f.includes('Purchases.syncPurchases()') && f.includes("getPlatform() === 'android'"));
     assert.ok(!/restorePurchases\s*\(/.test(f.replace(/\/\/.*$/gm, '').replace(/«[^»]*»/g, '')));
     const rc = src('src/services/revenueCat.ts');
-    assert.equal((rc.match(/changeStoreFlows\(1\);/g) || []).length, 3, 'purchasePro·restorePro·purchaseExpiredOffer(★11/12 만료자 첫 달 할인) 모두');
-    assert.equal((rc.match(/finally\s*\{\s*changeStoreFlows\(-1\);/g) || []).length, 3, 'finally 에서 내린다(세 곳)');
+    for (const name of ['purchasePro', 'restorePro', 'purchaseExpiredOffer', 'withStoreFlow']) {
+      const start = rc.indexOf('export async function ' + name);
+      assert.notEqual(start, -1, name);
+      const body = rc.slice(start, rc.indexOf('\n}', start));
+      assert.match(body, /changeStoreFlows\(1\);/, name);
+      assert.match(body, /finally\s*\{\s*changeStoreFlows\(-1\);/, name);
+    }
   });
   await t('설정 페이월 안의 클릭이 설정 바깥막(handleClose)까지 올라가지 않는다 — 쿠폰 안내가 화면 이동으로 닫히던 결함(9/2~)', () => {
     const st = src('src/app/[locale]/app-view/settings/page.tsx');

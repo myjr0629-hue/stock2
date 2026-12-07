@@ -467,7 +467,7 @@ export function useAdUnlockGate(locale?: string, onUnlock?: () => void, unlockSc
       // Only real failures surface an error. user-cancel is silent; a rare
       // "purchased but entitlement not yet active" (ok:true) is left to the
       // customer-info listener to open the wall — not flagged as an error.
-      if (!res.ok && !res.cancelled) setProError(true);
+      if (!res.busy && !res.ok && !res.cancelled) setProError(true);
     } finally {
       setPurchasing(false);
     }

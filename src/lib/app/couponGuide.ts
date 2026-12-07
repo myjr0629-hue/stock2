@@ -210,8 +210,8 @@ function pageLocale(): CgLocale {
 }
 
 // ── [② 구독 시작] 뒤의 순서(순수 — 시험은 단계를 주입한다) ─────────────────────────────
-export type CouponBuyResult = 'pro' | 'pending' | 'cancelled' | 'error' | 'unconfirmed';
-export type BuyOutcome = { ok: boolean; isPro: boolean; cancelled?: boolean; error?: string };
+export type CouponBuyResult = 'pro' | 'pending' | 'cancelled' | 'error' | 'busy' | 'unconfirmed';
+export type BuyOutcome = import('@/services/revenueCat').PurchaseOutcome;
 
 /**
  * ① code_cta 계측 ② 구매(기존 경로 — 결과 buy_* 는 useProStatus 가 센다) ③ PRO 면 공용 상태에 바로 알리고 code_pro
@@ -231,6 +231,7 @@ export async function runCouponPurchase(deps: {
   deps.track('code_cta');
   let r: BuyOutcome;
   try { r = await deps.purchase(); } catch { return 'error'; }
+  if (r.busy) return 'busy';
   if (r.ok && r.isPro) { deps.notifyPro(); deps.track('code_pro'); return 'pro'; }
   if (r.ok) {
     let pro = false;

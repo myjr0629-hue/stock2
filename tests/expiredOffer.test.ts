@@ -2,7 +2,7 @@
  * 체험 만료자 «월간 첫 달 할인» (2026-11-12) — 대상 판정 · 스토어 오퍼 식별 · 고지 문구 · 할인 누출 0(소스 대조).
  *   대상: 만료 페이월 대상 + 과거 결제 0(1회 결제 0 · 산 상품 = 체험 상품 하나 · 첫 구매 = 체험 시작). 모르면 대상 아님.
  *   오퍼: iOS discounts 의 expired_50_1m(1개월·1회·정가보다 쌈) / 안드 monthly:expired-50-1m(rc-ignore-offer · 2단계 · 정가 = 기본 요금제)
- *   누출 0: 할인 결제 함수(purchaseDiscountedPackage·purchaseSubscriptionOption·getPromotionalOffer)는 서비스 한 곳 · 카드는 만료 페이월에서만.
+ *   할인 결제는 RevenueCat 서비스에서만, Play 옵션 구매는 인도 선불 서비스에서도 호출한다.
  * 네트워크·실제 결제 없음. 실행: npx tsx --test tests/expiredOffer.test.ts
  */
 import assert from 'node:assert/strict';
@@ -145,8 +145,9 @@ const walk = (d: string, out: string[] = []) => { for (const e of fs.readdirSync
 const SRC = walk(path.join(ROOT, 'src'));
 const usersOf = (re: RegExp) => SRC.filter((f) => re.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(ROOT, f)).sort();
 
-test('할인 결제 SDK 호출은 서비스 한 곳(src/services/revenueCat.ts)에만', () => {
-  for (const fn of ['purchaseDiscountedPackage', 'purchaseSubscriptionOption', 'getPromotionalOffer']) {
+test('할인 SDK 호출은 RevenueCat 서비스만 · Play 옵션 구매는 선불 경로도 허용', () => {
+  assert.deepEqual(usersOf(/\bpurchaseSubscriptionOption\(/), ['src/services/indiaPrepaid.ts', 'src/services/revenueCat.ts']);
+  for (const fn of ['purchaseDiscountedPackage', 'getPromotionalOffer']) {
     assert.deepEqual(usersOf(new RegExp(`\\b${fn}\\(`)), ['src/services/revenueCat.ts'], fn);
   }
   const rc = read('src/services/revenueCat.ts');

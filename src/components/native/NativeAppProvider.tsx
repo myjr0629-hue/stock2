@@ -5,6 +5,7 @@
 
 'use client';
 
+import { publishAppActivity } from '@/lib/native/appActivity';
 import { matchesReportTarget } from '@/lib/app/reportLink';
 import React, { useEffect, useState, useCallback, createContext, useContext } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -185,12 +186,7 @@ export function NativeAppProvider({ children }: { children: React.ReactNode }) {
         // 앱 상태 변화 감지 (백그라운드 → 포그라운드)
         const { App } = await import('@capacitor/app');
         App.addListener('appStateChange', ({ isActive }) => {
-          if (isActive) {
-            // 포그라운드 복귀 시 데이터 리프레시
-            document.dispatchEvent(new CustomEvent('app:resume'));
-          } else {
-            document.dispatchEvent(new CustomEvent('app:pause'));
-          }
+          publishAppActivity(isActive);
         });
 
         // 하드웨어 뒤로가기 (Android)
@@ -198,6 +194,7 @@ export function NativeAppProvider({ children }: { children: React.ReactNode }) {
           // ★11/22 첫 실행 안내가 떠 있으면 첫 뒤로 가기는 앱을 닫지 않고 그 화면에 알린다 — 2초 안에 또 누르면 앱을 내린다(lib/app/onbBack)
           let onbBackAt = 0;
           App.addListener('backButton', ({ canGoBack }) => {
+            if (!document.dispatchEvent(new Event('app:prepaid-back', { cancelable: true }))) return;
             if (handleGateBack()) return;
             const now = Date.now();
             const act = onbBackAction(onboardingOpenNow(), now, onbBackAt);

@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { localDay, markGateDay } from '@/lib/app/gatePaywall';
-import { initRevenueCat } from '@/services/revenueCat';
+import { initRevenueCat, isRegularPlanPackage } from '@/services/revenueCat';
 import { PRO_ANNUAL_PRODUCT_ID, PRO_MONTHLY_PRODUCT_ID } from '@/config/iap';
 import { isPreviewHost } from '@/lib/app/proEntitlement';
 import { gateFlowActive, otherSheetToday, trialAnnounceRouteOk } from '@/lib/app/trialAnnounce';
@@ -56,7 +56,7 @@ export async function storePrices(locale: string): Promise<{ annual: BfStorePric
     if (!(await initRevenueCat())) return { annual: null, monthly: null };
     const { Purchases } = await import('@revenuecat/purchases-capacitor');
     const o = await capped(Purchases.getOfferings(), BF_VERIFY_MS);
-    const pkgs = o?.current?.availablePackages ?? [];
+    const pkgs = (o?.current?.availablePackages ?? []).filter(isRegularPlanPackage);
     const find = (id: string) => pkgs.find((p) => (p?.product?.identifier ?? '').split(':')[0] === id)?.product ?? null;
     const pick = (pr: ReturnType<typeof find>): BfStorePrice => (pr ? { price: pr.price, currencyCode: pr.currencyCode, priceString: pr.priceString } : null);
     return { annual: pick(find(PRO_ANNUAL_PRODUCT_ID)), monthly: pick(find(PRO_MONTHLY_PRODUCT_ID)) };
