@@ -107,6 +107,15 @@ async function check(symbol: string, w: NightWindow, known: NightQuote | null, s
     return localPrint(key, w, at) ?? known ?? (empty ? NONE : UNKNOWN);
 }
 
+/** «none» only from the newest fresh check (this instance's own send or the shared record) that found no trade. */
+function noTrade(key: string, c: Check | null | undefined, t: number) {
+    const fresh = (at: number | undefined) => at != null && at <= t + 5000 && t - at < NIGHT_FRESH_MS;
+    const mine = localChecked.get(key);
+    const useMine = fresh(mine) && (!fresh(c?.at) || mine! >= c!.at);
+    if (useMine) return localNone.has(key);
+    return fresh(c?.at) && !!c?.empty;
+}
+
 function localPrint(key: string, w: NightWindow, now: number) {
     const q = localQ.get(key)?.q;
     return q && isNightPrint(q, w, now) ? q : null;
@@ -133,6 +142,7 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
     // interleave between the decision, the cap reservation and the in-flight registration.
     const t = Date.now();
     const due: Array<{ symbol: string; known: NightQuote | null }> = [];
+    const checks = new Map<string, Check | null>();
     const joins: Array<[string, Promise<NightRow>]> = [];
     open.forEach((symbol, i) => {
         const key = k(w, symbol);
@@ -141,10 +151,11 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         if (!values) {
             // Shared store unavailable: no vendor calls. Join a running check or serve what this instance knows.
             if (inflight) joins.push([symbol, inflight]);
-            else rows[symbol] = localPrint(key, w, t) ?? (localNone.has(key) ? NONE : UNKNOWN);
+            else rows[symbol] = localPrint(key, w, t) ?? (noTrade(key, null, t) ? NONE : UNKNOWN);
             return;
         }
         const [q, c, pre] = values.slice(1 + i * 3, 4 + i * 3) as [NightQuote | null, Check | null, unknown];
+        checks.set(symbol, c);
         if (t >= w.pre && pre === true) { localPre.set(key, w.end); rows[symbol] = PRE; return; }
         keepLocal(key, q, w, t);
         const known = localPrint(key, w, t);
@@ -153,7 +164,7 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         // than 5s in the future (clock skew between instances) is ignored on its own.
         const fresh = (at: number | undefined) => at != null && at <= t + 5000 && t - at < NIGHT_FRESH_MS;
         if (fresh(localChecked.get(key)) || fresh(c?.at)) {
-            rows[symbol] = known ?? (localNone.has(key) || c?.empty ? NONE : UNKNOWN);
+            rows[symbol] = known ?? (noTrade(key, c, t) ? NONE : UNKNOWN);
             return;
         }
         due.push({ symbol, known });
@@ -185,6 +196,8 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         const mine = localPrint(key, w, end);
         const row = rows[symbol];
         if (mine) rows[symbol] = best(w, end, mine, row && 'price' in row ? row : null) ?? mine;
+        // A «none» decided earlier stands only if the newest check still says so.
+        else if (row && 'status' in row && row.status === 'none' && !noTrade(key, checks.get(symbol), end)) rows[symbol] = UNKNOWN;
     }
     return rows;
 }

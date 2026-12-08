@@ -312,6 +312,27 @@ async function server() {
     now += 100;
     assert.deepEqual((await readNight(['U'], w, now)).U, { status: 'unknown' }, 'no stale none');
 
+    // Same, when the shared write of the failed check also fails (the old shared «empty» has expired).
+    reset(); vendor = () => raw(null, null);
+    assert.deepEqual((await readNight(['U2'], w, now)).U2, { status: 'none' });
+    now += 31_000; vendor = () => null; failSuffix = ':c';
+    assert.deepEqual((await readNight(['U2'], w, now)).U2, { status: 'unknown' });
+    now += 100;
+    assert.deepEqual((await readNight(['U2'], w, now)).U2, { status: 'unknown' }, 'expired shared empty not reused');
+    // A batch that decided «none» earlier does not answer «none» after a newer failed check here.
+    reset(); vendor = () => raw(null, null);
+    { const c0 = now;
+        assert.deepEqual((await readNight(['A3'], w, now)).A3, { status: 'none' });
+        now = c0 + 29_900;
+        let goB!: () => void; holdFor.set('B3', new Promise(r => { goB = r; }));
+        const batch = readNight(['A3', 'B3'], w, now);
+        await new Promise(r => setImmediate(r));
+        now = c0 + 30_100; vendor = () => null;
+        assert.deepEqual((await readNight(['A3'], w, now)).A3, { status: 'unknown' });
+        goB();
+        assert.deepEqual((await batch).A3, { status: 'unknown' }, 'batch none withdrawn');
+    }
+
     // The 30s spacing counts from the actual send: a send that left 3s late, with the shared check
     // write failing, is not repeated 27s later on this instance. (≥4s late it is refused by the hook.)
     reset(); failSuffix = ':c'; vendor = () => raw(null, null);
