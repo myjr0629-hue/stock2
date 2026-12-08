@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
+import type { PrepaidSkipReason } from '@/lib/app/funnelSchema';
 import { indiaPrepaidCopy } from '@/lib/app/indiaPrepaidCopy';
 import { buyIndiaPrepaid, loadIndiaPrepaid, type IndiaPrepaidOffer } from '@/services/indiaPrepaid';
 import s from './IndiaPrepaid.module.css';
 import paywall from './ProPaywall.module.css';
 
-export function IndiaPrepaidCard({ locale, dismiss, shown, paywallOpen, busy, onStart, onError }: {
+export function IndiaPrepaidCard({ locale, dismiss, shown, hiddenReported, paywallOpen, busy, onStart, onError }: {
   locale: keyof typeof indiaPrepaidCopy;
   dismiss: () => void;
   shown: { current: boolean };
+  hiddenReported: { current: boolean };
   paywallOpen: () => boolean;
   busy: boolean;
   onStart: () => void;
@@ -25,14 +27,20 @@ export function IndiaPrepaidCard({ locale, dismiss, shown, paywallOpen, busy, on
     const present = () => {
       if (live && loaded && document.visibilityState === 'visible') setOffer(loaded);
     };
+    const reportHidden = (reason: PrepaidSkipReason | 'prepaid_hidden_mismatch') => {
+      if (!live || hiddenReported.current) return;
+      hiddenReported.current = true;
+      if (reason === 'prepaid_hidden_mismatch') trackFunnel(reason, { src: 'other', reason: 'mismatch' });
+      else trackFunnel('prepaid_skip', { src: 'other', reason });
+    };
     void loadIndiaPrepaid().then(result => {
       if (!live) return;
-      if (result === 'prepaid_hidden_mismatch') trackFunnel(result, { src: 'other' });
+      if (typeof result === 'string') reportHidden(result);
       else { loaded = result; present(); }
-    }).catch(() => {});
+    }).catch(() => reportHidden('error'));
     document.addEventListener('visibilitychange', present);
     return () => { live = false; document.removeEventListener('visibilitychange', present); };
-  }, []);
+  }, [hiddenReported]);
 
   useLayoutEffect(() => {
     if (offer && panel.current && !shown.current) {

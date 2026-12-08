@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, funnelNs, funnelKeys, etDay,
+  cancelCountry, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -66,10 +66,19 @@ export async function POST(req: NextRequest) {
     const v = normalizeVersion(q.get('v'));
     const c = q.get('c') ? normalizeCode(q.get('c'), st) : null;
     const day = etDay();
-    const k = funnelKeys(funnelNs(process.env.VERCEL_ENV), day, st, s, p);
+    const ns = funnelNs(process.env.VERCEL_ENV);
+    const k = funnelKeys(ns, day, st, s, p);
+    const reason = q.get('reason');
+    if (st === 'prepaid_skip' && (p !== 'android' || !isPrepaidSkipReason(reason))) return new NextResponse(null, { status: 204 });
+    let breakdown: string | undefined;
+    if (p === 'android' && st === 'buy_cancel') breakdown = `${ns}:${st}:android:${day}:country:${cancelCountry(q.get('country'))}`;
+    if (st === 'prepaid_skip' || (p === 'android' && st === 'prepaid_hidden_mismatch' && reason === 'mismatch')) {
+      breakdown = `${ns}:${st}:android:${day}:reason:${reason}`;
+    }
     after(async () => {
       try {
         await bump(k.main);
+        if (breakdown) await bump(breakdown);
         if (action) await bump(`${k.main}:act:${action}`);
         if (gate) await bump(`${k.main}:gate:${gate.locale}:${gate.variant}`);
         await bumpField(k.ver, `${st}|${p}|${v}`);

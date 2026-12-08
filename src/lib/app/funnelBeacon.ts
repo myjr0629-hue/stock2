@@ -6,7 +6,7 @@
 // funnel.ts 가 전부 다시 내보낸다 — 기존 호출부·시험은 그대로.
 // ============================================================================
 
-import { isFirstAction, type FirstAction, gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { cancelCountry, isPrepaidSkipReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -51,8 +51,20 @@ function appVersion(platform: FunnelPlatform): Promise<string> {
   return versionP;
 }
 
+async function androidCancelCountry() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const read = import('@revenuecat/purchases-capacitor').then(({ Purchases }) => Purchases.getStorefront());
+    const storefront = await Promise.race([read, new Promise<null>(resolve => {
+      timer = setTimeout(() => resolve(null), 1500);
+    })]);
+    return cancelCountry(storefront?.countryCode);
+  } catch { return 'xx'; }
+  finally { clearTimeout(timer); }
+}
+
 /** 퍼널 이벤트 하나. 화면·결제 흐름을 절대 막지 않는다(비동기·예외 삼킴). */
-export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant } = {}) {
+export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | 'mismatch' } = {}) {
   if (typeof window === 'undefined') return;
   try {
     const plat = nativePlatform ?? observeFunnelPlatform();
@@ -64,8 +76,12 @@ export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; sr
     if (stage === 'first_act' && !isFirstAction(opts.action)) return;
     const action = stage === 'first_act' ? `&act=${opts.action}` : '';
     const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}` : '';
-    void appVersion(plat).then((v) => {
-      const q = `/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}`;
+    if (stage === 'prepaid_skip' && (plat !== 'android' || !isPrepaidSkipReason(opts.reason))) return;
+    const reason = stage === 'prepaid_skip' || (stage === 'prepaid_hidden_mismatch' && opts.reason === 'mismatch' && plat === 'android')
+      ? `&reason=${opts.reason}` : '';
+    const country = stage === 'buy_cancel' && plat === 'android' ? androidCancelCountry() : null;
+    void Promise.all([appVersion(plat), country]).then(([v, cc]) => {
+      const q = `/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${cc ? `&country=${cc}` : ''}${reason}`;
       try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return; } catch { /* 폴백 */ }
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
     }).catch(() => {});

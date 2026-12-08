@@ -601,6 +601,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   const busy = regularBusy || storeFlowActive;
   const [prepaid, setPrepaid] = useState(false);
   const prepaidShown = useRef(false);
+  const prepaidHiddenReported = useRef(false);
   const prepaidEligible = !isPro && gateVisible && !adPass?.busy && !previewPrice && !previewPlans;
   useLayoutEffect(() => {
     if (!prepaidEligible) setPrepaid(false);
@@ -1056,7 +1057,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
 
         {prepaid && prepaidEligible &&
           <IndiaPrepaidCard locale={locale === 'hi' ? 'hi' : loc} dismiss={() => setPrepaid(false)}
-            shown={prepaidShown} paywallOpen={() => alive.current && !closedByUser.current}
+            shown={prepaidShown} hiddenReported={prepaidHiddenReported} paywallOpen={() => alive.current && !closedByUser.current}
             busy={busy || purchasePending} onStart={() => setNote(null)} onError={() => { markSessionError(); setNote(t.failed); }} />}
 
         {note && <p className={s.note} role="status">{note}</p>}

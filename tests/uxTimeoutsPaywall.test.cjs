@@ -180,7 +180,7 @@ if(!baseline) {
         dialog.splice(dialog.indexOf('role'), 0, 'onClickCapture');
         const note = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('role'));
         assert.ok(note >= 0);
-        expected.splice(note, 0, ['IndiaPrepaidCard', ['locale', 'dismiss', 'shown', 'paywallOpen', 'busy', 'onStart', 'onError']]);
+        expected.splice(note, 0, ['IndiaPrepaidCard', ['locale', 'dismiss', 'shown', 'hiddenReported', 'paywallOpen', 'busy', 'onStart', 'onError']]);
       }
       assert.deepEqual(signatures(read(file)), expected);
       const strings = source => {
@@ -222,7 +222,7 @@ if(!baseline) {
       const doc = new EventTarget();
       doc.visibilityState = 'visible';
       const mount = run('(' + effect.arguments[0].getText(root) + ')', {
-        document: doc, loadIndiaPrepaid: async () => result, setOffer: offer => shown.push(offer),
+        document: doc, hiddenReported: { current: false }, loadIndiaPrepaid: async () => result, setOffer: offer => shown.push(offer),
         trackFunnel: stage => events.push(stage),
       });
       mount()();

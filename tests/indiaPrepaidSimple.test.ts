@@ -65,7 +65,7 @@ test('only Android India with the specified package exposes the exact store pric
     assert.deepEqual(f.counts(), [0, 0]);
   }
   const abroad = fixture('android', 'US', [pkg]);
-  assert.equal(await loadIndiaPrepaid(), null);
+  assert.equal(await loadIndiaPrepaid(), 'not_in');
   assert.deepEqual(abroad.counts(), [1, 0]);
 });
 
@@ -74,7 +74,8 @@ test('missing offering, package, price or wrong base plan cannot be purchased fr
     [{ ...pkg, product: { ...pkg.product, priceString: '' } }],
     [{ ...pkg, product: { ...pkg.product, identifier: 'monthly' } }]]) {
     const f = fixture('android', 'IN', packages);
-    assert.equal(await loadIndiaPrepaid(), 'prepaid_hidden_mismatch');
+    const expected = !packages ? 'no_offering' : !packages.some(p => p.identifier === pkg.identifier) ? 'no_package' : 'prepaid_hidden_mismatch';
+    assert.equal(await loadIndiaPrepaid(), expected);
     assert.equal(f.purchased.length, 0);
   }
 });
@@ -176,7 +177,7 @@ test('a refreshed mapping must still match the card before its original option c
   const packages = [pkg];
   const f = fixture('android', 'IN', packages);
   const offer = await loadIndiaPrepaid();
-  assert.ok(offer && offer !== 'prepaid_hidden_mismatch');
+  assert.ok(offer && typeof offer !== 'string');
   packages[0] = { ...pkg, product: { ...pkg.product, defaultOption: { ...option, id: 'monthly', isPrepaid: false } } };
   assert.equal(await buyIndiaPrepaid(offer, () => true), 'prepaid_hidden_mismatch');
   assert.equal(f.purchased.length, 0);
