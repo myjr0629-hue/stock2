@@ -22,8 +22,9 @@ const end = withOfficialFomc({ hike: 1, nextMeetingDate: 'November 17, 2027', da
 assert.equal(withOfficialFomc({ hike: 73, scrapedAt: '2026-10-07T01:06:00Z' }, at('2026-12-08T15:00:00Z')).daysUntilFomc, null);
 // 스크랩 시각 없음 → 날짜 붙이지 않음 · timestamp 만 있으면 그것으로 판정
 assert.equal(withOfficialFomc({ hike: 73 }, at('2026-12-08T15:00:00Z')).daysUntilFomc, null);
-assert.equal(withOfficialFomc({ hike: 73, timestamp: '2026-12-08T10:00:00Z' }, at('2026-12-10T15:00:00Z')).daysUntilFomc, null);
-assert.equal(withOfficialFomc({ hike: 73, timestamp: '2026-12-08T10:00:00Z' }, at('2026-12-08T15:00:00Z')).daysUntilFomc, 1);
+// 저장 시각만 있으면(스크랩 시각 모름) 날짜를 붙이지 않는다
+assert.equal(withOfficialFomc({ hike: 73, storedAt: '2026-12-10T10:00:00Z' }, at('2026-12-10T15:00:00Z')).daysUntilFomc, null);
+assert.equal(withOfficialFomc({ hike: 73, timestamp: Date.parse('2026-12-10T10:00:00Z') }, at('2026-12-10T15:00:00Z')).daysUntilFomc, null);
 assert.equal(end.daysUntilFomc, null); assert.equal(end.nextMeetingDate, null);
 assert.equal(withOfficialFomc({ hike: 73, scrapedAt: Date.parse('2026-12-08T10:00:00Z') }, at('2026-12-08T15:00:00Z')).daysUntilFomc, 1);
 console.log('ok - FOMC 날짜·D-day 는 공식 달력');

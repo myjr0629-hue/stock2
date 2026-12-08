@@ -110,8 +110,9 @@ export function withOfficialFomc<T extends Record<string, any>>(data: T, nowMs =
     // 스크랩 시각 기준의 다음 회의가 지금의 다음 회의와 다르면(그 사이 결정이 났다) 확률은 지난 회의 것 —
     //   새 회의 날짜를 붙이지 않고 날짜를 비운다(새 스크랩이 오면 다시 채워진다)
     //   스크랩 시각을 모르면 어느 회의 확률인지 알 수 없다 — 날짜를 붙이지 않는다
-    const stamp = data.scrapedAt ?? data.storedAt ?? data.timestamp;
-    const scrapedMs = typeof stamp === 'number' ? stamp : Date.parse(String(stamp ?? ''));   // DynamoDB timestamp 는 ms 숫자
+    // 저장 시각(storedAt·timestamp)은 스크랩보다 늦을 수 있어 회의 판별에 쓰지 않는다 — 스크랩 시각만
+    const stamp = data.scrapedAt;
+    const scrapedMs = typeof stamp === 'number' ? stamp : Date.parse(String(stamp ?? ''));
     if (!Number.isFinite(scrapedMs)) return { ...data, nextMeetingDate: null, daysUntilFomc: null };
     const then = officialNextFomc(scrapedMs);
     if (!then || then.date !== o.date) return { ...data, nextMeetingDate: null, daysUntilFomc: null, meetingPassed: true };
