@@ -679,8 +679,12 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
 
   const trialScreen = !!trialDays && trialHead && !context && !keepOpenWhilePro;
   // ★12/9 c29 — 이 화면에서 연 iOS 코드 창이 PRO 없이 돌아왔다(CodeMissTrialHost 가 자격·가격·PRO 를 방금 다시 확인) → 안에 기존 안내 한 줄
-  const [inlineMiss, setInlineMiss] = useState(false);
+  //   받은 «플랜별 체험 일수»를 그대로 들고, 그릴 때마다 지금 고른 플랜의 일수가 화면 일수와 같을 때만 보인다(관문 12090713 ①)
+  const [inlineTrials, setInlineTrials] = useState<CodeMissInlineDetail['trials'] | null>(null);
+  const inlineMiss = !!inlineTrials && !!trialDays && inlineTrials.find(x => x.plan === trialPlan?.plan)?.trialDays === trialDays;
   const inlineMissRef = useRef(false);
+  inlineMissRef.current = inlineMiss;
+  const overlayRef = useRef<HTMLDivElement>(null);
   const countedDefault = useRef(false);
   useEffect(() => {
     if (!trialScreen || picked || countedDefault.current) return;
@@ -817,11 +821,14 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     if (!trialScreen || src === 'code_miss' || typeof document.addEventListener !== 'function') return;
     const take = (ev: Event) => {
       if (!alive.current || ev.defaultPrevented) return;
-      const fresh = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail?.trials?.find(x => x.plan === trialPlan?.plan);
-      if (!fresh || fresh.trialDays !== trialDays) return;   // 방금 다시 받은 체험 일수와 화면 표시가 다르면 받지 않는다
+      const trials = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail?.trials;
+      const fresh = trials?.find(x => x.plan === trialPlan?.plan);
+      if (!trials || !fresh || fresh.trialDays !== trialDays) return;   // 방금 다시 받은 체험 일수와 화면 표시가 다르면 받지 않는다
+      // 이 화면이 맨 위 모달일 때만 — 다른 시트에 가려져 있으면 받지 않는다(관문 12090713 ②)
+      const modals = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('[aria-modal="true"]') : null;
+      if (modals && modals.length && overlayRef.current && modals[modals.length - 1] !== overlayRef.current) return;
       ev.preventDefault();
-      inlineMissRef.current = true;
-      setInlineMiss(true);
+      setInlineTrials(trials);
       void funnel().then(m => m.trackFunnel('fr_judge', { src: 'cm_inline' })).catch(() => {});
       // 체험 버튼이 이미 보이면 움직이지 않는다(nearest)
       setTimeout(() => ctaRef.current?.scrollIntoView?.({ block: 'nearest' }), 0);
@@ -890,7 +897,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
 
   if (waitingForC) return <></>;
   return (
-    <div className={s.overlay} data-pro-paywall data-paywall-src={context ? funnelSrc : undefined} onClickCapture={prepaid ? e => {
+    <div ref={overlayRef} className={s.overlay} data-pro-paywall data-paywall-src={context ? funnelSrc : undefined} onClickCapture={prepaid ? e => {
       if (e.target instanceof Element && e.target.closest('button') && !e.target.closest('[data-india-prepaid]')) setPrepaid(false);
     } : undefined} role="dialog" aria-modal="true" aria-label={head.title} onKeyDown={trapTab}>
       <div className={s.sheet} inert={adPass?.busy || undefined} ref={sheetRef} tabIndex={hardGate ? -1 : undefined} style={hardGate ? { outline: 'none' } : undefined}>
@@ -1083,7 +1090,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         {note && <p className={s.note} role="status">{note}</p>}
 
         {/* ★2026-10-05 «코드가 있으신가요? 🎟 쿠폰 코드 입력» — 결제 단추보다 조용하게(네이티브·프리뷰에서만). components/app/RedeemCodeLink */}
-        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { inlineMissRef.current = false; setInlineMiss(false); firstAction('code'); onAskAction?.('code'); }}
+        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { setInlineTrials(null); firstAction('code'); onAskAction?.('code'); }}
           onPurchased={onAskAction && (() => onAskAction('buy'))}>
           {adPass?.eligible && <button type="button" className={redeemStyles.btn} disabled={busy || purchasePending || adPass.busy}
             onClick={() => { firstAction('ad'); onAskAction?.('ad'); return adPass.start(); }}>{adPass.label}</button>}

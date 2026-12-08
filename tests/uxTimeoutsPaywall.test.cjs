@@ -162,6 +162,7 @@ if(!baseline) {
             // 화면에 표시되지 않는 CTA 관찰 ref·코드 계측 콜백과 ask 전용 닫기 속성.
             const name = p.name?.getText(root);
             if (name === 'ref' && p.initializer?.getText(root) === '{ctaRef}') return false;
+            if (name === 'ref' && p.initializer?.getText(root) === '{overlayRef}') return false;   // 12/9 c29 맨 위 모달 확인용(화면 무변화)
             if (n.tagName.getText(root) === 'RedeemCodeLink' && name === 'onOpen') return false;
             if (n.tagName.getText(root) === 'RedeemCodeLink' && name === 'onPurchased' &&
                 p.initializer?.getText(root).startsWith('{onAskAction &&')) return false;
