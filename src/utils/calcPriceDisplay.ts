@@ -331,10 +331,12 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
 
     if (night) {
         // The integrity monitor also executes this module standalone, without an import loader.
-        const { nightWindow, isNightPrint, currentPrePrice, nightReference } = require('../lib/nightQuote') as typeof import('../lib/nightQuote');
+        const { nightWindow, isNightPrint, nightReference } = require('../lib/nightQuote') as typeof import('../lib/nightQuote');
         const now = Date.now();
         const w = nightWindow(now);
-        if (w && isNightPrint(night, w, now) && !currentPrePrice(input, now, w) && ['PRE', 'POST', 'CLOSED'].includes(s)) {
+        // The caller passes a night quote only until a real PRE trade is confirmed (confirmedPreDate):
+        // a PRE quote mid-point or fair value in the input never ends the hold.
+        if (w && isNightPrint(night, w, now) && ['PRE', 'POST', 'CLOSED'].includes(s)) {
             // Reference = the previous regular session's official close, carried in the same vendor
             // record and checked by date. Unverified → «—», never a guessed percentage.
             const reference = nightReference(night, w);

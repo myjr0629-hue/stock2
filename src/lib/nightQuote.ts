@@ -1,9 +1,8 @@
 import { etDateOf, etMinutesOf, isNonTradingDay, prevTradingDate } from './marketCalendar';
 import { relatedSourceTimeMs } from './relatedRowMerge';
-import type { PriceDisplayInput } from '../utils/calcPriceDisplay';
 import { etWallToMs } from './vendorTime';
 
-/** ref = official regular close the night is measured against, from the same vendor record, with its date. */
+/** ref = the previous regular session's official close, from the same vendor record as the print, with its date. */
 export interface NightQuote { price: number; time: string; ref?: { price: number; date: string } | null }
 export interface NightWindow { date: string; previousSession: string; start: number; pre: number; end: number }
 
@@ -39,12 +38,6 @@ export function isCurrentPre(price: unknown, time: unknown, w: NightWindow, now:
     return now < w.end && tradedBetween(price, time, w.pre, w.end, now);
 }
 
-export function currentPrePrice(input: PriceDisplayInput, now = Date.now(), w = nightWindow(now)): number | undefined {
-    if (!w || now < w.pre) return;
-    if (isCurrentPre(input.liveExtPrice, input.liveExtTime, w, now)) return input.liveExtPrice!;
-    if (isCurrentPre(input.extended?.prePrice, input.extended?.preTime, w, now)) return input.extended!.prePrice!;
-}
-
 /** PRE has begun only on an actual trade at/after 04:00 ET: the quotes poll with trade basis or a
  *  WS trade tick. Quote mid-points and fair-value prices do not count (they can appear before the
  *  first delayed PRE trade). The server also detects PRE from the vendor's own last trade. */
@@ -63,14 +56,15 @@ export function nightReference(q: NightQuote, w: NightWindow): number {
     return ref && ref.date === w.previousSession && Number.isFinite(ref.price) && ref.price > 0 ? ref.price : 0;
 }
 
-/** Equal timestamps retain the first observed price. */
+/** Newer print wins, with its own record's reference only (never borrowed from another record).
+ *  Equal timestamps keep the first observed one, unless only the incoming carries a verified close. */
 export function latestNightQuote(previous: NightQuote | null | undefined, incoming: NightQuote | null | undefined, w: NightWindow, now: number) {
     const old = isNightPrint(previous, w, now) ? previous : null;
     if (!incoming || !isNightPrint(incoming, w, now)) return old ?? null;
-    const chosen = !old || Date.parse(incoming.time) > Date.parse(old.time) ? incoming : old;
-    const other = chosen === old ? incoming : old;
-    // Keep a verified reference close even when the newer print arrived without one.
-    return !nightReference(chosen, w) && other && nightReference(other, w) ? { ...chosen, ref: other.ref } : chosen;
+    if (!old) return incoming;
+    const a = Date.parse(incoming.time), b = Date.parse(old.time);
+    if (a !== b) return a > b ? incoming : old;
+    return !nightReference(old, w) && nightReference(incoming, w) ? incoming : old;
 }
 
 export function nightSymbols(symbols: readonly string[]): string[] {

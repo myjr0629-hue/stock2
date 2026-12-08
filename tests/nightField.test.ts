@@ -73,8 +73,11 @@ function displayRules(baseline: any) {
     now = at('2026-12-07T04:01:00-05:00');
     const pre = { ...base, session: 'PRE', prevRegularClose: 100, regularCloseToday: 0 };
     assert.deepEqual([calc(pre, night).activeExtLabel, calc(pre, night).activeExtPct], ['NIGHT', 2], '04:00 hold until first PRE trade');
-    const realPre = { ...pre, liveExtPrice: 103, liveExtLabel: 'PRE', liveExtTime: '2026-12-07T04:00:00-05:00' };
-    assert.equal(JSON.stringify(calc(realPre, night)), JSON.stringify(baseline(realPre)), 'a real PRE trade wins');
+    // A PRE price in the input (quote mid-point, fair value) does not end the hold: only the caller's
+    // trade-confirmed PRE does, by not passing the night quote — then the output is the baseline.
+    const midPre = { ...pre, liveExtPrice: 103, liveExtLabel: 'PRE', liveExtTime: '2026-12-07T04:00:31-05:00' };
+    assert.deepEqual([calc(midPre, night).activeExtLabel, calc(midPre, night).activeExtPrice], ['NIGHT', 102], 'quote_mid PRE keeps NIGHT');
+    assert.equal(JSON.stringify(calc(midPre)), JSON.stringify(baseline(midPre)), 'confirmed PRE → caller drops NIGHT → baseline');
     assert.equal(calc({ ...pre, extended: { prePrice: 108, preTime: '2026-12-04T08:00:00-05:00' } }, night).activeExtLabel, 'NIGHT', 'old PRE is not today');
     now = at('2026-12-12T20:30:00-05:00');
     assert.equal(calc(base, night).activeExtLabel, baseline(base).activeExtLabel, 'Saturday: no night session');
@@ -125,20 +128,25 @@ function mock(path: string, exports: unknown) {
     require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
 }
 const store = new Map<string, unknown>();
+const sendTimes: number[] = [];
 let storeDown = false;
 let vendorCalls = 0;
 let failSuffix = ''; // writes to keys ending with this fail
 const ttls = new Map<string, number>();
 let vendor: (s: string) => unknown = () => null;
+let vendorHold: Promise<void> | null = null; // when set, vendor responses wait for it
+let budgetWriteMs = 0; // simulated delay of the shared budget write (advances the mocked clock)
 mock('../src/services/redisClient', {
     mgetFromCacheStrict: async (keys: string[]) => { if (storeDown) throw Error('down'); return keys.map(k => store.has(k) ? store.get(k) : null); },
-    setInCache: async (k: string, v: unknown, ttl: number) => { if (storeDown || (failSuffix && k.endsWith(failSuffix))) return false; store.set(k, v); ttls.set(k, ttl); return true; },
+    setInCache: async (k: string, v: unknown, ttl: number) => {
+        if (k.includes(':budget:') && budgetWriteMs) now += budgetWriteMs;
+        if (storeDown || (failSuffix && k.endsWith(failSuffix))) return false; store.set(k, v); ttls.set(k, ttl); return true; },
 });
 mock('../src/services/intrinioClient', {
-    getNightLastTrade: async (s: string) => { vendorCalls++; await Promise.resolve(); return vendor(s); },
+    getNightLastTrade: async (s: string) => { vendorCalls++; sendTimes.push(now); await Promise.resolve(); if (vendorHold) await vendorHold; return vendor(s); },
 });
 const { readNight, _resetNightRouteForTest, NIGHT_SHARED_PER_MIN, NIGHT_LOCAL_PER_MIN } = require('../src/services/nightRead');
-const reset = () => { store.clear(); ttls.clear(); storeDown = false; failSuffix = ''; vendorCalls = 0; _resetNightRouteForTest(); };
+const reset = () => { store.clear(); ttls.clear(); sendTimes.length = 0; storeDown = false; failSuffix = ''; vendorHold = null; budgetWriteMs = 0; vendorCalls = 0; _resetNightRouteForTest(); };
 
 async function server() {
     now = at('2026-12-06T22:10:00-05:00');
@@ -207,6 +215,28 @@ async function server() {
     reset();
     await Promise.all([readNight(['Q'], w, now), readNight(['Q'], w, now), readNight(['Q'], w, now)]);
     assert.equal(vendorCalls, 1, 'single flight');
+    // A request arriving while this instance's check is in flight joins it (no early «unknown»).
+    reset(); vendor = () => raw(102, '2026-12-06T22:00:00-05:00');
+    let open!: () => void; vendorHold = new Promise(r => { open = r; });
+    const first = readNight(['R'], w, now);
+    while (vendorCalls === 0) await new Promise(r => setImmediate(r));
+    const second = readNight(['R'], w, now);
+    await new Promise(r => setImmediate(r)); open();
+    const [r1, r2] = await Promise.all([first, second]);
+    assert.deepEqual([r1.R.price, r2.R.price, vendorCalls], [102, 102, 1], 'joined in-flight check');
+    // The 30-in-60s cap is timed by the actual send, even when the budget write is slow.
+    reset(); budgetWriteMs = 1000;
+    const t0 = now;
+    await readNight(symbols(20, 40), w, now); await readNight(symbols(10, 41), w, now);
+    budgetWriteMs = 0; now = t0 + 60_000; await readNight(symbols(20, 42), w, now);
+    for (let i = 0; i < sendTimes.length; i++) {
+        const inWindow = sendTimes.filter(t => t >= sendTimes[i] && t < sendTimes[i] + 60_000).length;
+        assert.ok(inWindow <= NIGHT_LOCAL_PER_MIN, 'rolling window ' + inWindow);
+    }
+    budgetWriteMs = 0; now = t0 + 62_500; const before = vendorCalls;
+    await readNight(symbols(20, 43), w, now);
+    assert.ok(vendorCalls > before, 'room returns after the window');
+    now = t0;
 
     // Vendor error is a check too: no second call within 30s (shared and local).
     reset(); vendor = () => null;
@@ -229,15 +259,20 @@ async function server() {
     reset(); failSuffix = ':q'; vendor = () => raw(107, '2026-12-06T22:30:00-05:00');
     await readNight(['G'], w, now); now += 31_000; vendor = () => raw(null, null);
     assert.equal((await readNight(['G'], w, now)).G.price, 107, 'empty after failed save');
-    // A newer print without a dated close keeps the earlier verified reference.
+    // A newer print is measured only against its own record: no dated close there → no reference («—»).
     reset(); vendor = () => raw(106, '2026-12-06T22:30:00-05:00');
     await readNight(['H'], w, now); now += 31_000;
     vendor = () => raw(108, '2026-12-06T22:31:00-05:00', { eodDate: '2026-12-03' });
-    assert.deepEqual((await readNight(['H'], w, now)).H, { price: 108, time: '2026-12-06T22:31:00-05:00', ref: fri });
-    // Reference fallback: last regular trade of the previous session; wrong date → null.
+    const h = (await readNight(['H'], w, now)).H;
+    assert.deepEqual(h, { price: 108, time: '2026-12-06T22:31:00-05:00', ref: null });
+    assert.equal(calc(base, h).activeExtPctKnown, false);
+    // Only the official close counts — the last regular trade is not used as a reference.
     reset(); vendor = () => raw(106, '2026-12-06T22:30:00-05:00', { eodDate: '2026-12-03', regularLast: 99, regularLastTime: '2026-12-04T20:59:59Z' });
-    assert.deepEqual((await readNight(['I'], w, now)).I.ref, { price: 99, date: '2026-12-04' });
-    reset(); vendor = () => raw(106, '2026-12-06T22:30:00-05:00', { eodDate: '2026-12-03', regularLast: 99, regularLastTime: '2026-12-03T20:59:59Z' });
+    assert.equal((await readNight(['I'], w, now)).I.ref, null);
+    // Same print seen first without, then with the official close → the official close is kept.
+    now += 31_000; vendor = () => raw(106, '2026-12-06T22:30:00-05:00');
+    assert.deepEqual((await readNight(['I'], w, now)).I.ref, fri);
+    reset(); vendor = () => raw(106, '2026-12-06T22:30:00-05:00', { eodDate: '2026-12-03' });
     assert.equal((await readNight(['J'], w, now)).J.ref, null);
     // Stored keys outlive the window despite −10% TTL jitter.
     const life = ttls.get(`app:night:v4:${w.date}:J:c`)!;

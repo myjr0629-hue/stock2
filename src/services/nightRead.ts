@@ -1,6 +1,5 @@
 import { getNightLastTrade } from '@/services/intrinioClient';
 import { mgetFromCacheStrict, setInCache } from '@/services/redisClient';
-import { etDateOf } from '@/lib/marketCalendar';
 import { hasNoNightTrade, isCurrentPre, isNightPrint, latestNightQuote, type NightQuote, type NightWindow } from '@/lib/nightQuote';
 
 // NIGHT price for the app's stock-detail extended field (Nasdaq overnight, 21:00–04:00 ET).
@@ -9,11 +8,17 @@ import { hasNoNightTrade, isCurrentPre, isNightPrint, latestNightQuote, type Nig
 //    last check {at, empty}, and the PRE marker
 //  · at most one vendor check per symbol per 30s from an instance; the check time is recorded
 //    before the call, including when the vendor fails
-//  · per-instance hard cap of 30 vendor calls per rolling minute, counted synchronously before
-//    any await; a shared per-minute counter (advisory, not atomic) on top
-//  · shared store unreadable → zero vendor calls; serve what this instance already confirmed
-//  · a confirmed print is never replaced by an older print, an empty record or an error
+//  · per-instance hard cap: 30 vendor calls in any rolling 60s, reserved synchronously before any
+//    await and timed by the moment each request actually leaves; a shared per-minute counter
+//    (advisory, not atomic) on top
+//  · shared store unreadable or budget not writable → zero vendor calls
+//  · a confirmed print is never replaced by an older print, an empty record or an error on an
+//    instance or in its responses
 //  · once PRE is confirmed (store or this instance) the symbol answers {pre:true} for the session
+// Accepted, bounded (plain get/set has no compare-and-set): across instances a delayed write can
+// leave an older night print in the shared key, and two instances can both check one symbol in the
+// same 30s. Both last at most one 30s check cycle — the next check rewrites the vendor's latest —
+// and the per-instance cap bounds the calls. Clients keep the newest print they have seen.
 
 export const NIGHT_FRESH_MS = 30_000;
 export const NIGHT_SHARED_PER_MIN = 120;
@@ -33,15 +38,18 @@ const ttl = (w: NightWindow, now: number) => Math.max(600, Math.ceil((w.end - no
 const localQ = new Map<string, { q: NightQuote; end: number }>();
 const localPre = new Map<string, number>();
 const localChecked = new Map<string, number>();
-const localSends: number[] = [];
+// Each entry is a reserved send: reserved synchronously, re-stamped with the moment the request
+// actually leaves, and it expires 60s after that — so no 60s window can ever hold more than 30 sends.
+const localSends: Array<{ t: number }> = [];
 const pending = new Map<string, Promise<NightRow>>();
 
 export function _resetNightRouteForTest() {
     localQ.clear(); localPre.clear(); localChecked.clear(); localSends.length = 0; pending.clear();
 }
 
-function localRoom(now: number) {
-    while (localSends.length && localSends[0] <= now - 60_000) localSends.shift();
+function localRoom() {
+    const cutoff = Date.now() - 60_000;
+    for (let i = localSends.length - 1; i >= 0; i--) if (localSends[i].t <= cutoff) localSends.splice(i, 1);
     return Math.max(0, NIGHT_LOCAL_PER_MIN - localSends.length);
 }
 
@@ -55,18 +63,14 @@ function keepLocal(key: string, q: NightQuote | null, w: NightWindow, now: numbe
     return merged;
 }
 
-/** The previous regular session's official close (or its last regular trade), only with a matching date. */
+/** The previous regular session's official close from this record, only with a matching date; otherwise none («—»). */
 function reference(raw: NonNullable<Awaited<ReturnType<typeof getNightLastTrade>>>, w: NightWindow) {
-    if (raw.eodClose && raw.eodClose > 0 && raw.eodDate === w.previousSession) return { price: raw.eodClose, date: raw.eodDate };
-    if (raw.regularLast && raw.regularLast > 0 && raw.regularLastTime) {
-        const ms = Date.parse(raw.regularLastTime);
-        if (Number.isFinite(ms) && etDateOf(ms) === w.previousSession) return { price: raw.regularLast, date: w.previousSession };
-    }
-    return null;
+    return raw.eodClose && raw.eodClose > 0 && raw.eodDate === w.previousSession ? { price: raw.eodClose, date: raw.eodDate } : null;
 }
 
-async function check(symbol: string, w: NightWindow, known: NightQuote | null): Promise<NightRow> {
+async function check(symbol: string, w: NightWindow, known: NightQuote | null, slot: { t: number }): Promise<NightRow> {
     const key = k(w, symbol);
+    slot.t = Date.now(); // the request leaves now
     const raw = await getNightLastTrade(symbol, Date.now() + 5000).catch(() => null);
     const at = Date.now();
     if (at >= w.end) return UNKNOWN;
@@ -121,6 +125,8 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         const [q, c, pre] = values.slice(1 + i * 3, 4 + i * 3) as [NightQuote | null, Check | null, unknown];
         if (afterPre && pre === true) { localPre.set(key, w.end); rows[symbol] = PRE; return; }
         const known = keepLocal(key, q, w, now) && isNightPrint(localQ.get(key)!.q, w, now) ? localQ.get(key)!.q : null;
+        // A check already running on this instance: join it instead of answering early.
+        if (pending.has(key)) { due.push({ symbol, known }); return; }
         const checkedAt = Math.max(c?.at ?? 0, localChecked.get(key) ?? 0);
         if (checkedAt <= now && now - checkedAt < NIGHT_FRESH_MS) {
             rows[symbol] = known ?? (c?.empty ? NONE : UNKNOWN);
@@ -134,9 +140,14 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
     // instance see the sends already charged.
     const used = Number(values[0]) || 0;
     const fresh = due.filter(d => !pending.has(k(w, d.symbol)));
-    const send = fresh.slice(0, Math.min(fresh.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom(now)));
+    const send = fresh.slice(0, Math.min(fresh.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom()));
     const stamp = Date.now();
-    for (const d of send) { localSends.push(stamp); localChecked.set(k(w, d.symbol), stamp); }
+    const slots = new Map<string, { t: number }>();
+    for (const d of send) {
+        const slot = { t: stamp };
+        localSends.push(slot); slots.set(d.symbol, slot);
+        localChecked.set(k(w, d.symbol), stamp);
+    }
     const tasks = new Map<string, Promise<NightRow>>();
     const releases = new Map<string, (row: NightRow) => void>();
     for (const d of send) {
@@ -151,7 +162,7 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         const key = k(w, symbol);
         const mine = tasks.get(symbol);
         if (mine) {
-            releases.get(symbol)!(charged ? await check(symbol, w, known).catch(() => known ?? UNKNOWN) : known ?? UNKNOWN);
+            releases.get(symbol)!(charged ? await check(symbol, w, known, slots.get(symbol)!).catch(() => known ?? UNKNOWN) : known ?? UNKNOWN);
             rows[symbol] = await mine;
             return;
         }
