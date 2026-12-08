@@ -936,7 +936,7 @@ function FedWatchMini() {
                             {data.targetRate && (
                                 <span className="text-[10.5px] font-mono text-slate-300">{data.targetRate} bps</span>
                             )}
-                            {data.daysUntilFomc && (
+                            {typeof data.daysUntilFomc === 'number' && (
                                 <span className="text-[10.5px] font-bold font-mono px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-400">
                                     FOMC D-{data.daysUntilFomc}
                                 </span>

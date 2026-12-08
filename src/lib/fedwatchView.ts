@@ -101,7 +101,15 @@ export function officialNextFomc(nowMs: number): { date: string; days: number } 
 
 export function withOfficialFomc<T extends Record<string, any>>(data: T, nowMs = Date.now()): T {
     const o = officialNextFomc(nowMs);
-    if (!o) return data;
+    // 달력이 끝났으면 날짜를 모른다 — 스크랩의 지난 날짜를 되살리지 않는다
+    if (!o) return { ...data, nextMeetingDate: null, daysUntilFomc: null };
+    // 스크랩 시각 기준의 다음 회의가 지금의 다음 회의와 다르면(그 사이 결정이 났다) 확률은 지난 회의 것 —
+    //   새 회의 날짜를 붙이지 않고 날짜를 비운다(새 스크랩이 오면 다시 채워진다)
+    const scrapedMs = Date.parse(String(data.scrapedAt ?? data.storedAt ?? ''));
+    if (Number.isFinite(scrapedMs)) {
+        const then = officialNextFomc(scrapedMs);
+        if (!then || then.date !== o.date) return { ...data, nextMeetingDate: null, daysUntilFomc: null, meetingPassed: true };
+    }
     const label = new Date(`${o.date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
     return { ...data, nextMeetingDate: label, daysUntilFomc: o.days };
 }

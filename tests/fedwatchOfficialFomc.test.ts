@@ -11,4 +11,12 @@ const out = withOfficialFomc({ hike: 100, noChange: 0, ease: 0, nextMeetingDate:
 assert.equal(out.nextMeetingDate, 'December 9, 2026');
 assert.equal(out.daysUntilFomc, 1);
 assert.equal(out.hike, 100);
+// 결정(12/9) 전 스크랩을 12/10 에 읽으면 확률은 지난 회의 것 — 새 회의 날짜를 붙이지 않는다
+const passed = withOfficialFomc({ hike: 100, scrapedAt: '2026-12-05T03:13:03Z', nextMeetingDate: 'December 12, 2026', daysUntilFomc: 4 }, at('2026-12-10T05:00:00Z'));
+assert.equal(passed.daysUntilFomc, null); assert.equal(passed.nextMeetingDate, null); assert.equal(passed.meetingPassed, true);
+// 같은 회의 기간의 스크랩은 날짜를 공식 달력으로
+assert.equal(withOfficialFomc({ hike: 100, scrapedAt: '2026-12-05T03:13:03Z' }, at('2026-12-08T15:00:00Z')).daysUntilFomc, 1);
+// 달력 끝 이후엔 스크랩 날짜를 되살리지 않는다
+const end = withOfficialFomc({ hike: 1, nextMeetingDate: 'November 17, 2027', daysUntilFomc: 4 }, at('2027-11-18T05:00:00Z'));
+assert.equal(end.daysUntilFomc, null); assert.equal(end.nextMeetingDate, null);
 console.log('ok - FOMC 날짜·D-day 는 공식 달력');
