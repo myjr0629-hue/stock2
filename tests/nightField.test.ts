@@ -355,6 +355,17 @@ async function server() {
         await readNight(symbols(10, 70), w, now);
         const m = Math.floor(now / 60_000);
         assert.deepEqual([store.get(`app:night:budget:v4:${m}`), store.get(`app:night:budget:v4:${m + 1}`)], [10, 10]);
+        // Same instance, two concurrent requests reading the same stored counter: they do not both spend it.
+        reset(); now = base + 240_000 + 10_000;
+        store.set(`app:night:budget:v4:${Math.floor(now / 60_000)}`, 110);
+        await Promise.all([readNight(symbols(10, 80), w, now), readNight(symbols(10, 81), w, now)]);
+        assert.equal(vendorCalls, 10, 'concurrent requests share the remaining room');
+        // A call charged to one minute that could not leave before it ends is dropped, not sent later.
+        reset(); now = base + 300_000 + 58_000;
+        let go4!: () => void; vendorHold = new Promise(r => { go4 = r; });
+        const late = readNight(symbols(20, 82), w, now);
+        await new Promise(r => setImmediate(r)); now = base + 300_000 + 60_500; go4(); await late; vendorHold = null;
+        assert.equal(vendorCalls, 0, 'no send after the charged minute');
         now = base;
     }
 
@@ -454,7 +465,10 @@ function hookMemory() {
     assert.deepEqual(fromMemory({}, ['A'], w, now), {}, 're-opening after app-confirmed PRE shows no NIGHT');
     const cmd = source('src/app/[locale]/app-view/cmd/page.tsx');
     assert.match(cmd, /markNightPre\(ticker, confirmed\)/);
-    assert.match(cmd, /!nightPreSeen\(ticker, nightSession\.date\)/);
+    assert.match(cmd, /!nightPreSeen\(nightSym, nightSession\.date\)/);
+    // During a stock switch the card still draws the previous stock: NIGHT follows that stock.
+    assert.match(cmd, /const nightSym = data\?\.ticker \|\| '';/);
+    assert.match(cmd, /useNightQuote\(showNight \? \[nightSym\] : \[\]\)/);
     now = at('2026-12-07T21:05:00-05:00');
     preMemory.clear(); memory.set('A', night);
     assert.deepEqual(fromMemory({}, ['A'], nightWindow(now)!, now), {}, 'a previous night is not restored');

@@ -2786,7 +2786,6 @@ function CmdDetail({ ticker }: { ticker: string }) {
   };
   const regular = calcPriceDisplay(priceInput);
   const { displayPrice, displayChangePct, activeExtPrice, activeExtType, activeExtCarry, activeExtPct } = regular;
-  const showingTicker = data?.ticker === ticker && !loading;
   // useLivePrice omits the REST trade time when WS supplies the price. Read the
   // already-subscribed response to confirm PRE without another quotes request.
   const { cache } = useSWRConfig();
@@ -2797,9 +2796,12 @@ function CmdDetail({ ticker }: { ticker: string }) {
   // A PRE trade the app confirmed is remembered for the night across screens (re-opening the stock
   // never brings NIGHT back), together with the server's own pre:true (useNightQuote).
   useEffect(() => { if (confirmed) markNightPre(ticker, confirmed); }, [ticker, confirmed]);
-  const showNight = showingTicker && (!nightSession || (!confirmed && !nightPreSeen(ticker, nightSession.date)));
-  const night = useNightQuote(showNight ? [ticker] : []);
-  const badge = showNight && night[ticker] ? calcPriceDisplay(priceInput, night[ticker]) : regular;
+  // NIGHT follows the stock whose data the card is drawing (during a switch that is still the
+  // previous stock); PRE confirmation from quotes/WS applies only when it is the same stock.
+  const nightSym = data?.ticker || '';
+  const showNight = !!nightSym && (!nightSession || (!(nightSym === ticker && confirmed) && !nightPreSeen(nightSym, nightSession.date)));
+  const night = useNightQuote(showNight ? [nightSym] : []);
+  const badge = showNight && night[nightSym] ? calcPriceDisplay(priceInput, night[nightSym]) : regular;
 
 
   const [flash, setFlash] = useState<'up' | 'down' | null>(null);

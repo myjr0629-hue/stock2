@@ -46,9 +46,12 @@ const localSends: Array<{ t: number }> = [];
 // An entry occupies 61s (1s margin for the gap between the pre-fetch stamp and the fetch itself).
 const SEND_SPAN_MS = 61_000;
 const pending = new Map<string, Promise<NightRow>>();
+// What this instance itself has charged to each minute's shared counter (concurrent requests here
+// read the same stored value; this keeps them from both spending the same room).
+const localCharged = new Map<number, number>();
 
 export function _resetNightRouteForTest() {
-    localQ.clear(); localPre.clear(); localChecked.clear(); localSends.length = 0; pending.clear();
+    localQ.clear(); localPre.clear(); localChecked.clear(); localCharged.clear(); localSends.length = 0; pending.clear();
 }
 
 function localRoom() {
@@ -72,12 +75,13 @@ function reference(raw: NonNullable<Awaited<ReturnType<typeof getNightLastTrade>
     return raw.eodClose && raw.eodClose > 0 && raw.eodDate === w.previousSession ? { price: raw.eodClose, date: raw.eodDate } : null;
 }
 
-async function check(symbol: string, w: NightWindow, known: NightQuote | null, slot: { t: number }): Promise<NightRow> {
+async function check(symbol: string, w: NightWindow, known: NightQuote | null, slot: { t: number }, sendBy: number): Promise<NightRow> {
     const key = k(w, symbol);
     if (Date.now() >= w.end) return UNKNOWN;
     // The slot is re-stamped at the moment the request actually leaves (after the client's cache
     // lookup and concurrency queue); the call is refused at the window end.
-    const raw = await getNightLastTrade(symbol, Math.min(Date.now() + 5000, w.end), () => {
+    // sendBy = end of the minute(s) this call was charged to: a call that could not leave in time is dropped.
+    const raw = await getNightLastTrade(symbol, Math.min(Date.now() + 5000, w.end, sendBy), () => {
         slot.t = Date.now();
         localChecked.set(key, slot.t); // the 30s spacing counts from the actual send
     }).catch(() => null);
@@ -160,10 +164,12 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
 
     // Shared counter of the minute the calls actually leave in; within the last 1.5s of a minute the
     // calls may land in the next one, so they are charged to both and must fit both.
-    const counterOf = (m: number) => m === m0 ? Number(values?.[0]) || 0 : m === m0 + 1 ? Number(values?.[1]) || 0 : 0;
+    for (const m of localCharged.keys()) if (m < minuteOf(Date.now()) - 2) localCharged.delete(m);
+    const counterOf = (m: number) => Math.max(m === m0 ? Number(values?.[0]) || 0 : m === m0 + 1 ? Number(values?.[1]) || 0 : 0, localCharged.get(m) ?? 0);
     const mSend = minuteOf(t);
     const charge = t % 60_000 >= 58_500 ? [mSend, mSend + 1] : [mSend];
     const used = Math.max(...charge.map(counterOf));
+    const sendBy = (charge[charge.length - 1] + 1) * 60_000;
     const send = due.slice(0, Math.min(due.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom()));
     for (const d of due.slice(send.length)) rows[d.symbol] = d.known ?? UNKNOWN;
     const tasks: Array<[string, Promise<NightRow>]> = send.map(({ symbol, known }) => {
@@ -171,13 +177,17 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         const slot = { t };
         localSends.push(slot);
         localChecked.set(key, t);
-        const task = check(symbol, w, known, slot).catch(() => localPrint(key, w, Date.now()) ?? known ?? UNKNOWN)
+        const task = check(symbol, w, known, slot, sendBy).catch(() => localPrint(key, w, Date.now()) ?? known ?? UNKNOWN)
             .finally(() => { if (pending.get(key) === task) pending.delete(key); });
         pending.set(key, task);
         return [symbol, task];
     });
     // Shared per-minute counter: advisory (not atomic), written without holding up the calls.
-    if (send.length) for (const m of charge) void setInCache(budgetKey(m), counterOf(m) + send.length, 180).catch(() => false);
+    if (send.length) for (const m of charge) {
+        const next = counterOf(m) + send.length;
+        localCharged.set(m, next);
+        void setInCache(budgetKey(m), next, 180).catch(() => false);
+    }
 
     await Promise.all([...tasks, ...joins].map(async ([symbol, task]) => { rows[symbol] = await task; }));
     // Before answering, apply what this instance learned while the request waited: PRE wins over
