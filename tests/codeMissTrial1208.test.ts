@@ -210,6 +210,17 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     assert.equal(shown(), 0);
     assert.equal(count('fr_judge/cm_unknown'), before + 1);
   });
+  await t.test('열기 전 조회 중 다른 화면으로 가도 «누른 화면» 기준 (관문 12080958 ③)', async () => {
+    values.delete(stamp); eligibility = 2;
+    const before = count('fr_judge/cm_sheet');
+    const sdk = require('@revenuecat/purchases-capacitor').Purchases;
+    const original = sdk.getCustomerInfo;
+    sdk.getCustomerInfo = async () => { location.pathname = '/ko/app-view/legal/terms'; return original(); };
+    await open(); sdk.getCustomerInfo = original;
+    await draw(); await finishChecks();
+    assert.equal(shown(), 0); assert.equal(count('fr_judge/cm_sheet'), before + 1);
+    location.pathname = '/ko/app-view/settings'; await draw();
+  });
   await t.test('웜 코드 복귀와 열기 전 PRO였던 경우 미노출', async () => {
     assert.ok(await redeem.openWarmBfRedeem('annual'));
     await finishChecks(); assert.equal(shown(), 0);

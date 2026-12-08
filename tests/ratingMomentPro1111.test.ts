@@ -66,7 +66,7 @@ const NOW = 1_800_000_000_000;
   const restoreBody = pro.slice(pro.indexOf('const restore = useCallback'), pro.indexOf('const refreshOffers'));
   assert.ok(!restoreBody.includes('announceProActivated'), '복원은 평점 순간이 아니다');
   const redeem = src('src/lib/app/redeem.ts');
-  assert.match(redeem, /wasNonPro = await confirmedNonProNow\(\);\n\s*armReturn\(\{ path: 'sheet', src, wasNonPro, onPurchased, codeEntry: true, fromPath: window\.location\.pathname \}\);/, '열기 전 PRO 여부를 잡아 둔다');
+  assert.match(redeem, /wasNonPro = await confirmedNonProNow\(\);\n\s*armReturn\(\{ path: 'sheet', src, wasNonPro, onPurchased, codeEntry: true, fromPath \}\);/, '열기 전 PRO 여부를 잡아 둔다');
   assert.match(redeem, /if \(p\.wasNonPro && \(purchaseOnly \|\| freshPurchase\)\) \{\s*announceProActivated\(\);/, 'iOS 코드 복귀는 «코드 화면을 연 뒤 새로 생긴 권한»일 때만 알린다');
   assert.ok(!src('src/lib/app/foregroundProSync.ts').includes('announceProActivated'), '안드 복귀 동기화는 기존 구매 복원과 구별할 수 없어 순간으로 세지 않는다(관문 11111208 ②)');
   const moments = src('src/components/app/ReviewPromptMoments.tsx');

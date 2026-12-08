@@ -236,7 +236,10 @@ function onAppActive() {
       if (p.warm) { void warmRenewConfirmed().then((ok) => { if (ok) void funnel().then((m) => m.trackFunnel('code_pro', { src: p.src })).catch(() => {}); }).catch(() => {}); return; }
       void funnel().then((m) => m.trackFunnel('code_pro', { src: p.src })).catch(() => {});
     })
-    .catch(() => {})
+    .catch(() => {
+      // 복귀 재조회 자체가 실패(RevenueCat 초기화 거절 등) — 제안 없이 미노출 사유로 센다(관문 12080958 ④)
+      if (p.codeEntry && !p.warm && !purchaseOnly) void funnel().then(m => m.trackFunnel('fr_judge', { src: 'cm_unknown' })).catch(() => {});
+    })
     .finally(() => {
       refreshing = false;
       if (codeMiss && (!pending || pending === p)) document.dispatchEvent(new CustomEvent(CODE_MISS_EVENT, { detail: { path: p.fromPath } }));
@@ -268,6 +271,8 @@ function armReturn(request: Omit<RedeemReturn, 'at'>) {
   if (listening || typeof window === 'undefined') return;
   listening = true;
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onAppActive(); });
+  // 네이티브 리스너 등록이 실패해도 앱 셸의 복귀 이벤트로 재조회를 시작한다(관문 12080958 ②) — onAppActive 는 중복 호출에 안전(refreshing)
+  document.addEventListener('app:resume', () => onAppActive());
   void import('@capacitor/app')
     .then(({ App }) => App.addListener('appStateChange', (s: { isActive: boolean }) => { if (s?.isActive) onAppActive(); }))
     .catch(() => { /* 웹·플러그인 없음 — visibilitychange 만 */ });
@@ -298,16 +303,18 @@ async function whileOpeningRedeem<T>(open: () => Promise<T>): Promise<T> {
 
 async function openIosRedeem(src?: FunnelSrc, onPurchased?: () => void): Promise<RedeemPath> {
   let wasNonPro = false;
+  // 누른 화면 — 열기 전 권한 조회(최대 1.5초) 사이에 다른 화면으로 가도 «누른 곳»으로 기억한다(관문 12080958 ③)
+  const fromPath = window.location.pathname;
   try {
     if (await initRevenueCat()) {
       const { Purchases } = await import('@revenuecat/purchases-capacitor');
       wasNonPro = await confirmedNonProNow();
-      armReturn({ path: 'sheet', src, wasNonPro, onPurchased, codeEntry: true, fromPath: window.location.pathname });
+      armReturn({ path: 'sheet', src, wasNonPro, onPurchased, codeEntry: true, fromPath });
       await Purchases.presentCodeRedemptionSheet();
       return 'sheet';
     }
   } catch { /* 플러그인에 메서드가 없는 빌드 — URL 로 */ }
-  armReturn({ path: 'url', src, wasNonPro, onPurchased, codeEntry: true, fromPath: window.location.pathname });
+  armReturn({ path: 'url', src, wasNonPro, onPurchased, codeEntry: true, fromPath });
   void openExternalUrl(APPLE_REDEEM_URL);
   return 'url';
 }
