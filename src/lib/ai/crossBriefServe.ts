@@ -269,12 +269,19 @@ export function toServedPayload(sel: SelectedBrief): Record<string, any> {
     const { guard, reportSource: _source, reportEvidence, sectorInputs: _sectors, ...rest } = base || {};
     const out: Record<string, any> = { ...rest, source: sel.source };
     // Older writers stored both ^IXIC and NQ=F under NASDAQ. Keep their original key and value.
-    const nasdaq = reportEvidence?.regularClose?.nasdaq;
+    // 확인된 정규장 현물 마감(^GSPC·^IXIC·^DJI)과 값이 같은 지수 줄에만 기호를 붙인다 — 화면 그래픽은 기호 있는 줄만 현물로 그린다
+    const close = reportEvidence?.regularClose ?? {};
+    const cash: [string, any, string][] = [['S&P 500', close.spx, '^GSPC'], ['NASDAQ', close.nasdaq, '^IXIC'], ['DOW', close.dow, '^DJI']];
     const indicators: unknown = rest.macroIndicators;
-    if (nasdaq?.symbol === '^IXIC' && nasdaq.sessionDate === sel.date && Array.isArray(indicators)) {
-        out.macroIndicators = indicators.map(row =>
-            row?.key === 'NASDAQ' && row.value === nasdaq.price && row.changePct === nasdaq.changePct
-                ? { ...row, symbol: nasdaq.symbol } : row);
+    if (Array.isArray(indicators)) {
+        out.macroIndicators = indicators.map(row => {
+            const hit = cash.find(([key, q, sym]) => (row?.key === key || (key === 'S&P 500' && row?.key === 'S&P500'))
+                && q?.symbol === sym && q.sessionDate === sel.date && row.value === q.price && row.changePct === q.changePct);
+            if (hit) return { ...row, symbol: hit[2] };
+            // 10/23 이전 생성기는 현물이 없으면 선물(ES=F·NQ=F)을 같은 키에 기호 없이 넣었다 — 현물 근거가 아예 없는 저장본의 지수 줄은 «미확인»
+            if (!reportEvidence?.regularClose && ['S&P 500', 'S&P500', 'NASDAQ', 'DOW'].includes(row?.key) && !row?.symbol) return { ...row, basis: 'unverified' };
+            return row;
+        });
     }
     if (sel.source === 'v4' && guard) out.generatedBy = { provider: guard.provider, model: guard.model };
     if (sel.v4Rejected?.length) out.v4Rejected = sel.v4Rejected;

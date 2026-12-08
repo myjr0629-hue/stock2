@@ -47,7 +47,7 @@ export function ClosingSectorRotation({ groups, locale }: {
                 const barColor = positive ? '#a4f4cf' : negative ? '#ffa2a2' : '#cad5e2';
                 const width = max && value != null ? Math.abs(value) / max * 50 : 0;
                 return <div key={j}>
-                    <div className="flex items-baseline justify-between gap-2 text-sm">
+                    <div className="flex items-baseline justify-between gap-2 text-sm" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
                         <span className="min-w-0 font-medium text-slate-100 [overflow-wrap:anywhere]">{closingSectorName(sector, locale)}</span>
                         <span className="shrink-0 font-semibold tabular-nums text-slate-200">{changeLabel({ value, display })}</span>
                     </div>

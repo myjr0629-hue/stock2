@@ -1,7 +1,7 @@
 import type { ClosingNarrative as Narrative } from '@/lib/ai/closingReport';
 import { Activity, Calendar, ChartNoAxesColumn, FileText, Target } from 'lucide-react';
 import { renderClosingText } from './closingReportText';
-import { EventTimeline, IndexMoveBars, SentenceStack, VixRatioGauge, moveColor, type CloseEvent } from './ClosingVisuals';
+import { EventTimeline, IndexMoveBars, SentenceStack, VixRatioGauge, isCashIndexRow, moveColor, type CloseEvent } from './ClosingVisuals';
 
 const COPY = {
     ko: ['오늘 한 줄 판정', '무슨 일이 있었나', '왜', '그래서 지표는', '내일 볼 것', '리포트 읽기'],
@@ -9,13 +9,14 @@ const COPY = {
     ja: ['今日の判定', '何が起きたか', 'なぜ', '指標の意味', '次に注目すること', 'レポートを読む'],
 };
 
-type MacroIndicator = { key: string; symbol?: string; value: number; changePct: number };
+type MacroIndicator = { key: string; symbol?: string; basis?: string; value: number; changePct: number };
 
 export function closingMetrics(indicators: MacroIndicator[], locale: string) {
     const nasdaqLabel = locale === 'ko' ? '나스닥 종합' : locale === 'ja' ? 'ナスダック総合' : 'NASDAQ Composite';
     return ['S&P 500', 'NASDAQ', 'VIX'].flatMap(key => {
         // 옛 생성기는 현물이 없으면 선물(ES=F 등)을 같은 키에 저장했다 — 선물 기호면 현물 칸에 쓰지 않는다
-        const row = indicators.find(m => (m.key === key || (key === 'S&P 500' && m.key === 'S&P500')) && Number.isFinite(m.value) && !/=F$/i.test(m.symbol ?? ''));
+        // 선물 기호·근거 없는 옛 저장본(basis:'unverified') 지수 줄은 현물 칸에 쓰지 않는다(관문 12/8)
+        const row = indicators.find(m => (m.key === key || (key === 'S&P 500' && m.key === 'S&P500')) && Number.isFinite(m.value) && isCashIndexRow(m));
         if (!row) return [];
         return [{
             key, sourceKey: row.key, label: key === 'NASDAQ' && row.symbol === '^IXIC' ? nasdaqLabel : key,

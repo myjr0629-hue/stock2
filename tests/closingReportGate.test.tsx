@@ -85,6 +85,16 @@ test('같은 NASDAQ 키의 구형 저장본과 근거 있는 현물 종가를 �
                 const label = confirmed ? composite : 'NASDAQ';
                 const formatted = value === cash.price ? '24,186.78' : '20,456.75';
                 const metrics = closingMetrics(macroIndicators, locale);
+                if (!evidence) {
+                    // 현물 근거가 아예 없는 옛 저장본(10/23 이전 생성기는 선물을 같은 키에 넣었다) — 판정 칩·지수 카드는 현물처럼 그리지 않는다
+                    assert.equal(macroIndicators[0].basis, 'unverified');
+                    assert.equal(metrics.length, 0);
+                    const chip = renderToStaticMarkup(<ClosingNarrative metrics={macroIndicators} locale={locale} />).replace(/<[^>]*>/g, '');
+                    assert.ok(!chip.includes('20,456.75'), chip);
+                    const tiles = renderToStaticMarkup(<AppClosingMacroTiles indicators={macroIndicators} locale={locale} />).replace(/<[^>]*>/g, '');
+                    assert.ok(tiles.includes('NASDAQ'), tiles);   // 기존 매크로 타일 칸은 그대로 둔다(칸 숨김 금지)
+                    continue;
+                }
                 for (const component of [
                     <ClosingNarrative metrics={macroIndicators} locale={locale} />,
                     <AppClosingMacroTiles indicators={macroIndicators} locale={locale} />,
@@ -132,3 +142,23 @@ test('12/4 영문 동사·일본어 조사 뒤 등락률을 티커 문맥으로 
         assert.equal(render(line), line);
     }
 });
+
+test('12/8 관문: S&P·다우 현물 기호, Russell(RTY=F) 막대 제외, VIX 색은 VIX 숫자에만', () => {
+    const date = '2026-12-07';
+    const spx = { symbol: '^GSPC', sessionDate: date, price: 7222.54, changePct: -1.02 };
+    const dow = { symbol: '^DJI', sessionDate: date, price: 50420.61, changePct: -0.67 };
+    const brief = { date, reportEvidence: { regularClose: { spx, dow } }, macroIndicators: [
+        { key: 'S&P 500', value: spx.price, changePct: spx.changePct }, { key: 'DOW', value: dow.price, changePct: dow.changePct },
+        { key: 'Russell 2K', value: 2727, changePct: -1.69 }, { key: 'VIX', value: 23.26, changePct: 7.34 }] };
+    const { macroIndicators } = toServedPayload({ source: 'v3', date, brief });
+    assert.equal(macroIndicators[0].symbol, '^GSPC');
+    assert.equal(macroIndicators[1].symbol, '^DJI');
+    const html = renderToStaticMarkup(<ClosingNarrative metrics={macroIndicators} locale="en" />);
+    assert.match(html, /data-close-index-bars/);
+    assert.doesNotMatch(html.replace(/<[^>]*>/g, ' '), /Russell/);
+    const color = (t: string) => (render(t).match(/text-(emerald|red)-300">([^<]*)</g) ?? []).join(' ');
+    assert.match(color('VIX +3%에도 나스닥은 +1% 상승했다.'), /red-300">\+3%.*emerald-300">\+1%/);
+    assert.match(color('VIX +3.00%、日経平均は-1.00%。'), /red-300">\+3.00%.*red-300">-1.00%/);
+    assert.match(color('VIX (near-term fear gauge) rose +7.34% to 23.26'), /red-300">\+7.34%/);
+});
+

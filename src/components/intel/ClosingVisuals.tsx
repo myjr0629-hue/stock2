@@ -4,9 +4,17 @@ import type { ReactNode } from 'react';
 // 숫자·문장은 저장된 리포트 값 그대로 쓰고, 여기서는 배치와 색만 정한다.
 
 type Loc = 'ko' | 'en' | 'ja';
-type Indicator = { key: string; value: number; changePct: number; symbol?: string };
+type Indicator = { key: string; value: number; changePct: number; symbol?: string; basis?: string };
 
 const RISK_UP = new Set(['VIX', 'VIX3M']);   // 오르면 위험이 커지는 지표 — 상승을 붉게
+const INDEX_ROWS = new Set(['S&P 500', 'S&P500', 'NASDAQ', 'DOW', 'Russell 2K']);
+
+/** 지수 줄을 «정규장 현물 마감»으로 그려도 되나 — 선물 기호(ES=F 등)이거나, 서버(crossBriefServe)가
+ *  현물 근거 없는 옛 생성기 저장본(10/23 이전: 현물이 없으면 선물을 같은 키에 넣었다)이라 basis:'unverified' 로 표시한 줄은 아니다. */
+export function isCashIndexRow(row: { key: string; symbol?: string; basis?: string }): boolean {
+    if (!INDEX_ROWS.has(row.key)) return true;
+    return !/=F$/i.test(row.symbol ?? '') && row.basis !== 'unverified';
+}
 
 /** 오르면 나쁜 지표(VIX)는 상승 = 붉은색. 그 밖은 상승 = 초록. */
 export function moveColor(key: string, changePct: number): string {
@@ -15,18 +23,18 @@ export function moveColor(key: string, changePct: number): string {
     return good ? '#10b981' : '#ef4444';
 }
 
+// Russell 2K 줄은 RTY=F 선물 등락이라 현물 막대에 넣지 않는다
 const INDEX_KEYS: [string, Record<Loc, string>][] = [
     ['S&P 500', { ko: 'S&P 500', en: 'S&P 500', ja: 'S&P 500' }],
     ['NASDAQ', { ko: '나스닥', en: 'Nasdaq', ja: 'ナスダック' }],
     ['DOW', { ko: '다우', en: 'Dow', ja: 'ダウ' }],
-    ['Russell 2K', { ko: '러셀 2000', en: 'Russell 2000', ja: 'ラッセル2000' }],
 ];
 
 /** 지수 등락 막대 — 0 축 가운데, 가장 큰 움직임(최소 ±2%)을 끝으로 */
 export function IndexMoveBars({ indicators, locale }: { indicators: Indicator[]; locale: Loc }) {
     const rows = INDEX_KEYS.flatMap(([key, label]) => {
         const m = indicators.find(r => r.key === key || (key === 'S&P 500' && r.key === 'S&P500'));
-        if (!m || !Number.isFinite(m.changePct) || /=F$/i.test(m.symbol ?? '')) return [];
+        if (!m || !Number.isFinite(m.changePct) || !isCashIndexRow(m)) return [];
         return [{ key, label: label[locale], pct: m.changePct }];
     });
     if (rows.length < 2) return null;
@@ -62,7 +70,7 @@ export function VixRatioGauge({ term, locale }: { term: { vix: number; vix3m: nu
     const lo = 0.8, hi = 1.2;
     const pos = Math.max(0, Math.min(1, (term.ratio - lo) / (hi - lo))) * 100;
     const edge = ((1 - lo) / (hi - lo)) * 100;
-    const back = term.ratio >= 1;
+    const back = term.ratio > 1;   // 생성기와 같은 기준: 같으면(1.000) CONTANGO
     const c = back ? '#ef4444' : term.ratio >= 0.95 ? '#f59e0b' : '#10b981';
     const L = {
         ko: { title: 'VIX 단기/3개월 비율', calm: '평상시', fear: '단기 공포', line: '1.0 = 경계' },
@@ -86,7 +94,7 @@ export function VixRatioGauge({ term, locale }: { term: { vix: number; vix3m: nu
     );
 }
 
-export type CloseEvent = { at?: string; timeEt?: string; event: string; impact?: string; estimate?: number | null; previous?: number | null };
+export type CloseEvent = { at?: string; timeEt?: string; event: string; impact?: string; estimate?: number | string | null; previous?: number | string | null; unit?: string | null };
 
 const TZ: Record<Loc, string> = { ko: 'Asia/Seoul', ja: 'Asia/Tokyo', en: 'America/New_York' };
 
@@ -101,12 +109,18 @@ export function EventTimeline({ events, locale }: { events: CloseEvent[]; locale
         const s = d.toLocaleString(locale === 'en' ? 'en-US' : locale, { timeZone: TZ[locale], month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
         return locale === 'en' ? `${s} ET` : s;
     };
-    const num = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : null);
+    // 일정 원자료는 단위(1.3M·1.9%)를 따로 줄 때가 있다 — 단위가 있으면 붙이고, 문자열 값은 그대로 쓴다
+    const num = (v: number | string | null | undefined, unit?: string | null) => {
+        if (typeof v === 'string') return v.trim() || null;
+        if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+        const u = typeof unit === 'string' ? unit.trim() : '';
+        return v.toLocaleString('en-US', { maximumFractionDigits: 2 }) + u;
+    };
     return (
         <div data-close-events="" style={{ display: 'flex', flexDirection: 'column', gap: 0, margin: '6px 0 10px', borderLeft: '2px solid rgba(148,163,184,0.25)', paddingLeft: 12 }}>
             {rows.map((e, i) => {
                 const high = e.impact === 'HIGH';
-                const est = num(e.estimate), prev = num(e.previous);
+                const est = num(e.estimate, e.unit), prev = num(e.previous, e.unit);
                 return (
                     <div key={i} style={{ position: 'relative', padding: '6px 0' }}>
                         <span style={{ position: 'absolute', left: -18, top: 11, width: 10, height: 10, borderRadius: 5, background: high ? '#ef4444' : '#f59e0b', boxShadow: high ? '0 0 6px #ef4444' : 'none' }} />
@@ -128,6 +142,9 @@ export function EventTimeline({ events, locale }: { events: CloseEvent[]; locale
     );
 }
 
+const CLOSERS = '」』）)"\'”’';
+const ABBR = /(?:^|\s)(?:Corp|Inc|Co|Ltd|Ltd|vs|etc|Mr|Ms|Dr|St|No|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.$/i;
+
 /** 문단을 문장 단위로 — 소수점(1.02)·약어 안에서는 자르지 않는다. 글자는 하나도 버리지 않는다. */
 export function splitSentences(text: string): string[] {
     const t = String(text ?? '').trim();
@@ -138,8 +155,12 @@ export function splitSentences(text: string): string[] {
     for (let i = 0; i < t.length; i++) {
         const ch = t[i];
         buf += ch;
-        if (ch === '。') { parts.push(buf); buf = ''; continue; }
-        if ((ch === '.' && !/(^|[\s.])[A-Z]\.$/.test(buf.slice(-3))) || ch === '!' || ch === '?') {   // U.S. 같은 약어는 자르지 않음
+        if (ch === '。') {
+            while (i + 1 < t.length && CLOSERS.includes(t[i + 1])) buf += t[++i];   // 「…。」 닫는 따옴표는 같은 문장에
+            if (i + 1 < t.length && /[とっ]/.test(t[i + 1])) continue;              // 「…。」と述べた — 인용 안 마침표는 문장 끝 아님
+            parts.push(buf); buf = ''; continue;
+        }
+        if ((ch === '.' && !/(^|[\s.])[A-Z]\.$/.test(buf.slice(-3)) && !ABBR.test(buf)) || ch === '!' || ch === '?') {   // U.S.·Corp. 같은 약어는 자르지 않음
             let j = i + 1;
             while (j < t.length && /\s/.test(t[j])) j++;
             if (j > i + 1 && j < t.length && !/[\d.,)%]/.test(t[j])) { parts.push(buf); buf = ''; i = j - 1; }

@@ -5,6 +5,7 @@ import { reportDate, crossBriefUrl } from '@/lib/app/reportLink';
 import { ClosingSectorChange, ClosingSectorRotation, closingSectorName } from './ClosingSectorRotation';
 import { closingTickers, renderClosingText } from './closingReportText';
 import { ClosingIndexCards } from './ClosingIndexCards';
+import { moveColor } from './ClosingVisuals';
 import { closingMetrics, ClosingNarrative } from '@/components/intel/ClosingNarrative';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -487,7 +488,8 @@ export function PostMarketBriefView() {
                                             return grouped.map((g, gi) => (
                                                 <div key={gi} className="flex flex-wrap gap-2 p-1.5 rounded-xl border border-white/5 bg-white/[0.02]">
                                                     {g.items.map((m: any) => {
-                                                        const isNeg = m.changePct < 0;
+                                                        // VIX 는 오르면 위험 — 색은 상단 판정 칩과 같은 기준(moveColor)
+                                                        const isNeg = moveColor(m.key, m.changePct) === '#ef4444';
                                                         const index = verdictMetrics.find(idx => idx.key !== 'VIX' && idx.sourceKey === m.key);
                                                         const flatIndex = !!index && m.changePct === 0;
                                                         const meta = INDICATOR_META[index?.key ?? m.key];
@@ -505,7 +507,7 @@ export function PostMarketBriefView() {
                                                                             alt="" className="w-4 h-4 rounded-full object-cover"
                                                                             onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                                                                     )}
-                                                                    <span className={`text-[12px] font-bold uppercase tracking-wider ${catColor}`}>{index?.label ?? m.key}</span>
+                                                                    <span className={`text-[12px] font-bold uppercase tracking-wider ${catColor}`}>{index?.label ?? (/=F$/i.test(m.symbol ?? '') ? m.symbol : m.key)}</span>
                                                                 </div>
                                                                 <span className="text-[14px] font-black text-white font-mono block">
                                                                     {index?.valueText ?? (m.key === 'US 10Y' ? `${m.value.toFixed(2)}%`
@@ -515,7 +517,7 @@ export function PostMarketBriefView() {
                                                                     {/* 금리 변화는 bp — 수익률의 상대 %(+1.08%)는 «+1.08%p»로 읽힌다 */}
                                                                     {m.key === 'US 10Y'
                                                                         ? fmtBp(yieldChangeBp({ level: m.value, chgPct: m.changePct }))
-                                                                        : `${isNeg || flatIndex ? '' : '+'}${m.changePct.toFixed(2)}%`}
+                                                                        : `${m.changePct < 0 || flatIndex ? '' : '+'}${m.changePct.toFixed(2)}%`}
                                                                 </span>
                                                             </div>
                                                         );

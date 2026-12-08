@@ -112,7 +112,7 @@ function calendarEvidence(items, now = new Date()) {
         const d = new Date(stamp || '');
         if (!Number.isFinite(d.getTime()) || d <= now) return [];
         return [{ date: etDay(d), at: d.toISOString(), timeEt: etStamp(d), event: e.event || e.name || '',
-            impact: e.impact || 'MEDIUM', estimate: e.estimate ?? null, previous: e.previous ?? null,
+            impact: e.impact || 'MEDIUM', estimate: e.estimate ?? null, previous: e.previous ?? null, unit: typeof e.unit === 'string' && e.unit.trim() ? e.unit.trim() : null,
             daysUntil: Math.ceil((d - now) / 86400000) }];
     }).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 5);
 }

@@ -68,6 +68,17 @@ function hasTickerContext(text: string, start: number, symbol: string) {
 }
 
 /** Return text and inline elements only. Formatting never touches the response. */
+/** 이 숫자가 VIX 의 등락인가 — VIX 와 숫자 사이에 문장·쉼표 경계, 다른 등락 숫자, 다른 지표 이름이 끼면 아니다
+ *  («VIX +3%에도 나스닥은 +1%» 의 +1% 는 나스닥 것). */
+function vixOwnsNumber(before: string): boolean {
+    const m = /VIX(?:3M)?((?:[^.。!?,，、;；%]|\d\.\d)*)$/u.exec(before);
+    if (!m) return false;
+    const gap = m[1];
+    if (/[+\-−＋]\s?\d/.test(gap)) return false;
+    if (/(?:^|[^A-Za-z])(?!VIX)[A-Z]{2,}|S&P|나스닥|다우|러셀|닛케이|코스피|日経|ナスダック|ダウ|ラッセル|에도|にも|but|while|whereas/u.test(gap)) return false;
+    return true;
+}
+
 export function renderClosingText(value: string | number | null | undefined, tickers = emptyTickers, dateChips = false): ReactNode {
     const text = String(value ?? '');
     const nodes: ReactNode[] = [];
@@ -89,7 +100,7 @@ export function renderClosingText(value: string | number | null | undefined, tic
             if (signed && !(signed[1] === '-' && /\d/.test(text[start - 1] ?? ''))) {
                 const flat = Number(signed[2].replaceAll(',', '')) === 0;
                 // VIX(공포 지수)는 오르면 위험 — 바로 앞에 VIX 가 있으면 색을 뒤집는다(대표 12/8 캡처)
-                const riskUp = /VIX(?:[^.。!?,，]|\d\.\d)*$/u.test(text.slice(Math.max(0, start - 42), start));
+                const riskUp = vixOwnsNumber(text.slice(Math.max(0, start - 42), start));
                 const up = ['+', '＋'].includes(signed[1]);
                 const color = flat ? 'text-slate-200' : (riskUp ? !up : up) ? 'text-emerald-300' : 'text-red-300';
                 nodes.push(<strong key={start} className={`font-bold tabular-nums ${color}`}>{display}</strong>);

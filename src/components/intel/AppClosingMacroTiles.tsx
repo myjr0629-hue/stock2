@@ -16,7 +16,7 @@ export function MacroIcon({ category, size = 12 }: { category: string; size?: nu
   }
 }
 
-type MacroTile = { key: string; value: number; changePct: number; category: string };
+type MacroTile = { key: string; value: number; changePct: number; category: string; symbol?: string };
 
 export function AppClosingMacroTiles({ indicators, locale }: { indicators: MacroTile[]; locale: string }) {
   const metrics = closingMetrics(indicators, locale);
@@ -47,7 +47,7 @@ export function AppClosingMacroTiles({ indicators, locale }: { indicators: Macro
               <MacroIcon category={m.category} size={13} />
             </div>
             <div style={{ minWidth: metric ? 'min-content' : 0, flex: 1 }}>
-              <div style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.02em', whiteSpace: metric ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{metric?.label ?? m.key}</div>
+              <div style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.02em', whiteSpace: metric ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{metric?.label ?? (/=F$/i.test(m.symbol ?? '') ? m.symbol : m.key)}</div>
               <div style={{ fontSize: '13.5px', color: 'var(--text)', fontWeight: 800, fontFamily: 'var(--font-mono, monospace)', lineHeight: 1.2 }}>{val}</div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
