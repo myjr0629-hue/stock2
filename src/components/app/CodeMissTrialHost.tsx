@@ -9,7 +9,7 @@ import { readAnnualTrialSwitch } from '@/lib/app/annualTrialDefault';
 import { coveringSheet } from '@/lib/app/coveringSheet';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { storeProSignal } from '@/lib/app/gatePaywall';
-import { getProSnapshot } from '@/lib/app/proEntitlement';
+import { getProSnapshot, subscribePro } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { CODE_MISS_EVENT, redeemReturnActive } from '@/lib/app/redeem';
 import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT } from '@/lib/app/codeMissInline';
@@ -63,6 +63,10 @@ export function CodeMissTrialHost() {
   const [offer, setOffer] = useState<Offer | null>(null);
   // 설정 화면은 화면 전체가 이미 배너를 내려 두었다(훅의 개수 세기 밖) — 여기서 걸면 닫힐 때 설정 위로 배너가 다시 뜬다(관문 지적 2)
   useBannerSuppression(!!offer && offer.pathname === pathname && !onSettingsPath(pathname));
+  // ★12/9 c29 — 앱 공유 PRO 가 참이 되면 열린 화면 안의 안내를 바로 거둔다(관문 12090755 ①)
+  useEffect(() => subscribePro(() => {
+    if (getProSnapshot().isPro) document.dispatchEvent(new Event(CODE_MISS_INLINE_CLEAR_EVENT));
+  }), []);
 
   useEffect(() => {
     let active = true;

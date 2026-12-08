@@ -321,10 +321,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     await tick(8000);
     assert.equal(taken, 1);
     doc.dispatchEvent(new Event('app:resume'));
-    pro = true;   // 코드로 PRO 가 됨 → 안내 0(맨 끝 — PRO 신호가 남는다)
-    await open(); await finishChecks();
-    assert.equal(taken, 1);
-    pro = false; modal = false; doc.removeEventListener(CODE_MISS_INLINE_EVENT, listener);
+    modal = false; doc.removeEventListener(CODE_MISS_INLINE_EVENT, listener);
   });
   await t.test('12/9 c29 첫 실행 체험 페이월이 받음 → 기존 안내 한 줄·cm_inline → 체험 버튼 cm_inline_cta → 코드 다시 열면 지움', async () => {
     const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
@@ -451,5 +448,15 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     await pick('연간');
     assert.ok(container.textContent.includes(line));
     await draw();
+  });
+  await t.test('12/9 c29 코드로 PRO 가 되면 안내 0 (맨 끝 — 앱 공유 PRO 신호가 남는다)', async () => {
+    const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
+    let taken = 0;
+    const listener = (ev: Event) => { ev.preventDefault(); taken++; };
+    doc.addEventListener(CODE_MISS_INLINE_EVENT, listener);
+    values.delete(stamp); eligibility = 2; modal = true; pro = true;
+    await open(); await finishChecks();
+    assert.equal(taken, 0);
+    pro = false; modal = false; doc.removeEventListener(CODE_MISS_INLINE_EVENT, listener);
   });
 });
