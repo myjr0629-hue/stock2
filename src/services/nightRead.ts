@@ -49,9 +49,12 @@ const pending = new Map<string, Promise<NightRow>>();
 // What this instance itself has charged to each minute's shared counter (concurrent requests here
 // read the same stored value; this keeps them from both spending the same room).
 const localCharged = new Map<number, number>();
+// Counter writes for one minute go out one at a time, each writing this instance's highest charge at
+// the moment it runs: an earlier, smaller write can never land after a later one.
+const chargeWrites = new Map<number, Promise<unknown>>();
 
 export function _resetNightRouteForTest() {
-    localQ.clear(); localPre.clear(); localChecked.clear(); localCharged.clear(); localSends.length = 0; pending.clear();
+    localQ.clear(); localPre.clear(); localChecked.clear(); localCharged.clear(); chargeWrites.clear(); localSends.length = 0; pending.clear();
 }
 
 function localRoom() {
@@ -164,13 +167,15 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
 
     // Shared counter of the minute the calls actually leave in; within the last 1.5s of a minute the
     // calls may land in the next one, so they are charged to both and must fit both.
-    for (const m of localCharged.keys()) if (m < minuteOf(Date.now()) - 2) localCharged.delete(m);
+    for (const m of localCharged.keys()) if (m < minuteOf(Date.now()) - 2) { localCharged.delete(m); chargeWrites.delete(m); }
     const counterOf = (m: number) => Math.max(m === m0 ? Number(values?.[0]) || 0 : m === m0 + 1 ? Number(values?.[1]) || 0 : 0, localCharged.get(m) ?? 0);
     const mSend = minuteOf(t);
     const charge = t % 60_000 >= 58_500 ? [mSend, mSend + 1] : [mSend];
     const used = Math.max(...charge.map(counterOf));
     const sendBy = (charge[charge.length - 1] + 1) * 60_000;
-    const send = due.slice(0, Math.min(due.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom()));
+    // A minute whose counter this request never read (the read outlasted the next minute) gets no calls.
+    const unread = charge.some(m => m > m0 + 1);
+    const send = unread ? [] : due.slice(0, Math.min(due.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom()));
     for (const d of due.slice(send.length)) rows[d.symbol] = d.known ?? UNKNOWN;
     const tasks: Array<[string, Promise<NightRow>]> = send.map(({ symbol, known }) => {
         const key = k(w, symbol);
@@ -186,7 +191,10 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
     if (send.length) for (const m of charge) {
         const next = counterOf(m) + send.length;
         localCharged.set(m, next);
-        void setInCache(budgetKey(m), next, 180).catch(() => false);
+        const write = (chargeWrites.get(m) ?? Promise.resolve())
+            .then(() => setInCache(budgetKey(m), localCharged.get(m) ?? next, 180)).catch(() => false);
+        chargeWrites.set(m, write);
+        void write.finally(() => { if (chargeWrites.get(m) === write) chargeWrites.delete(m); });
     }
 
     await Promise.all([...tasks, ...joins].map(async ([symbol, task]) => { rows[symbol] = await task; }));

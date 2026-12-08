@@ -59,14 +59,25 @@ export function nightReference(q: NightQuote, w: NightWindow): number {
     return ref && ref.date === w.previousSession && Number.isFinite(ref.price) && ref.price > 0 ? ref.price : 0;
 }
 
+/** Trade-instant order with sub-millisecond precision: Date.parse keeps only milliseconds, so equal
+ *  milliseconds fall back to the full fractional-second digits (offsets are whole minutes, so the
+ *  digits past the millisecond are the same digits in any zone). */
+function compareTradeTime(a: string, b: string) {
+    const d = Date.parse(a) - Date.parse(b);
+    if (d !== 0) return d;
+    const frac = (t: string) => (/:\d{2}\.(\d+)/.exec(t)?.[1] ?? '').slice(3).padEnd(9, '0');
+    const fa = frac(a), fb = frac(b);
+    return fa === fb ? 0 : fa > fb ? 1 : -1;
+}
+
 /** Newer print wins, with its own record's reference only (never borrowed from another record).
  *  Equal timestamps keep the first observed one, unless only the incoming carries a verified close. */
 export function latestNightQuote(previous: NightQuote | null | undefined, incoming: NightQuote | null | undefined, w: NightWindow, now: number) {
     const old = isNightPrint(previous, w, now) ? previous : null;
     if (!incoming || !isNightPrint(incoming, w, now)) return old ?? null;
     if (!old) return incoming;
-    const a = Date.parse(incoming.time), b = Date.parse(old.time);
-    if (a !== b) return a > b ? incoming : old;
+    const order = compareTradeTime(incoming.time, old.time);
+    if (order !== 0) return order > 0 ? incoming : old;
     return !nightReference(old, w) && nightReference(incoming, w) ? incoming : old;
 }
 

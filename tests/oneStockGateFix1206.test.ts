@@ -1324,6 +1324,9 @@ test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청�
   };
   const compare = async (scenario: string) => {
     const result = await render(current);
+    // 12/8 NIGHT: during the overnight window the card also asks /api/live/night (that feature's own
+    // request, not part of the one-stock gate). Everything else must still match main.
+    result.urls = result.urls.filter(url => !url.startsWith('/api/live/night?'));
     assert.deepEqual(result, await render(main));
     t.diagnostic(`off ${scenario} HTML·요청 일치, 각각 ${result.urls.length}회`);
   };

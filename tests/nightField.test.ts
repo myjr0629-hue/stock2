@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
 import * as display from '../src/utils/calcPriceDisplay';
-import { nightWindow, isNightPrint, confirmedPreDate } from '../src/lib/nightQuote';
+import { nightWindow, isNightPrint, confirmedPreDate, latestNightQuote } from '../src/lib/nightQuote';
 import { liveDisplay } from '../src/utils/liveQuote';
 
 const base = { session: 'CLOSED', livePrice: 100, regularCloseToday: 100, prevRegularClose: 80, extended: { postPrice: 101 } };
@@ -82,6 +82,16 @@ function displayRules(baseline: any) {
     assert.equal(calc({ ...pre, extended: { prePrice: 108, preTime: '2026-12-04T08:00:00-05:00' } }, night).activeExtLabel, 'NIGHT', 'old PRE is not today');
     now = at('2026-12-12T20:30:00-05:00');
     assert.equal(calc(base, night).activeExtLabel, baseline(base).activeExtLabel, 'Saturday: no night session');
+    // Sub-millisecond trade times: the later trade wins in either arrival order.
+    now = at('2026-12-06T22:05:00-05:00');
+    const wn = nightWindow(now)!;
+    const t1 = { price: 100, time: '2026-12-06T22:00:00.123100-05:00' }, t2 = { price: 102, time: '2026-12-06T22:00:00.123900-05:00' };
+    assert.equal(latestNightQuote(t1, t2, wn, now)?.price, 102, 'later sub-ms print wins');
+    assert.equal(latestNightQuote(t2, t1, wn, now)?.price, 102, 'earlier sub-ms print does not replace');
+    assert.equal(latestNightQuote(t1, { ...t1, price: 101 }, wn, now)?.price, 100, 'identical time keeps the first');
+    assert.equal(latestNightQuote({ price: 100, time: '2026-12-07T03:00:00.1239Z' }, { price: 102, time: '2026-12-06T22:00:00.12310-05:00' }, wn, now)?.price, 100, 'zones compared by instant');
+    // Unknown NIGHT change → the card's background curve is neutral, not green.
+    assert.match(source('src/app/[locale]/app-view/cmd/page.tsx'), /neutral=\{badge\.activeExtType === 'NIGHT' && !badge\.activeExtPctKnown\}/);
 }
 
 // 4. PRE confirmation: only real trades after 04:00 ET; WS fair value is not a trade.
@@ -144,9 +154,11 @@ const ttls = new Map<string, number>();
 let vendor: (s: string) => unknown = () => null;
 let vendorHold: Promise<void> | null = null; // when set, vendor responses wait for it
 let mgetHold: Promise<void> | null = null; // when set, shared-store reads wait for it
+const budgetDelays: number[] = []; // each shared-counter write waits the next delay (real ms)
 mock('../src/services/redisClient', {
     mgetFromCacheStrict: async (keys: string[]) => { if (mgetHold && keys.length > 1) await mgetHold; if (storeDown) throw Error('down'); return keys.map(k => store.has(k) ? store.get(k) : null); },
     setInCache: async (k: string, v: unknown, ttl: number) => {
+        if (k.includes(':budget:') && budgetDelays.length) { const d = budgetDelays.shift()!; await new Promise(r => setTimeout(r, d)); }
         if (storeDown || (failSuffix && k.endsWith(failSuffix))) return false; store.set(k, v); ttls.set(k, ttl); return true; },
 });
 mock('../src/services/intrinioClient', {
@@ -158,7 +170,7 @@ mock('../src/services/intrinioClient', {
     },
 });
 const { readNight, _resetNightRouteForTest, NIGHT_SHARED_PER_MIN, NIGHT_LOCAL_PER_MIN } = require('../src/services/nightRead');
-const reset = () => { store.clear(); ttls.clear(); sendTimes.length = 0; storeDown = false; failSuffix = ''; vendorHold = null; mgetHold = null; holdFor.clear(); vendorCalls = 0; _resetNightRouteForTest(); };
+const reset = () => { store.clear(); ttls.clear(); sendTimes.length = 0; storeDown = false; failSuffix = ''; vendorHold = null; mgetHold = null; budgetDelays.length = 0; holdFor.clear(); vendorCalls = 0; _resetNightRouteForTest(); };
 
 async function server() {
     now = at('2026-12-06T22:10:00-05:00');
@@ -366,6 +378,26 @@ async function server() {
         const late = readNight(symbols(20, 82), w, now);
         await new Promise(r => setImmediate(r)); now = base + 300_000 + 60_500; go4(); await late; vendorHold = null;
         assert.equal(vendorCalls, 0, 'no send after the charged minute');
+        // Same instance, two counter writes finishing out of order (the first one slow): the stored
+        // counter ends at the higher value, so a fresh instance sees the room actually used.
+        reset(); now = base + 360_000 + 10_000;
+        { const m = Math.floor(now / 60_000); store.set(`app:night:budget:v4:${m}`, 100);
+            budgetDelays.push(30, 0);
+            await readNight(symbols(10, 83), w, now); await readNight(symbols(10, 84), w, now);
+            await new Promise(r => setTimeout(r, 80));
+            assert.equal(store.get(`app:night:budget:v4:${m}`), 120, 'counter never written back down');
+            _resetNightRouteForTest(); const before = vendorCalls;
+            await readNight(symbols(10, 85), w, now);
+            assert.equal(vendorCalls - before, 0, 'new instance sees the minute full');
+        }
+        // A counter read that outlasted the next minute: that minute was never read → no calls, no write.
+        reset(); now = base + 420_000 + 59_900;
+        { let release!: () => void; mgetHold = new Promise(r => { release = r; });
+            const slowRead = readNight(symbols(5, 86), w, now);
+            mgetHold = null; now = base + 420_000 + 120_001; release(); await slowRead;
+            assert.equal(vendorCalls, 0, 'unread minute gets no calls');
+            assert.equal(store.has(`app:night:budget:v4:${Math.floor(now / 60_000)}`), false, 'unread minute not overwritten');
+        }
         now = base;
     }
 

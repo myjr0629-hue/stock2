@@ -845,8 +845,8 @@ function CandleChart({ ticker, price, priceSession, vwap, locale = 'en', changeP
 /* ═══════════════════════════════════════════
    SPARKLINE (background decoration for price)
    ═══════════════════════════════════════════ */
-function SparklineBg({ up, seed = 'default', series, band = false }:
-  { up: boolean; seed?: string; series?: number[] | null; /** 카드 전체가 아니라 «하단 띠»로 깐다 */ band?: boolean }) {
+function SparklineBg({ up, seed = 'default', series, band = false, neutral = false }:
+  { up: boolean; seed?: string; series?: number[] | null; /** 카드 전체가 아니라 «하단 띠»로 깐다 */ band?: boolean; /** 등락 방향을 모를 때(기준 종가 없는 NIGHT) 중립색 */ neutral?: boolean }) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -875,6 +875,7 @@ function SparklineBg({ up, seed = 'default', series, band = false }:
   if (!pts) return null;
 
   const gradId = `sparkGrad-${seed}`;
+  const color = neutral ? 'var(--text-muted)' : up ? 'var(--green)' : 'var(--red)';
 
   return (
     /* ★ [2026-09-07] 「본장 스파크라인이 저렇게 크게 들어가 조잡하다」(대표).
@@ -892,11 +893,11 @@ function SparklineBg({ up, seed = 'default', series, band = false }:
       }}>
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={up ? 'var(--green)' : 'var(--red)'} stopOpacity={band ? 0.20 : 0.15} />
-          <stop offset="100%" stopColor={up ? 'var(--green)' : 'var(--red)'} stopOpacity="0" />
+          <stop offset="0%" stopColor={color} stopOpacity={band ? 0.20 : 0.15} />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
         </linearGradient>
       </defs>
-      <polyline points={pts} fill="none" stroke={up ? 'var(--green)' : 'var(--red)'}
+      <polyline points={pts} fill="none" stroke={color}
         strokeWidth={band ? 1.1 : 0.8} opacity={band ? 0.55 : 0.4}
         vectorEffect="non-scaling-stroke" />
       <polygon points={`0,100 ${pts} 100,100`} fill={`url(#${gradId})`} />
@@ -3445,7 +3446,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
           </div>
           {hasExt && (
             <div className={extCardClassName}>
-              <SparklineBg up={badge.activeExtPct >= 0} seed={`${data.ticker}-ext`} series={heroSeries} />
+              <SparklineBg up={badge.activeExtPct >= 0} neutral={badge.activeExtType === 'NIGHT' && !badge.activeExtPctKnown} seed={`${data.ticker}-ext`} series={heroSeries} />
               <span className={s.heroExtLabel}>{badge.activeExtLabel}</span>
               <span className={s.heroExtPrice}>${badge.activeExtPrice.toFixed(2)}</span>
               {/* ★ 기준선이 없으면 등락률은 «계산 불가»다. 0.00% 라고 쓰면 거짓말이다. */}
