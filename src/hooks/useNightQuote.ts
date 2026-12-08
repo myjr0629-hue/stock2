@@ -4,6 +4,26 @@ import { useEffect, useState } from 'react';
 import { isAppInForeground } from '@/lib/native/appActivity';
 import { latestNightQuote, isNightPrint, nightSymbols, nightWindow, type NightQuote } from '@/lib/nightQuote';
 
+// Prints and PRE confirmations seen this night survive a symbol switch (leaving and re-opening a
+// stock shows the NIGHT price already confirmed, not the older POST value, until a newer one arrives).
+const memory = new Map<string, NightQuote>();
+const preMemory = new Map<string, string>();
+
+function fromMemory(old: Record<string, NightQuote>, requested: string[], w: NonNullable<ReturnType<typeof nightWindow>>, now: number) {
+    for (const [s, q] of memory) if (!isNightPrint(q, w, now)) memory.delete(s);
+    for (const [s, date] of preMemory) if (date !== w.date) preMemory.delete(s);
+    const next: Record<string, NightQuote> = {};
+    for (const s of requested) {
+        if (preMemory.get(s) === w.date) continue;
+        const q = latestNightQuote(old[s], memory.get(s), w, now);
+        if (q) { next[s] = q; memory.set(s, q); }
+    }
+    const same = Object.keys(next).length === Object.keys(old).length && Object.entries(next).every(([s, q]) => old[s] === q);
+    return same ? old : next;
+}
+
+export const _nightMemoryForTest = { memory, preMemory, fromMemory };
+
 export function useNightQuote(symbols: readonly string[]): Record<string, NightQuote> {
     const key = nightSymbols(symbols).sort().join(',');
     const [quotes, setQuotes] = useState<Record<string, NightQuote>>({});
@@ -13,7 +33,6 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
             return;
         }
         const requested = key.split(',');
-        const preDates = new Map<string, string>();
         let timer: ReturnType<typeof setTimeout>;
         let controller: AbortController | undefined;
         let nextFetch = 0;
@@ -33,11 +52,9 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
                 timer = setTimeout(tick, 60_000 - now % 60_000);
                 return;
             }
-            // A suspended WebView can resume in another night, even if the next fetch fails.
-            setQuotes(old => {
-                const valid = Object.entries(old).filter(([s, q]) => requested.includes(s) && isNightPrint(q, w, now));
-                return valid.length === Object.keys(old).length ? old : Object.fromEntries(valid);
-            });
+            // A suspended WebView can resume in another night, even if the next fetch fails. Restore
+            // what this night already confirmed for the requested symbols.
+            setQuotes(old => fromMemory(old, requested, w, now));
             if (!controller && now >= nextFetch) {
                 nextFetch = now + 60_000;
                 const req = new AbortController();
@@ -48,18 +65,13 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
                         const rows = await res.json();
                         const at = Date.now();
                         if (req.signal.aborted || !isAppInForeground() || at >= w.end) return;
-                        for (const s of requested) if (rows?.[s]?.pre === true) preDates.set(s, w.date);
-                        const nextPre = new Set(requested.filter(s => preDates.get(s) === w.date));
-                        setQuotes(old => {
-                            const next: Record<string, NightQuote> = {};
-                            for (const s of requested) {
-                                const row = rows?.[s];
-                                if (nextPre.has(s)) continue;
-                                const quote = latestNightQuote(old[s], row, w, at);
-                                if (quote) next[s] = quote;
-                            }
-                            return next;
-                        });
+                        for (const s of requested) {
+                            const row = rows?.[s];
+                            if (row?.pre === true) { preMemory.set(s, w.date); memory.delete(s); continue; }
+                            const quote = latestNightQuote(memory.get(s), row, w, at);
+                            if (quote) memory.set(s, quote);
+                        }
+                        setQuotes(old => fromMemory(old, requested, w, at));
                     }).catch(() => {}).finally(() => { if (controller === req) controller = undefined; });
             }
             timer = setTimeout(tick, Math.min(w.end - now, nextFetch > now ? nextFetch - now : 60_000));

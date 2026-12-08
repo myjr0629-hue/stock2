@@ -413,8 +413,28 @@ async function server() {
     assert.equal((await readNight(['A'], w, now)).A.price, 102);
 }
 
+// 7. App hook memory: a NIGHT print confirmed this night survives leaving and re-opening the stock.
+function hookMemory() {
+    now = at('2026-12-07T04:01:00-05:00');
+    const w = nightWindow(now)!;
+    const { memory, preMemory, fromMemory } = require('../src/hooks/useNightQuote')._nightMemoryForTest;
+    memory.clear(); preMemory.clear();
+    memory.set('A', night);
+    const onB = fromMemory({}, ['B'], w, now);
+    assert.deepEqual(onB, {}, 'B shows nothing of A');
+    const backOnA = fromMemory(onB, ['A'], w, now);
+    assert.deepEqual(backOnA, { A: night }, 'A restored after the round trip');
+    assert.equal(fromMemory(backOnA, ['A'], w, now), backOnA, 'unchanged state object (no re-render loop)');
+    preMemory.set('A', w.date);
+    assert.deepEqual(fromMemory(backOnA, ['A'], w, now), {}, 'PRE confirmed → no NIGHT');
+    now = at('2026-12-07T21:05:00-05:00');
+    preMemory.clear(); memory.set('A', night);
+    assert.deepEqual(fromMemory({}, ['A'], nightWindow(now)!, now), {}, 'a previous night is not restored');
+}
+
 (async () => {
     const baseline = compareBaseline();
+    hookMemory();
     boundaries();
     displayRules(baseline);
     preConfirmation();
