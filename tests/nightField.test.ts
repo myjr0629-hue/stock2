@@ -63,6 +63,7 @@ function displayRules(baseline: any) {
     const b = calc(base, night);
     assert.deepEqual([b.activeExtLabel, b.activeExtPrice, b.activeExtPctKnown, b.activeExtPct], ['NIGHT', 102, true, 2]);
     assert.equal(b.displayPrice, 100, 'main price untouched');
+    assert.equal(b.activeExtCarry, true, 'NIGHT card uses the closed style');
     // Reference comes only from the vendor record's dated close, not from the page's own fields.
     assert.equal(calc({ ...base, regularCloseToday: 0, livePrice: 0, prevRegularClose: 0 }, night).activeExtPct, 2);
     for (const ref of [null, undefined, { price: 100, date: '2026-12-03' }, { price: 0, date: '2026-12-04' }]) {
@@ -95,6 +96,11 @@ function preConfirmation() {
     assert.equal(confirmedPreDate(polled('trade'), null), '2026-12-07');
     assert.equal(confirmedPreDate(polled('trade', '2026-12-07T03:52:00-05:00'), null), undefined);
     for (const basis of ['quote_mid', 'fair_value', null]) assert.equal(confirmedPreDate(polled(basis), null), undefined, 'not a trade: ' + basis);
+    // The ticker route's live PRE price is its last trade inside today's PRE window: it confirms.
+    const tick = (preKind: string, preTime = '2026-12-07T04:00:31-05:00') => ({ prePrice: 103, preTime, preKind });
+    assert.equal(confirmedPreDate(null, null, now, nightWindow(now), tick('live')), '2026-12-07', 'ticker live PRE trade');
+    assert.equal(confirmedPreDate(null, null, now, nightWindow(now), tick('close')), undefined);
+    assert.equal(confirmedPreDate(null, null, now, nightWindow(now), tick('live', '2026-12-07T03:50:00-05:00')), undefined);
     now = at('2026-12-07T03:59:00-05:00');
     assert.equal(confirmedPreDate(polled('trade'), null), undefined, 'before 04:00');
 }

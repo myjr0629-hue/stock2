@@ -38,16 +38,19 @@ export function isCurrentPre(price: unknown, time: unknown, w: NightWindow, now:
     return now < w.end && tradedBetween(price, time, w.pre, w.end, now);
 }
 
-/** PRE has begun only on an actual trade at/after 04:00 ET: the quotes poll with trade basis or a
- *  WS trade tick. Quote mid-points and fair-value prices do not count (they can appear before the
- *  first delayed PRE trade). The server also detects PRE from the vendor's own last trade. */
+/** PRE has begun only on an actual trade at/after 04:00 ET: the quotes poll with trade basis, a WS
+ *  trade tick, or the ticker route's live PRE price (its last trade inside today's PRE window).
+ *  Quote mid-points and fair-value prices do not count (they can appear before the first delayed
+ *  PRE trade). The server also detects PRE from the vendor's own last trade. */
 export function confirmedPreDate(polled?: { extendedPrice?: number; extendedTime?: string; extendedBasis?: string | null } | null,
-    ws?: { price?: number; priceTime?: number; priceBasis?: string | null } | null, now = Date.now(), w = nightWindow(now)) {
+    ws?: { price?: number; priceTime?: number; priceBasis?: string | null } | null, now = Date.now(), w = nightWindow(now),
+    ticker?: { prePrice?: number | null; preTime?: string | null; preKind?: string | null } | null) {
     if (!w || now < w.pre) return;
     const ms = relatedSourceTimeMs(ws?.priceTime);
     const wsTrade = ws?.priceBasis === 'trade' && !!ws.price && Number.isFinite(ws.price) && ws.price > 0 && ms != null && ms >= w.pre && ms <= now;
     const polledTrade = polled?.extendedBasis === 'trade' && isCurrentPre(polled.extendedPrice, polled.extendedTime, w, now);
-    if (polledTrade || wsTrade) return w.date;
+    const tickerTrade = ticker?.preKind === 'live' && isCurrentPre(ticker.prePrice, ticker.preTime, w, now);
+    if (polledTrade || wsTrade || tickerTrade) return w.date;
 }
 
 /** The night's reference close is usable only when it is the previous regular session's close. */

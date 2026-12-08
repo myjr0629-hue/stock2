@@ -345,7 +345,9 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
             activeExtPctKnown = reference > 0;
             activeExtPct = reference > 0 ? (night.price - reference) / reference * 100 : 0;
             activeExtAsOf = null;
-            activeExtCarry = false;
+            // A night print is shown in the closed style throughout (before 04:00 the session is
+            // closed; after 04:00 it is the held last night value until the first PRE trade).
+            activeExtCarry = true;
         }
     }
 
