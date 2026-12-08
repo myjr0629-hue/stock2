@@ -185,9 +185,9 @@ async function server() {
     _resetNightRouteForTest(); now += 31_000;
     assert.equal((await readNight(['A'], w, now)).A.price, 105);
 
-    // No night trade at all → none; vendor error with nothing stored → unknown.
+    // No print (no night trade, or vendor error with nothing stored) → unknown.
     reset(); vendor = () => raw(null, null);
-    assert.deepEqual((await readNight(['B'], w, now)).B, { status: 'none' });
+    assert.deepEqual((await readNight(['B'], w, now)).B, { status: 'unknown' });
     reset(); vendor = () => null;
     assert.deepEqual((await readNight(['B'], w, now)).B, { status: 'unknown' });
 
@@ -257,14 +257,14 @@ async function server() {
         vendor = () => raw(102, '2026-12-07T03:50:00-05:00');
         release();
         assert.deepEqual((await late).P, { pre: true }, 'late request sees PRE');
-        // A check that found nothing, completed while another request waited → none, not unknown.
+        // A check that found nothing, completed while another request waited → unknown.
         reset(); vendor = () => raw(null, null);
         mgetHold = new Promise(r => { release = r; });
         const late2 = readNight(['N'], w2, now);
         mgetHold = null;
-        assert.deepEqual((await readNight(['N'], w2, now)).N, { status: 'none' });
+        assert.deepEqual((await readNight(['N'], w2, now)).N, { status: 'unknown' });
         release();
-        assert.deepEqual((await late2).N, { status: 'none' });
+        assert.deepEqual((await late2).N, { status: 'unknown' });
         // PRE marker from the store seen by a second request while the first one's check was in flight:
         // the first request answers PRE too (never NIGHT after PRE on one instance).
         reset(); vendor = () => raw(102, '2026-12-07T03:50:00-05:00');
@@ -306,7 +306,7 @@ async function server() {
     }
     // «none» is not repeated after a failed check (vendor error / body without trade fields).
     reset(); vendor = () => raw(null, null);
-    assert.deepEqual((await readNight(['U'], w, now)).U, { status: 'none' });
+    assert.deepEqual((await readNight(['U'], w, now)).U, { status: 'unknown' });
     now += 31_000; vendor = () => null;
     assert.deepEqual((await readNight(['U'], w, now)).U, { status: 'unknown' });
     now += 100;
@@ -314,7 +314,7 @@ async function server() {
 
     // Same, when the shared write of the failed check also fails (the old shared «empty» has expired).
     reset(); vendor = () => raw(null, null);
-    assert.deepEqual((await readNight(['U2'], w, now)).U2, { status: 'none' });
+    assert.deepEqual((await readNight(['U2'], w, now)).U2, { status: 'unknown' });
     now += 31_000; vendor = () => null; failSuffix = ':c';
     assert.deepEqual((await readNight(['U2'], w, now)).U2, { status: 'unknown' });
     now += 100;
@@ -322,7 +322,7 @@ async function server() {
     // A batch that decided «none» earlier does not answer «none» after a newer failed check here.
     reset(); vendor = () => raw(null, null);
     { const c0 = now;
-        assert.deepEqual((await readNight(['A3'], w, now)).A3, { status: 'none' });
+        assert.deepEqual((await readNight(['A3'], w, now)).A3, { status: 'unknown' });
         now = c0 + 29_900;
         let goB!: () => void; holdFor.set('B3', new Promise(r => { goB = r; }));
         const batch = readNight(['A3', 'B3'], w, now);
