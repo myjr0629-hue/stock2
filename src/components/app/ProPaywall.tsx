@@ -752,6 +752,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     }
     if (!selectedOffer) return;
     onAskAction?.('cta');
+    const inlineAtTap = trialScreen && inlineMissRef.current;   // 누른 순간 값 — 비동기 계측 전에 구매 진행으로 숨겨질 수 있다
     void funnel().then((m) => {
       m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) });
       if (hardGate && funnelSrc === 'hard_gate') {
@@ -759,7 +760,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         if (event) m.trackFunnel(event.stage, { src: event.src });
       }
       if (trialScreen) m.trackFunnel(selectedOffer.plan === 'annual' ? 'trial_cta_annual' : 'trial_cta_monthly', { src: funnelSrc });
-      if (trialScreen && inlineMissRef.current) m.trackFunnel('fr_judge', { src: 'cm_inline_cta' });
+      if (inlineAtTap) m.trackFunnel('fr_judge', { src: 'cm_inline_cta' });
     }).catch(() => {});
     setBusy(true);
     setNote(null);
