@@ -339,6 +339,25 @@ async function server() {
         assert.deepEqual((await batch).A3, { status: 'unknown' }, 'batch none withdrawn');
     }
 
+    // Minute boundary: calls are charged to the minute they leave in (and the next one near the edge),
+    // so one minute of vendor sends across instances stays within the shared cap.
+    reset();
+    { const base = Math.floor(now / 60_000) * 60_000 + 60_000 * 5; now = base + 59_900;
+        let release!: () => void; mgetHold = new Promise(r => { release = r; });
+        const crossing = readNight(symbols(20, 60), w, now);
+        mgetHold = null; now = base + 60_050; release(); await crossing;
+        now = base + 61_000;
+        for (let i = 0; i < 6; i++) { _resetNightRouteForTest(); await readNight(symbols(20, 61 + i), w, now); }
+        const inMinute = sendTimes.filter(x => x >= base + 60_000 && x < base + 120_000).length;
+        assert.ok(inMinute <= NIGHT_SHARED_PER_MIN, 'sends in one minute ' + inMinute);
+        // Near the edge (last 1.5s) a request is charged to both minutes.
+        reset(); now = base + 180_000 + 59_000;
+        await readNight(symbols(10, 70), w, now);
+        const m = Math.floor(now / 60_000);
+        assert.deepEqual([store.get(`app:night:budget:v4:${m}`), store.get(`app:night:budget:v4:${m + 1}`)], [10, 10]);
+        now = base;
+    }
+
     // The 30s spacing counts from the actual send: a send that left 3s late, with the shared check
     // write failing, is not repeated 27s later on this instance. (≥4s late it is refused by the hook.)
     reset(); failSuffix = ':c'; vendor = () => raw(null, null);

@@ -93,5 +93,19 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
             for (const event of ['visibilitychange', 'app:pause', 'app:resume']) document.removeEventListener(event, tick);
         };
     }, [key]);
-    return quotes;
+    // First render after (re)opening a stock: already show what this night confirmed, instead of
+    // one frame of the older extended value before the effect restores it.
+    const now = Date.now();
+    const w = nightWindow(now);
+    if (!w || !key) return quotes;
+    let merged = quotes;
+    for (const s of key.split(',')) {
+        if (preMemory.get(s) === w.date) {
+            if (merged[s]) { merged = { ...merged }; delete merged[s]; }
+            continue;
+        }
+        const q = latestNightQuote(merged[s], memory.get(s), w, now);
+        if (q && q !== merged[s]) merged = { ...merged, [s]: q };
+    }
+    return merged;
 }

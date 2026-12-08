@@ -32,7 +32,8 @@ const UNKNOWN: NightRow = { status: 'unknown' };
 const PRE: NightRow = { pre: true };
 
 const k = (w: NightWindow, s: string) => `app:night:v4:${w.date}:${s}`;
-const budgetKey = (now: number) => `app:night:budget:v4:${Math.floor(now / 60_000)}`;
+const minuteOf = (ms: number) => Math.floor(ms / 60_000);
+const budgetKey = (minute: number) => `app:night:budget:v4:${minute}`;
 // Store TTLs get up to −10% jitter: size them so they still outlive the window.
 const ttl = (w: NightWindow, now: number) => Math.max(600, Math.ceil((w.end - now) / 1000 / 0.85) + 600);
 
@@ -121,7 +122,9 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
     });
     if (!open.length) return rows;
 
-    const lookups = [budgetKey(now), ...open.flatMap(s => [k(w, s) + ':q', k(w, s) + ':c', k(w, s) + ':pre'])];
+    // This minute's and the next minute's shared counters (a request can cross the minute boundary).
+    const m0 = minuteOf(now);
+    const lookups = [budgetKey(m0), budgetKey(m0 + 1), ...open.flatMap(s => [k(w, s) + ':q', k(w, s) + ':c', k(w, s) + ':pre'])];
     let values: unknown[] | null = null;
     try { values = await mgetFromCacheStrict<unknown>(lookups); } catch { /* handled below */ }
 
@@ -140,7 +143,7 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
             else rows[symbol] = localPrint(key, w, t) ?? UNKNOWN;
             return;
         }
-        const [q, c, pre] = values.slice(1 + i * 3, 4 + i * 3) as [NightQuote | null, Check | null, unknown];
+        const [q, c, pre] = values.slice(2 + i * 3, 5 + i * 3) as [NightQuote | null, Check | null, unknown];
         if (t >= w.pre && pre === true) { localPre.set(key, w.end); rows[symbol] = PRE; return; }
         keepLocal(key, q, w, t);
         const known = localPrint(key, w, t);
@@ -155,7 +158,12 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         due.push({ symbol, known });
     });
 
-    const used = Number(values?.[0]) || 0;
+    // Shared counter of the minute the calls actually leave in; within the last 1.5s of a minute the
+    // calls may land in the next one, so they are charged to both and must fit both.
+    const counterOf = (m: number) => m === m0 ? Number(values?.[0]) || 0 : m === m0 + 1 ? Number(values?.[1]) || 0 : 0;
+    const mSend = minuteOf(t);
+    const charge = t % 60_000 >= 58_500 ? [mSend, mSend + 1] : [mSend];
+    const used = Math.max(...charge.map(counterOf));
     const send = due.slice(0, Math.min(due.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom()));
     for (const d of due.slice(send.length)) rows[d.symbol] = d.known ?? UNKNOWN;
     const tasks: Array<[string, Promise<NightRow>]> = send.map(({ symbol, known }) => {
@@ -169,7 +177,7 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         return [symbol, task];
     });
     // Shared per-minute counter: advisory (not atomic), written without holding up the calls.
-    if (send.length) void setInCache(budgetKey(now), used + send.length, 120).catch(() => false);
+    if (send.length) for (const m of charge) void setInCache(budgetKey(m), counterOf(m) + send.length, 180).catch(() => false);
 
     await Promise.all([...tasks, ...joins].map(async ([symbol, task]) => { rows[symbol] = await task; }));
     // Before answering, apply what this instance learned while the request waited: PRE wins over
