@@ -3896,10 +3896,8 @@ export async function getFilings8KIntrinio(
     return { status: "OK", count: enriched.length, results: enriched };
 }
 
-// Read the already-published legacy snapshot when deciding whether PRE has begun.
-export const nightPreSnapshotKey = (ticker: string) => SNAP_LAST_GOOD_PREFIX + ticker;
-
-// Isolated raw last trade for the app's NIGHT badge. Keep snapshot time repair out of this path.
+// Isolated raw last trade for the app's NIGHT badge, with the official close of the last
+// completed regular session from the same record. Keep snapshot time repair out of this path.
 export async function getNightLastTrade(ticker: string, end: number) {
     let attempted = false;
     const raw = await callIntrinio(`securities/${ticker}/prices/realtime`, { source: 'delayed_sip' }, undefined, 5000, async () => {
@@ -3909,5 +3907,9 @@ export async function getNightLastTrade(ticker: string, end: number) {
     });
     // A failed call is not «no trade»: return null so the caller keeps its confirmed print.
     if (!raw || typeof raw !== 'object') return null;
-    return { price: raw.last_price ?? null, time: raw.last_time ?? null };
+    return {
+        price: raw.last_price ?? null, time: raw.last_time ?? null,
+        eodClose: num(raw.eod_close_price), eodDate: typeof raw.eod_close_date === 'string' ? raw.eod_close_date : null,
+        regularLast: num(raw.normal_market_hours_last_price), regularLastTime: typeof raw.normal_market_hours_last_time === 'string' ? raw.normal_market_hours_last_time : null,
+    };
 }

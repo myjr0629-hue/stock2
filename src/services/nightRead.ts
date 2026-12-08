@@ -1,129 +1,162 @@
-import { getNightLastTrade, nightPreSnapshotKey } from '@/services/intrinioClient';
+import { getNightLastTrade } from '@/services/intrinioClient';
 import { mgetFromCacheStrict, setInCache } from '@/services/redisClient';
+import { etDateOf } from '@/lib/marketCalendar';
 import { hasNoNightTrade, isCurrentPre, isNightPrint, latestNightQuote, type NightQuote, type NightWindow } from '@/lib/nightQuote';
 
 // NIGHT price for the app's stock-detail extended field (Nasdaq overnight, 21:00–04:00 ET).
-// Deliberately simple: no locks, no new proxy endpoints.
-//  · one shared cache entry per symbol per night (ordinary get/set)
-//  · a vendor check at most every 30s per symbol
-//  · shared store unreadable or unwritable → zero vendor calls
-//  · a confirmed night print is kept for the whole night: an older print, an empty
-//    record or a vendor error never replaces it
+// Deliberately simple: no locks, no new proxy endpoints, ordinary get/set only.
+//  · per symbol per night, three keys: confirmed print (only ever written with a night print),
+//    last check {at, empty}, and the PRE marker
+//  · at most one vendor check per symbol per 30s from an instance; the check time is recorded
+//    before the call, including when the vendor fails
+//  · per-instance hard cap of 30 vendor calls per rolling minute, counted synchronously before
+//    any await; a shared per-minute counter (advisory, not atomic) on top
+//  · shared store unreadable → zero vendor calls; serve what this instance already confirmed
+//  · a confirmed print is never replaced by an older print, an empty record or an error
+//  · once PRE is confirmed (store or this instance) the symbol answers {pre:true} for the session
 
 export const NIGHT_FRESH_MS = 30_000;
 export const NIGHT_SHARED_PER_MIN = 120;
 export const NIGHT_LOCAL_PER_MIN = 30;
 
-type Entry = { quote: NightQuote | null; fetchedAt: number };
-type Snapshot = { rt?: { last_price?: number; last_time?: string } };
+type Check = { at: number; empty: boolean };
 export type NightRow = NightQuote | { pre: true } | { status: 'none' | 'unknown' };
 const UNKNOWN: NightRow = { status: 'unknown' };
 const NONE: NightRow = { status: 'none' };
+const PRE: NightRow = { pre: true };
 
-const entryKey = (w: NightWindow, s: string) => `app:night:v3:${w.date}:${s}`;
-const preKey = (w: NightWindow, s: string) => `app:night:v3:${w.date}:${s}:pre`;
-const budgetKey = (now: number) => `app:night:budget:v3:${Math.floor(now / 60_000)}`;
+const k = (w: NightWindow, s: string) => `app:night:v4:${w.date}:${s}`;
+const budgetKey = (now: number) => `app:night:budget:v4:${Math.floor(now / 60_000)}`;
+// Store TTLs get up to −10% jitter: size them so they still outlive the window.
+const ttl = (w: NightWindow, now: number) => Math.max(600, Math.ceil((w.end - now) / 1000 / 0.85) + 600);
 
-// Per-instance memory: last confirmed print (served while the store is down) and recent vendor sends.
-const localEntries = new Map<string, Entry & { end: number }>();
+const localQ = new Map<string, { q: NightQuote; end: number }>();
+const localPre = new Map<string, number>();
+const localChecked = new Map<string, number>();
 const localSends: number[] = [];
 const pending = new Map<string, Promise<NightRow>>();
 
-export function _resetNightRouteForTest() { localEntries.clear(); localSends.length = 0; pending.clear(); }
+export function _resetNightRouteForTest() {
+    localQ.clear(); localPre.clear(); localChecked.clear(); localSends.length = 0; pending.clear();
+}
 
 function localRoom(now: number) {
     while (localSends.length && localSends[0] <= now - 60_000) localSends.shift();
     return Math.max(0, NIGHT_LOCAL_PER_MIN - localSends.length);
 }
 
-function keepNight(previous: Entry | null | undefined, w: NightWindow, now: number): NightQuote | null {
-    return previous?.quote && isNightPrint(previous.quote, w, now) ? previous.quote : null;
+function best(w: NightWindow, now: number, ...qs: Array<NightQuote | null | undefined>): NightQuote | null {
+    return qs.reduce<NightQuote | null>((acc, q) => latestNightQuote(acc, q ?? null, w, now), null);
 }
 
-function rememberLocal(key: string, entry: Entry, w: NightWindow, now: number): Entry {
-    const old = localEntries.get(key);
-    const merged = { quote: latestNightQuote(old?.quote, entry.quote, w, now), fetchedAt: Math.max(old?.fetchedAt ?? 0, entry.fetchedAt), end: w.end };
-    localEntries.set(key, merged);
+function keepLocal(key: string, q: NightQuote | null, w: NightWindow, now: number) {
+    const merged = best(w, now, localQ.get(key)?.q, q);
+    if (merged) localQ.set(key, { q: merged, end: w.end });
     return merged;
 }
 
-function stored(entry: Entry | null | undefined, w: NightWindow, now: number): NightRow {
-    const q = keepNight(entry, w, now);
-    return q ?? UNKNOWN;
+/** The previous regular session's official close (or its last regular trade), only with a matching date. */
+function reference(raw: NonNullable<Awaited<ReturnType<typeof getNightLastTrade>>>, w: NightWindow) {
+    if (raw.eodClose && raw.eodClose > 0 && raw.eodDate === w.previousSession) return { price: raw.eodClose, date: raw.eodDate };
+    if (raw.regularLast && raw.regularLast > 0 && raw.regularLastTime) {
+        const ms = Date.parse(raw.regularLastTime);
+        if (Number.isFinite(ms) && etDateOf(ms) === w.previousSession) return { price: raw.regularLast, date: w.previousSession };
+    }
+    return null;
 }
 
-async function check(symbol: string, w: NightWindow, previous: Entry | null): Promise<NightRow> {
-    const key = entryKey(w, symbol);
+async function check(symbol: string, w: NightWindow, known: NightQuote | null): Promise<NightRow> {
+    const key = k(w, symbol);
     const raw = await getNightLastTrade(symbol, Date.now() + 5000).catch(() => null);
     const at = Date.now();
     if (at >= w.end) return UNKNOWN;
-    if (isCurrentPre(raw?.price, raw?.time, w, at)) {
-        await setInCache(preKey(w, symbol), true, Math.max(60, Math.ceil((w.end - at) / 1000))).catch(() => false);
-        return { pre: true };
+    const life = ttl(w, at);
+    const noteCheck = (empty: boolean) => setInCache(key + ':c', { at, empty } satisfies Check, life).catch(() => false);
+    if (!raw) { await noteCheck(false); return known ?? UNKNOWN; } // vendor error
+    if (isCurrentPre(raw.price, raw.time, w, at)) {
+        localPre.set(key, w.end);
+        await setInCache(key + ':pre', true, life).catch(() => false);
+        return PRE;
     }
-    let quote: NightQuote | null;
-    if (raw && isNightPrint(raw as NightQuote, w, at)) quote = raw as NightQuote;
-    else if (raw && hasNoNightTrade(raw as NightQuote, w, at)) quote = null;
-    else return stored(previous ?? localEntries.get(key), w, at); // vendor error: serve the last confirmed print
-
-    // Read-compare-write: never let an older observation replace a newer stored print.
-    const latest = await mgetFromCacheStrict<Entry>([key]).then(r => r[0]).catch(() => previous);
-    const base = latestNightQuote(keepNight(latest, w, at), keepNight(previous, w, at), w, at);
-    const next: Entry = { quote: latestNightQuote(base, quote, w, at), fetchedAt: at };
-    rememberLocal(key, next, w, at);
-    await setInCache(key, next, Math.max(60, Math.ceil((w.end - at) / 1000) + 60)).catch(() => false);
-    return next.quote ?? NONE;
+    const print = { price: raw.price, time: raw.time } as NightQuote;
+    if (isNightPrint(print, w, at)) {
+        const fresh: NightQuote = { ...print, ref: reference(raw, w) };
+        // Read-merge-write the confirmed print; only night prints are ever written to this key.
+        const stored = await mgetFromCacheStrict<NightQuote>([key + ':q']).then(r => r[0]).catch(() => null);
+        const next = keepLocal(key, best(w, at, stored, known, fresh), w, at)!;
+        await setInCache(key + ':q', next, life).catch(() => false);
+        await noteCheck(false);
+        return next;
+    }
+    const empty = hasNoNightTrade(print, w, at);
+    await noteCheck(empty);
+    return known ?? (empty ? NONE : UNKNOWN);
 }
 
 export async function readNight(symbols: string[], w: NightWindow, now = Date.now()): Promise<Record<string, NightRow>> {
-    for (const [k, e] of localEntries) if (e.end <= now) localEntries.delete(k);
+    for (const [key, v] of localQ) if (v.end <= now) localQ.delete(key);
+    for (const [key, end] of localPre) if (end <= now) localPre.delete(key);
+    for (const [key, at] of localChecked) if (at <= now - 10 * 60_000) localChecked.delete(key);
     const afterPre = now >= w.pre;
-    const keys = symbols.map(s => entryKey(w, s));
-    const lookups = [...keys, budgetKey(now), ...(afterPre ? symbols.flatMap(s => [preKey(w, s), nightPreSnapshotKey(s)]) : [])];
+    const rows: Record<string, NightRow> = {};
+    const open = symbols.filter(s => {
+        if (afterPre && localPre.has(k(w, s))) { rows[s] = PRE; return false; }
+        return true;
+    });
+    if (!open.length) return rows;
 
+    const lookups = [budgetKey(now), ...open.flatMap(s => [k(w, s) + ':q', k(w, s) + ':c', k(w, s) + ':pre'])];
     let values: unknown[];
     try {
         values = await mgetFromCacheStrict<unknown>(lookups);
     } catch {
         // Shared store unavailable: no vendor calls. Serve what this instance already confirmed.
-        return Object.fromEntries(symbols.map(s => [s, stored(localEntries.get(entryKey(w, s)), w, now)]));
+        for (const s of open) rows[s] = localQ.get(k(w, s))?.q && isNightPrint(localQ.get(k(w, s))!.q, w, now) ? localQ.get(k(w, s))!.q : UNKNOWN;
+        return rows;
     }
 
-    const rows: Record<string, NightRow> = {};
-    const due: Array<{ symbol: string; previous: Entry | null }> = [];
-    symbols.forEach((symbol, i) => {
-        const entry = values[i] as Entry | null;
-        if (afterPre) {
-            const pre = values[symbols.length + 1 + i * 2];
-            const snap = values[symbols.length + 2 + i * 2] as Snapshot | null;
-            if (pre === true || isCurrentPre(snap?.rt?.last_price, snap?.rt?.last_time, w, now)) { rows[symbol] = { pre: true }; return; }
-        }
-        if (entry && entry.fetchedAt <= now && now - entry.fetchedAt < NIGHT_FRESH_MS) {
-            rows[symbol] = keepNight(entry, w, now) ?? (entry.quote === null ? NONE : UNKNOWN);
+    const due: Array<{ symbol: string; known: NightQuote | null }> = [];
+    open.forEach((symbol, i) => {
+        const key = k(w, symbol);
+        const [q, c, pre] = values.slice(1 + i * 3, 4 + i * 3) as [NightQuote | null, Check | null, unknown];
+        if (afterPre && pre === true) { localPre.set(key, w.end); rows[symbol] = PRE; return; }
+        const known = keepLocal(key, q, w, now) && isNightPrint(localQ.get(key)!.q, w, now) ? localQ.get(key)!.q : null;
+        const checkedAt = Math.max(c?.at ?? 0, localChecked.get(key) ?? 0);
+        if (checkedAt <= now && now - checkedAt < NIGHT_FRESH_MS) {
+            rows[symbol] = known ?? (c?.empty ? NONE : UNKNOWN);
             return;
         }
-        due.push({ symbol, previous: entry });
+        due.push({ symbol, known });
     });
     if (!due.length) return rows;
 
-    // Budget: shared per-minute counter (approximate under races) plus a hard per-instance cap.
-    const used = Number(values[symbols.length]) || 0;
-    const room = Math.min(due.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom(now));
-    const fresh = due.filter(d => !pending.has(entryKey(w, d.symbol)));
-    const send = fresh.slice(0, room);
-    if (send.length && !(await setInCache(budgetKey(now), used + send.length, 120).catch(() => false))) send.length = 0;
-    const sendSet = new Set(send.map(d => d.symbol));
-
-    await Promise.all(due.map(async ({ symbol, previous }) => {
-        const key = entryKey(w, symbol);
-        const inflight = pending.get(key);
-        if (inflight) { rows[symbol] = await inflight; return; }
-        if (!sendSet.has(symbol)) { rows[symbol] = stored(previous ?? localEntries.get(key), w, now); return; }
-        localSends.push(Date.now());
-        const task = check(symbol, w, previous).catch(() => stored(previous, w, Date.now())).finally(() => pending.delete(key));
+    // Decide and count synchronously (no await in between), so concurrent requests on this
+    // instance see the sends already charged.
+    const used = Number(values[0]) || 0;
+    const fresh = due.filter(d => !pending.has(k(w, d.symbol)));
+    const send = fresh.slice(0, Math.min(fresh.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom(now)));
+    const stamp = Date.now();
+    for (const d of send) { localSends.push(stamp); localChecked.set(k(w, d.symbol), stamp); }
+    const tasks = new Map<string, Promise<NightRow>>();
+    const releases = new Map<string, (row: NightRow) => void>();
+    for (const d of send) {
+        const key = k(w, d.symbol);
+        const task = new Promise<NightRow>(resolve => releases.set(d.symbol, resolve));
         pending.set(key, task);
-        rows[symbol] = await task;
+        tasks.set(d.symbol, task.finally(() => pending.delete(key)));
+    }
+    const charged = send.length ? await setInCache(budgetKey(now), used + send.length, 120).catch(() => false) : true;
+
+    await Promise.all(due.map(async ({ symbol, known }) => {
+        const key = k(w, symbol);
+        const mine = tasks.get(symbol);
+        if (mine) {
+            releases.get(symbol)!(charged ? await check(symbol, w, known).catch(() => known ?? UNKNOWN) : known ?? UNKNOWN);
+            rows[symbol] = await mine;
+            return;
+        }
+        const inflight = pending.get(key);
+        rows[symbol] = inflight ? await inflight : known ?? UNKNOWN;
     }));
     return rows;
 }
-

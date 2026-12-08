@@ -2793,7 +2793,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
   const polled = cache.get(`/api/live/quotes?symbols=${ticker}`)?.data?.data?.[ticker];
   const now = Date.now();
   const nightSession = nightWindow(now);
-  const confirmed = confirmedPreDate({ ...priceInput, extended: data?.ticker === ticker ? t?.extended : null }, polled, wsPrice, now, nightSession);
+  const confirmed = confirmedPreDate(polled, wsPrice, now, nightSession);
   const seenPre = useRef(new Map<string, string>());
   useEffect(() => {
     for (const [s, date] of seenPre.current) if (date !== nightSession?.date) seenPre.current.delete(s);

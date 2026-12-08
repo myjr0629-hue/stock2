@@ -331,14 +331,13 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
 
     if (night) {
         // The integrity monitor also executes this module standalone, without an import loader.
-        const { nightWindow, isNightPrint, currentPrePrice } = require('../lib/nightQuote') as typeof import('../lib/nightQuote');
+        const { nightWindow, isNightPrint, currentPrePrice, nightReference } = require('../lib/nightQuote') as typeof import('../lib/nightQuote');
         const now = Date.now();
         const w = nightWindow(now);
         if (w && isNightPrint(night, w, now) && !currentPrePrice(input, now, w) && ['PRE', 'POST', 'CLOSED'].includes(s)) {
-            // Same reference the existing extended field uses: during PRE the previous regular
-            // close, otherwise today's regular close (the big price shown above the field).
-            const reference = s === 'PRE' ? resolvedPrevClose
-                : (regularCloseToday && regularCloseToday > 0 ? regularCloseToday : displayPrice);
+            // Reference = the previous regular session's official close, carried in the same vendor
+            // record and checked by date. Unverified → «—», never a guessed percentage.
+            const reference = nightReference(night, w);
             activeExtPrice = night.price;
             activeExtType = activeExtLabel = 'NIGHT';
             activeExtPctKnown = reference > 0;
