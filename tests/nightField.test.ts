@@ -129,24 +129,29 @@ function mock(path: string, exports: unknown) {
 }
 const store = new Map<string, unknown>();
 const sendTimes: number[] = [];
+let vendorEntered = 0;
 let storeDown = false;
 let vendorCalls = 0;
 let failSuffix = ''; // writes to keys ending with this fail
 const ttls = new Map<string, number>();
 let vendor: (s: string) => unknown = () => null;
 let vendorHold: Promise<void> | null = null; // when set, vendor responses wait for it
-let budgetWriteMs = 0; // simulated delay of the shared budget write (advances the mocked clock)
+let mgetHold: Promise<void> | null = null; // when set, shared-store reads wait for it
 mock('../src/services/redisClient', {
-    mgetFromCacheStrict: async (keys: string[]) => { if (storeDown) throw Error('down'); return keys.map(k => store.has(k) ? store.get(k) : null); },
+    mgetFromCacheStrict: async (keys: string[]) => { if (mgetHold && keys.length > 1) await mgetHold; if (storeDown) throw Error('down'); return keys.map(k => store.has(k) ? store.get(k) : null); },
     setInCache: async (k: string, v: unknown, ttl: number) => {
-        if (k.includes(':budget:') && budgetWriteMs) now += budgetWriteMs;
         if (storeDown || (failSuffix && k.endsWith(failSuffix))) return false; store.set(k, v); ttls.set(k, ttl); return true; },
 });
 mock('../src/services/intrinioClient', {
-    getNightLastTrade: async (s: string) => { vendorCalls++; sendTimes.push(now); await Promise.resolve(); if (vendorHold) await vendorHold; return vendor(s); },
+    // onSend marks the actual fetch: here, after any simulated queue wait (vendorHold).
+    getNightLastTrade: async (s: string, end: number, onSend?: () => void) => {
+        vendorEntered++; await Promise.resolve(); if (vendorHold) await vendorHold;
+        if (Date.now() >= end) return null;
+        vendorCalls++; sendTimes.push(now); onSend?.(); return vendor(s);
+    },
 });
 const { readNight, _resetNightRouteForTest, NIGHT_SHARED_PER_MIN, NIGHT_LOCAL_PER_MIN } = require('../src/services/nightRead');
-const reset = () => { store.clear(); ttls.clear(); sendTimes.length = 0; storeDown = false; failSuffix = ''; vendorHold = null; budgetWriteMs = 0; vendorCalls = 0; _resetNightRouteForTest(); };
+const reset = () => { store.clear(); ttls.clear(); sendTimes.length = 0; storeDown = false; failSuffix = ''; vendorHold = null; mgetHold = null; vendorCalls = 0; _resetNightRouteForTest(); };
 
 async function server() {
     now = at('2026-12-06T22:10:00-05:00');
@@ -219,24 +224,54 @@ async function server() {
     reset(); vendor = () => raw(102, '2026-12-06T22:00:00-05:00');
     let open!: () => void; vendorHold = new Promise(r => { open = r; });
     const first = readNight(['R'], w, now);
-    while (vendorCalls === 0) await new Promise(r => setImmediate(r));
+    vendorEntered = 0;
+    for (let i = 0; i < 100 && vendorEntered === 0; i++) await new Promise(r => setImmediate(r));
+    assert.equal(vendorEntered, 1);
     const second = readNight(['R'], w, now);
     await new Promise(r => setImmediate(r)); open();
     const [r1, r2] = await Promise.all([first, second]);
     assert.deepEqual([r1.R.price, r2.R.price, vendorCalls], [102, 102, 1], 'joined in-flight check');
-    // The 30-in-60s cap is timed by the actual send, even when the budget write is slow.
-    reset(); budgetWriteMs = 1000;
+    // The 30-in-60s cap is timed by the actual fetch, even when the fetch leaves late (queue/cache wait).
+    reset();
     const t0 = now;
-    await readNight(symbols(20, 40), w, now); await readNight(symbols(10, 41), w, now);
-    budgetWriteMs = 0; now = t0 + 60_000; await readNight(symbols(20, 42), w, now);
+    let go!: () => void; vendorHold = new Promise(r => { go = r; });
+    const wave = Promise.all([readNight(symbols(20, 40), w, now), readNight(symbols(10, 41), w, now)]);
+    await new Promise(r => setImmediate(r));
+    now = t0 + 1000; go(); await wave; vendorHold = null;
+    now = t0 + 60_000; await readNight(symbols(20, 42), w, now);
     for (let i = 0; i < sendTimes.length; i++) {
-        const inWindow = sendTimes.filter(t => t >= sendTimes[i] && t < sendTimes[i] + 60_000).length;
+        const inWindow = sendTimes.filter(x => x >= sendTimes[i] && x < sendTimes[i] + 60_000).length;
         assert.ok(inWindow <= NIGHT_LOCAL_PER_MIN, 'rolling window ' + inWindow);
     }
-    budgetWriteMs = 0; now = t0 + 62_500; const before = vendorCalls;
+    now = t0 + 61_500; const before = vendorCalls;
     await readNight(symbols(20, 43), w, now);
     assert.ok(vendorCalls > before, 'room returns after the window');
-    now = t0;
+    // PRE confirmed by another request while this one waited on the store → this one answers PRE too.
+    reset(); now = at('2026-12-07T04:16:00-05:00'); { const w2 = nightWindow(now)!;
+        vendor = () => raw(103, '2026-12-07T04:01:00-05:00');
+        let release!: () => void; mgetHold = new Promise(r => { release = r; });
+        const late = readNight(['P', 'X'], w2, now);
+        mgetHold = null;
+        assert.deepEqual((await readNight(['P'], w2, now)).P, { pre: true });
+        vendor = () => raw(102, '2026-12-07T03:50:00-05:00');
+        release();
+        assert.deepEqual((await late).P, { pre: true }, 'late request sees PRE');
+        // A check that found nothing, completed while another request waited → none, not unknown.
+        reset(); vendor = () => raw(null, null);
+        mgetHold = new Promise(r => { release = r; });
+        const late2 = readNight(['N'], w2, now);
+        mgetHold = null;
+        assert.deepEqual((await readNight(['N'], w2, now)).N, { status: 'none' });
+        release();
+        assert.deepEqual((await late2).N, { status: 'none' });
+        // No vendor call once the window has ended while the request waited.
+        reset(); now = w2.end - 10;
+        mgetHold = new Promise(r => { release = r; });
+        const edge = readNight(['E2'], w2, now);
+        now = w2.end + 20; release(); await edge;
+        assert.equal(vendorCalls, 0, 'no call after 09:30');
+    }
+    now = t0; w = nightWindow(now)!;
 
     // Vendor error is a check too: no second call within 30s (shared and local).
     reset(); vendor = () => null;
@@ -251,10 +286,11 @@ async function server() {
     await readNight(['F'], w, now);
     _resetNightRouteForTest(); now += 31_000; vendor = () => raw(null, null);
     assert.equal((await readNight(['F'], w, now)).F.price, 106, 'empty after print, other instance');
-    // Budget counter cannot be written → no vendor call.
+    // The shared counter is advisory: a failed counter write does not block, the local cap still holds.
     reset(); failSuffix = String(Math.floor(now / 60_000)); vendor = () => raw(106, '2026-12-06T22:30:00-05:00');
-    assert.deepEqual((await readNight(['Z'], w, now)).Z, { status: 'unknown' });
-    assert.equal(vendorCalls, 0, 'uncharged budget → no call');
+    assert.equal((await readNight(['Z'], w, now)).Z.price, 106);
+    await readNight(symbols(20, 50), w, now); await readNight(symbols(20, 51), w, now);
+    assert.ok(vendorCalls <= NIGHT_LOCAL_PER_MIN, 'local cap without shared counter ' + vendorCalls);
     // Save failed, then empty on the same instance → the print stays.
     reset(); failSuffix = ':q'; vendor = () => raw(107, '2026-12-06T22:30:00-05:00');
     await readNight(['G'], w, now); now += 31_000; vendor = () => raw(null, null);

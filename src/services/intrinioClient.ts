@@ -3898,11 +3898,13 @@ export async function getFilings8KIntrinio(
 
 // Isolated raw last trade for the app's NIGHT badge, with the official close of the last
 // completed regular session from the same record. Keep snapshot time repair out of this path.
-export async function getNightLastTrade(ticker: string, end: number) {
+export async function getNightLastTrade(ticker: string, end: number, onSend?: () => void) {
     let attempted = false;
     const raw = await callIntrinio(`securities/${ticker}/prices/realtime`, { source: 'delayed_sip' }, undefined, 5000, async () => {
+        // Runs right before the actual fetch (after cache lookup and the concurrency queue).
         if (attempted || Date.now() >= end) return false;
         attempted = true;
+        onSend?.();
         return true;
     });
     // A failed call is not «no trade»: return null so the caller keeps its confirmed print.

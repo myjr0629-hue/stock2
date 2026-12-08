@@ -11,7 +11,7 @@ import { hasNoNightTrade, isCurrentPre, isNightPrint, latestNightQuote, type Nig
 //  · per-instance hard cap: 30 vendor calls in any rolling 60s, reserved synchronously before any
 //    await and timed by the moment each request actually leaves; a shared per-minute counter
 //    (advisory, not atomic) on top
-//  · shared store unreadable or budget not writable → zero vendor calls
+//  · shared store unreadable → zero vendor calls
 //  · a confirmed print is never replaced by an older print, an empty record or an error on an
 //    instance or in its responses
 //  · once PRE is confirmed (store or this instance) the symbol answers {pre:true} for the session
@@ -38,13 +38,14 @@ const ttl = (w: NightWindow, now: number) => Math.max(600, Math.ceil((w.end - no
 const localQ = new Map<string, { q: NightQuote; end: number }>();
 const localPre = new Map<string, number>();
 const localChecked = new Map<string, number>();
+const localNone = new Map<string, number>(); // last check found no night trade (until window end)
 // Each entry is a reserved send: reserved synchronously, re-stamped with the moment the request
 // actually leaves, and it expires 60s after that — so no 60s window can ever hold more than 30 sends.
 const localSends: Array<{ t: number }> = [];
 const pending = new Map<string, Promise<NightRow>>();
 
 export function _resetNightRouteForTest() {
-    localQ.clear(); localPre.clear(); localChecked.clear(); localSends.length = 0; pending.clear();
+    localQ.clear(); localPre.clear(); localNone.clear(); localChecked.clear(); localSends.length = 0; pending.clear();
 }
 
 function localRoom() {
@@ -70,8 +71,10 @@ function reference(raw: NonNullable<Awaited<ReturnType<typeof getNightLastTrade>
 
 async function check(symbol: string, w: NightWindow, known: NightQuote | null, slot: { t: number }): Promise<NightRow> {
     const key = k(w, symbol);
-    slot.t = Date.now(); // the request leaves now
-    const raw = await getNightLastTrade(symbol, Date.now() + 5000).catch(() => null);
+    if (Date.now() >= w.end) return UNKNOWN;
+    // The slot is re-stamped at the moment the request actually leaves (after the client's cache
+    // lookup and concurrency queue); the call is refused at the window end.
+    const raw = await getNightLastTrade(symbol, Math.min(Date.now() + 5000, w.end), () => { slot.t = Date.now(); }).catch(() => null);
     const at = Date.now();
     if (at >= w.end) return UNKNOWN;
     const life = ttl(w, at);
@@ -84,6 +87,7 @@ async function check(symbol: string, w: NightWindow, known: NightQuote | null, s
     }
     const print = { price: raw.price, time: raw.time } as NightQuote;
     if (isNightPrint(print, w, at)) {
+        localNone.delete(key);
         const fresh: NightQuote = { ...print, ref: reference(raw, w) };
         // Read-merge-write the confirmed print; only night prints are ever written to this key.
         const stored = await mgetFromCacheStrict<NightQuote>([key + ':q']).then(r => r[0]).catch(() => null);
@@ -93,81 +97,78 @@ async function check(symbol: string, w: NightWindow, known: NightQuote | null, s
         return next;
     }
     const empty = hasNoNightTrade(print, w, at);
+    if (empty) localNone.set(key, w.end);
     await noteCheck(empty);
-    return known ?? (empty ? NONE : UNKNOWN);
+    return localPrint(key, w, at) ?? known ?? (empty ? NONE : UNKNOWN);
+}
+
+function localPrint(key: string, w: NightWindow, now: number) {
+    const q = localQ.get(key)?.q;
+    return q && isNightPrint(q, w, now) ? q : null;
 }
 
 export async function readNight(symbols: string[], w: NightWindow, now = Date.now()): Promise<Record<string, NightRow>> {
     for (const [key, v] of localQ) if (v.end <= now) localQ.delete(key);
     for (const [key, end] of localPre) if (end <= now) localPre.delete(key);
+    for (const [key, end] of localNone) if (end <= now) localNone.delete(key);
     for (const [key, at] of localChecked) if (at <= now - 10 * 60_000) localChecked.delete(key);
-    const afterPre = now >= w.pre;
     const rows: Record<string, NightRow> = {};
+    const isPre = (key: string) => Date.now() >= w.pre && localPre.has(key);
     const open = symbols.filter(s => {
-        if (afterPre && localPre.has(k(w, s))) { rows[s] = PRE; return false; }
+        if (isPre(k(w, s))) { rows[s] = PRE; return false; }
         return true;
     });
     if (!open.length) return rows;
 
     const lookups = [budgetKey(now), ...open.flatMap(s => [k(w, s) + ':q', k(w, s) + ':c', k(w, s) + ':pre'])];
-    let values: unknown[];
-    try {
-        values = await mgetFromCacheStrict<unknown>(lookups);
-    } catch {
-        // Shared store unavailable: no vendor calls. Serve what this instance already confirmed.
-        for (const s of open) rows[s] = localQ.get(k(w, s))?.q && isNightPrint(localQ.get(k(w, s))!.q, w, now) ? localQ.get(k(w, s))!.q : UNKNOWN;
-        return rows;
-    }
+    let values: unknown[] | null = null;
+    try { values = await mgetFromCacheStrict<unknown>(lookups); } catch { /* handled below */ }
 
+    // Everything from here to the vendor calls is synchronous: no other request on this instance can
+    // interleave between the decision, the cap reservation and the in-flight registration.
+    const t = Date.now();
     const due: Array<{ symbol: string; known: NightQuote | null }> = [];
+    const joins: Array<[string, Promise<NightRow>]> = [];
     open.forEach((symbol, i) => {
         const key = k(w, symbol);
+        if (isPre(key)) { rows[symbol] = PRE; return; } // confirmed while this request waited
+        const inflight = pending.get(key);
+        if (!values) {
+            // Shared store unavailable: no vendor calls. Join a running check or serve what this instance knows.
+            if (inflight) joins.push([symbol, inflight]);
+            else rows[symbol] = localPrint(key, w, t) ?? (localNone.has(key) ? NONE : UNKNOWN);
+            return;
+        }
         const [q, c, pre] = values.slice(1 + i * 3, 4 + i * 3) as [NightQuote | null, Check | null, unknown];
-        if (afterPre && pre === true) { localPre.set(key, w.end); rows[symbol] = PRE; return; }
-        const known = keepLocal(key, q, w, now) && isNightPrint(localQ.get(key)!.q, w, now) ? localQ.get(key)!.q : null;
-        // A check already running on this instance: join it instead of answering early.
-        if (pending.has(key)) { due.push({ symbol, known }); return; }
+        if (t >= w.pre && pre === true) { localPre.set(key, w.end); rows[symbol] = PRE; return; }
+        keepLocal(key, q, w, t);
+        const known = localPrint(key, w, t);
+        if (inflight) { joins.push([symbol, inflight]); return; }
         const checkedAt = Math.max(c?.at ?? 0, localChecked.get(key) ?? 0);
-        if (checkedAt <= now && now - checkedAt < NIGHT_FRESH_MS) {
-            rows[symbol] = known ?? (c?.empty ? NONE : UNKNOWN);
+        // A stamp from the future (clock skew between instances) beyond 5s is not trusted.
+        if (checkedAt <= t + 5000 && t - checkedAt < NIGHT_FRESH_MS) {
+            rows[symbol] = known ?? (localNone.has(key) || c?.empty ? NONE : UNKNOWN);
             return;
         }
         due.push({ symbol, known });
     });
-    if (!due.length) return rows;
 
-    // Decide and count synchronously (no await in between), so concurrent requests on this
-    // instance see the sends already charged.
-    const used = Number(values[0]) || 0;
-    const fresh = due.filter(d => !pending.has(k(w, d.symbol)));
-    const send = fresh.slice(0, Math.min(fresh.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom()));
-    const stamp = Date.now();
-    const slots = new Map<string, { t: number }>();
-    for (const d of send) {
-        const slot = { t: stamp };
-        localSends.push(slot); slots.set(d.symbol, slot);
-        localChecked.set(k(w, d.symbol), stamp);
-    }
-    const tasks = new Map<string, Promise<NightRow>>();
-    const releases = new Map<string, (row: NightRow) => void>();
-    for (const d of send) {
-        const key = k(w, d.symbol);
-        const task = new Promise<NightRow>(resolve => releases.set(d.symbol, resolve));
-        pending.set(key, task);
-        tasks.set(d.symbol, task.finally(() => pending.delete(key)));
-    }
-    const charged = send.length ? await setInCache(budgetKey(now), used + send.length, 120).catch(() => false) : true;
-
-    await Promise.all(due.map(async ({ symbol, known }) => {
+    const used = Number(values?.[0]) || 0;
+    const send = due.slice(0, Math.min(due.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom()));
+    for (const d of due.slice(send.length)) rows[d.symbol] = d.known ?? UNKNOWN;
+    const tasks: Array<[string, Promise<NightRow>]> = send.map(({ symbol, known }) => {
         const key = k(w, symbol);
-        const mine = tasks.get(symbol);
-        if (mine) {
-            releases.get(symbol)!(charged ? await check(symbol, w, known, slots.get(symbol)!).catch(() => known ?? UNKNOWN) : known ?? UNKNOWN);
-            rows[symbol] = await mine;
-            return;
-        }
-        const inflight = pending.get(key);
-        rows[symbol] = inflight ? await inflight : known ?? UNKNOWN;
-    }));
+        const slot = { t };
+        localSends.push(slot);
+        localChecked.set(key, t);
+        const task = check(symbol, w, known, slot).catch(() => localPrint(key, w, Date.now()) ?? known ?? UNKNOWN)
+            .finally(() => { if (pending.get(key) === task) pending.delete(key); });
+        pending.set(key, task);
+        return [symbol, task];
+    });
+    // Shared per-minute counter: advisory (not atomic), written without holding up the calls.
+    if (send.length) void setInCache(budgetKey(now), used + send.length, 120).catch(() => false);
+
+    await Promise.all([...tasks, ...joins].map(async ([symbol, task]) => { rows[symbol] = await task; }));
     return rows;
 }
