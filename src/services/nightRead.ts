@@ -165,16 +165,18 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         due.push({ symbol, known });
     });
 
-    // Shared counter of the minute the calls actually leave in; within the last 1.5s of a minute the
-    // calls may land in the next one, so they are charged to both and must fit both.
+    // Shared counter of the minute the calls actually leave in. A call may leave up to 5s after this
+    // decision (the vendor hook's deadline), so within the last 5s of a minute it is charged to both
+    // minutes and must fit both; it can then leave any time before the next minute ends.
     for (const m of localCharged.keys()) if (m < minuteOf(Date.now()) - 2) { localCharged.delete(m); chargeWrites.delete(m); }
     const counterOf = (m: number) => Math.max(m === m0 ? Number(values?.[0]) || 0 : m === m0 + 1 ? Number(values?.[1]) || 0 : 0, localCharged.get(m) ?? 0);
     const mSend = minuteOf(t);
-    const charge = t % 60_000 >= 58_500 ? [mSend, mSend + 1] : [mSend];
+    const charge = t % 60_000 >= 55_000 ? [mSend, mSend + 1] : [mSend];
     const used = Math.max(...charge.map(counterOf));
     const sendBy = (charge[charge.length - 1] + 1) * 60_000;
-    // A minute whose counter this request never read (the read outlasted the next minute) gets no calls.
-    const unread = charge.some(m => m > m0 + 1);
+    // A minute whose counter this request never read (the read outlasted the next minute, or the clock
+    // stepped back before the minute read) gets no calls.
+    const unread = charge.some(m => m < m0 || m > m0 + 1);
     const send = unread ? [] : due.slice(0, Math.min(due.length, Math.max(0, NIGHT_SHARED_PER_MIN - used), localRoom()));
     for (const d of due.slice(send.length)) rows[d.symbol] = d.known ?? UNKNOWN;
     const tasks: Array<[string, Promise<NightRow>]> = send.map(({ symbol, known }) => {

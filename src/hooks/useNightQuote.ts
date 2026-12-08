@@ -68,6 +68,9 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
                 nextFetch = now + 60_000;
                 const req = new AbortController();
                 controller = req;
+                // A request that never answers must not stop the refresh: give up after 20s so the
+                // next 60s tick asks again.
+                const giveUp = setTimeout(() => req.abort(), 20_000);
                 void fetch('/api/live/night?symbols=' + encodeURIComponent(key), { signal: req.signal, cache: 'no-store' })
                     .then(async res => {
                         if (!res.ok) return;
@@ -81,7 +84,7 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
                             if (quote) memory.set(s, quote);
                         }
                         setQuotes(old => fromMemory(old, requested, w, at));
-                    }).catch(() => {}).finally(() => { if (controller === req) controller = undefined; });
+                    }).catch(() => {}).finally(() => { clearTimeout(giveUp); if (controller === req) controller = undefined; });
             }
             timer = setTimeout(tick, Math.min(w.end - now, nextFetch > now ? nextFetch - now : 60_000));
         };

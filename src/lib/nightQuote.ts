@@ -65,7 +65,9 @@ export function nightReference(q: NightQuote, w: NightWindow): number {
 function compareTradeTime(a: string, b: string) {
     const d = Date.parse(a) - Date.parse(b);
     if (d !== 0) return d;
-    const frac = (t: string) => (/:\d{2}\.(\d+)/.exec(t)?.[1] ?? '').slice(3).padEnd(9, '0');
+    // Digits past the millisecond, trailing zeros dropped: then plain string order is numeric order
+    // (.1231 = .123100000), whatever the number of digits.
+    const frac = (t: string) => (/:\d{2}\.(\d+)/.exec(t)?.[1] ?? '').slice(3).replace(/0+$/, '');
     const fa = frac(a), fb = frac(b);
     return fa === fb ? 0 : fa > fb ? 1 : -1;
 }

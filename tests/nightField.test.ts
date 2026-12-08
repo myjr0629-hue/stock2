@@ -89,6 +89,8 @@ function displayRules(baseline: any) {
     assert.equal(latestNightQuote(t1, t2, wn, now)?.price, 102, 'later sub-ms print wins');
     assert.equal(latestNightQuote(t2, t1, wn, now)?.price, 102, 'earlier sub-ms print does not replace');
     assert.equal(latestNightQuote(t1, { ...t1, price: 101 }, wn, now)?.price, 100, 'identical time keeps the first');
+    const withRef = { price: 100, time: '2026-12-06T22:00:00.123100000000-05:00', ref: { price: 98, date: '2026-12-04' } };
+    assert.equal(latestNightQuote(withRef, { price: 100, time: '2026-12-06T22:00:00.1231000000000-05:00' }, wn, now)?.ref?.price, 98, 'trailing zeros: same trade, verified close kept');
     assert.equal(latestNightQuote({ price: 100, time: '2026-12-07T03:00:00.1239Z' }, { price: 102, time: '2026-12-06T22:00:00.12310-05:00' }, wn, now)?.price, 100, 'zones compared by instant');
     // Unknown NIGHT change → the card's background curve is neutral, not green.
     assert.match(source('src/app/[locale]/app-view/cmd/page.tsx'), /neutral=\{badge\.activeExtType === 'NIGHT' && !badge\.activeExtPctKnown\}/);
@@ -362,8 +364,8 @@ async function server() {
         for (let i = 0; i < 6; i++) { _resetNightRouteForTest(); await readNight(symbols(20, 61 + i), w, now); }
         const inMinute = sendTimes.filter(x => x >= base + 60_000 && x < base + 120_000).length;
         assert.ok(inMinute <= NIGHT_SHARED_PER_MIN, 'sends in one minute ' + inMinute);
-        // Near the edge (last 1.5s) a request is charged to both minutes.
-        reset(); now = base + 180_000 + 59_000;
+        // Near the edge (last 5s, the hook's deadline) a request is charged to both minutes.
+        reset(); now = base + 180_000 + 55_000;
         await readNight(symbols(10, 70), w, now);
         const m = Math.floor(now / 60_000);
         assert.deepEqual([store.get(`app:night:budget:v4:${m}`), store.get(`app:night:budget:v4:${m + 1}`)], [10, 10]);
@@ -373,7 +375,7 @@ async function server() {
         await Promise.all([readNight(symbols(10, 80), w, now), readNight(symbols(10, 81), w, now)]);
         assert.equal(vendorCalls, 10, 'concurrent requests share the remaining room');
         // A call charged to one minute that could not leave before it ends is dropped, not sent later.
-        reset(); now = base + 300_000 + 58_000;
+        reset(); now = base + 300_000 + 54_000;
         let go4!: () => void; vendorHold = new Promise(r => { go4 = r; });
         const late = readNight(symbols(20, 82), w, now);
         await new Promise(r => setImmediate(r)); now = base + 300_000 + 60_500; go4(); await late; vendorHold = null;
@@ -397,6 +399,28 @@ async function server() {
             mgetHold = null; now = base + 420_000 + 120_001; release(); await slowRead;
             assert.equal(vendorCalls, 0, 'unread minute gets no calls');
             assert.equal(store.has(`app:night:budget:v4:${Math.floor(now / 60_000)}`), false, 'unread minute not overwritten');
+        }
+        // Polling at 58.3s with a 750ms store read: the call still leaves (charged to both minutes),
+        // every minute — no run of refused calls.
+        reset(); vendor = () => raw(103, '2026-12-06T22:09:59-05:00');
+        for (let i = 0; i < 3; i++) {
+            _resetNightRouteForTest(); now = base + 480_000 + i * 60_000 + 58_300;
+            let rel!: () => void; mgetHold = new Promise(r => { rel = r; });
+            const polled = readNight(['EDGE'], w, now);
+            mgetHold = null; now += 750; rel();
+            assert.equal(((await polled).EDGE as any)?.price, 103, 'edge poll ' + i);
+            store.delete(`app:night:v4:${w.date}:EDGE:c`);
+        }
+        assert.equal(vendorCalls, 3, 'one call per minute at the edge');
+        // Clock stepped back across the minute between the read and the decision: the earlier minute
+        // was not read → no call, and its counter (full) is not overwritten.
+        reset(); now = base + 720_000 + 1;
+        { const m = Math.floor(now / 60_000); store.set(`app:night:budget:v4:${m - 1}`, 120);
+            let rel!: () => void; mgetHold = new Promise(r => { rel = r; });
+            const back = readNight(symbols(3, 87), w, now);
+            mgetHold = null; now -= 12; rel(); await back;
+            assert.equal(vendorCalls, 0, 'stepped-back minute gets no calls');
+            assert.equal(store.get(`app:night:budget:v4:${m - 1}`), 120, 'stepped-back minute not overwritten');
         }
         now = base;
     }
@@ -501,6 +525,8 @@ function hookMemory() {
     // During a stock switch the card still draws the previous stock: NIGHT follows that stock.
     assert.match(cmd, /const nightSym = data\?\.ticker \|\| '';/);
     assert.match(cmd, /useNightQuote\(showNight \? \[nightSym\] : \[\]\)/);
+    // A request that never answers is given up, so the 60s refresh keeps going.
+    assert.match(source('src/hooks/useNightQuote.ts'), /const giveUp = setTimeout\(\(\) => req\.abort\(\), 20_000\);[\s\S]*clearTimeout\(giveUp\)/);
     now = at('2026-12-07T21:05:00-05:00');
     preMemory.clear(); memory.set('A', night);
     assert.deepEqual(fromMemory({}, ['A'], nightWindow(now)!, now), {}, 'a previous night is not restored');
