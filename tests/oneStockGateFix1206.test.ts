@@ -687,7 +687,7 @@ test('12/8 카드 어디를 눌러도 열고(버튼은 한 번만) 실제 보임
   const IO = globalThis.IntersectionObserver;
   Object.assign(globalThis, { IntersectionObserver: class { constructor(fn: typeof observed) { observed = fn; } observe() {} disconnect() {} } });
   t.after(() => { if (IO) globalThis.IntersectionObserver = IO; else Reflect.deleteProperty(globalThis, 'IntersectionObserver'); });
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   // 실행당 1회 표식은 모듈 상태 — 앞 시험의 누름이 남지 않게 새로 읽는다(콜드 스타트와 같음)
   delete require.cache[require.resolve('../src/components/app/OneStockCard')];
   const Card = require('../src/components/app/OneStockCard').OneStockCard;
@@ -723,7 +723,25 @@ test('12/8 카드 어디를 눌러도 열고(버튼은 한 번만) 실제 보임
   assert.equal(await seen([see(1), wait(3_000)]), 0, '시트가 덮은 동안');
   modal = true;
   assert.equal(await seen([see(1), wait(1_500), async () => { modal = false; }, wait(400), async () => { assert.ok(!events.includes('os_card_seen'), '걷힌 뒤 1초 전'); }, wait(1_000)]), 1, '걷힌 뒤 1초');
+  // 관문 12/8 11:05 — 시트 뒤 900ms + 보임 100ms 는 0, 시트가 알림 없이 닫혀도 다음 1초에 1, 카드 조회 전 일시정지는 복귀 전 0
+  modal = true;
+  assert.equal(await seen([see(1), wait(900), async () => { modal = false; }, wait(100), async () => { modal = true; }, wait(3_000)]), 0, '시트 뒤 시간 제외');
+  modal = true;
+  assert.equal(await seen([see(1), wait(300), async () => { modal = false; }, wait(1_000)]), 1, '알림 없이 닫힌 시트');
   modal = false;
+  delete require.cache[require.resolve('../src/components/app/OneStockCard')];
+  const Paused = require('../src/components/app/OneStockCard').OneStockCard;
+  await act(async () => root.render(null));
+  events.length = 0;
+  await act(async () => root.render(h(Paused, {locale:'ko'})));
+  await act(async () => { document.dispatchEvent(new Event('app:pause')); });
+  await see(1)(); await wait(2_000)();
+  assert.ok(!events.includes('os_card_seen'), '일시정지 중');
+  await act(async () => { document.dispatchEvent(new Event('app:resume')); });
+  await see(1)(); // 복귀 재조회로 관찰기가 새로 붙으면 실제 브라우저는 observe() 직후 첫 관찰값을 준다
+  await wait(1_000)();
+  assert.equal(events.filter(e => e === 'os_card_seen').length, 1, '복귀 뒤 1초');
+  await act(async () => root.render(null));
   await act(async () => root.render(h(Card, {locale:'ko'})));
   const props = (el: any) => el[Object.keys(el).find(key => key.startsWith('__reactProps$'))!];
   const section = container.getElementsByTagName('section')[0];

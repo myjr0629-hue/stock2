@@ -9,7 +9,6 @@ import { useOneStockSession } from './useOneStock';
 import styles from './OneStockCard.module.css';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { coveringSheet } from '@/lib/app/coveringSheet';
-import { subscribePaymentSheetActivity } from '@/lib/app/paymentSheetActivity';
 
 // ★12/6 진단 — «카드 후보 없음»(조회 성공·후보 0)을 WebView 콜드 스타트마다 한 번만 센다(onestock_why/os_nocard). 조회 실패는 세지 않는다.
 let noCardCounted = false;
@@ -94,50 +93,44 @@ export function OneStockCard({ locale }: { locale: string }) {
       document.removeEventListener('visibilitychange', shown);
     };
   }, [available, card, session]);
+  // 네이티브 일시정지는 카드가 생기기 전(후보 조회 중)부터 따라간다 — 컴포넌트가 붙은 순간부터(관문 12/8 11:05)
+  const pausedRef = useRef(false);
+  useEffect(() => {
+    const pause = () => { pausedRef.current = true; };
+    const resume = () => { pausedRef.current = false; };
+    document.addEventListener('app:pause', pause);
+    document.addEventListener('app:resume', resume);
+    return () => {
+      document.removeEventListener('app:pause', pause);
+      document.removeEventListener('app:resume', resume);
+    };
+  }, []);
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || seenCounted || typeof IntersectionObserver === 'undefined') return;
-    // 면적 50% 이상이 연속 1초(전경·시트에 가리지 않음) — 50%↔100% 경계 통과로 다시 세지 않고, 콜백의 마지막 관찰값을 따른다(관문 12/8 10:58)
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // 실제 보임 = 0.25초 표본 4번 연속(면적 50%+·전경·시트에 가리지 않음). 이벤트 순서와 무관하게 표본만 본다(관문 12/8 10:58·11:05).
     let inView = false;
-    let paused = false;
-    const stop = () => { clearTimeout(timer); timer = undefined; };
+    let streak = 0;
+    let sampler: ReturnType<typeof setInterval> | undefined;
     const covered = () => coveringSheet() || !!document.querySelector('[aria-modal="true"]');
-    const arm = () => {
-      if (timer || !inView || paused || seenCounted) return;
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (seenCounted || !inView || paused || document.visibilityState === 'hidden') return;
-        // 가려져 있으면 걷힐 때까지 0.25초마다 보고, 걷힌 뒤 1초를 처음부터 센다
-        if (covered()) { timer = setTimeout(function wait() { timer = covered() ? setTimeout(wait, 250) : undefined; if (!timer) arm(); }, 250); return; }
-        seenCounted = true;
-        trackFunnel('onestock_why', { src: 'os_card_seen' });
-        observer.disconnect();
-      }, 1_000);
+    const stop = () => { clearInterval(sampler); sampler = undefined; streak = 0; };
+    const sample = () => {
+      const ok = inView && !pausedRef.current && document.visibilityState !== 'hidden' && !covered();
+      streak = ok ? streak + 1 : 0;
+      if (streak < 4 || seenCounted) return;
+      seenCounted = true;
+      trackFunnel('onestock_why', { src: 'os_card_seen' });
+      stop();
+      observer.disconnect();
     };
     const observer = new IntersectionObserver(entries => {
       const entry = entries[entries.length - 1];
       inView = !!entry?.isIntersecting && entry.intersectionRatio >= 0.5;
-      if (inView) arm(); else stop();
+      if (!inView) stop();
+      else if (!sampler) sampler = setInterval(sample, 250);
     }, { threshold: [0, 0.5, 1] });
-    const pause = () => { paused = true; stop(); };
-    const resume = () => { paused = false; arm(); };
-    const visibility = () => { if (document.visibilityState === 'hidden') pause(); else resume(); };
-    // 시트가 덮는 동안 지난 시간은 세지 않는다 — 시트가 떠 있으면 타이머를 처음부터
-    const sheet = () => { if (covered()) stop(); else arm(); };
-    const unsubscribeSheet = subscribePaymentSheetActivity(sheet);
-    document.addEventListener('app:pause', pause);
-    document.addEventListener('app:resume', resume);
-    document.addEventListener('visibilitychange', visibility);
     observer.observe(el);
-    return () => {
-      stop();
-      observer.disconnect();
-      unsubscribeSheet();
-      document.removeEventListener('app:pause', pause);
-      document.removeEventListener('app:resume', resume);
-      document.removeEventListener('visibilitychange', visibility);
-    };
+    return () => { stop(); observer.disconnect(); };
   }, [card, available, session]);
   if (!available || !session || !validStockCard(card)) return null;
   const copy = oneStockCopy(locale);
