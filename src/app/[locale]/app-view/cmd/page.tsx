@@ -3781,8 +3781,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
             위 칸의 맥스페인·감마 플립·VWAP·당일 범위를 한 줄 위의 위치로 묶고 숫자로 «그래서 지금 어디인가»를 말한다.
             무료로 이미 보이는 값만 쓴다(콜 월·풋 플로어는 퀀트 탭 잠금 안). */}
         <PriceMap price={displayPrice} maxPain={data.premium.maxPain} gammaFlip={data.premium.gammaFlipRaw}
-          vwap={data.vwap} low={data.low} high={data.high} locale={locale}
-          netGex={(data as any).unified?.structure?.netGex ?? null} session={effectiveSession} extPrice={activeExtPrice ?? null} />
+          vwap={data.vwap} low={data.low} high={data.high} locale={locale} />
       </div>
 
       <div 

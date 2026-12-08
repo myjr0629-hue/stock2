@@ -192,7 +192,7 @@ export function buildSectorObservation(input: SectorObservationInput, locale: Fa
 
 // ── 해석형 한 줄 (12/8) ────────────────────────────────────────────────────────
 // 대표 12/8 «어중간한 해석 말고 떠먹여 줄 해석 — 고급 지표로» → 같은 재료(등락·순 프리미엄·감마)를 «서로 엮어» 뜻을 말한다.
-//   예) 섹터 -3.8%에도 콜 우위 +$51.1M — 가격·옵션 엇갈림 · 숏 감마 6/7 — 변동 증폭
+//   예) 섹터 -3.8%에도 콜 우위 +$51.1M — 엇갈림 · 감마 -96 — 변동 증폭
 //   · 카드 칸은 12px·2줄 고정(-webkit-line-clamp) — 한글 약 44자에 들어가게 짧게. «변동 증폭/완충»은 가격 지도(PriceMap)와 같은 말.
 //   · 숫자는 전부 입력값(카드 칸과 같은 값). 앞일 예측·매매 권유 없이 «지금 구조»만 말한다.
 //   · 등락 + (순 프리미엄 또는 감마) 가 있어야 만든다 — 아니면 빈 문자열(→ 관찰형 나열로 대체).
@@ -207,13 +207,9 @@ const INSIGHT: Record<FactsLocale, {
   flowPut: (m: string) => string;
   join: string;
   yet: string;
-  agreeUp: string;
-  agreeDown: string;
-  divergeDown: string;
-  divergeUp: string;
-  gLong: (n: number, of: number) => string;
-  gShort: (n: number, of: number) => string;
-  gSplit: (l: number, s: number) => string;
+  agree: string;
+  diverge: string;
+  gamma: (pulse: string, tone: GammaPulseTone) => string;
 }> = {
   ko: {
     pct: (p) => `섹터 ${p}`,
@@ -222,28 +218,20 @@ const INSIGHT: Record<FactsLocale, {
     flowPut: (m) => `풋 우위 ${m}`,
     join: '·',
     yet: '에도 ',
-    agreeUp: '가격·옵션 같은 방향',
-    agreeDown: '옵션도 하락 동조',
-    divergeDown: '가격·옵션 엇갈림',
-    divergeUp: '상승 속 헤지',
-    gLong: (n, of) => `롱 감마 ${n}/${of} — 변동 완충`,
-    gShort: (n, of) => `숏 감마 ${n}/${of} — 변동 증폭`,
-    gSplit: (l, s) => `롱·숏 감마 ${l}:${s} — 혼재`,
+    agree: '같은 방향',
+    diverge: '엇갈림',
+    gamma: (p, tone) => `감마 ${p} — ${tone === 'positive' ? '변동 완충' : tone === 'negative' ? '변동 증폭' : '혼재'}`,
   },
   en: {
     pct: (p) => `Sector ${p}`,
     flat: (p) => `Sector flat (${p})`,
     flowCall: (m) => `call flow ${m}`,
     flowPut: (m) => `put flow ${m}`,
-    join: ' with ',
+    join: ', ',
     yet: ' yet ',
-    agreeUp: 'price/options agree',
-    agreeDown: 'options confirm drop',
-    divergeDown: 'price/options diverge',
-    divergeUp: 'hedging into rise',
-    gLong: (n, of) => `long gamma ${n}/${of} — moves damped`,
-    gShort: (n, of) => `short gamma ${n}/${of} — moves amplified`,
-    gSplit: (l, s) => `long/short gamma ${l}:${s} — mixed`,
+    agree: 'aligned',
+    diverge: 'diverging',
+    gamma: (p, tone) => `gamma ${p} — ${tone === 'positive' ? 'damped' : tone === 'negative' ? 'amplified' : 'mixed'}`,
   },
   ja: {
     pct: (p) => `セクター ${p}`,
@@ -252,13 +240,9 @@ const INSIGHT: Record<FactsLocale, {
     flowPut: (m) => `プット優勢 ${m}`,
     join: '・',
     yet: 'でも',
-    agreeUp: '価格とオプション一致',
-    agreeDown: 'オプションも下落同調',
-    divergeDown: '価格とオプション逆行',
-    divergeUp: '上昇中のヘッジ',
-    gLong: (n, of) => `ロングガンマ ${n}/${of} — 変動を抑制`,
-    gShort: (n, of) => `ショートガンマ ${n}/${of} — 変動を増幅`,
-    gSplit: (l, s) => `ロング・ショートガンマ ${l}:${s} — 混在`,
+    agree: '同方向',
+    diverge: '逆行',
+    gamma: (p, tone) => `ガンマ ${p} — ${tone === 'positive' ? '変動緩衝' : tone === 'negative' ? '変動増幅' : '混在'}`,
   },
 };
 
@@ -277,7 +261,7 @@ export function buildSectorInsight(input: SectorObservationInput, locale: FactsL
   const np = input.netPremium;
   const hasFlow = typeof np === 'number' && Number.isFinite(np) && np !== 0;
   const g = input.gamma;
-  const hasGamma = !!g && g.measured > 0;
+  const hasGamma = !!g && g.measured > 0 && Number.isFinite(g.pct);
   if (!hasFlow && !hasGamma) return '';
 
   const flat = Math.abs(c) < SECTOR_FLAT_PCT;
@@ -288,26 +272,15 @@ export function buildSectorInsight(input: SectorObservationInput, locale: FactsL
     const money = formatUsdCompact(np as number);
     const call = (np as number) > 0;
     const flowTxt = call ? w.flowCall(money) : w.flowPut(money);
-    if (flat) {
-      parts.push(`${priceTxt}${w.join}${flowTxt}`);
-    } else {
-      const up = c > 0;
-      if (up === call) {
-        parts.push(`${priceTxt}${w.join}${flowTxt} — ${up ? w.agreeUp : w.agreeDown}`);
-      } else {
-        parts.push(`${priceTxt}${w.yet}${flowTxt} — ${up ? w.divergeUp : w.divergeDown}`);
-      }
-    }
+    // 순 프리미엄 = 콜·풋 거래대금 차이 — 헤지·풋 매도 같은 «목적»은 구분할 수 없으므로 «같은 방향/엇갈림»만 말한다(관문 12080954)
+    if (flat) parts.push(`${priceTxt}${w.join}${flowTxt}`);
+    else if ((c > 0) === call) parts.push(`${priceTxt}${w.join}${flowTxt} — ${w.agree}`);
+    else parts.push(`${priceTxt}${w.yet}${flowTxt} — ${w.diverge}`);
   } else {
     parts.push(priceTxt);
   }
 
-  if (hasGamma && g) {
-    parts.push(
-      g.long === g.short ? w.gSplit(g.long, g.short)
-        : g.long > g.short ? w.gLong(g.long, g.measured)
-          : w.gShort(g.short, g.measured),
-    );
-  }
+  // 감마 효과는 카드의 «감마 펄스»(GEX 금액 가중)와 같은 값·같은 색 구간으로 — 종목 수로 판정하면 펄스와 반대가 될 수 있다(관문 12080954)
+  if (hasGamma && g) parts.push(w.gamma(formatGammaPulse(g), g.tone));
   return parts.join(' · ');
 }
