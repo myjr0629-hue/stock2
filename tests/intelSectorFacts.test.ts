@@ -228,4 +228,50 @@ t('출력 어디에도 권유·매매·비중 조절 표현이 없다 — 세 �
   for (const line of lines) assert.equal(/\b(92|15%|5%|2%)\b/.test(line), false, line);
 });
 
+// ── 해석형 한 줄 (12/8 대표 «떠먹여 줄 해석») ─────────────────────────────────
+
+t('해석형: 하락인데 콜 우위면 «엇갈림», 숏 감마면 «움직임을 키우는 쪽» — 세 언어', () => {
+  const g = sectorGammaPulse(liveQuotes('power_matrix'))!;   // 숏 6/7
+  const inp = { netPremium: 51.1e6, gamma: g, leadTicker: 'CEG', change: -3.84 };
+  assert.equal(buildSectorObservation(inp, 'ko'), '섹터 -3.8%에도 콜 우위 +$51.1M — 가격·옵션 엇갈림 · 숏 감마 6/7 — 변동 증폭');
+  assert.equal(buildSectorObservation(inp, 'en'), 'Sector -3.8% yet call flow +$51.1M — price/options diverge · short gamma 6/7 — moves amplified');
+  assert.equal(buildSectorObservation(inp, 'ja'), 'セクター -3.8%でもコール優勢 +$51.1M — 価格とオプション逆行 · ショートガンマ 6/7 — 変動を増幅');
+});
+
+t('해석형: 같은 방향(상승+콜 · 하락+풋) · 상승+풋 = 헤지 수요 · 보합', () => {
+  const g = sectorGammaPulse(liveQuotes('m7'))!;   // 롱 5/7
+  assert.equal(buildSectorObservation({ netPremium: 307481063, gamma: g, leadTicker: 'NVDA', change: 1.23 }, 'ko'),
+    '섹터 +1.2%·콜 우위 +$307.5M — 가격·옵션 같은 방향 · 롱 감마 5/7 — 변동 완충');
+  assert.equal(buildSectorObservation({ netPremium: -12e6, gamma: null, leadTicker: null, change: -2.1 }, 'ko'), '섹터 -2.1%·풋 우위 -$12.0M — 옵션도 하락 동조');
+  assert.equal(buildSectorObservation({ netPremium: -12e6, gamma: null, leadTicker: null, change: 0.8 }, 'ko'), '섹터 +0.8%에도 풋 우위 -$12.0M — 상승 속 헤지');
+  assert.equal(buildSectorObservation({ netPremium: 5e6, gamma: null, leadTicker: null, change: 0.04 }, 'ko'), '섹터 보합(+0.04%)·콜 우위 +$5.0M');
+  assert.equal(buildSectorObservation({ netPremium: 5e6, gamma: null, leadTicker: null, change: -0.001 }, 'en'), 'Sector flat (0.00%) with call flow +$5.0M');
+});
+
+t('해석형: 등락만 있고 옵션 재료가 없으면 예전 관찰형으로 — 등락이 없으면 예전 그대로', () => {
+  assert.equal(buildSectorObservation({ netPremium: null, gamma: null, leadTicker: 'NVDA', change: -1.5 }, 'ko'), '주도 종목 NVDA');
+  assert.equal(buildSectorObservation({ netPremium: null, gamma: null, leadTicker: null, change: -1.5 }, 'ko'), '');
+  assert.equal(buildSectorObservation({ ...m7(), change: null }, 'ko'), '순 프리미엄 +$307.5M · 콜 우위 · 롱 감마 5/7종목 · 주도 종목 NVDA');
+  assert.equal(buildSectorObservation({ ...m7(), change: NaN }, 'ko'), '순 프리미엄 +$307.5M · 콜 우위 · 롱 감마 5/7종목 · 주도 종목 NVDA');
+  const g = sectorGammaPulse(liveQuotes('m7'))!;
+  assert.equal(buildSectorObservation({ netPremium: null, gamma: g, leadTicker: null, change: -0.6 }, 'ko'), '섹터 -0.6% · 롱 감마 5/7 — 변동 완충');
+});
+
+t('해석형 전수 — 금지어 없음 · 숫자는 입력에서만 · 2줄 칸에 맞는 길이', () => {
+  const lines: string[] = [];
+  for (const loc of ['ko', 'en', 'ja'] as FactsLocale[]) {
+    for (const id of Object.keys(LIVE_1007)) {
+      for (const np of [liveNetPremium(id), -liveNetPremium(id), 0, null]) {
+        for (const g of [sectorGammaPulse(liveQuotes(id)), null] as Array<GammaPulse | null>) {
+          for (const change of [-6.43, -0.6, -0.05, 0, 0.07, 1.2, 9.99]) lines.push(buildSectorObservation({ netPremium: np, gamma: g, leadTicker: 'NVDA', change }, loc));
+        }
+      }
+    }
+  }
+  assert.ok(lines.filter(Boolean).length > 600);
+  for (const line of lines) assert.equal(BANNED.test(line), false, `금지어: ${line}`);
+  for (const line of lines) assert.equal(/\b(92|15%|5%|2%)\b/.test(line), false, line);
+  for (const line of lines) assert.ok(line.length <= (/[가-힣ぁ-んァ-ヶ一-龥]/.test(line) ? 60 : 100), `너무 김(${line.length}): ${line}`);
+});
+
 console.log(`\n✅ intelSectorFacts: ${n}건 통과`);

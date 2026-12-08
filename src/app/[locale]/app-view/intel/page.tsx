@@ -2643,6 +2643,7 @@ function AppIntelContent() {
       netPremium: netPremium !== 0 ? netPremium : null,   // 카드 NET PREM 칸(displayNetPremium)과 같은 값
       gamma: gammaPulse,
       leadTicker: topStock?.ticker ?? null,               // 카드 «주도 종목» 칸과 같은 종목
+      change,                                             // 카드 헤더 등락 배지와 같은 값 — 있으면 «해석형» 한 줄(12/8)
     }, appLocale);
     const aiLine = cached?.verdict || observation;
 

@@ -112,6 +112,11 @@ export interface SectorObservationInput {
   gamma: GammaPulse | null;
   /** 카드의 «주도 종목» 칸과 같은 종목 — 없으면 null */
   leadTicker: string | null;
+  /**
+   * 섹터 평균 등락률(%, 카드 헤더 배지와 같은 값) — 주면 «해석형» 한 줄을 만든다(12/8 대표 «떠먹여 줄 해석»).
+   * 생략·null·NaN 이면 예전 «관찰형» 나열 그대로.
+   */
+  change?: number | null;
 }
 
 const WORDS: Record<FactsLocale, {
@@ -159,6 +164,8 @@ const WORDS: Record<FactsLocale, {
  *   · 값·개수·종목명 외의 말은 «우위»(부호 설명)뿐이다 — 예측·권유·비중·매매 표현은 만들지 않는다.
  */
 export function buildSectorObservation(input: SectorObservationInput, locale: FactsLocale): string {
+  const insight = buildSectorInsight(input, locale);
+  if (insight) return insight;
   const w = WORDS[locale] ?? WORDS.en;
   const parts: string[] = [];
 
@@ -180,5 +187,127 @@ export function buildSectorObservation(input: SectorObservationInput, locale: Fa
   const lead = typeof input.leadTicker === 'string' ? input.leadTicker.trim() : '';
   if (lead) parts.push(w.lead(lead));
 
+  return parts.join(' · ');
+}
+
+// ── 해석형 한 줄 (12/8) ────────────────────────────────────────────────────────
+// 대표 12/8 «어중간한 해석 말고 떠먹여 줄 해석 — 고급 지표로» → 같은 재료(등락·순 프리미엄·감마)를 «서로 엮어» 뜻을 말한다.
+//   예) 섹터 -3.8%에도 콜 우위 +$51.1M — 가격·옵션 엇갈림 · 숏 감마 6/7 — 변동 증폭
+//   · 카드 칸은 12px·2줄 고정(-webkit-line-clamp) — 한글 약 44자에 들어가게 짧게. «변동 증폭/완충»은 가격 지도(PriceMap)와 같은 말.
+//   · 숫자는 전부 입력값(카드 칸과 같은 값). 앞일 예측·매매 권유 없이 «지금 구조»만 말한다.
+//   · 등락 + (순 프리미엄 또는 감마) 가 있어야 만든다 — 아니면 빈 문자열(→ 관찰형 나열로 대체).
+
+/** 보합 기준 — 섹터 평균 등락 절댓값이 이보다 작으면 «보합» */
+export const SECTOR_FLAT_PCT = 0.1;
+
+const INSIGHT: Record<FactsLocale, {
+  pct: (p: string) => string;
+  flat: (p: string) => string;
+  flowCall: (m: string) => string;
+  flowPut: (m: string) => string;
+  join: string;
+  yet: string;
+  agreeUp: string;
+  agreeDown: string;
+  divergeDown: string;
+  divergeUp: string;
+  gLong: (n: number, of: number) => string;
+  gShort: (n: number, of: number) => string;
+  gSplit: (l: number, s: number) => string;
+}> = {
+  ko: {
+    pct: (p) => `섹터 ${p}`,
+    flat: (p) => `섹터 보합(${p})`,
+    flowCall: (m) => `콜 우위 ${m}`,
+    flowPut: (m) => `풋 우위 ${m}`,
+    join: '·',
+    yet: '에도 ',
+    agreeUp: '가격·옵션 같은 방향',
+    agreeDown: '옵션도 하락 동조',
+    divergeDown: '가격·옵션 엇갈림',
+    divergeUp: '상승 속 헤지',
+    gLong: (n, of) => `롱 감마 ${n}/${of} — 변동 완충`,
+    gShort: (n, of) => `숏 감마 ${n}/${of} — 변동 증폭`,
+    gSplit: (l, s) => `롱·숏 감마 ${l}:${s} — 혼재`,
+  },
+  en: {
+    pct: (p) => `Sector ${p}`,
+    flat: (p) => `Sector flat (${p})`,
+    flowCall: (m) => `call flow ${m}`,
+    flowPut: (m) => `put flow ${m}`,
+    join: ' with ',
+    yet: ' yet ',
+    agreeUp: 'price/options agree',
+    agreeDown: 'options confirm drop',
+    divergeDown: 'price/options diverge',
+    divergeUp: 'hedging into rise',
+    gLong: (n, of) => `long gamma ${n}/${of} — moves damped`,
+    gShort: (n, of) => `short gamma ${n}/${of} — moves amplified`,
+    gSplit: (l, s) => `long/short gamma ${l}:${s} — mixed`,
+  },
+  ja: {
+    pct: (p) => `セクター ${p}`,
+    flat: (p) => `セクター横ばい(${p})`,
+    flowCall: (m) => `コール優勢 ${m}`,
+    flowPut: (m) => `プット優勢 ${m}`,
+    join: '・',
+    yet: 'でも',
+    agreeUp: '価格とオプション一致',
+    agreeDown: 'オプションも下落同調',
+    divergeDown: '価格とオプション逆行',
+    divergeUp: '上昇中のヘッジ',
+    gLong: (n, of) => `ロングガンマ ${n}/${of} — 変動を抑制`,
+    gShort: (n, of) => `ショートガンマ ${n}/${of} — 変動を増幅`,
+    gSplit: (l, s) => `ロング・ショートガンマ ${l}:${s} — 混在`,
+  },
+};
+
+function fmtPct(c: number): string {
+  const digits = Math.abs(c) < SECTOR_FLAT_PCT ? 2 : 1;
+  const txt = c.toFixed(digits);
+  if (/^-?0\.0+$/.test(txt)) return `${(0).toFixed(digits)}%`;
+  return `${c > 0 ? '+' : ''}${txt}%`;
+}
+
+/** 해석형 한 줄 — 재료가 모자라면 빈 문자열 */
+export function buildSectorInsight(input: SectorObservationInput, locale: FactsLocale): string {
+  const c = input.change;
+  if (typeof c !== 'number' || !Number.isFinite(c)) return '';
+  const w = INSIGHT[locale] ?? INSIGHT.en;
+  const np = input.netPremium;
+  const hasFlow = typeof np === 'number' && Number.isFinite(np) && np !== 0;
+  const g = input.gamma;
+  const hasGamma = !!g && g.measured > 0;
+  if (!hasFlow && !hasGamma) return '';
+
+  const flat = Math.abs(c) < SECTOR_FLAT_PCT;
+  const priceTxt = flat ? w.flat(fmtPct(c)) : w.pct(fmtPct(c));
+  const parts: string[] = [];
+
+  if (hasFlow) {
+    const money = formatUsdCompact(np as number);
+    const call = (np as number) > 0;
+    const flowTxt = call ? w.flowCall(money) : w.flowPut(money);
+    if (flat) {
+      parts.push(`${priceTxt}${w.join}${flowTxt}`);
+    } else {
+      const up = c > 0;
+      if (up === call) {
+        parts.push(`${priceTxt}${w.join}${flowTxt} — ${up ? w.agreeUp : w.agreeDown}`);
+      } else {
+        parts.push(`${priceTxt}${w.yet}${flowTxt} — ${up ? w.divergeUp : w.divergeDown}`);
+      }
+    }
+  } else {
+    parts.push(priceTxt);
+  }
+
+  if (hasGamma && g) {
+    parts.push(
+      g.long === g.short ? w.gSplit(g.long, g.short)
+        : g.long > g.short ? w.gLong(g.long, g.measured)
+          : w.gShort(g.short, g.measured),
+    );
+  }
   return parts.join(' · ');
 }
