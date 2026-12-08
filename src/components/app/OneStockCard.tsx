@@ -128,7 +128,7 @@ export function OneStockCard({ locale }: { locale: string }) {
       observer.disconnect();
     };
     const observer = new IntersectionObserver(entries => {
-      if (disposed) return; // 정리 뒤 늦게 온 관찰값은 버린다(관문 12/8 11:33)
+      if (disposed || seenCounted) return; // 정리 뒤·기록 뒤 늦게 온 관찰값은 버린다(관문 12/8 11:33·13:0x)
       const entry = entries[entries.length - 1];
       inView = !!entry?.isIntersecting && entry.intersectionRatio >= 0.5;
       if (!inView) stop();
