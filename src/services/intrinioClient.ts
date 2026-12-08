@@ -3911,7 +3911,7 @@ export async function getNightLastTrade(ticker: string, end: number, onSend?: ()
     // A failed call is not «no trade»: return null so the caller keeps its confirmed print.
     if (!raw || typeof raw !== 'object') return null;
     // A body without the trade fields says nothing about trades: treat it as a failed call, not «no trade».
-    if (!('last_price' in raw) && !('last_time' in raw)) return null;
+    if (!('last_price' in raw) || !('last_time' in raw)) return null;
     return {
         price: raw.last_price ?? null, time: raw.last_time ?? null,
         eodClose: num(raw.eod_close_price), eodDate: typeof raw.eod_close_date === 'string' ? raw.eod_close_date : null,

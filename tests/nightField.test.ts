@@ -130,6 +130,7 @@ function mock(path: string, exports: unknown) {
 const store = new Map<string, unknown>();
 const sendTimes: number[] = [];
 let vendorEntered = 0;
+const holdFor = new Map<string, Promise<void>>(); // per-symbol vendor holds
 let storeDown = false;
 let vendorCalls = 0;
 let failSuffix = ''; // writes to keys ending with this fail
@@ -145,13 +146,13 @@ mock('../src/services/redisClient', {
 mock('../src/services/intrinioClient', {
     // onSend marks the actual fetch: here, after any simulated queue wait (vendorHold).
     getNightLastTrade: async (s: string, end: number, onSend?: () => void) => {
-        vendorEntered++; await Promise.resolve(); if (vendorHold) await vendorHold;
+        vendorEntered++; await Promise.resolve(); if (vendorHold) await vendorHold; if (holdFor.has(s)) await holdFor.get(s);
         if (Date.now() >= end - 1000) return null; // same deadline margin as the real hook
         vendorCalls++; sendTimes.push(now); onSend?.(); return vendor(s);
     },
 });
 const { readNight, _resetNightRouteForTest, NIGHT_SHARED_PER_MIN, NIGHT_LOCAL_PER_MIN } = require('../src/services/nightRead');
-const reset = () => { store.clear(); ttls.clear(); sendTimes.length = 0; storeDown = false; failSuffix = ''; vendorHold = null; mgetHold = null; vendorCalls = 0; _resetNightRouteForTest(); };
+const reset = () => { store.clear(); ttls.clear(); sendTimes.length = 0; storeDown = false; failSuffix = ''; vendorHold = null; mgetHold = null; holdFor.clear(); vendorCalls = 0; _resetNightRouteForTest(); };
 
 async function server() {
     now = at('2026-12-06T22:10:00-05:00');
@@ -282,6 +283,34 @@ async function server() {
         assert.equal(vendorCalls, 0, 'no call after 09:30');
     }
     now = t0; w = nightWindow(now)!;
+
+    // A shared check stamp from the future (skew) with a failing shared write: this instance's own
+    // send still spaces its calls.
+    reset(); failSuffix = ':c'; vendor = () => raw(null, null);
+    store.set(`app:night:v4:${w.date}:V:c`, { at: now + 7100, empty: false });
+    await readNight(['V'], w, now); now += 100; await readNight(['V'], w, now);
+    assert.equal(vendorCalls, 1, 'local send respected despite a future shared stamp');
+    // A batch that read an older print answers with the newer print this instance got meanwhile.
+    reset();
+    { const b0 = now; const kA = `app:night:v4:${w.date}:A`;
+        store.set(kA + ':q', { price: 100, time: '2026-12-06T22:00:00-05:00', ref: fri });
+        store.set(kA + ':c', { at: b0 - 25_000, empty: false });
+        let goB!: () => void; holdFor.set('B', new Promise(r => { goB = r; }));
+        vendor = sym => sym === 'A' ? raw(104, '2026-12-06T22:10:00-05:00') : raw(101, '2026-12-06T22:01:00-05:00');
+        const batch = readNight(['A', 'B'], w, now);
+        await new Promise(r => setImmediate(r));
+        now = b0 + 6000;
+        assert.equal((await readNight(['A'], w, now)).A.price, 104);
+        goB();
+        assert.equal((await batch).A.price, 104, 'batch does not answer the older print');
+    }
+    // «none» is not repeated after a failed check (vendor error / body without trade fields).
+    reset(); vendor = () => raw(null, null);
+    assert.deepEqual((await readNight(['U'], w, now)).U, { status: 'none' });
+    now += 31_000; vendor = () => null;
+    assert.deepEqual((await readNight(['U'], w, now)).U, { status: 'unknown' });
+    now += 100;
+    assert.deepEqual((await readNight(['U'], w, now)).U, { status: 'unknown' }, 'no stale none');
 
     // The 30s spacing counts from the actual send: a send that left 3s late, with the shared check
     // write failing, is not repeated 27s later on this instance. (≥4s late it is refused by the hook.)

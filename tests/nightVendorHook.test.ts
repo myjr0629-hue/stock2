@@ -25,6 +25,12 @@ import assert from 'node:assert/strict';
     assert.equal(await call(Date.now() + 5000), null);
     assert.deepEqual(order.splice(0), ['send', 'fetch'], 'send stamp right before the fetch');
 
+    for (const partial of [{ last_time: null }, { last_price: null }]) {
+        body = partial;
+        assert.equal(await call(Date.now() + 5000), null, 'partial body is a failed call: ' + JSON.stringify(partial));
+    }
+    order.length = 0;
+
     // Explicit nulls: a real «no trade» record.
     body = { last_price: null, last_time: null };
     assert.deepEqual(await call(Date.now() + 5000), { price: null, time: null, eodClose: null, eodDate: null, regularLast: null, regularLastTime: null });

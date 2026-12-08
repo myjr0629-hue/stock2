@@ -84,7 +84,7 @@ async function check(symbol: string, w: NightWindow, known: NightQuote | null, s
     if (at >= w.end) return UNKNOWN;
     const life = ttl(w, at);
     const noteCheck = (empty: boolean) => setInCache(key + ':c', { at, empty } satisfies Check, life).catch(() => false);
-    if (!raw) { await noteCheck(false); return known ?? UNKNOWN; } // vendor error
+    if (!raw) { localNone.delete(key); await noteCheck(false); return localPrint(key, w, at) ?? known ?? UNKNOWN; } // vendor error
     if (isCurrentPre(raw.price, raw.time, w, at)) {
         localPre.set(key, w.end);
         await setInCache(key + ':pre', true, life).catch(() => false);
@@ -102,7 +102,7 @@ async function check(symbol: string, w: NightWindow, known: NightQuote | null, s
         return next;
     }
     const empty = hasNoNightTrade(print, w, at);
-    if (empty) localNone.set(key, w.end);
+    if (empty) localNone.set(key, w.end); else localNone.delete(key);
     await noteCheck(empty);
     return localPrint(key, w, at) ?? known ?? (empty ? NONE : UNKNOWN);
 }
@@ -149,9 +149,10 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
         keepLocal(key, q, w, t);
         const known = localPrint(key, w, t);
         if (inflight) { joins.push([symbol, inflight]); return; }
-        const checkedAt = Math.max(c?.at ?? 0, localChecked.get(key) ?? 0);
-        // A stamp from the future (clock skew between instances) beyond 5s is not trusted.
-        if (checkedAt <= t + 5000 && t - checkedAt < NIGHT_FRESH_MS) {
+        // Fresh if this instance's own send, or the shared check, is within 30s. A shared stamp more
+        // than 5s in the future (clock skew between instances) is ignored on its own.
+        const fresh = (at: number | undefined) => at != null && at <= t + 5000 && t - at < NIGHT_FRESH_MS;
+        if (fresh(localChecked.get(key)) || fresh(c?.at)) {
             rows[symbol] = known ?? (localNone.has(key) || c?.empty ? NONE : UNKNOWN);
             return;
         }
@@ -175,7 +176,15 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
     if (send.length) void setInCache(budgetKey(now), used + send.length, 120).catch(() => false);
 
     await Promise.all([...tasks, ...joins].map(async ([symbol, task]) => { rows[symbol] = await task; }));
-    // PRE may have been confirmed on this instance while this request waited: it wins over any print.
-    for (const symbol of open) if (isPre(k(w, symbol))) rows[symbol] = PRE;
+    // Before answering, apply what this instance learned while the request waited: PRE wins over
+    // any print, and a newer print seen here replaces an older one read earlier.
+    const end = Date.now();
+    for (const symbol of open) {
+        const key = k(w, symbol);
+        if (isPre(key)) { rows[symbol] = PRE; continue; }
+        const mine = localPrint(key, w, end);
+        const row = rows[symbol];
+        if (mine) rows[symbol] = best(w, end, mine, row && 'price' in row ? row : null) ?? mine;
+    }
     return rows;
 }
