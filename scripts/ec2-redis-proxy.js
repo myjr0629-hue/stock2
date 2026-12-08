@@ -192,6 +192,17 @@ function validCashCloseWrite(key, value, closeAt, ttl) {
         && Number.isInteger(ttl) && ttl >= 1 && ttl <= 2_147_483_647;
 }
 
+const NIGHT_CAS_LUA = `
+local current = redis.call('GET', KEYS[1]) or ''
+if current ~= ARGV[1] then return 0 end
+if ARGV[2] == '' then
+    redis.call('DEL', KEYS[1])
+else
+    redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+end
+return 1
+`;
+
 // ── HTTP Server ──
 const server = http.createServer(async (req, res) => {
     // CORS
@@ -215,6 +226,24 @@ const server = http.createServer(async (req, res) => {
             const body = coalescer ? await coalescer.get(key, read, gone) : await read();
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end(body);
+            return;
+        }
+
+        if (path_ === "/night-cas" && req.method === "POST") {
+            const { key, expected, next, ttl } = JSON.parse(await readBody(req));
+            const match = typeof key === 'string' && /^app:night:v2:\d{4}-\d{2}-\d{2}:[A-Z][A-Z0-9.-]{0,9}(:lock:owner)?$/.exec(key);
+            const lease = match && !!match[1];
+            if (!match || !Number.isInteger(ttl) || ttl < 1 || ttl > (lease ? 5 : 86400)
+                || (lease ? ![expected, next].every(v => v === null || typeof v === 'string')
+                    : !next || !Number.isFinite(next.fetchedAt))) {
+                res.writeHead(400); res.end(JSON.stringify({ error: "invalid night update" })); return;
+            }
+            if (coalescer) coalescer.invalidate([key]);
+            const result = await redis.eval(NIGHT_CAS_LUA, 1, key, expected === null ? '' : JSON.stringify(expected),
+                next === null ? '' : JSON.stringify(next), ttl);
+            if (coalescer) coalescer.invalidate([key]);
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ result }));
             return;
         }
 

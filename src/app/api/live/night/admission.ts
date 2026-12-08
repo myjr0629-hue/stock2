@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { mgetFromCacheStrict, setInCache } from '@/services/redisClient';
+import { compareNightCache, mgetFromCacheStrict, setInCache } from '@/services/redisClient';
 
 const minute = 60_000;
 const permits = 60;
@@ -19,14 +19,32 @@ async function claim(key: string, until: number): Promise<boolean> {
     return owner === id;
 }
 
-export async function admit(key: string, end: number): Promise<'busy' | 'limited' | number> {
+export async function admit(key: string, end: number) {
     const now = Date.now();
     const bucket = Math.floor(now / minute);
     const deadline = Math.min(end, (bucket + 1) * minute);
-    const lease = key + ':lock:';
-    const [previous, current] = await mgetFromCacheStrict<number>([lease + (bucket - 1), lease + bucket]);
-    if ((previous != null && previous > now) || current != null || !await claim(lease + bucket, now + minute)) return 'busy';
+    const lease = key + ':lock:owner';
+    const owner = randomUUID();
+    let locked = false;
+    try {
+        locked = await compareNightCache(lease, null, owner, 5);
+        if (!locked) return 'busy' as const;
+    } catch { /* Continue to charge shared tickets when only CAS is unavailable. */ }
+    const release = () => compareNightCache(lease, owner, null, 5).catch(() => false);
+    try {
+        if (!await takeTicket(bucket, deadline)) {
+            if (locked) await release();
+            return 'limited' as const;
+        }
+        if (locked) return { deadline, release };
+    } catch {
+        if (locked) await release();
+    }
+    const local = localPermit();
+    return local ? { deadline, release: local } : 'limited' as const;
+}
 
+async function takeTicket(bucket: number, deadline: number) {
     // One admission per ticket, even when different instances start together.
     // The actual send must occur before the bucket ends. Any sliding 60s
     // interval intersects at most two buckets, each with at most 60 tickets.
@@ -37,16 +55,16 @@ export async function admit(key: string, end: number): Promise<'busy' | 'limited
         const free = candidates.filter((_, i) => used[i] == null);
         if (!free.length) break;
         const ticket = free.splice(randomInt(free.length), 1)[0];
-        if (await claim(ticket, deadline)) return deadline;
+        if (await claim(ticket, deadline)) return true;
         candidates = free;
     }
-    return 'limited';
+    return false;
 }
 
 // Keep in-flight sends charged, then retain their charge for another 60s.
 // A queued vendor call cannot shift a burst into the next rolling window.
 const local = new Map<symbol, number>();
-export function localPermit(): (() => void) | undefined {
+function localPermit(): (() => void) | undefined {
     const now = Date.now();
     for (const [id, until] of local) if (until <= now) local.delete(id);
     if (local.size >= 30) return;

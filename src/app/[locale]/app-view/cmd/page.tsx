@@ -49,7 +49,7 @@ import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { useRealtimeData } from '@/providers/WebSocketProvider';
 import { useSWRConfig } from 'swr';
 import { useNightQuote } from '@/hooks/useNightQuote';
-import { currentPrePrice } from '@/lib/nightQuote';
+import { confirmedPreDate, nightWindow } from '@/lib/nightQuote';
 import { calcPriceDisplay } from '@/utils/calcPriceDisplay';
 import { buildInsiderSignal } from '@/services/insiderSignal';
 import { computeUnifiedVolatilityRegime } from '@/lib/metrics/volatilityRegime';
@@ -2778,8 +2778,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
     prevRegularClose: t?.prices?.prevRegularClose || t?.prevClose || null,
     prevClose: t?.prevClose || null,
     regularCloseToday: t?.prices?.regularCloseToday || ((effectiveSession === 'POST' || effectiveSession === 'CLOSED') ? (t?.prices?.regularCloseToday || undefined) : undefined),
-    regularCloseDate: t?.prices?.regularDate,
-    prevRegularCloseDate: t?.baseline?.value === (t?.prices?.prevRegularClose || t?.prevClose) ? t?.baseline?.dateET : null,
+    nightClose: t?.nightClose,
     prevChangePct: t?.prices?.prevChangePct,
     fallbackChangePct: t?.display?.changePctPct || data?.changePct || 0,
     lastTrade: t?.prices?.lastTrade || t?.display?.price || data?.price || 0,
@@ -2792,13 +2791,18 @@ function CmdDetail({ ticker }: { ticker: string }) {
   // useLivePrice omits the REST trade time when WS supplies the price. Read the
   // already-subscribed response to confirm PRE without another quotes request.
   const { cache } = useSWRConfig();
-  const polled = livePrice?.source === 'ws' && !livePrice.extendedTime
-    ? cache.get(`/api/live/quotes?symbols=${ticker}`)?.data?.data?.[ticker] : null;
-  const wsPre = regular.activeExtLabel === 'PRE' && polled && currentPrePrice({
-    session: 'PRE', liveExtLabel: polled.extendedLabel, liveExtTime: polled.extendedTime, liveExtPrice: polled.extendedPrice,
-  });
-  const night = useNightQuote(showingTicker && !wsPre && !currentPrePrice(priceInput) ? [ticker] : []);
-  const badge = showingTicker && night[ticker] && !wsPre ? calcPriceDisplay(priceInput, night[ticker]) : regular;
+  const polled = cache.get(`/api/live/quotes?symbols=${ticker}`)?.data?.data?.[ticker];
+  const now = Date.now();
+  const nightSession = nightWindow(now);
+  const confirmed = confirmedPreDate({ ...priceInput, extended: data?.ticker === ticker ? t?.extended : null }, polled, wsPrice, now, nightSession);
+  const seenPre = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [s, date] of seenPre.current) if (date !== nightSession?.date) seenPre.current.delete(s);
+    if (confirmed) seenPre.current.set(ticker, confirmed);
+  }, [ticker, confirmed, nightSession?.date]);
+  const showNight = showingTicker && (!nightSession || (!confirmed && seenPre.current.get(ticker) !== nightSession.date));
+  const night = useNightQuote(showNight ? [ticker] : []);
+  const badge = showNight && night[ticker] ? calcPriceDisplay(priceInput, night[ticker]) : regular;
 
 
   const [flash, setFlash] = useState<'up' | 'down' | null>(null);

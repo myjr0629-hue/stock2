@@ -35,9 +35,8 @@ export interface PriceDisplayInput {
     prevClose?: number | null;
     /** Today's regular session close */
     regularCloseToday?: number | null;
-    /** Trading dates of the corresponding ticker closes, used by NIGHT. */
-    regularCloseDate?: string | null;
-    prevRegularCloseDate?: string | null;
+    /** Price and trading date from one observed regular close, used by NIGHT. */
+    nightClose?: { price: number; date: string } | null;
     /** Previous day's change percent (for weekends/holidays) */
     prevChangePct?: number | null;
     /** Initial/fallback change percent */
@@ -338,9 +337,8 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
         const now = Date.now();
         const w = nightWindow(now);
         if (w && isNightPrint(night, w, now) && !currentPrePrice(input, now, w)) {
-            const close = s === 'PRE' ? resolvedPrevClose : regularCloseToday;
-            const date = s === 'PRE' ? input.prevRegularCloseDate : input.regularCloseDate;
-            const reference = date === w.previousSession && ['PRE', 'POST', 'CLOSED'].includes(s) ? posNum(close) : 0;
+            const reference = input.nightClose?.date === w.previousSession && ['PRE', 'POST', 'CLOSED'].includes(s)
+                ? posNum(input.nightClose.price) : 0;
             activeExtPrice = night.price;
             activeExtType = activeExtLabel = 'NIGHT';
             activeExtPctKnown = reference > 0;

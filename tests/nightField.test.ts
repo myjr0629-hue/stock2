@@ -8,7 +8,7 @@ import * as display from '../src/utils/calcPriceDisplay';
 import { nightWindow, isNightPrint } from '../src/lib/nightQuote';
 import { liveDisplay } from '../src/utils/liveQuote';
 
-const base = { regularCloseDate: '2026-12-04', prevRegularCloseDate: '2026-12-04', session: 'CLOSED', livePrice: 100, regularCloseToday: 100, prevRegularClose: 80, extended: { postPrice: 101 } };
+const base = { nightClose: { price: 100, date: '2026-12-04' }, session: 'CLOSED', livePrice: 100, regularCloseToday: 100, prevRegularClose: 80, extended: { postPrice: 101 } };
 const night = { price: 102, time: '2026-12-06T21:00:00-05:00' };
 const at = (s: string) => Date.parse(s);
 let now = at('2026-12-06T21:05:00-05:00');
@@ -103,7 +103,7 @@ function nightPercentage() {
     now = at('2026-12-06T21:05:00-05:00');
     for (const close of [null, 0, Infinity, -2]) {
         for (const livePrice of [null, 100]) {
-            const result = calc({ ...base, regularCloseToday: close, livePrice }, night);
+            const result = calc({ ...base, nightClose: close == null ? null : { price: close, date: base.nightClose.date }, regularCloseToday: close, livePrice }, night);
             assert.equal(result.activeExtLabel, 'NIGHT');
             assert.equal(result.activeExtPctKnown, false, 'uncertain CLOSED close');
         }
@@ -112,7 +112,7 @@ function nightPercentage() {
     assert.equal(calc({ ...base, session: 'REG' }, night).activeExtPctKnown, false);
     now = at('2026-12-07T04:01:00-05:00');
     for (const close of [null, 0, Infinity, -2]) {
-        assert.equal(calc({ ...base, session: 'PRE', prevRegularClose: close }, night).activeExtPctKnown, false);
+        assert.equal(calc({ ...base, session: 'PRE', nightClose: close == null ? null : { price: close, date: base.nightClose.date }, prevRegularClose: close }, night).activeExtPctKnown, false);
     }
     assert.equal(calc({ ...base, session: 'PRE', prevRegularClose: 100 }, night).activeExtPct, 2);
 }
@@ -130,18 +130,79 @@ function staleClose() {
     now = at('2026-12-07T21:01:00-05:00');
     const q = { price: 102, time: '2026-12-07T21:00:00-05:00' };
     for (const date of ['2026-12-04', undefined, '2026-12-07']) {
-        const b = calc({ ...base, regularCloseToday: 80, regularCloseDate: date }, q);
+        const b = calc({ ...base, regularCloseToday: 80, nightClose: date ? { price: 80, date } : null }, q);
         assert.equal(b.activeExtPrice, 102);
         assert.equal(b.activeExtPctKnown, date === '2026-12-07', 'Monday close date ' + date + ', pct ' + b.activeExtPct);
     }
     now = at('2026-12-08T04:01:00-05:00');
-    assert.equal(calc({ ...base, session: 'PRE', regularCloseDate: '2026-12-07' }, q).activeExtPctKnown, false);
-    assert.equal(calc({ ...base, session: 'PRE', prevRegularCloseDate: '2026-12-07' }, q).activeExtPctKnown, true);
+    assert.equal(calc({ ...base, session: 'PRE', nightClose: null }, q).activeExtPctKnown, false);
+    assert.equal(calc({ ...base, session: 'PRE', nightClose: { price: 80, date: '2026-12-07' } }, q).activeExtPctKnown, true);
+}
+
+// Exercise the actual ticker assembly, merge and cmd badge selection.
+const cmdSource = source('src/app/[locale]/app-view/cmd/page.tsx');
+function cmdBadge(t: any, polled: any, wsPrice: any, seen = { current: new Map() }) {
+    const code = cmdSource.slice(cmdSource.indexOf('  const priceInput ='), cmdSource.indexOf('  const [flash,'));
+    return vm.runInNewContext(transpile(code + '\nbadge;'), {
+        t, data: { ticker: 'A' }, ticker: 'A', loading: false, effectiveSession: t.session,
+        livePrice: polled && { ...polled, extendedTime: null, source: 'ws' }, wsPrice,
+        useSWRConfig: () => ({ cache: { get: () => ({ data: { data: { A: polled } } }) } }),
+        useRef: () => seen, useEffect: (fn: () => void) => fn(),
+        useNightQuote: (symbols: string[]) => symbols.length ? { A: night } : {}, Date,
+        calcPriceDisplay: calc, ...require('../src/lib/nightQuote'),
+    });
+}
+function pairedTicker() {
+    const route = source('src/app/api/live/ticker/route.ts');
+    const merge = route.match(/function mergeFreshOverStale\([\s\S]*?\n\}/)![0];
+    const pair = route.slice(route.indexOf('    const nightClosePrice'), route.indexOf(' : null;', route.indexOf('    const nightClose =')) + 8);
+    for (const session of ['CLOSED', 'PRE']) {
+        now = at(session === 'PRE' ? '2026-12-07T04:01:00-05:00' : '2026-12-06T21:05:00-05:00');
+        const observe = (price: number, date: string | null) => ({
+            session, prevClose: price, prices: { regularCloseToday: price, regularDate: date, prevRegularClose: price },
+            baseline: { value: price, dateET: date },
+            nightClose: vm.runInNewContext(transpile(pair + '\nnightClose;'), {
+                session, prevRegularClose: price, regularCloseToday: price, nightPrevCloseDate: date,
+                regularCloseHoliday: null, S: { day: { c: price }, _intrinio: { nightRegularDate: date } }, OC: {},
+            }),
+        });
+        const old = observe(100, '2026-12-04');
+        assert.equal(cmdBadge(old, null, null).activeExtPct, 2);
+        const merged = vm.runInNewContext(transpile(merge + '\nmergeFreshOverStale(old, fresh)'), {
+            old, fresh: observe(80, null), cashSessionPhaseAt: () => 'closed',
+        });
+        const badge = cmdBadge(merged, null, null);
+        assert.equal(merged.nightClose, null);
+        assert.deepEqual([badge.activeExtPrice, badge.activeExtPctKnown], [102, false]);
+    }
+}
+function closedPreLabel() {
+    now = at('2026-12-07T04:01:00-05:00');
+    const t = { session: 'CLOSED', prices: { regularCloseToday: 100 } };
+    const polled = { extendedPrice: 103, extendedTime: '2026-12-07T04:00:00-05:00', extendedLabel: 'PRE' };
+    const seen = { current: new Map() };
+    const first = cmdBadge(t, polled, { price: 103 }, seen);
+    assert.deepEqual([first.activeExtLabel, first.activeExtPrice], ['PRE (CLOSED)', 103]);
+    assert.notEqual(cmdBadge(t, null, null, seen).activeExtLabel, 'NIGHT');
+    assert.notEqual(cmdBadge(t, null, { price: 103, priceTime: at(polled.extendedTime) }).activeExtLabel, 'NIGHT');
+    assert.equal(cmdBadge(t, null, { price: 103, receivedAt: now }).activeExtLabel, 'NIGHT');
 }
 
 // Execute the production Redis routing code with an in-memory HTTP transport.
 // The VM has no process environment, external fetch or Upstash client.
-function proxyClient(values: (keys: string[]) => unknown[], put: (k: string, v: unknown, ttl: number) => boolean) {
+function proxyClient(values: (keys: string[]) => unknown[], put: (k: string, v: unknown, ttl: number) => boolean, cas: (key: string, expected: any, next: any, ttl: number) => boolean) {
+    const proxySource = source('scripts/ec2-redis-proxy.js');
+    const lua = (file: string) => file.match(/const NIGHT_CAS_LUA = `([\s\S]*?)`;/)![1];
+    assert.equal(lua(proxySource), lua(source('src/services/redisClient.ts')));
+    const block = proxySource.slice(proxySource.indexOf('        if (path_ === "/night-cas"'), proxySource.indexOf('        // POST /set-if-newer'));
+    const nightCas = vm.runInNewContext('(async function(req, res) {' + block + '})', {
+        path_: '/night-cas', readBody: (req: any) => req.body, coalescer: null, NIGHT_CAS_LUA: lua(proxySource),
+        redis: { eval: (_: string, count: number, key: string, before: string, after: string, ttl: number) => {
+            assert.equal(count, 1);
+            return Number(cas(key, before ? JSON.parse(before) : null, after ? JSON.parse(after) : null, ttl));
+        } },
+    });
+    let beforeClaim: (() => Promise<void>) | undefined;
     const exports: any = {};
     const writes: string[] = [];
     const reads: string[] = [];
@@ -159,6 +220,19 @@ function proxyClient(values: (keys: string[]) => unknown[], put: (k: string, v: 
                 reads.push(...keys);
                 return Response.json({ results: values(keys) });
             }
+            if (url.pathname === '/night-cas') {
+                const { key, expected } = JSON.parse(String(init.body));
+                reads.push(key); writes.push(key);
+                if (beforeClaim && key.endsWith(':lock:owner') && expected === null) {
+                    const wait = beforeClaim;
+                    beforeClaim = undefined;
+                    await wait();
+                }
+                let status = 0;
+                let body = '';
+                await nightCas(init, { writeHead: (n: number) => { status = n; }, end: (s: string) => { body = s; } });
+                return new Response(body, { status });
+            }
             assert.equal(url.pathname, '/set');
             const { key, value, ttl } = JSON.parse(String(init.body));
             if (failedPrefix && key.startsWith(failedPrefix)) return new Response(null, { status: 503 });
@@ -166,7 +240,7 @@ function proxyClient(values: (keys: string[]) => unknown[], put: (k: string, v: 
             return Response.json({ ok: put(key, value, ttl) });
         },
     });
-    return { client: exports, reads, writes, failWrites: (prefix: string) => { failedPrefix = prefix; } };
+    return { client: exports, reads, writes, pauseFirstClaim: (wait: () => Promise<void>) => { beforeClaim = wait; }, failWrites: (prefix: string) => { failedPrefix = prefix; } };
 }
 
 function server(jitter = 1) {
@@ -178,7 +252,7 @@ function server(jitter = 1) {
     let raw = night;
     let waitForVendor: Promise<void> | undefined;
     mock('../src/services/intrinioClient', {
-        getNightLastTrade: async (s: string) => { calls.push(s); await waitForVendor; if (failed.has(s)) throw Error('vendor offline'); return raw; },
+        getNightLastTrade: async (s: string) => { const observed = raw; calls.push(s); await waitForVendor; if (failed.has(s)) throw Error('vendor offline'); return observed; },
         nightPreSnapshotKey: (s: string) => 'snapshot:' + s,
     });
     const values = (keys: string[]) => keys.map(k => {
@@ -214,9 +288,20 @@ function server(jitter = 1) {
             return tx;
         },
     };
+    const cas = (key: string, expected: unknown, next: unknown, ttl: number) => {
+        if (!storage) throw Error('offline');
+        if (JSON.stringify(expected) !== JSON.stringify(values([key])[0])) return false;
+        if (next === null) store.delete(key);
+        else store.set(key, { value: next, expires: now + ttl * 1000 });
+        return true;
+    };
     let proxy: ReturnType<typeof proxyClient> | undefined;
     mock('../src/services/redisClient', {
         getUpstashClient: () => up ? redis : null,
+        compareNightCache: async (k: string, expected: unknown, next: unknown, ttl: number) => {
+            if (!storage) throw Error('offline');
+            return proxy ? proxy.client.compareNightCache(k, expected, next, ttl) : cas(k, expected, next, ttl);
+        },
         mgetFromCacheStrict: async (keys: string[]) => {
             if (!storage) throw Error('offline');
             return proxy ? proxy.client.mgetFromCacheStrict(keys) : values(keys);
@@ -239,7 +324,7 @@ function server(jitter = 1) {
     };
     return {
         store, calls, instance, read, failed,
-        proxyOnly: () => { up = false; proxy = proxyClient(values, put); return proxy; },
+        proxyOnly: () => { up = false; proxy = proxyClient(values, put, cas); return proxy; },
         offline: () => { up = storage = false; },
         setRaw: (q: typeof night) => { raw = q; },
         pauseVendor: (until: Promise<void>) => { waitForVendor = until; },
@@ -291,6 +376,80 @@ async function concurrentPre() {
     now += 10_000;
     assert.deepEqual(await read('A,B'), { A: { pre: true }, B: { pre: true } });
     assert.deepEqual(calls, ['A']);
+}
+
+async function concurrentPreFailure() {
+    now = at('2026-12-07T04:01:00-05:00');
+    const { instance, store, pauseVendor, failed, calls } = server();
+    const original = instance(), other = instance();
+    let resume!: () => void;
+    pauseVendor(new Promise<void>(resolve => { resume = resolve; }));
+    const batch = original('A,B');
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual(calls.sort(), ['A', 'B']);
+    store.set('snapshot:A', { value: { rt: { last_price: 103, last_time: new Date(now).toISOString() } }, expires: now + 1000 });
+    assert.deepEqual(await (await other('A')).json(), { A: { pre: true } });
+    failed.add('A'); resume();
+    const res = await batch;
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { A: { pre: true }, B: night });
+}
+
+async function olderNight() {
+    now = at('2026-12-06T22:10:00-05:00');
+    const { instance, setRaw } = server();
+    const latest = { price: 105, time: '2026-12-06T22:09:59-05:00' };
+    for (const [q, delay] of [[latest, 0], [{ price: 102, time: '2026-12-06T21:05:00-05:00' }, 61_000],
+        [{ price: 101, time: '2026-12-04T16:30:00-05:00' }, 61_000], [night, 3 * 3600_000]] as const) {
+        now += delay;
+        setRaw(q);
+        assert.deepEqual(await (await instance()('A')).json(), { A: latest });
+    }
+}
+
+async function delayedNightOwner() {
+    now = at('2026-12-06T22:10:00-05:00');
+    const { instance, setRaw, pauseVendor } = server();
+    let resume!: () => void;
+    pauseVendor(new Promise<void>(resolve => { resume = resolve; }));
+    const slow = instance()('A');
+    await new Promise(r => setImmediate(r));
+    now += 5001;
+    const newest = { price: 105, time: '2026-12-06T22:09:59-05:00' };
+    setRaw(newest); pauseVendor(Promise.resolve());
+    assert.deepEqual(await (await instance()('A')).json(), { A: newest });
+    resume();
+    assert.deepEqual(await (await slow).json(), { A: newest });
+    assert.deepEqual(await (await instance()('A')).json(), { A: newest });
+}
+
+async function lockOwnership() {
+    now = at('2026-12-06T22:10:00-05:00');
+    const { instance, store, proxyOnly } = server();
+    const proxy = proxyOnly();
+    const key = 'app:night:v2:2026-12-07:A';
+    const module = '../src/app/api/live/night/admission';
+    instance(); const a = require(module).admit;
+    instance(); const b = require(module).admit;
+    let resume!: () => void;
+    proxy.pauseFirstClaim(() => new Promise<void>(resolve => { resume = resolve; }));
+    const first = a(key, now + 60_000);
+    await new Promise(r => setImmediate(r));
+    const owner = await b(key, now + 60_000);
+    resume();
+    assert.equal(await first, 'busy');
+    assert.equal(typeof owner.release, 'function');
+    assert.equal(store.get(key + ':lock:owner')!.expires, now + 5000);
+    assert.equal(await b(key, now + 60_000), 'busy');
+    now += 5000; // Owner failed to release. A new owner acquires the expired lease.
+    const successor = await b(key, now + 60_000);
+    assert.equal(typeof successor.release, 'function');
+    await owner.release();
+    assert.equal(await a(key, now + 60_000), 'busy', 'late release cannot unlock successor');
+    await successor.release();
+    const third = await a(key, now + 60_000);
+    assert.equal(typeof third.release, 'function');
+    await third.release();
 }
 
 async function distributed() {
@@ -388,7 +547,7 @@ async function freshness() {
         assert.equal(calls.length, 1, '55s after fetch');
         assert.ok([...store.values()].some(e => e.value?.fetchedAt === now - 55_000));
         now += 5_000;
-        setRaw({ ...night, price: 105 });
+        setRaw({ price: 105, time: new Date(now).toISOString() });
         assert.equal((await read('A')).A.price, 105, '60s after fetch');
     }
 }
@@ -434,14 +593,20 @@ async function clientPolling() {
         '@/lib/native/appActivity': { isAppInForeground: () => visible && active },
         '@/lib/nightQuote': require('../src/lib/nightQuote'),
     };
+    const newest = { price: 105, time: '2026-12-06T22:09:59-05:00' };
+    const responses = [
+        { A: night, B: night }, null, null, { A: newest }, { A: { price: 102, time: '2026-12-06T21:05:00-05:00' } },
+        { A: { status: 'none' } }, { A: { status: 'unknown' }, B: { pre: true } }, { A: night, B: night },
+    ];
     vm.runInNewContext(transpile(source('src/hooks/useNightQuote.ts')), {
         exports, require: (name: string) => deps[name], Date, AbortController, document: doc,
         setTimeout: (f: () => void) => { timer = f; return 1; },
         clearTimeout: () => { timer = undefined; },
         fetch: async () => {
             requests++;
-            if (requests === 3 || requests >= 7) throw Error('offline');
-            return { ok: requests !== 2, json: async () => requests === 4 ? { A: { status: 'unknown' }, B: { pre: true } } : requests === 5 ? { A: { status: 'none' } } : { A: night, B: night } };
+            if (requests === 3 || requests > responses.length) throw Error('offline');
+            const body = responses[requests - 1];
+            return { ok: body !== null, json: async () => body };
         },
     });
     now = at('2026-12-06T20:59:00-05:00');
@@ -455,15 +620,20 @@ async function clientPolling() {
     now += 60_000; visible = false; active = true; listeners.get('app:resume')!(); assert.equal(requests, 2);
     visible = true; listeners.get('visibilitychange')!(); assert.equal(requests, 3);
     await new Promise(r => setImmediate(r)); assert.equal(latest.A.price, 102);
+    now = at('2026-12-06T22:10:00-05:00');
+    for (let i = 0; i < 3; i++) {
+        timer!(); await new Promise(r => setImmediate(r));
+        assert.equal(latest.A.price, 105, 'new, older, then no night trade');
+        now += 61_000;
+    }
     now = at('2026-12-07T04:00:00-05:00'); timer!(); await new Promise(r => setImmediate(r));
     assert.deepEqual(Object.keys(latest), ['A'], 'unknown A and PRE B');
-    now += 60_000; timer!(); await new Promise(r => setImmediate(r)); assert.equal(Object.keys(latest).length, 0, 'explicit no trade');
-    now += 60_000; timer!(); await new Promise(r => setImmediate(r)); assert.equal(latest.A.price, 102);
+    now += 60_000; timer!(); await new Promise(r => setImmediate(r)); assert.equal(latest.A.price, 105);
     assert.equal(latest.B, undefined, 'confirmed PRE ends this night');
     // A suspended timer can resume inside the next night's window while offline.
     now += 24 * 3600_000; timer!(); await new Promise(r => setImmediate(r));
     assert.equal(Object.keys(latest).length, 0, 'network error after a night change');
-    now = at('2026-12-08T09:30:00-05:00'); timer!(); assert.equal(requests, 7);
+    now = at('2026-12-08T09:30:00-05:00'); timer!(); assert.equal(requests, 9);
     assert.equal(Object.keys(latest).length, 0);
     cleanup(); assert.equal(listeners.size, 0);
 }
@@ -471,7 +641,7 @@ async function clientPolling() {
 async function main() {
     compareBaseline(); boundaries(); isolation();
     let failures = 0;
-    for (const check of [proxyAndFallback, preHandoff, staleClose, contention, budget, partial, nightPercentage, endpoint, distributed, freshness, preExpiry, clientPolling, concurrentPre]) {
+    for (const check of [pairedTicker, closedPreLabel, concurrentPreFailure, olderNight, delayedNightOwner, lockOwnership, proxyAndFallback, preHandoff, staleClose, contention, budget, partial, nightPercentage, endpoint, distributed, freshness, preExpiry, clientPolling, concurrentPre]) {
         try { await check(); console.log(check.name, 'passed'); }
         catch (e) { console.error(check.name, (e as Error).message); failures++; }
     }

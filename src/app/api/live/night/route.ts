@@ -1,7 +1,7 @@
 import { getNightLastTrade, nightPreSnapshotKey } from '@/services/intrinioClient';
-import { mgetFromCacheStrict, setInCache } from '@/services/redisClient';
-import { isCurrentPre, isNightPrint, hasNoNightTrade, nightSymbols, nightWindow, type NightQuote, type NightWindow } from '@/lib/nightQuote';
-import { admit, localPermit } from './admission';
+import { compareNightCache, mgetFromCacheStrict, setInCache } from '@/services/redisClient';
+import { latestNightQuote, isCurrentPre, isNightPrint, hasNoNightTrade, nightSymbols, nightWindow, type NightQuote, type NightWindow } from '@/lib/nightQuote';
+import { admit } from './admission';
 
 export const dynamic = 'force-dynamic';
 type Entry = { quote: NightQuote | null; fetchedAt: number };
@@ -13,7 +13,21 @@ const minute = 60_000;
 const pending = new Map<string, Promise<Row>>();
 const localStops = new Map<string, Stop>();
 
-function cachedRow(entry: Entry | null, stop: Stop | null, w: NightWindow): Row | undefined {
+const localEntries = new Map<string, Entry & { end: number }>();
+
+function remember(key: string, entry: Entry | null, w: NightWindow): Entry | undefined {
+    const previous = localEntries.get(key);
+    if (!entry) return previous;
+    const best = {
+        quote: latestNightQuote(previous?.quote, entry.quote, w, Date.now()),
+        fetchedAt: Math.max(previous?.fetchedAt ?? 0, entry.fetchedAt),
+        end: w.end,
+    };
+    localEntries.set(key, best);
+    return best;
+}
+
+function cachedRow(entry: Entry | null | undefined, stop: Stop | null, w: NightWindow): Row | undefined {
     const now = Date.now();
     if (now >= w.end) return unknown;
     if (stop?.date === w.date && stop.end === w.end && now >= w.pre) return { pre: true };
@@ -25,7 +39,7 @@ function cachedRow(entry: Entry | null, stop: Stop | null, w: NightWindow): Row 
 
 async function readPublished(key: string, w: NightWindow) {
     const [entry, stop] = await mgetFromCacheStrict<Entry | Stop>([key, key + ':pre']);
-    return cachedRow(entry as Entry | null, localStops.get(key) ?? (stop as Stop | null), w);
+    return cachedRow(remember(key, entry as Entry | null, w), localStops.get(key) ?? (stop as Stop | null), w);
 }
 
 async function waitForOwner(key: string, w: NightWindow, owner?: Promise<Row>): Promise<Row> {
@@ -54,21 +68,13 @@ async function markPre(key: string, w: NightWindow): Promise<Row> {
 }
 
 async function refresh(symbol: string, key: string, w: NightWindow): Promise<Row> {
-    let deadline = w.end;
-    let release: (() => void) | undefined;
+    const admission = await admit(key, w.end);
+    if (admission === 'busy') return waitForOwner(key, w);
+    if (admission === 'limited') return unknown;
+    const { deadline, release } = admission;
     try {
-        const admission = await admit(key, w.end);
-        if (admission === 'busy') return waitForOwner(key, w);
-        if (admission === 'limited') return unknown;
-        deadline = admission;
-        // A previous owner may have published since the request's first read.
-        const cached = await readPublished(key, w);
+        const cached = await readPublished(key, w).catch(() => undefined);
         if (cached) return cached;
-    } catch {
-        release = localPermit();
-        if (!release) return unknown;
-    }
-    try {
         if (Date.now() >= deadline) return unknown;
         const raw = await getNightLastTrade(symbol, deadline);
         const fetchedAt = Date.now();
@@ -76,14 +82,29 @@ async function refresh(symbol: string, key: string, w: NightWindow): Promise<Row
         if (isCurrentPre(raw?.price, raw?.time, w, fetchedAt)) return markPre(key, w);
         const quote = isNightPrint(raw, w, fetchedAt) ? raw : null;
         if (!quote && !hasNoNightTrade(raw, w, fetchedAt)) return unknown;
-        await setInCache(key, { quote, fetchedAt }, 120).catch(() => false);
-        return quote ?? { status: 'none' };
-    } finally { release?.(); }
+        remember(key, { quote, fetchedAt }, w);
+        // The lease can expire in flight. Compare against the actual stored
+        // entry on each attempt, including when the vendor reports no trade.
+        try {
+            for (let attempt = 0; attempt < 3 && Date.now() < w.end; attempt++) {
+                const [previous] = await mgetFromCacheStrict<Entry>([key]);
+                const local = localEntries.get(key)!;
+                const next = {
+                    quote: latestNightQuote(previous?.quote, local.quote, w, Date.now()),
+                    fetchedAt: Math.max(previous?.fetchedAt ?? 0, local.fetchedAt),
+                };
+                localEntries.set(key, { ...next, end: w.end });
+                if (await compareNightCache(key, previous, next, Math.ceil((w.end - Date.now()) / 1000) + 1)) break;
+            }
+        } catch { /* The instance retains its observation during a store outage. */ }
+        return localEntries.get(key)?.quote ?? { status: 'none' };
+    } finally { await release(); }
 }
 
 async function readNight(symbols: string[], w: NightWindow) {
     const now = Date.now();
     for (const [key, stop] of localStops) if (stop.end <= now) localStops.delete(key);
+    for (const [key, entry] of localEntries) if (entry.end <= now) localEntries.delete(key);
     const keys = symbols.map(s => `app:night:v2:${w.date}:${s}`);
     const pre = now >= w.pre;
     const stopKeys = keys.map(key => key + ':pre');
@@ -96,7 +117,7 @@ async function readNight(symbols: string[], w: NightWindow) {
     ]);
     const results = await Promise.allSettled(symbols.map(async (symbol, i): Promise<Row> => {
         const key = keys[i];
-        const row = cachedRow(entries[i], localStops.get(key) ?? stops[i], w);
+        const row = cachedRow(remember(key, entries[i], w), localStops.get(key) ?? stops[i], w);
         if (row && 'pre' in row) return row;
         const snapshot = legacy[i];
         const rt = snapshot && snapshot !== true ? snapshot.rt : undefined;
@@ -110,15 +131,15 @@ async function readNight(symbols: string[], w: NightWindow) {
     }));
     const rows = Object.fromEntries(results.map((r, i) => [symbols[i], r.status === 'fulfilled' ? r.value : unknown]));
     // Another request can confirm PRE while a sibling symbol in this batch is still resolving.
-    const quotes = symbols.flatMap((s, i) => 'price' in rows[s] ? [i] : []);
-    if (quotes.length && Date.now() >= w.pre) {
-        const latest = await mgetFromCacheStrict<Stop>(quotes.map(i => stopKeys[i])).catch(() => []);
-        quotes.forEach((i, j) => {
+    const unresolved = symbols.flatMap((s, i) => 'pre' in rows[s] ? [] : [i]);
+    if (unresolved.length && Date.now() >= w.pre) {
+        const latest = await mgetFromCacheStrict<Stop>(unresolved.map(i => stopKeys[i])).catch(() => []);
+        unresolved.forEach((i, j) => {
             const row = cachedRow(null, localStops.get(keys[i]) ?? latest[j], w);
             if (row) rows[symbols[i]] = row;
         });
     }
-    return { rows: Date.now() < w.end ? rows : {}, status: results.every(r => r.status === 'rejected') ? 503 : 200 };
+    return { rows: Date.now() < w.end ? rows : {}, status: results.every((r, i) => r.status === 'rejected' && !('pre' in rows[symbols[i]])) ? 503 : 200 };
 }
 
 export async function GET(request: Request) {

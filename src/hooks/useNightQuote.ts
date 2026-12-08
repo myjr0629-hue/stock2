@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { isAppInForeground } from '@/lib/native/appActivity';
-import { isNightPrint, nightSymbols, nightWindow, type NightQuote } from '@/lib/nightQuote';
+import { latestNightQuote, isNightPrint, nightSymbols, nightWindow, type NightQuote } from '@/lib/nightQuote';
 
 export function useNightQuote(symbols: readonly string[]): Record<string, NightQuote> {
     const key = nightSymbols(symbols).sort().join(',');
@@ -54,9 +54,9 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
                             const next: Record<string, NightQuote> = {};
                             for (const s of requested) {
                                 const row = rows?.[s];
-                                if (nextPre.has(s) || row?.status === 'none') continue;
-                                if (isNightPrint(row, w, at)) next[s] = row;
-                                else if (isNightPrint(old[s], w, at)) next[s] = old[s];
+                                if (nextPre.has(s)) continue;
+                                const quote = latestNightQuote(old[s], row, w, at);
+                                if (quote) next[s] = quote;
                             }
                             return next;
                         });

@@ -1,4 +1,5 @@
 import { etDateOf, etMinutesOf, isNonTradingDay, prevTradingDate } from './marketCalendar';
+import { relatedSourceTimeMs } from './relatedRowMerge';
 import type { PriceDisplayInput } from '../utils/calcPriceDisplay';
 import { etWallToMs } from './vendorTime';
 
@@ -39,8 +40,24 @@ export function isCurrentPre(price: unknown, time: unknown, w: NightWindow, now:
 
 export function currentPrePrice(input: PriceDisplayInput, now = Date.now(), w = nightWindow(now)): number | undefined {
     if (!w || now < w.pre) return;
-    if (input.liveExtLabel?.startsWith('PRE') && isCurrentPre(input.liveExtPrice, input.liveExtTime, w, now)) return input.liveExtPrice!;
+    if (isCurrentPre(input.liveExtPrice, input.liveExtTime, w, now)) return input.liveExtPrice!;
     if (isCurrentPre(input.extended?.prePrice, input.extended?.preTime, w, now)) return input.extended!.prePrice!;
+}
+
+/** The WS receipt time is not a trade. Only a timestamp supplied by the feed counts. */
+export function confirmedPreDate(input: PriceDisplayInput, polled?: { extendedPrice?: number; extendedTime?: string } | null,
+    ws?: { price?: number; priceTime?: number } | null, now = Date.now(), w = nightWindow(now)) {
+    if (!w || now < w.pre) return;
+    const ms = relatedSourceTimeMs(ws?.priceTime);
+    if (currentPrePrice(input, now, w) || isCurrentPre(polled?.extendedPrice, polled?.extendedTime, w, now)
+        || (ws?.price && Number.isFinite(ws.price) && ws.price > 0 && ms != null && ms >= w.pre && ms <= now)) return w.date;
+}
+
+/** Equal timestamps retain the first observed price. */
+export function latestNightQuote(previous: NightQuote | null | undefined, incoming: NightQuote | null | undefined, w: NightWindow, now: number) {
+    const old = isNightPrint(previous, w, now) ? previous : null;
+    if (!incoming || !isNightPrint(incoming, w, now)) return old ?? null;
+    return !old || Date.parse(incoming.time) > Date.parse(old.time) ? incoming : old;
 }
 
 export function nightSymbols(symbols: readonly string[]): string[] {
