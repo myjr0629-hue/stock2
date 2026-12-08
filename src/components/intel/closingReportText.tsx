@@ -77,7 +77,7 @@ function vixOwnsNumber(before: string): boolean {
     if (!m) return false;
     // VIX 바로 뒤의 괄호 설명·조사(는/은/이/가/は/が)는 VIX 의 것 — 떼고 본다
     // «rose as much as +7%»·«as high as» 의 as 는 접속사가 아니다 — 판별 전에 지운다
-    const gap = m[1].replace(/^\s*[(（][^)）]*[)）]/u, '').replace(/^(?:는|은|이|가|は|が)/u, '').replace(/\bas (?:much|high|low|far|many) as\b/giu, '');
+    const gap = m[1].replace(/^\s*[(（][^)）]*[)）]/u, '').replace(/^(?:는|은|이|가|は|が)/u, '').replace(/\bas (?:much|high|low|far|many) as\b|\bas of\b/giu, '');   // «as of the close» 도 시점 표현
     if (/[+\-−＋]\s?\d/.test(gap)) return false;
     // 다른 주어(«반도체는»·«金が»)나 다른 지표 이름이 끼면 그 숫자는 VIX 것이 아니다
     if (/(?:는|은|이|가|は|が)(?:\s|$)/u.test(gap)) return false;

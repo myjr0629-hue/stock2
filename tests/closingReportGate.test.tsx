@@ -172,6 +172,7 @@ test('12/8 관문: S&P·다우 현물 기호, Russell(RTY=F) 막대 제외, VIX 
     assert.equal(claimed[0].basis, 'unverified'); assert.equal(claimed[0].symbol, undefined);
     assert.match(color('VIX rose as much as +7.34%'), /red-300">\+7.34%/);
     assert.match(color('The VIX fell as stocks gained +1.25%.'), /emerald-300">\+1.25%/);
+    assert.match(color('VIX as of the close: +7.34%'), /red-300">\+7.34%/);
     assert.equal(served[1].basis, 'unverified');
     assert.equal(closingMetrics(served, 'ko').filter(m => m.key !== 'VIX').length, 0);
 });
