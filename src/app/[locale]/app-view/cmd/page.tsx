@@ -48,7 +48,7 @@ import { useRegularRelatedRefresh } from '@/hooks/useRegularRelatedRefresh';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { useRealtimeData } from '@/providers/WebSocketProvider';
 import { useSWRConfig } from 'swr';
-import { useNightQuote } from '@/hooks/useNightQuote';
+import { markNightPre, nightPreSeen, useNightQuote } from '@/hooks/useNightQuote';
 import { confirmedPreDate, nightWindow } from '@/lib/nightQuote';
 import { calcPriceDisplay } from '@/utils/calcPriceDisplay';
 import { buildInsiderSignal } from '@/services/insiderSignal';
@@ -2794,12 +2794,10 @@ function CmdDetail({ ticker }: { ticker: string }) {
   const now = Date.now();
   const nightSession = nightWindow(now);
   const confirmed = confirmedPreDate(polled, wsPrice, now, nightSession, data?.ticker === ticker ? t?.extended : null);
-  const seenPre = useRef(new Map<string, string>());
-  useEffect(() => {
-    for (const [s, date] of seenPre.current) if (date !== nightSession?.date) seenPre.current.delete(s);
-    if (confirmed) seenPre.current.set(ticker, confirmed);
-  }, [ticker, confirmed, nightSession?.date]);
-  const showNight = showingTicker && (!nightSession || (!confirmed && seenPre.current.get(ticker) !== nightSession.date));
+  // A PRE trade the app confirmed is remembered for the night across screens (re-opening the stock
+  // never brings NIGHT back), together with the server's own pre:true (useNightQuote).
+  useEffect(() => { if (confirmed) markNightPre(ticker, confirmed); }, [ticker, confirmed]);
+  const showNight = showingTicker && (!nightSession || (!confirmed && !nightPreSeen(ticker, nightSession.date)));
   const night = useNightQuote(showNight ? [ticker] : []);
   const badge = showNight && night[ticker] ? calcPriceDisplay(priceInput, night[ticker]) : regular;
 

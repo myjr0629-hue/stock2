@@ -427,6 +427,15 @@ function hookMemory() {
     assert.equal(fromMemory(backOnA, ['A'], w, now), backOnA, 'unchanged state object (no re-render loop)');
     preMemory.set('A', w.date);
     assert.deepEqual(fromMemory(backOnA, ['A'], w, now), {}, 'PRE confirmed → no NIGHT');
+    // A PRE trade the app confirmed (WS/quotes/ticker) is remembered across screens as well.
+    const hook = require('../src/hooks/useNightQuote');
+    preMemory.clear(); memory.set('A', night);
+    hook.markNightPre('a', w.date);
+    assert.equal(hook.nightPreSeen('A', w.date), true);
+    assert.deepEqual(fromMemory({}, ['A'], w, now), {}, 're-opening after app-confirmed PRE shows no NIGHT');
+    const cmd = source('src/app/[locale]/app-view/cmd/page.tsx');
+    assert.match(cmd, /markNightPre\(ticker, confirmed\)/);
+    assert.match(cmd, /!nightPreSeen\(ticker, nightSession\.date\)/);
     now = at('2026-12-07T21:05:00-05:00');
     preMemory.clear(); memory.set('A', night);
     assert.deepEqual(fromMemory({}, ['A'], nightWindow(now)!, now), {}, 'a previous night is not restored');

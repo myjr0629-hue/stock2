@@ -22,6 +22,15 @@ function fromMemory(old: Record<string, NightQuote>, requested: string[], w: Non
     return same ? old : next;
 }
 
+/** Record a PRE trade the app confirmed itself (quotes/WS/ticker), for this night, across screens. */
+export function markNightPre(symbol: string, date: string) {
+    preMemory.set(symbol.toUpperCase(), date);
+    memory.delete(symbol.toUpperCase());
+}
+export function nightPreSeen(symbol: string, date: string | undefined) {
+    return !!date && preMemory.get(symbol.toUpperCase()) === date;
+}
+
 export const _nightMemoryForTest = { memory, preMemory, fromMemory };
 
 export function useNightQuote(symbols: readonly string[]): Record<string, NightQuote> {
