@@ -740,7 +740,9 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
       plan: onProConfirmed || keepOpenWhilePro ? 'none' : selectedOffer.plan,
       product: selectedOffer.pkg?.product?.identifier,
       // ★11/16 체험을 보여 준 화면이면 «그 화면에 그린 패키지»로 산다(그 사이 오퍼링이 바뀌어 다른 조건이 열리지 않게, 관문 11161253 ①)
-      purchase: () => purchase(selectedOffer.plan, funnelSrc, (trialDays || hardGate) ? selectedOffer.pkg : undefined),
+      // ★12/8 체험 화면에서 체험 없는 플랜을 골라도 마찬가지 — 화면에 그린 가격의 패키지를 산다(관문 12080941: 표시 $50·요청 $90).
+      //   purchasePro 가 «같은 플랜일 때만» 받으므로 항상 넘겨도 안전하다.
+      purchase: () => purchase(selectedOffer.plan, funnelSrc, selectedOffer.pkg ?? undefined),
       stillOpen: () => alive.current && !closedByUser.current,
     });
     if (!out) { if (alive.current) setBusy(false); return; }

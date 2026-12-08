@@ -179,6 +179,37 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     onResume({ isActive: true });
     values.delete(stamp);
   });
+  await t.test('네이티브 리스너 없이도 app:pause 문서 이벤트로 비활성 판정 (관문 12080941 ②)', async () => {
+    values.delete(stamp); eligibility = 2;
+    const before = count('fr_judge/cm_sheet');
+    await open(); await backgroundTrip(); await tick(3000);
+    doc.dispatchEvent(new Event('app:pause'));
+    await tick(8000);
+    assert.equal(shown(), 0); assert.equal(values.has(stamp), false);
+    assert.equal(count('fr_judge/cm_sheet'), before + 1);
+    doc.dispatchEvent(new Event('app:resume'));
+  });
+  await t.test('코드 입력을 연 화면을 떠나면(설정 → 약관) 미노출 (관문 12080941 ③)', async () => {
+    values.delete(stamp); eligibility = 2;
+    const before = count('fr_judge/cm_sheet');
+    await open();
+    location.pathname = '/ko/app-view/legal/terms'; await draw();
+    await finishChecks();
+    assert.equal(shown(), 0); assert.equal(values.has(stamp), false);
+    assert.equal(count('fr_judge/cm_sheet'), before + 1);
+    location.pathname = '/ko/app-view/settings'; await draw();
+  });
+  await t.test('열기 직전 권한 조회 실패 → 제안 없이 cm_unknown 으로 셈 (관문 12080941 ④)', async () => {
+    values.delete(stamp); eligibility = 2;
+    const before = count('fr_judge/cm_unknown');
+    const sdk = require('@revenuecat/purchases-capacitor').Purchases;
+    const original = sdk.getCustomerInfo;
+    sdk.getCustomerInfo = async () => { throw Error('unavailable'); };
+    await open(); sdk.getCustomerInfo = original;
+    await finishChecks();
+    assert.equal(shown(), 0);
+    assert.equal(count('fr_judge/cm_unknown'), before + 1);
+  });
   await t.test('웜 코드 복귀와 열기 전 PRO였던 경우 미노출', async () => {
     assert.ok(await redeem.openWarmBfRedeem('annual'));
     await finishChecks(); assert.equal(shown(), 0);

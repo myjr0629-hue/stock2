@@ -81,7 +81,7 @@ const RETURN_WINDOW_MS = 30 * 60_000;   // 코드 입력을 연 뒤 30분 안의
 // warm = ★11/24 웜 블프 카드(lib/app/warmBf) — 원래 PRO(코드·체험)인 사람이라 «PRO 확인»이 아니라 «자동 갱신 켜짐»일 때만 code_pro 를 센다
 //   warmCount = 열기 직전 «자동 갱신 꺼짐»이 확인됐나 — 아니면 웜 경로는 code_pro 를 아예 세지 않는다(관문 11240028 ①)
 export const CODE_MISS_EVENT = 'signum:ios-code-miss';
-type RedeemReturn = { codeEntry?: boolean; path: 'sheet' | 'url'; at: number; src?: FunnelSrc; wasNonPro: boolean; warm?: boolean; warmCount?: boolean; purchaseOnly?: boolean; onPurchased?: () => void };
+type RedeemReturn = { codeEntry?: boolean; fromPath?: string; path: 'sheet' | 'url'; at: number; src?: FunnelSrc; wasNonPro: boolean; warm?: boolean; warmCount?: boolean; purchaseOnly?: boolean; onPurchased?: () => void };
 let pending: RedeemReturn | null = null;
 
 /** 코드 화면을 열기 직전 — SDK 가 «성공적으로» 읽어 PRO 아님일 때만 true(못 읽으면 false). 열기를 오래 막지 않게 1.5초 상한. */
@@ -221,7 +221,9 @@ function onAppActive() {
     .then((pro) => {
       if (p.codeEntry && !p.warm && !purchaseOnly && (!pending || pending === p)) {
         if (pro) void funnel().then(m => m.trackFunnel('fr_judge', { src: 'cm_pro' })).catch(() => {});
-        else codeMiss = p.wasNonPro;
+        else if (p.wasNonPro) codeMiss = true;
+        // 열기 직전 권한 조회가 실패해 «원래 무료였나»를 모르면 제안하지 않는다 — 대신 미노출 사유로 센다(관문 12080941 ④)
+        else void funnel().then(m => m.trackFunnel('fr_judge', { src: 'cm_unknown' })).catch(() => {});
       }
       if (!pro) return;
       if (pending === p) pending = null;
@@ -237,7 +239,7 @@ function onAppActive() {
     .catch(() => {})
     .finally(() => {
       refreshing = false;
-      if (codeMiss && (!pending || pending === p)) document.dispatchEvent(new Event(CODE_MISS_EVENT));
+      if (codeMiss && (!pending || pending === p)) document.dispatchEvent(new CustomEvent(CODE_MISS_EVENT, { detail: { path: p.fromPath } }));
       notifyPaymentSheetActivity();
     });
 }
@@ -300,12 +302,12 @@ async function openIosRedeem(src?: FunnelSrc, onPurchased?: () => void): Promise
     if (await initRevenueCat()) {
       const { Purchases } = await import('@revenuecat/purchases-capacitor');
       wasNonPro = await confirmedNonProNow();
-      armReturn({ path: 'sheet', src, wasNonPro, onPurchased, codeEntry: true });
+      armReturn({ path: 'sheet', src, wasNonPro, onPurchased, codeEntry: true, fromPath: window.location.pathname });
       await Purchases.presentCodeRedemptionSheet();
       return 'sheet';
     }
   } catch { /* 플러그인에 메서드가 없는 빌드 — URL 로 */ }
-  armReturn({ path: 'url', src, wasNonPro, onPurchased, codeEntry: true });
+  armReturn({ path: 'url', src, wasNonPro, onPurchased, codeEntry: true, fromPath: window.location.pathname });
   void openExternalUrl(APPLE_REDEEM_URL);
   return 'url';
 }

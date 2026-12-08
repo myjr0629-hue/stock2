@@ -19,8 +19,11 @@ import type { ProPaywall } from './ProPaywall';
 const shownKey = 'signumhq.code_miss.shown_at';
 const day = 24 * 60 * 60 * 1000;
 // 앱이 백그라운드로 가도 WebView 는 visible 을 유지할 수 있다 — 네이티브 앱 상태를 따로 기억(관문 지적 3)
+//   네이티브 리스너 등록이 실패해도 앱 셸의 app:pause/app:resume 문서 이벤트로 같은 상태를 받는다(관문 12080941 ②).
 let appActive = true;
 if (typeof window !== 'undefined') {
+  document.addEventListener('app:pause', () => { appActive = false; });
+  document.addEventListener('app:resume', () => { appActive = true; });
   void import('@capacitor/app')
     .then(({ App }) => App.addListener('appStateChange', (st: { isActive: boolean }) => { appActive = !!st?.isActive; }))
     .catch(() => {});
@@ -54,7 +57,10 @@ export function CodeMissTrialHost() {
   useEffect(() => {
     let active = true;
     setOffer(null);
-    const check = async () => {
+    const check = async (ev?: Event) => {
+      // 코드 입력을 연 화면을 떠났으면(예: 설정 → 이용약관) 그 화면 위에 결제창을 띄우지 않는다(관문 12080941 ③)
+      const from = (ev as CustomEvent<{ path?: string }> | undefined)?.detail?.path;
+      if (from && from !== window.location.pathname) { trackFunnel('fr_judge', { src: 'cm_sheet' }); return; }
       const before = accountPro ? 'cm_pro' : loading ? 'cm_unknown' : skipReason();
       if (before) { trackFunnel('fr_judge', { src: before }); return; }
       try {
