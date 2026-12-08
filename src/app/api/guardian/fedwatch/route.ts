@@ -132,7 +132,7 @@ export async function GET() {
                     targetRate: ddbData.targetRate || null,
                     daysUntilFomc: ddbData.daysUntilFomc || null,
                     nextMeetingDate: ddbData.nextMeetingDate || null,
-                    scrapedAt: ddbData.scrapedAt || null,
+                    scrapedAt: ddbData.scrapedAt || ddbData.timestamp || null,   // 어느 회의 확률인지 가리는 기준 시각(withOfficialFomc)
                     prevEase: ddbData.prevEase ?? null,
                     prevNoChange: ddbData.prevNoChange ?? null,
                     prevHike: ddbData.prevHike ?? null,
