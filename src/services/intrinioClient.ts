@@ -3895,3 +3895,17 @@ export async function getFilings8KIntrinio(
 
     return { status: "OK", count: enriched.length, results: enriched };
 }
+
+// Read the already-published legacy snapshot when deciding whether PRE has begun.
+export const nightPreSnapshotKey = (ticker: string) => SNAP_LAST_GOOD_PREFIX + ticker;
+
+// Isolated raw last trade for the app's NIGHT badge. Keep snapshot time repair out of this path.
+export async function getNightLastTrade(ticker: string, end: number) {
+    let attempted = false;
+    const raw = await callIntrinio(`securities/${ticker}/prices/realtime`, { source: 'delayed_sip' }, undefined, 5000, async () => {
+        if (attempted || Date.now() >= end) return false;
+        attempted = true;
+        return true;
+    });
+    return { price: raw?.last_price, time: raw?.last_time };
+}

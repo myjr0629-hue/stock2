@@ -3,6 +3,8 @@
 // Used by: Command (LiveTickerDashboard), Flow, and future pages
 // All session-aware price, changePct, and extended badge logic is here.
 
+import type { NightQuote } from '../lib/nightQuote';
+
 export interface PriceDisplayInput {
     /** 5s polling live price (from useLivePrice) */
     livePrice?: number | null;
@@ -148,7 +150,7 @@ export function safeChangePct(
     return computed;
 }
 
-export function calcPriceDisplay(input: PriceDisplayInput): PriceDisplayResult {
+export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): PriceDisplayResult {
     const {
         livePrice,
         liveChangePct,
@@ -324,6 +326,29 @@ export function calcPriceDisplay(input: PriceDisplayInput): PriceDisplayResult {
         } else if (resolvedPrevClose > 0) {
             activeExtPct = ((activeExtPrice - resolvedPrevClose) / resolvedPrevClose) * 100;
             activeExtPctKnown = true;
+        }
+    }
+
+    if (night) {
+        // The integrity monitor also executes this module standalone, without an import loader.
+        const { nightWindow, isNightPrint, currentPrePrice } = require('../lib/nightQuote') as typeof import('../lib/nightQuote');
+        const now = Date.now();
+        const w = nightWindow(now);
+        if (w && isNightPrint(night, w, now)) {
+            const prePrice = currentPrePrice(input, now, w);
+            if (!prePrice) {
+                const reference = s === 'PRE' ? resolvedPrevClose : (regularCloseToday || displayPrice);
+                activeExtPrice = night.price;
+                activeExtType = activeExtLabel = 'NIGHT';
+                activeExtPctKnown = reference > 0;
+                activeExtPct = reference > 0 ? (night.price - reference) / reference * 100 : 0;
+                activeExtAsOf = null;
+                activeExtCarry = false;
+            } else if (activeExtPrice !== prePrice || activeExtLabel !== 'PRE') {
+                // One existing feed can reach PRE while the other still carries yesterday's POST.
+                const pre = calcPriceDisplay({ ...input, session: 'PRE', liveExtPrice: prePrice, liveExtLabel: 'PRE' });
+                return { ...pre, displayPrice, displayChangePct };
+            }
         }
     }
 

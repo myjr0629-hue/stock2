@@ -47,6 +47,9 @@ import { relatedSessionContext, mergeRelatedRow, relatedLivePrevClose } from '@/
 import { useRegularRelatedRefresh } from '@/hooks/useRegularRelatedRefresh';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { useRealtimeData } from '@/providers/WebSocketProvider';
+import { useSWRConfig } from 'swr';
+import { useNightQuote } from '@/hooks/useNightQuote';
+import { currentPrePrice } from '@/lib/nightQuote';
 import { calcPriceDisplay } from '@/utils/calcPriceDisplay';
 import { buildInsiderSignal } from '@/services/insiderSignal';
 import { computeUnifiedVolatilityRegime } from '@/lib/metrics/volatilityRegime';
@@ -2756,7 +2759,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
     ? 'CLOSED'
     : (t?.session || data?.session || 'CLOSED').toUpperCase();
 
-  const { displayPrice, displayChangePct, activeExtPrice, activeExtType, activeExtLabel, activeExtPct, activeExtPctKnown, activeExtAsOf, activeExtCarry } = calcPriceDisplay({
+  const priceInput = {
     livePrice: wsPrice?.price || livePrice?.price,
     liveChangePct: wsPrice?.changePct || livePrice?.changePercent,
     liveExtPrice: livePrice?.extendedPrice,
@@ -2780,12 +2783,26 @@ function CmdDetail({ ticker }: { ticker: string }) {
     lastTrade: t?.prices?.lastTrade || t?.display?.price || data?.price || 0,
     extended: t?.extended || {},
     prices: t?.prices || {},
+  };
+  const regular = calcPriceDisplay(priceInput);
+  const { displayPrice, displayChangePct, activeExtPrice, activeExtType, activeExtCarry, activeExtPct } = regular;
+  const showingTicker = data?.ticker === ticker && !loading;
+  // useLivePrice omits the REST trade time when WS supplies the price. Read the
+  // already-subscribed response to confirm PRE without another quotes request.
+  const { cache } = useSWRConfig();
+  const polled = livePrice?.source === 'ws' && !livePrice.extendedTime
+    ? cache.get(`/api/live/quotes?symbols=${ticker}`)?.data?.data?.[ticker] : null;
+  const wsPre = regular.activeExtLabel === 'PRE' && polled && currentPrePrice({
+    session: 'PRE', liveExtLabel: polled.extendedLabel, liveExtTime: polled.extendedTime, liveExtPrice: polled.extendedPrice,
   });
+  const night = useNightQuote(showingTicker && !wsPre && !currentPrePrice(priceInput) ? [ticker] : []);
+  const badge = showingTicker && night[ticker] && !wsPre ? calcPriceDisplay(priceInput, night[ticker]) : regular;
+
 
   const [flash, setFlash] = useState<'up' | 'down' | null>(null);
   const [extFlash, setExtFlash] = useState<'up' | 'down' | null>(null);
   const prevPriceRef = useRef(displayPrice);
-  const prevExtPriceRef = useRef(activeExtPrice);
+  const prevExtPriceRef = useRef(badge.activeExtPrice);
   const displayPriceRef = useRef(displayPrice);
   const displayChangePctRef = useRef(displayChangePct);
   const effectiveSessionRef = useRef(effectiveSession);
@@ -2808,18 +2825,18 @@ function CmdDetail({ ticker }: { ticker: string }) {
   }, [displayPrice, displayChangePct, effectiveSession]);
 
   useEffect(() => {
-    if (!activeExtPrice || activeExtPrice <= 0) {
-      prevExtPriceRef.current = activeExtPrice;
+    if (!badge.activeExtPrice || badge.activeExtPrice <= 0) {
+      prevExtPriceRef.current = badge.activeExtPrice;
       return;
     }
-    if (activeExtPrice !== prevExtPriceRef.current) {
-      const isUp = activeExtPrice >= prevExtPriceRef.current;
+    if (badge.activeExtPrice !== prevExtPriceRef.current) {
+      const isUp = badge.activeExtPrice >= prevExtPriceRef.current;
       setExtFlash(isUp ? 'up' : 'down');
-      prevExtPriceRef.current = activeExtPrice;
+      prevExtPriceRef.current = badge.activeExtPrice;
       const tId = setTimeout(() => setExtFlash(null), 950);
       return () => clearTimeout(tId);
     }
-  }, [activeExtPrice]);
+  }, [badge.activeExtPrice]);
 
   const resolvedPrevClose = t?.prices?.prevRegularClose || t?.prevClose || 0;
   const finalChangeAbs = resolvedPrevClose > 0 ? Math.abs(displayPrice - resolvedPrevClose) : Math.abs(t?.display?.changeAbs || data?.change || 0);
@@ -3235,17 +3252,17 @@ function CmdDetail({ ticker }: { ticker: string }) {
   const isOpen = effectiveSession === 'REG';
   const isPrePost = effectiveSession === 'PRE' || effectiveSession === 'POST';
 
-  const hasExt = activeExtPrice > 0 && activeExtLabel;
-  // ★ [2026-10-05] 애프터 첫 체결 전에 잇는 오늘 PRE CLOSE(activeExtCarry)는 «지금 움직이는 값»이 아니다 — 닫힌 칸 모양으로
-  const extIsLive = isPrePost && !activeExtCarry;
+  const hasExt = badge.activeExtPrice > 0 && badge.activeExtLabel;
+  // ★ [2026-10-05] 애프터 첫 체결 전에 잇는 오늘 PRE CLOSE(badge.activeExtCarry)는 «지금 움직이는 값»이 아니다 — 닫힌 칸 모양으로
+  const extIsLive = isPrePost && !badge.activeExtCarry;
   const extCardClassName = [
     s.heroExtCard,
     extIsLive ? s.extLive : s.extClosed,
     extIsLive && extFlash ? s[extFlash === 'up' ? 'extUp' : 'extDown'] : '',
   ].filter(Boolean).join(' ');
   // 잠정값의 기준 시각(ET) — 확정값이면 그리지 않는다
-  const extAsOfText = activeExtAsOf
-    ? (locale === 'ko' ? `${activeExtAsOf} ET 기준` : locale === 'ja' ? `${activeExtAsOf} ET 時点` : `as of ${activeExtAsOf} ET`)
+  const extAsOfText = badge.activeExtAsOf
+    ? (locale === 'ko' ? `${badge.activeExtAsOf} ET 기준` : locale === 'ja' ? `${badge.activeExtAsOf} ET 時点` : `as of ${badge.activeExtAsOf} ET`)
     : null;
 
   return (
@@ -3423,12 +3440,12 @@ function CmdDetail({ ticker }: { ticker: string }) {
           </div>
           {hasExt && (
             <div className={extCardClassName}>
-              <SparklineBg up={activeExtPct >= 0} seed={`${data.ticker}-ext`} series={heroSeries} />
-              <span className={s.heroExtLabel}>{activeExtLabel}</span>
-              <span className={s.heroExtPrice}>${activeExtPrice.toFixed(2)}</span>
+              <SparklineBg up={badge.activeExtPct >= 0} seed={`${data.ticker}-ext`} series={heroSeries} />
+              <span className={s.heroExtLabel}>{badge.activeExtLabel}</span>
+              <span className={s.heroExtPrice}>${badge.activeExtPrice.toFixed(2)}</span>
               {/* ★ 기준선이 없으면 등락률은 «계산 불가»다. 0.00% 라고 쓰면 거짓말이다. */}
-              <span className={s.heroExtChange} style={{ color: !activeExtPctKnown ? 'var(--text-muted)' : activeExtPct >= 0 ? 'var(--green)' : 'var(--red)' }}>
-                {!activeExtPctKnown ? '—' : `${activeExtPct >= 0 ? '+' : ''}${activeExtPct.toFixed(2)}%`}
+              <span className={s.heroExtChange} style={{ color: !badge.activeExtPctKnown ? 'var(--text-muted)' : badge.activeExtPct >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                {!badge.activeExtPctKnown ? '—' : `${badge.activeExtPct >= 0 ? '+' : ''}${badge.activeExtPct.toFixed(2)}%`}
               </span>
               {extAsOfText && <span className={s.heroExtAsOf}>{extAsOfText}</span>}
             </div>
