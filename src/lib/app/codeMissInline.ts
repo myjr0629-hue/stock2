@@ -4,4 +4,4 @@
 export const CODE_MISS_INLINE_EVENT = 'signum:ios-code-miss-inline';
 
 /** 보내는 쪽이 방금 다시 받은 플랜별 체험 일수(가격 문자열 있는 상품만) */
-export type CodeMissInlineDetail = { trials: { plan: string; trialDays: number }[] };
+export type CodeMissInlineDetail = { trials: { plan: string; product: string; trialDays: number }[] };   // product = 스토어 상품 식별자(같은 상품일 때만 비교)

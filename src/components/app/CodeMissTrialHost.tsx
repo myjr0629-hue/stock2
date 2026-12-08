@@ -91,11 +91,12 @@ export function CodeMissTrialHost() {
         const pro = await fetchProStatus();
         if (!active) return;
         if (inline) {
-          const late = pro ? 'cm_pro' : redeemReturnActive() || !inlineCandidate() ? 'cm_sheet' : null;
+          // 늦게 온 무료 응답보다 앱이 그 사이 받은 PRO 신호를 우선(관문 12090724 ②)
+          const late = pro || getProSnapshot().isPro || storeProSignal.active() ? 'cm_pro' : redeemReturnActive() || !inlineCandidate() ? 'cm_sheet' : null;
           if (late) { trackFunnel('fr_judge', { src: late }); return; }
           // 받아 준 화면이 보임·계측(cm_inline)을 맡는다 — 이 기기 24시간 1회 시트 기록은 건드리지 않는다
           // 방금 다시 받은 플랜별 체험 일수를 함께 보낸다 — 화면은 자기 체험 플랜의 일수가 같을 때만 받는다(관문 12090705 ②)
-          const detail = { trials: priced.map(p => ({ plan: p.plan, trialDays: p.trialDays ?? 0 })) };
+          const detail = { trials: priced.map(p => ({ plan: p.plan, product: p.pkg?.product?.identifier ?? '', trialDays: p.trialDays ?? 0 })) };
           const accepted = !document.dispatchEvent(new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail }));
           if (!accepted) trackFunnel('fr_judge', { src: 'cm_sheet' });
           return;

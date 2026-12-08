@@ -69,6 +69,9 @@ import { previewFlag } from '@/lib/app/proEntitlement';
 
 type PaywallLocale = 'ko' | 'en' | 'ja';
 
+/** 오퍼의 스토어 상품 식별자(미리보기 플랜엔 없음 → '') */
+const productIdOf = (p: unknown) => ((p as { pkg?: { product?: { identifier?: string } } } | null | undefined)?.pkg?.product?.identifier) ?? '';
+
 const CODE_MISS_INTRO = {
   ko: (d: number) => `코드가 적용되지 않았나요? 대신 PRO 전체를 ${d}일 무료로 써 보세요.`,
   en: (d: number) => `Code didn't work? Try all of PRO free for ${d} days instead.`,
@@ -681,7 +684,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   // ★12/9 c29 — 이 화면에서 연 iOS 코드 창이 PRO 없이 돌아왔다(CodeMissTrialHost 가 자격·가격·PRO 를 방금 다시 확인) → 안에 기존 안내 한 줄
   //   받은 «플랜별 체험 일수»를 그대로 들고, 그릴 때마다 지금 고른 플랜의 일수가 화면 일수와 같을 때만 보인다(관문 12090713 ①)
   const [inlineTrials, setInlineTrials] = useState<CodeMissInlineDetail['trials'] | null>(null);
-  const inlineMiss = !!inlineTrials && !!trialDays && inlineTrials.find(x => x.plan === trialPlan?.plan)?.trialDays === trialDays;
+  const inlineMiss = !!inlineTrials && !!trialDays && inlineTrials.find(x => x.plan === trialPlan?.plan && x.product === productIdOf(trialPlan))?.trialDays === trialDays;
   const inlineMissRef = useRef(false);
   inlineMissRef.current = inlineMiss;
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -824,10 +827,11 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     const take = (ev: Event) => {
       if (!alive.current || ev.defaultPrevented) return;
       const trials = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail?.trials;
-      const fresh = trials?.find(x => x.plan === trialPlan?.plan);
+      const fresh = trials?.find(x => x.plan === trialPlan?.plan && x.product === productIdOf(trialPlan));
       if (!trials || !fresh || fresh.trialDays !== trialDays) return;   // 방금 다시 받은 체험 일수와 화면 표시가 다르면 받지 않는다
       // 어느 플랜이든 화면이 가진 체험 일수와 방금 다시 받은 일수가 다르면 받지 않는다 — 제목·버튼·고지는 연 때의 일수를 쓰므로(관문 12090719 ①)
-      if (plansRef.current.some(p => p.plan !== 'lifetime' && (trials.find(x => x.plan === p.plan)?.trialDays ?? 0) !== (p.trialDays ?? 0))) return;
+      // 상품 식별자까지 같아야 같은 오퍼다 — 다른 상품의 자격으로 안내하지 않는다(관문 12090724 ①)
+      if (plansRef.current.some(p => p.plan !== 'lifetime' && (trials.find(x => x.plan === p.plan && x.product === productIdOf(p))?.trialDays ?? -1) !== (p.trialDays ?? 0))) return;
       // 이 화면이 맨 위 모달일 때만 — 다른 시트에 가려져 있으면 받지 않는다(관문 12090713 ②)
       const modals = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('[aria-modal="true"]') : null;
       if (modals && modals.length && overlayRef.current && modals[modals.length - 1] !== overlayRef.current) return;
