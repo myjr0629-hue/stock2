@@ -701,6 +701,30 @@ test('12/8 카드 어디를 눌러도 열고(버튼은 한 번만) 실제 보임
   assert.ok(!events.includes('os_card_seen'), '1초 전');
   await act(async () => t.mock.timers.tick(1));
   assert.equal(events.filter(e => e === 'os_card_seen').length, 1);
+  // 관문 12/8 10:58 — 경계 통과·여러 관찰값·가림·일시정지
+  const seen = async (steps: (() => Promise<void>)[]) => {
+    delete require.cache[require.resolve('../src/components/app/OneStockCard')];
+    const Fresh = require('../src/components/app/OneStockCard').OneStockCard;
+    await act(async () => root.render(null));
+    events.length = 0;
+    await act(async () => root.render(h(Fresh, {locale:'ko'})));
+    for (const step of steps) await step();
+    await act(async () => root.render(null));
+    return events.filter(e => e === 'os_card_seen').length;
+  };
+  const see = (...ratios: number[]) => async () => act(async () => observed!(ratios.map(r => ({ isIntersecting: r > 0, intersectionRatio: r }))));
+  const wait = (ms: number) => async () => act(async () => t.mock.timers.tick(ms));
+  assert.equal(await seen([see(0.6), wait(600), see(1), wait(600)]), 1, '60%→100% 연속 1.2초');
+  assert.equal(await seen([see(0.6, 0.2), wait(2_000)]), 0, '한 콜백의 마지막 관찰값(20%)');
+  assert.equal(await seen([see(1), wait(200), async () => act(async () => { document.dispatchEvent(new Event('app:pause')); }), wait(2_000)]), 0, '네이티브 일시정지');
+  const query = document.querySelector.bind(document);
+  let modal = true;
+  t.mock.method(document, 'querySelector', (sel: string) => sel === '[aria-modal="true"]' && modal ? container : query(sel));
+  assert.equal(await seen([see(1), wait(3_000)]), 0, '시트가 덮은 동안');
+  modal = true;
+  assert.equal(await seen([see(1), wait(1_500), async () => { modal = false; }, wait(400), async () => { assert.ok(!events.includes('os_card_seen'), '걷힌 뒤 1초 전'); }, wait(1_000)]), 1, '걷힌 뒤 1초');
+  modal = false;
+  await act(async () => root.render(h(Card, {locale:'ko'})));
   const props = (el: any) => el[Object.keys(el).find(key => key.startsWith('__reactProps$'))!];
   const section = container.getElementsByTagName('section')[0];
   await act(async () => props(section).onClick());
