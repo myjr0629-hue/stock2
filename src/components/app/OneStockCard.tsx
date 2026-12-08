@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ONE_STOCK_PICKS_KEY, oneStockCopy, validStockCard, type StockCard } from '@/lib/app/oneStock';
 import { stockReleaseAt } from '@/lib/app/watchlistInsights';
@@ -11,6 +11,9 @@ import { trackFunnel } from '@/lib/app/funnelBeacon';
 
 // ★12/6 진단 — «카드 후보 없음»(조회 성공·후보 0)을 WebView 콜드 스타트마다 한 번만 센다(onestock_why/os_nocard). 조회 실패는 세지 않는다.
 let noCardCounted = false;
+// ★12/8 열람 1/7 원인 판독 — 렌더(노출)와 실제 보임(면적 50%·1초)·누름을 콜드 스타트당 한 번씩 따로 센다.
+let seenCounted = false;
+let tapCounted = false;
 
 async function selectCard(signal: AbortSignal) {
   const items = getWatchlistStore().getSnapshot().filter(item => item.src === 'onb');
@@ -44,6 +47,7 @@ export function OneStockCard({ locale }: { locale: string }) {
   const session = useOneStockSession();
   const available = !!session?.available && !session.ticker;
   const [card, setCard] = useState<StockCard | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const router = useRouter();
   useEffect(() => {
     setCard(null);
@@ -88,20 +92,40 @@ export function OneStockCard({ locale }: { locale: string }) {
       document.removeEventListener('visibilitychange', shown);
     };
   }, [available, card, session]);
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || seenCounted || typeof IntersectionObserver === 'undefined') return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      clearTimeout(timer);
+      if (!entry?.isIntersecting || entry.intersectionRatio < 0.5) return;
+      timer = setTimeout(() => {
+        if (seenCounted || document.visibilityState === 'hidden') return;
+        seenCounted = true;
+        trackFunnel('onestock_why', { src: 'os_card_seen' });
+        observer.disconnect();
+      }, 1_000);
+    }, { threshold: [0, 0.5, 1] });
+    observer.observe(el);
+    return () => { clearTimeout(timer); observer.disconnect(); };
+  }, [card, available, session]);
   if (!available || !session || !validStockCard(card)) return null;
   const copy = oneStockCopy(locale);
-  return <section className={styles.card} lang={locale}>
+  // 카드 어디를 눌러도 연다(12/8 r5 — 티커·변동폭을 눌러도 반응 없던 것). 배치·문구는 그대로.
+  const open = () => {
+    if (!validStockCard(card)) {
+      setCard(null);
+      return;
+    }
+    if (!tapCounted) { tapCounted = true; trackFunnel('onestock_why', { src: 'os_card_tap' }); }
+    session.fromCard(card.ticker);
+    router.push(`/${locale}/app-view/cmd?t=${encodeURIComponent(card.ticker)}`);
+  };
+  return <section ref={sectionRef} className={styles.card} lang={locale} onClick={open} style={{ cursor: 'pointer' }}>
     <strong>{copy.title}</strong>
     <div className={styles.row}><b>{card.ticker}</b><span>{copy.earnings} {earningsDay(card.date, locale)}</span>
       <span className={styles.move}>{copy.move} <b>±{card.pct.toFixed(1)}%</b></span></div>
     <div className={styles.sub}>{copy.sub}</div>
-    <button type="button" onClick={() => {
-      if (!validStockCard(card)) {
-        setCard(null);
-        return;
-      }
-      session.fromCard(card.ticker);
-      router.push(`/${locale}/app-view/cmd?t=${encodeURIComponent(card.ticker)}`);
-    }}>{copy.open}</button>
+    <button type="button" onClick={event => { event?.stopPropagation(); open(); }}>{copy.open}</button>
   </section>;
 }

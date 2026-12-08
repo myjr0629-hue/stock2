@@ -15,7 +15,7 @@ export type ViewScreen = typeof VIEW_SCREENS[number];
 
 export const FUNNEL_STAGES = [
   'onestock_card_shown', 'onestock_open', 'onestock_gate',
-  'onestock_why',  // ★12/6 종목 1개 무료 진단(실행당 한 번씩): os_target 대상 · os_switch_off 스위치 꺼짐(라우트가 저장소 실패도 꺼짐으로 답함) · os_switch_fail 스위치 HTTP 실패·무응답 · os_tier 웹 권한·판정 불가 · os_session 무료 종목 준비됨 · os_fallback 준비 단계 판정 실패·시간 초과(첫 종목 열 때 표식 쓰기 실패는 미포함) · os_skip PRO·결제 중 · os_adpass 광고 하루 이용 중 · os_pub 세션 연결(세션당 1 · 카드 표시 전 단계, 실제 표시는 onestock_card_shown) · os_nocard 카드 후보 없음(콜드 스타트당 1 · HTTP 실패 제외, 원천 실패로 null 인 경우 포함)
+  'onestock_why',  // ★12/6 종목 1개 무료 진단(실행당 한 번씩): os_target 대상 · os_switch_off 스위치 꺼짐(라우트가 저장소 실패도 꺼짐으로 답함) · os_switch_fail 스위치 HTTP 실패·무응답 · os_tier 웹 권한·판정 불가 · os_session 무료 종목 준비됨 · os_fallback 준비 단계 판정 실패·시간 초과(첫 종목 열 때 표식 쓰기 실패는 미포함) · os_skip PRO·결제 중 · os_adpass 광고 하루 이용 중 · os_pub 세션 연결(세션당 1 · 카드 표시 전 단계, 실제 표시는 onestock_card_shown) · os_nocard 카드 후보 없음(콜드 스타트당 1 · HTTP 실패 제외, 원천 실패로 null 인 경우 포함) · os_card_seen 카드 면적 50% 이상 1초 보임(12/8 · 콜드 스타트당 1) · os_card_tap 카드 누름(12/8 · 콜드 스타트당 1)
   'prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prepaid_cancel', 'prepaid_pending', 'prepaid_error', 'prepaid_pending_ent', 'prepaid_hidden_mismatch',
   'shock_card_shown', 'shock_card_expand', 'shock_card_paywall',
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
@@ -103,7 +103,7 @@ export const FUNNEL_SRCS = [
   'os_ask_a_show', 'os_ask_a_cta', 'os_ask_a_buy', 'os_ask_a_close', 'os_ask_a_ad', 'os_ask_a_code', 'os_ask_a_restore', 'os_ask_a_terms', 'os_ask_a_privacy', 'os_ask_a_monthly', 'os_ask_a_annual', 'os_ask_a_lifetime',
   'os_ask_b_show', 'os_ask_b_cta', 'os_ask_b_buy', 'os_ask_b_close', 'os_ask_b_ad', 'os_ask_b_code', 'os_ask_b_restore', 'os_ask_b_terms', 'os_ask_b_privacy', 'os_ask_b_monthly', 'os_ask_b_annual', 'os_ask_b_lifetime',
   'os_ask_c_show', 'os_ask_c_cta', 'os_ask_c_buy', 'os_ask_c_close', 'os_ask_c_ad', 'os_ask_c_code', 'os_ask_c_restore', 'os_ask_c_terms', 'os_ask_c_privacy', 'os_ask_c_monthly', 'os_ask_c_annual', 'os_ask_c_lifetime',
-  'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard', // onestock_why 전용
+  'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard', 'os_card_seen', 'os_card_tap', // onestock_why 전용
   'hard_gate_onestock', 'card', 'self', 'hard_gate', 'hard_gate_all', 'hg_entitled', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error',
   'hg_nr_existing', 'hg_nr_onb', 'hg_nr_switch', 'hg_nr_tier', 'hg_nr_adpass', 'hg_nr_granted', 'hg_nr_stale',
   'hg_nr_stock', 'hg_nr_doc', 'hg_nr_hidden', 'hg_nr_unmount', 'hg_nr_held', 'hg_nr_closed', 'hg_nr_beacon', 'hg_nr_other',

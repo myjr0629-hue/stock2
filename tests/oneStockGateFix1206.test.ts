@@ -674,6 +674,45 @@ test('발표 직전 그린 카드의 탭은 누른 시각으로 만료를 판정
   }
 });
 
+test('12/8 카드 어디를 눌러도 열고(버튼은 한 번만) 실제 보임 1초·누름을 실행당 한 번 센다', async t => {
+  const { root, container, session } = mount(t);
+  const events: string[] = [];
+  t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', (_stage: string, { src }: { src: string }) => { events.push(src); });
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-06T11:00:00Z'));
+  t.mock.method(require('../src/lib/app/watchlist'), 'getWatchlistStore', () => ({ getSnapshot: () => [] }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ticker:'AMD', date:'2026-12-09', pct:4 }));
+  const push = t.mock.fn();
+  t.mock.method(require('next/navigation'), 'useRouter', () => ({ push }));
+  let observed: ((entries: { isIntersecting: boolean; intersectionRatio: number }[]) => void) | null = null;
+  const IO = globalThis.IntersectionObserver;
+  Object.assign(globalThis, { IntersectionObserver: class { constructor(fn: typeof observed) { observed = fn; } observe() {} disconnect() {} } });
+  t.after(() => { if (IO) globalThis.IntersectionObserver = IO; else Reflect.deleteProperty(globalThis, 'IntersectionObserver'); });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // 실행당 1회 표식은 모듈 상태 — 앞 시험의 누름이 남지 않게 새로 읽는다(콜드 스타트와 같음)
+  delete require.cache[require.resolve('../src/components/app/OneStockCard')];
+  const Card = require('../src/components/app/OneStockCard').OneStockCard;
+  await act(async () => root.render(h(Card, {locale:'ko'})));
+  assert.ok(observed, '보임 감시');
+  await act(async () => observed!([{ isIntersecting: true, intersectionRatio: 0.4 }]));
+  await act(async () => t.mock.timers.tick(2_000));
+  assert.ok(!events.includes('os_card_seen'), '50% 미만');
+  await act(async () => observed!([{ isIntersecting: true, intersectionRatio: 0.6 }]));
+  await act(async () => t.mock.timers.tick(999));
+  assert.ok(!events.includes('os_card_seen'), '1초 전');
+  await act(async () => t.mock.timers.tick(1));
+  assert.equal(events.filter(e => e === 'os_card_seen').length, 1);
+  const props = (el: any) => el[Object.keys(el).find(key => key.startsWith('__reactProps$'))!];
+  const section = container.getElementsByTagName('section')[0];
+  await act(async () => props(section).onClick());
+  assert.equal(push.mock.callCount(), 1, '본문 누름으로 열림');
+  assert.equal(session.takeCardTarget('AMD'), true);
+  const button = container.getElementsByTagName('button')[0];
+  let stopped = 0;
+  await act(async () => props(button).onClick({ stopPropagation: () => { stopped++; } }));
+  assert.deepEqual([push.mock.callCount(), stopped], [2, 1], '버튼은 부모로 전파하지 않음');
+  assert.equal(events.filter(e => e === 'os_card_tap').length, 1, '누름은 실행당 1');
+});
+
 test('동일 시각에 담은 뒤 관심목록을 뒤집어도 카드 첫 후보는 AMD', async t => {
   const { root, container, localStorage } = mount(t);
   const watch = require('../src/lib/app/watchlist');
