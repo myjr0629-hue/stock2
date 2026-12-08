@@ -6,7 +6,7 @@
 // funnel.ts 가 전부 다시 내보낸다 — 기존 호출부·시험은 그대로.
 // ============================================================================
 
-import { cancelCountry, isPrepaidSkipReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { cancelCountry, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -64,7 +64,7 @@ async function androidCancelCountry() {
 }
 
 /** 퍼널 이벤트 하나. 화면·결제 흐름을 절대 막지 않는다(비동기·예외 삼킴). */
-export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | 'mismatch' } = {}) {
+export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
   if (typeof window === 'undefined') return;
   try {
     const plat = nativePlatform ?? observeFunnelPlatform();
@@ -76,15 +76,24 @@ export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; sr
     if (stage === 'first_act' && !isFirstAction(opts.action)) return;
     const action = stage === 'first_act' ? `&act=${opts.action}` : '';
     const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}` : '';
-    if (stage === 'prepaid_skip' && (plat !== 'android' || !isPrepaidSkipReason(opts.reason))) return;
-    const reason = stage === 'prepaid_skip' || (stage === 'prepaid_hidden_mismatch' && opts.reason === 'mismatch' && plat === 'android')
+    if ((stage === 'prepaid_skip' || stage === 'cancel_country') && plat !== 'android') return;
+    if (stage === 'prepaid_skip' && !isPrepaidSkipReason(opts.reason)) return;
+    const reason = (stage === 'prepaid_skip' || (stage === 'prepaid_hidden_mismatch' && plat === 'android' && isPrepaidHiddenReason(opts.reason)))
       ? `&reason=${opts.reason}` : '';
-    const country = stage === 'buy_cancel' && plat === 'android' ? androidCancelCountry() : null;
-    void Promise.all([appVersion(plat), country]).then(([v, cc]) => {
-      const q = `/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${cc ? `&country=${cc}` : ''}${reason}`;
+    const send = (q: string) => {
       try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return; } catch { /* 폴백 */ }
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
+    };
+    void appVersion(plat).then((v) => {
+      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}`);
     }).catch(() => {});
+    // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country
+    // travels separately (≤1.5s later) so a slow storefront lookup never delays or drops it.
+    if (stage === 'buy_cancel' && plat === 'android') {
+      void Promise.all([appVersion(plat), androidCancelCountry()]).then(([v, cc]) => {
+        send(`/api/funnel-hit?st=cancel_country&s=${src}&p=android&v=${encodeURIComponent(v)}&country=${cc}`);
+      }).catch(() => {});
+    }
     // ★11/20 광고 잠금해제 뒤 24시간 안의 첫 페이월 열림·버튼·결제 — 기기 안에서만 잇는다(lib/app/adUnlockScope). rw_then 은 다시 여기로 오지 않는다(open·cta·buy_ok·prepaid_success 만 본다)
     let follow: ReturnType<typeof rewardFollowUp> = null;
     try { follow = rewardFollowUp(window.localStorage, stage, Date.now()); } catch { /* 저장소 막힘 */ }

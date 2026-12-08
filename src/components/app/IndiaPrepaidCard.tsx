@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
-import type { PrepaidSkipReason } from '@/lib/app/funnelSchema';
+import { isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason } from '@/lib/app/funnelSchema';
 import { indiaPrepaidCopy } from '@/lib/app/indiaPrepaidCopy';
 import { buyIndiaPrepaid, loadIndiaPrepaid, type IndiaPrepaidOffer } from '@/services/indiaPrepaid';
 import s from './IndiaPrepaid.module.css';
@@ -27,11 +27,12 @@ export function IndiaPrepaidCard({ locale, dismiss, shown, hiddenReported, paywa
     const present = () => {
       if (live && loaded && document.visibilityState === 'visible') setOffer(loaded);
     };
-    const reportHidden = (reason: PrepaidSkipReason | 'prepaid_hidden_mismatch') => {
+    const reportHidden = (reason: PrepaidSkipReason | Exclude<PrepaidHiddenReason, 'mismatch'> | 'prepaid_hidden_mismatch') => {
       if (!live || hiddenReported.current) return;
       hiddenReported.current = true;
-      if (reason === 'prepaid_hidden_mismatch') trackFunnel(reason, { src: 'other', reason: 'mismatch' });
-      else trackFunnel('prepaid_skip', { src: 'other', reason });
+      if (isPrepaidSkipReason(reason)) trackFunnel('prepaid_skip', { src: 'other', reason });
+      // Offering/package/product problems keep the existing prepaid_hidden_mismatch total.
+      else trackFunnel('prepaid_hidden_mismatch', { src: 'other', reason: reason === 'prepaid_hidden_mismatch' ? 'mismatch' : reason });
     };
     void loadIndiaPrepaid().then(result => {
       if (!live) return;

@@ -222,7 +222,7 @@ if(!baseline) {
       const doc = new EventTarget();
       doc.visibilityState = 'visible';
       const mount = run('(' + effect.arguments[0].getText(root) + ')', {
-        document: doc, hiddenReported: { current: false }, loadIndiaPrepaid: async () => result, setOffer: offer => shown.push(offer),
+        document: doc, hiddenReported: { current: false }, isPrepaidSkipReason: r => ['not_in', 'error'].includes(r), loadIndiaPrepaid: async () => result, setOffer: offer => shown.push(offer),
         trackFunnel: stage => events.push(stage),
       });
       mount()();

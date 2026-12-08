@@ -2,7 +2,7 @@ import type { SubscriptionOption } from '@revenuecat/purchases-capacitor';
 import { INDIA_PREPAID_BASE_PLAN_ID, PRO_MONTHLY_PRODUCT_ID } from '@/config/iap';
 import { isAppInForeground } from '@/lib/native/appActivity';
 import { shellPlatform } from '@/lib/app/legalOneTap';
-import type { PrepaidSkipReason } from '@/lib/app/funnelSchema';
+import type { PrepaidHiddenReason, PrepaidSkipReason } from '@/lib/app/funnelSchema';
 import { proPurchaseState, recheckApprovedPurchase } from '@/lib/app/proPurchaseState';
 import { isProFromCustomerInfo, isPurchaseCancelled, isStoreFlowActive, withStoreFlow } from './revenueCat';
 
@@ -16,7 +16,7 @@ function isPrepaidWeek(option?: SubscriptionOption | null): option is Subscripti
     option.isPrepaid === true && option.billingPeriod?.iso8601 === 'P1W';
 }
 
-export async function loadIndiaPrepaid(): Promise<IndiaPrepaidOffer | PrepaidSkipReason | 'prepaid_hidden_mismatch' | null> {
+export async function loadIndiaPrepaid(): Promise<IndiaPrepaidOffer | PrepaidSkipReason | Exclude<PrepaidHiddenReason, 'mismatch'> | 'prepaid_hidden_mismatch' | null> {
   if (shellPlatform() !== 'android') return null;
   // The cancelled purchase already configured RevenueCat.
   const { Purchases } = await import('@revenuecat/purchases-capacitor');

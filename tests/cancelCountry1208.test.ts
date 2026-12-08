@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type Module from 'node:module';
 import test from 'node:test';
-import { cancelCountry, etDay, PREPAID_SKIP_REASONS } from '../src/lib/app/funnelSchema';
+import { cancelCountry, etDay, PREPAID_HIDDEN_REASONS, PREPAID_SKIP_REASONS } from '../src/lib/app/funnelSchema';
 
 function mockModule(name: string, exports: unknown) {
   const id = require.resolve(name);
@@ -14,7 +14,7 @@ function platform(name: string) {
 }
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
-test('Android 구매 취소 결과 한 건에만 국가를 붙이고, 1.5초 뒤 늦은 응답은 무시한다', async t => {
+test('Android 구매 취소는 기존 buy_cancel 을 즉시 보내고 국가는 별도 cancel_country 로, 1.5초 뒤 늦은 응답은 xx', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   mockModule('@capacitor/app', { App: { getInfo: async () => ({ version: '1.2' }) } });
   const beacons: URLSearchParams[] = [];
@@ -35,7 +35,8 @@ test('Android 구매 취소 결과 한 건에만 국가를 붙이고, 1.5초 뒤
     await flush();
     assert.deepEqual(beacons.splice(0).map(q => [q.get('st'), q.get('s'), q.get('country')]), [
       ['restore_err', 'settings', null], ['buy_ok', 'settings', null],
-      ['buy_cancel', 'hard_gate_onestock', os === 'android' ? 'IN' : null],
+      ['buy_cancel', 'hard_gate_onestock', null],
+      ...(os === 'android' ? [['cancel_country', 'hard_gate_onestock', 'IN']] : []),
     ]);
     assert.equal(calls, Number(os === 'android'));
   }
@@ -50,17 +51,19 @@ test('Android 구매 취소 결과 한 건에만 국가를 붙이고, 1.5초 뒤
   read = () => new Promise(resolve => { finish = resolve; });
   assert.equal(trackFunnelOutcome('buy', cancelled), undefined);
   await flush();
+  // The existing cancel beacon left immediately, before the storefront answered.
+  assert.deepEqual(beacons.map(q => q.get('st')), ['buy_cancel', 'cancel_country', 'buy_cancel', 'cancel_country', 'buy_cancel']);
   t.mock.timers.tick(1499);
   await flush();
-  assert.equal(beacons.length, 2);
+  assert.equal(beacons.length, 5);
   t.mock.timers.tick(1);
   await flush();
   finish({ countryCode: 'US' });
   await flush();
-  assert.deepEqual(beacons.map(q => q.get('country')), ['other', 'xx', 'xx']);
+  assert.deepEqual(beacons.filter(q => q.get('st') === 'cancel_country').map(q => q.get('country')), ['other', 'xx', 'xx']);
 });
 
-test('실제 카드 조회에서 네 사유와 상품 불일치를 구분하고 같은 시트 재마운트는 한 번만 센다', async t => {
+test('실제 카드 조회에서 사유를 구분하되 오퍼링·패키지·상품 문제는 기존 prepaid_hidden_mismatch 합계를 유지하고 재마운트는 한 번만 센다', async t => {
   const react = require('react');
   const events: unknown[][] = [];
   const displayed: unknown[] = [];
@@ -108,7 +111,7 @@ test('실제 카드 조회에서 네 사유와 상품 불일치를 구분하고 
   }
   assert.deepEqual([storefrontReads, offeringReads, events.length], [0, 0, 0]);
   platform('android');
-  for (const reason of [...PREPAID_SKIP_REASONS, 'mismatch']) {
+  for (const reason of [...PREPAID_SKIP_REASONS, ...PREPAID_HIDDEN_REASONS]) {
     mode = reason;
     const sheet = { current: false };
     mount(sheet)(); // StrictMode cleanup before the load settles.
@@ -118,7 +121,7 @@ test('실제 카드 조회에서 네 사유와 상품 불일치를 구분하고 
       doc.dispatchEvent(new Event('visibilitychange'));
       cleanup();
     }
-    assert.deepEqual(events.splice(0), [[reason === 'mismatch' ? 'prepaid_hidden_mismatch' : 'prepaid_skip', reason]]);
+    assert.deepEqual(events.splice(0), [[(PREPAID_SKIP_REASONS as readonly string[]).includes(reason) ? 'prepaid_skip' : 'prepaid_hidden_mismatch', reason]]);
   }
   assert.deepEqual(displayed, []);
   mode = 'valid';
@@ -146,28 +149,36 @@ test('수집 경로의 닫힌 값만 1일·7일 두 줄에 합산하고 구매 �
   }
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-07T15:00:00Z') });
   const first = etDay();
-  await hit('buy_cancel', 'country=IND');
+  await hit('cancel_country', 'country=IND');
   await hit('prepaid_skip', 'reason=not_in');
+  // Before any country event: the row says «no record», not a column of zeros.
+  {
+    const rows = await androidCancelRows('fxp', ['2026-01-01'], async (keys: string[]) => keys.map(k => writes.get(k)), { n: 0 });
+    assert.match(rows[0], /기록 없음/); assert.match(rows[1], /기록 없음/);
+  }
   t.mock.timers.tick(86400000);
   const today = etDay();
   const allowed = 'IN US KR JP ID PH BR GB DE VN PK BD NG EG TR MX'.split(' ');
   for (const country of allowed) {
     assert.equal(cancelCountry(country.toLowerCase()), country);
-    await hit('buy_cancel', 'country=' + country);
+    await hit('cancel_country', 'country=' + country);
   }
-  await hit('buy_cancel', 'country=FR');
-  await hit('buy_cancel'); // Older shell with no field.
+  await hit('cancel_country', 'country=FR');
+  await hit('cancel_country'); // No field → xx.
+  await hit('buy_cancel', 'country=KR'); // The cancel beacon itself never writes a country.
   for (const reason of PREPAID_SKIP_REASONS) await hit('prepaid_skip', 'reason=' + reason);
-  await hit('prepaid_hidden_mismatch', 'reason=mismatch');
+  for (const reason of PREPAID_HIDDEN_REASONS) await hit('prepaid_hidden_mismatch', 'reason=' + reason);
   await hit('prepaid_hidden_mismatch');
-  await hit('buy_cancel', 'country=US', 'ios');
+  await hit('cancel_country', 'country=US', 'ios');
   await hit('buy_ok', 'country=IN&reason=error');
   const snapshot = new Map(writes);
   await hit('prepaid_skip', 'reason=not_android');
   await hit('prepaid_skip', 'reason=arbitrary');
   await hit('prepaid_skip', 'reason=error', 'ios');
+  await hit('prepaid_skip', 'reason=no_offering');
   assert.deepEqual(writes, snapshot);
-  assert.equal(writes.get('fxp:prepaid_hidden_mismatch:other:android:' + today), 2);
+  assert.equal(writes.get('fxp:prepaid_hidden_mismatch:other:android:' + today), 4, 'existing total keeps offering/package/product problems');
+  assert.equal(writes.get('fxp:buy_cancel:other:android:' + today), 1);
   for (const days of [1, 7]) {
     const dates = Array.from({ length: days }, (_, i) => etDay(new Date(Date.now() - i * 86400000)));
     assert.equal(dates.includes(first), days === 7);
@@ -175,7 +186,7 @@ test('수집 경로의 닫힌 값만 1일·7일 두 줄에 합산하고 구매 �
     const india = days === 7 ? 2 : 1;
     assert.deepEqual(rows, [
       '안드 결제창 취소 국가: ' + [...allowed, 'other', 'xx'].map(cc => cc + ' ' + (cc === 'IN' ? india : 1)).join(' · '),
-      '인도 선불 미노출 이유: not_in ' + india + ' · no_offering 1 · no_package 1 · error 1 · mismatch 1',
+      '인도 선불 미노출 이유: not_in ' + india + ' · error 1 · no_offering 1 · no_package 1 · mismatch 1',
     ]);
   }
 });

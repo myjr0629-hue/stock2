@@ -16,7 +16,7 @@ export type ViewScreen = typeof VIEW_SCREENS[number];
 export const FUNNEL_STAGES = [
   'onestock_card_shown', 'onestock_open', 'onestock_gate',
   'onestock_why',  // ★12/6 종목 1개 무료 진단(실행당 한 번씩): os_target 대상 · os_switch_off 스위치 꺼짐(라우트가 저장소 실패도 꺼짐으로 답함) · os_switch_fail 스위치 HTTP 실패·무응답 · os_tier 웹 권한·판정 불가 · os_session 무료 종목 준비됨 · os_fallback 준비 단계 판정 실패·시간 초과(첫 종목 열 때 표식 쓰기 실패는 미포함) · os_skip PRO·결제 중 · os_adpass 광고 하루 이용 중 · os_pub 세션 연결(세션당 1 · 카드 표시 전 단계, 실제 표시는 onestock_card_shown) · os_nocard 카드 후보 없음(콜드 스타트당 1 · HTTP 실패 제외, 원천 실패로 null 인 경우 포함) · os_card_seen 카드 면적 50% 이상 1초 보임(12/8 · 콜드 스타트당 1) · os_card_tap 카드 누름(12/8 · 콜드 스타트당 1)
-  'prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prepaid_cancel', 'prepaid_pending', 'prepaid_error', 'prepaid_pending_ent', 'prepaid_hidden_mismatch', 'prepaid_skip',
+  'prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prepaid_cancel', 'prepaid_pending', 'prepaid_error', 'prepaid_pending_ent', 'prepaid_hidden_mismatch', 'prepaid_skip', 'cancel_country',
   'shock_card_shown', 'shock_card_expand', 'shock_card_paywall',
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다
@@ -163,10 +163,18 @@ export function cancelCountry(value: unknown) {
   return storefrontCodes.find(([two, three]) => code === two || code === three)?.[0] ?? 'other';
 }
 
-export const PREPAID_SKIP_REASONS = ['not_in', 'no_offering', 'no_package', 'error'] as const;
+// Why the India prepaid card stayed hidden after an Android cancel (12/8).
+// not_in·error go to prepaid_skip. no_offering·no_package·mismatch keep counting as the
+// existing prepaid_hidden_mismatch (same totals as before) with the reason as a breakdown.
+export const PREPAID_SKIP_REASONS = ['not_in', 'error'] as const;
 export type PrepaidSkipReason = typeof PREPAID_SKIP_REASONS[number];
 export function isPrepaidSkipReason(value: unknown): value is PrepaidSkipReason {
   return PREPAID_SKIP_REASONS.some(reason => reason === value);
+}
+export const PREPAID_HIDDEN_REASONS = ['no_offering', 'no_package', 'mismatch'] as const;
+export type PrepaidHiddenReason = typeof PREPAID_HIDDEN_REASONS[number];
+export function isPrepaidHiddenReason(value: unknown): value is PrepaidHiddenReason {
+  return PREPAID_HIDDEN_REASONS.some(reason => reason === value);
 }
 
 export const FUNNEL_PLATFORMS = ['ios', 'android', 'web'] as const;
