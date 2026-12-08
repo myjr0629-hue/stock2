@@ -65,7 +65,10 @@ export async function POST(req: NextRequest) {
     if (st === 'gate_value_shown' && !gate) return new NextResponse(null, { status: 204 });
     const v = normalizeVersion(q.get('v'));
     const c = q.get('c') ? normalizeCode(q.get('c'), st) : null;
-    const day = etDay();
+    // cancel_country trails its buy_cancel by ≤1.5s: lag (client-measured, clock-skew free) puts it
+    // on the same ET day as the cancel across midnight.
+    const lag = st === 'cancel_country' ? Math.min(5000, Math.max(0, Math.round(Number(q.get('lag')) || 0))) : 0;
+    const day = etDay(new Date(Date.now() - lag));
     const ns = funnelNs(process.env.VERCEL_ENV);
     const k = funnelKeys(ns, day, st, s, p);
     const reason = q.get('reason');
@@ -83,8 +86,12 @@ export async function POST(req: NextRequest) {
         if (breakdown) await bump(breakdown);
         if (action) await bump(`${k.main}:act:${action}`);
         if (gate) await bump(`${k.main}:gate:${gate.locale}:${gate.variant}`);
-        await bumpField(k.ver, `${st}|${p}|${v}`);
-        if (c) await bumpField(k.code, `${st}|${p}|${c}`);
+        // cancel_country is a breakdown of an already-counted buy_cancel: it must not rewrite the
+        // shared version/code tables (a concurrent read-modify-write would drop the cancel's entry).
+        if (st !== 'cancel_country') {
+          await bumpField(k.ver, `${st}|${p}|${v}`);
+          if (c) await bumpField(k.code, `${st}|${p}|${c}`);
+        }
       } catch { /* 집계 실패는 삼킨다 */ }
     });
   }

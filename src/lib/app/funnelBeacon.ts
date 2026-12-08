@@ -90,8 +90,10 @@ export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; sr
     // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country
     // travels separately (≤1.5s later) so a slow storefront lookup never delays or drops it.
     if (stage === 'buy_cancel' && plat === 'android') {
+      const cancelledAt = performance.now();
       void Promise.all([appVersion(plat), androidCancelCountry()]).then(([v, cc]) => {
-        send(`/api/funnel-hit?st=cancel_country&s=${src}&p=android&v=${encodeURIComponent(v)}&country=${cc}`);
+        const lag = Math.max(0, Math.round(performance.now() - cancelledAt));
+        send(`/api/funnel-hit?st=cancel_country&s=${src}&p=android&v=${encodeURIComponent(v)}&country=${cc}&lag=${lag}`);
       }).catch(() => {});
     }
     // ★11/20 광고 잠금해제 뒤 24시간 안의 첫 페이월 열림·버튼·결제 — 기기 안에서만 잇는다(lib/app/adUnlockScope). rw_then 은 다시 여기로 오지 않는다(open·cta·buy_ok·prepaid_success 만 본다)

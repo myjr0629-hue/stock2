@@ -99,13 +99,13 @@ test('실제 카드 조회에서 사유를 구분하되 오퍼링·패키지·�
       return { all: { india_prepaid: { availablePackages: packages } } };
     },
   } });
-  function mount(hiddenReported: { current: boolean }) {
-    assert.equal(IndiaPrepaidCard({ hiddenReported, shown: { current: false } }), null);
+  function mount() {
+    assert.equal(IndiaPrepaidCard({ shown: { current: false } }), null);
     return effect();
   }
   for (const os of ['ios', 'web']) {
     platform(os);
-    const cleanup = mount({ current: false });
+    const cleanup = mount();
     await flush();
     cleanup();
   }
@@ -113,19 +113,20 @@ test('실제 카드 조회에서 사유를 구분하되 오퍼링·패키지·�
   platform('android');
   for (const reason of [...PREPAID_SKIP_REASONS, ...PREPAID_HIDDEN_REASONS]) {
     mode = reason;
-    const sheet = { current: false };
-    mount(sheet)(); // StrictMode cleanup before the load settles.
+    mount()(); // StrictMode cleanup before the load settles: no report.
+    // The card mounts again after each cancel: one report per settled lookup, as on origin/main.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const cleanup = mount(sheet);
+      const cleanup = mount();
       await flush();
       doc.dispatchEvent(new Event('visibilitychange'));
       cleanup();
     }
-    assert.deepEqual(events.splice(0), [[(PREPAID_SKIP_REASONS as readonly string[]).includes(reason) ? 'prepaid_skip' : 'prepaid_hidden_mismatch', reason]]);
+    const one = [(PREPAID_SKIP_REASONS as readonly string[]).includes(reason) ? 'prepaid_skip' : 'prepaid_hidden_mismatch', reason];
+    assert.deepEqual(events.splice(0), [one, one]);
   }
   assert.deepEqual(displayed, []);
   mode = 'valid';
-  const cleanup = mount({ current: true }); // A previous skip must still allow a later valid offer to appear.
+  const cleanup = mount(); // A previous skip must still allow a later valid offer to appear.
   await flush();
   cleanup();
   assert.deepEqual(displayed, [{ option, priceString: product.priceString }]);
@@ -189,4 +190,19 @@ test('수집 경로의 닫힌 값만 1일·7일 두 줄에 합산하고 구매 �
       '인도 선불 미노출 이유: not_in ' + india + ' · error 1 · no_offering 1 · no_package 1 · mismatch 1',
     ]);
   }
+  // The country breakdown never rewrites the shared version table (the buy_cancel entry survives).
+  assert.ok(!Object.keys((writes.get('fxp:v:' + today) as Record<string, number>) || {}).some(f => f.startsWith('cancel_country|')));
+  assert.equal(Object.entries(writes.get('fxp:v:' + today) as Record<string, number>).filter(([f]) => f.startsWith('buy_cancel|android|')).reduce((n, [, c]) => n + c, 0), 1);
+  // Midnight: cancel at 23:59:59.6 ET, country 1s later with lag=1000 → same day as the cancel.
+  const jp = (day: string) => Number(writes.get('fxp:buy_cancel:android:' + day + ':country:JP')) || 0;
+  const [d8, d9] = [jp('2026-12-08'), jp('2026-12-09')];
+  t.mock.timers.setTime(new Date('2026-12-09T05:00:00.600Z').getTime());
+  await hit('cancel_country', 'country=JP&lag=1000');
+  assert.deepEqual([jp('2026-12-08') - d8, jp('2026-12-09') - d9], [1, 0]);
+  // lag is clamped to 5s: a forged huge lag cannot move it further back.
+  await hit('cancel_country', 'country=JP&lag=99999999');
+  assert.deepEqual([jp('2026-12-08') - d8, jp('2026-12-09') - d9], [2, 0]);
+  t.mock.timers.setTime(new Date('2026-12-09T05:00:06Z').getTime());
+  await hit('cancel_country', 'country=JP&lag=99999999');
+  assert.deepEqual([jp('2026-12-08') - d8, jp('2026-12-09') - d9], [2, 1]);
 });

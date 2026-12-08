@@ -6,11 +6,10 @@ import { buyIndiaPrepaid, loadIndiaPrepaid, type IndiaPrepaidOffer } from '@/ser
 import s from './IndiaPrepaid.module.css';
 import paywall from './ProPaywall.module.css';
 
-export function IndiaPrepaidCard({ locale, dismiss, shown, hiddenReported, paywallOpen, busy, onStart, onError }: {
+export function IndiaPrepaidCard({ locale, dismiss, shown, paywallOpen, busy, onStart, onError }: {
   locale: keyof typeof indiaPrepaidCopy;
   dismiss: () => void;
   shown: { current: boolean };
-  hiddenReported: { current: boolean };
   paywallOpen: () => boolean;
   busy: boolean;
   onStart: () => void;
@@ -28,8 +27,8 @@ export function IndiaPrepaidCard({ locale, dismiss, shown, hiddenReported, paywa
       if (live && loaded && document.visibilityState === 'visible') setOffer(loaded);
     };
     const reportHidden = (reason: PrepaidSkipReason | Exclude<PrepaidHiddenReason, 'mismatch'> | 'prepaid_hidden_mismatch') => {
-      if (!live || hiddenReported.current) return;
-      hiddenReported.current = true;
+      // One report per settled lookup, like origin/main (the card mounts again after each cancel).
+      if (!live) return;
       if (isPrepaidSkipReason(reason)) trackFunnel('prepaid_skip', { src: 'other', reason });
       // Offering/package/product problems keep the existing prepaid_hidden_mismatch total.
       else trackFunnel('prepaid_hidden_mismatch', { src: 'other', reason: reason === 'prepaid_hidden_mismatch' ? 'mismatch' : reason });
@@ -41,7 +40,7 @@ export function IndiaPrepaidCard({ locale, dismiss, shown, hiddenReported, paywa
     }).catch(() => reportHidden('error'));
     document.addEventListener('visibilitychange', present);
     return () => { live = false; document.removeEventListener('visibilitychange', present); };
-  }, [hiddenReported]);
+  }, []);
 
   useLayoutEffect(() => {
     if (offer && panel.current && !shown.current) {
