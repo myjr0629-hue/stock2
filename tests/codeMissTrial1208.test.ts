@@ -303,8 +303,12 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     await open(); await finishChecks();
     assert.equal(taken, 1); assert.equal(shown(), 0); assert.equal(values.get(stamp), undefined);
     assert.equal(count('fr_judge/cm_sheet'), sheetBase);
-    eligibility = 1;   // 지금은 체험 자격 없음 → 안내 0
+    eligibility = 1;   // 지금은 체험 자격 없음 → 안내 0 + 떠 있던 안내 거두기
+    let cleared = 0; const onClear = () => { cleared++; };
+    doc.addEventListener(require('../src/lib/app/codeMissInline').CODE_MISS_INLINE_CLEAR_EVENT, onClear);
     await open(); await finishChecks();
+    assert.ok(cleared >= 1);
+    doc.removeEventListener(require('../src/lib/app/codeMissInline').CODE_MISS_INLINE_CLEAR_EVENT, onClear);
     assert.equal(taken, 1); assert.equal(count('fr_judge/cm_noelig') >= 1, true);
     eligibility = 2;
     const mark = events.length;
@@ -331,11 +335,11 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
     assert.equal(container.textContent.includes(line), false);
     // 방금 다시 받은 체험 일수가 화면과 다르면(3일) 받지 않는다
-    const evDiff = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', product: 'monthly', trialDays: 3 }] } });
+    const evDiff = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 3 }] } });
     await act(async () => { doc.dispatchEvent(evDiff); });
     assert.equal(evDiff.defaultPrevented, false);
     assert.equal(container.textContent.includes(line), false);
-    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev); });
     assert.equal(ev.defaultPrevented, true);
     assert.ok(container.textContent.includes(line));
@@ -347,7 +351,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     assert.equal(container.textContent.includes(line), false);
     // 체험 화면이 아니면(체험 머리 없음) 받지 않는다
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'settings', offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
-    const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev2); });
     assert.equal(ev2.defaultPrevented, false);
     assert.equal(count('fr_judge/cm_inline'), inlineBase + 1);
@@ -357,7 +361,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
     const { ProPaywall } = require('../src/components/app/ProPaywall');
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
-    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', product: 'monthly_b', trialDays: 7 }] } });
+    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly_b', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev); });
     assert.equal(ev.defaultPrevented, false);
     await draw();
@@ -367,8 +371,28 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const { ProPaywall } = require('../src/components/app/ProPaywall');
     const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
-    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev); });
+    assert.ok(container.textContent.includes(line));
+    await act(async () => { doc.dispatchEvent(new Event(CODE_MISS_INLINE_CLEAR_EVENT)); });
+    assert.equal(container.textContent.includes(line), false);
+    await draw();
+  });
+  await t.test('12/9 c29 마지막 코드 입력 탭 전에 시작한 조회는 받지 않음 · 거두기는 플랜과 무관하게 늘 들음', async () => {
+    const { CODE_MISS_INLINE_EVENT, CODE_MISS_INLINE_CLEAR_EVENT } = require('../src/lib/app/codeMissInline');
+    const { ProPaywall } = require('../src/components/app/ProPaywall');
+    const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
+    await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    const startedBefore = Date.now();
+    await tick(5);
+    await click(el => el.textContent === redeem.redeemCopy('ko').label);
+    const stale = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: startedBefore, trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    await act(async () => { doc.dispatchEvent(stale); });
+    assert.equal(stale.defaultPrevented, false);
+    assert.equal(container.textContent.includes(line), false);
+    await tick(5);
+    const fresh = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    await act(async () => { doc.dispatchEvent(fresh); });
     assert.ok(container.textContent.includes(line));
     await act(async () => { doc.dispatchEvent(new Event(CODE_MISS_INLINE_CLEAR_EVENT)); });
     assert.equal(container.textContent.includes(line), false);
@@ -381,11 +405,11 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const overlay = container.firstChild;
     const other = doc.createElement('div');
     (doc as any).querySelectorAll = () => [overlay, other];
-    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev); });
     assert.equal(ev.defaultPrevented, false);
     (doc as any).querySelectorAll = () => [other, overlay];
-    const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev2); });
     assert.equal(ev2.defaultPrevented, true);
     delete (doc as any).querySelectorAll;
@@ -402,12 +426,12 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const pick = (word: string) => click(el => (el.textContent ?? '').startsWith(word));
     await pick('월간');
     const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true,
-      detail: { trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }, { plan: 'annual', product: 'annual', trialDays: 3 }] } });
+      detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }, { plan: 'annual', product: 'annual', trialDays: 3 }] } });
     await act(async () => { doc.dispatchEvent(ev); });
     assert.equal(ev.defaultPrevented, false);
     assert.equal(container.textContent.includes(line), false);
     const ok = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true,
-      detail: { trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }, { plan: 'annual', product: 'annual', trialDays: 7 }] } });
+      detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }, { plan: 'annual', product: 'annual', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ok); });
     assert.equal(ok.defaultPrevented, true);
     assert.ok(container.textContent.includes(line));

@@ -688,6 +688,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   const inlineMissRef = useRef(false);
   inlineMissRef.current = inlineMiss;
   const overlayRef = useRef<HTMLDivElement>(null);
+  const codeOpenedAt = useRef(0);   // 이 화면에서 마지막으로 «코드 입력»을 누른 시각 — 그 전에 시작한 조회의 안내는 받지 않는다
   const plansRef = useRef(plans);
   plansRef.current = plans;
   const countedDefault = useRef(false);
@@ -826,7 +827,9 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     if (!trialScreen || src === 'code_miss' || typeof document.addEventListener !== 'function') return;
     const take = (ev: Event) => {
       if (!alive.current || ev.defaultPrevented) return;
-      const trials = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail?.trials;
+      const detail = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail;
+      if (!detail || !(detail.startedAt >= codeOpenedAt.current)) return;
+      const trials = detail.trials;
       const fresh = trials?.find(x => x.plan === trialPlan?.plan && x.product === productIdOf(trialPlan));
       if (!trials || !fresh || fresh.trialDays !== trialDays) return;   // 방금 다시 받은 체험 일수와 화면 표시가 다르면 받지 않는다
       // 어느 플랜이든 화면이 가진 체험 일수와 방금 다시 받은 일수가 다르면 받지 않는다 — 제목·버튼·고지는 연 때의 일수를 쓰므로(관문 12090719 ①)
@@ -841,11 +844,16 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
       // 체험 버튼이 이미 보이면 움직이지 않는다(nearest)
       setTimeout(() => ctaRef.current?.scrollIntoView?.({ block: 'nearest' }), 0);
     };
-    const clear = () => setInlineTrials(null);
     document.addEventListener(CODE_MISS_INLINE_EVENT, take);
-    document.addEventListener(CODE_MISS_INLINE_CLEAR_EVENT, clear);
-    return () => { document.removeEventListener(CODE_MISS_INLINE_EVENT, take); document.removeEventListener(CODE_MISS_INLINE_CLEAR_EVENT, clear); };
+    return () => document.removeEventListener(CODE_MISS_INLINE_EVENT, take);
   }, [trialScreen, src, trialPlan?.plan, trialDays]);
+  // 거두기는 화면 상태(플랜 선택 등)와 무관하게 늘 듣는다(관문 12090742 ②)
+  useEffect(() => {
+    if (typeof document.addEventListener !== 'function') return;
+    const clear = () => setInlineTrials(null);
+    document.addEventListener(CODE_MISS_INLINE_CLEAR_EVENT, clear);
+    return () => document.removeEventListener(CODE_MISS_INLINE_CLEAR_EVENT, clear);
+  }, []);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const back = returnFocus ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body
@@ -1100,7 +1108,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         {note && <p className={s.note} role="status">{note}</p>}
 
         {/* ★2026-10-05 «코드가 있으신가요? 🎟 쿠폰 코드 입력» — 결제 단추보다 조용하게(네이티브·프리뷰에서만). components/app/RedeemCodeLink */}
-        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { setInlineTrials(null); firstAction('code'); onAskAction?.('code'); }}
+        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { codeOpenedAt.current = Date.now(); setInlineTrials(null); firstAction('code'); onAskAction?.('code'); }}
           onPurchased={onAskAction && (() => onAskAction('buy'))}>
           {adPass?.eligible && <button type="button" className={redeemStyles.btn} disabled={busy || purchasePending || adPass.busy}
             onClick={() => { firstAction('ad'); onAskAction?.('ad'); return adPass.start(); }}>{adPass.label}</button>}

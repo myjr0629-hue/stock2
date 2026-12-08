@@ -70,6 +70,7 @@ export function CodeMissTrialHost() {
     setOffer(null);
     const check = async (ev?: Event) => {
       const my = ++seq;
+      const startedAt = Date.now();   // 화면은 마지막 «코드 입력» 탭 뒤에 시작한 조회만 받는다(관문 12090742 ①)
       // 코드 입력을 연 화면을 떠났으면(예: 설정 → 이용약관) 그 화면 위에 결제창을 띄우지 않는다(관문 12080941 ③)
       const from = (ev as CustomEvent<{ path?: string }> | undefined)?.detail?.path;
       if (from && from !== window.location.pathname) { trackFunnel('fr_judge', { src: 'cm_sheet' }); return; }
@@ -78,6 +79,8 @@ export function CodeMissTrialHost() {
       //   자격·가격·PRO 는 아래와 똑같이 지금 다시 확인하고, 화면이 받아 주지 않으면 예전처럼 cm_sheet 로 센다.
       const inline = before === 'cm_sheet' && inlineCandidate();
       if (before && !inline) { trackFunnel('fr_judge', { src: before }); return; }
+      // 인라인 판정이 안내 없이 끝나면(자격 없음·가격 없음·PRO·조회 실패·화면 거절) 이미 떠 있는 안내도 거둔다
+      const dropInline = () => { if (inline) document.dispatchEvent(new Event(CODE_MISS_INLINE_CLEAR_EVENT)); };
       try {
         const [trials, annualOn, { ProPaywall: Sheet }] = await Promise.all([
           rawProOffers().then(withTrialsStatus), readAnnualTrialSwitch(), import('./ProPaywall'),
@@ -88,6 +91,7 @@ export function CodeMissTrialHost() {
         if (!priced.some(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0)) {
           const eligibleNoPrice = trials.list.some(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0);
           trackFunnel('fr_judge', { src: trials.unknown ? 'cm_unknown' : !trials.list.length || eligibleNoPrice ? 'cm_noprice' : 'cm_noelig' });
+          dropInline();
           return;
         }
         const pro = await fetchProStatus();
@@ -95,12 +99,12 @@ export function CodeMissTrialHost() {
         if (inline) {
           // 늦게 온 무료 응답보다 앱이 그 사이 받은 PRO 신호를 우선(관문 12090724 ②)
           const late = pro || getProSnapshot().isPro || storeProSignal.active() ? 'cm_pro' : redeemReturnActive() || !inlineCandidate() ? 'cm_sheet' : null;
-          if (late) { trackFunnel('fr_judge', { src: late }); return; }
+          if (late) { trackFunnel('fr_judge', { src: late }); dropInline(); return; }
           // 받아 준 화면이 보임·계측(cm_inline)을 맡는다 — 이 기기 24시간 1회 시트 기록은 건드리지 않는다
           // 방금 다시 받은 플랜별 체험 일수를 함께 보낸다 — 화면은 자기 체험 플랜의 일수가 같을 때만 받는다(관문 12090705 ②)
-          const detail = { trials: priced.map(p => ({ plan: p.plan, product: p.pkg?.product?.identifier ?? '', trialDays: p.trialDays ?? 0 })) };
+          const detail = { startedAt, trials: priced.map(p => ({ plan: p.plan, product: p.pkg?.product?.identifier ?? '', trialDays: p.trialDays ?? 0 })) };
           const accepted = !document.dispatchEvent(new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail }));
-          if (!accepted) trackFunnel('fr_judge', { src: 'cm_sheet' });
+          if (!accepted) { trackFunnel('fr_judge', { src: 'cm_sheet' }); dropInline(); }
           return;
         }
         const reason = pro ? 'cm_pro' : redeemReturnActive() ? 'cm_sheet' : skipReason();
@@ -111,7 +115,7 @@ export function CodeMissTrialHost() {
           if (window.localStorage.getItem(shownKey) !== stamp) throw Error();
         } catch { trackFunnel('fr_judge', { src: 'cm_store' }); return; }
         setOffer({ Sheet, offers: priced, annualOn, pathname });
-      } catch { if (active) trackFunnel('fr_judge', { src: 'cm_unknown' }); }
+      } catch { if (active) { trackFunnel('fr_judge', { src: 'cm_unknown' }); dropInline(); } }
     };
     // 계정이 PRO 로 바뀌면 열린 화면 안의 안내를 거둔다(관문 12090737 ②)
     if (accountPro) document.dispatchEvent(new Event(CODE_MISS_INLINE_CLEAR_EVENT));
