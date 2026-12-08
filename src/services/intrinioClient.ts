@@ -831,14 +831,6 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
     });
     const { regularClose, prevClose, regularDate } = resolved;
 
-    // For NIGHT the date must travel with the record that supplied the close.
-    // A partial daily bar and an independently dated EOD fallback are separate records.
-    const barClose = num(bars[0]?.close);
-    const nightRegularDate = resolved.basis === 'post-before-publish'
-        ? (num(rt?.normal_market_hours_last_price) != null ? etDateOf(rt?.normal_market_hours_last_time) : null)
-        : resolved.basis === 'live-intraday' ? null
-        : barClose != null && barClose > 0 ? bars[0]?.date : rt?.eod_close_date;
-
     // ★ [2026-10-13] 마지막 정상값(Redis)으로 답하는 중이고 그게 SNAP_STALE_EXT_TRUST_MS 보다 오래됐다 — 정규장 밖에서는 그 «마지막 체결»이 옛 시간외 체결이다.
     //   시간외 체결은 «없음»으로 두고(hasExtendedTrade false) 마지막 가격은 정규장 종가로 — 선택된 정규장 값·출처·시각은 그대로 쓴다.
     const dropStaleExt = staleExtTradeUntrusted(session, rtStaleMs, currentEtTradingDate());
@@ -960,7 +952,6 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
                 session,
                 // 「본장」이 어느 날짜의 세션인지 — 소비처가 신선도를 판단할 수 있게
                 regularDate,
-                nightRegularDate: nightRegularDate || null,
                 regularClose,
                 prevClose,
                 marketCenterCode: rt?.market_center_code ?? null,
@@ -3916,5 +3907,7 @@ export async function getNightLastTrade(ticker: string, end: number) {
         attempted = true;
         return true;
     });
-    return { price: raw?.last_price, time: raw?.last_time };
+    // A failed call is not «no trade»: return null so the caller keeps its confirmed print.
+    if (!raw || typeof raw !== 'object') return null;
+    return { price: raw.last_price ?? null, time: raw.last_time ?? null };
 }

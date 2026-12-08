@@ -634,40 +634,6 @@ export async function setAuthoritativeCache<T>(key: string, value: T, ttlSeconds
     return ecProxySet(key, value, ttlSeconds ? applyJitter(ttlSeconds) : undefined, gate);
 }
 
-const NIGHT_CAS_LUA = `
-local current = redis.call('GET', KEYS[1]) or ''
-if current ~= ARGV[1] then return 0 end
-if ARGV[2] == '' then
-    redis.call('DEL', KEYS[1])
-else
-    redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
-end
-return 1
-`;
-
-// A symbol lease and its quote each have one comparison point in Redis.
-// Never retry a failed comparison as an unconditional write.
-export async function compareNightCache(key: string, expected: unknown, next: unknown, ttl: number): Promise<boolean> {
-    const gate = ecAcquire();
-    if (gate !== 'skip') {
-        const r = await ecCall('set', `${EC2_PROXY_URL}/night-cas`, () => ({
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${EC2_PROXY_KEY}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ key, expected, next, ttl }),
-        }));
-        const valid = r.ok && r.res.ok && (r.body?.result === 1 || r.body?.result === 0);
-        ecSettle(gate, valid);
-        if (valid && r.ok) return r.body.result === 1;
-        // A reachable proxy without CAS still owns its keys.
-        if (r.ok) throw Error('night cache comparison unavailable');
-    }
-    const redis = getUpstashClient();
-    if (!redis) throw Error('night cache unavailable');
-    return await redis.eval(NIGHT_CAS_LUA, [key], [
-        expected === null ? '' : JSON.stringify(expected), next === null ? '' : JSON.stringify(next), ttl,
-    ]) === 1;
-}
-
 /** Keep identical to scripts/ec2-redis-proxy.js: no read/check/write gap. */
 export const ASOF_CAS_LUA = `
 local incoming = cjson.decode(ARGV[1])

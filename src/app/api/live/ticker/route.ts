@@ -322,8 +322,6 @@ function mergeFreshOverStale(stale: any, fresh: any): any {
         if (typeof v === 'number' && v === 0 && stale?.[k]) continue;
         out[k] = v;
     }
-    // A partial ticker observation cannot inherit half of a NIGHT reference.
-    out.nightClose = fresh?.nightClose ?? null;
     if (cashSessionPhaseAt(Date.now()) === 'regular') {
         // VWAP·날짜는 한 벌. 늦게 온 직전장 값이 이미 확보한 당일 값을 덮지 않는다.
         const oldVwap = dropStaleLiveVwap(stale);
@@ -687,13 +685,11 @@ export async function GET(req: NextRequest) {
     let prevPrevRegularClose: number | null = null;
     // 휴장일에 «마지막 정규장의 공식 종가». 아래 CLOSED 분기에서 표시가로 쓴다.
     let regularCloseHoliday: number | null = null;
-    let regularCloseHolidayDate: string | null = null;
     let baselineHolidayCorrected = false;
     let baselineSource: string = "UNKNOWN";
     // ⚠️ 기준선의 «실제 세션 날짜». 예전엔 달력 −1일을 찍어서 일요일(2026-08-30)처럼
     //    존재하지도 않는 세션이 진단에 남았다. 진단이 틀리면 버그를 못 찾는다.
     let baselineDateET: string | null = null;
-    let nightPrevCloseDate: string | null = null;
 
     const snapPrev = Number(S._intrinio?.prevClose);
     const snapRegDate: string = S._intrinio?.regularDate || "";
@@ -713,7 +709,7 @@ export async function GET(req: NextRequest) {
         if (baseRow?.c) {
             prevRegularClose = baseRow.c;
             baselineSource = snapRegDate ? `prevAgg.c[${baseIdx}]` : "prevAgg.c";
-            nightPrevCloseDate = baselineDateET = aggDateOf(baseRow) || null;
+            baselineDateET = aggDateOf(baseRow) || null;
         } else if (S.prevDay?.c) {
             prevRegularClose = S.prevDay.c;
             baselineSource = "snapshot.prevDay.c";
@@ -755,7 +751,6 @@ export async function GET(req: NextRequest) {
             prevPrevRegularClose = prevRegularClose;
             prevRegularClose = lastReg;
             baselineDateET = snapRegDate;
-            nightPrevCloseDate = Number(S._intrinio?.regularClose) ? S._intrinio.nightRegularDate : snapRegDate;
             baselineSource = "snapshot._intrinio.regularClose (PRE=직전 정규장)";
         }
     }
@@ -809,14 +804,13 @@ export async function GET(req: NextRequest) {
             if (trueBase?.c) {
                 prevPrevRegularClose = trueBasePrev?.c ?? prevPrevRegularClose;
                 prevRegularClose = trueBase.c;
-                nightPrevCloseDate = baselineDateET = aggDateOf(trueBase);
+                baselineDateET = aggDateOf(trueBase);
                 baselineSource = "prevAgg (휴장일 기준선 교정)";
                 baselineHolidayCorrected = true;   // warnings 는 아래에서 선언된다
                 // 휴장일엔 오늘 정규장이 없으니 «표시가»도 마지막 정규장의 «공식 종가»여야
                 // 한다. 굳은 마지막 체결가(liveLast)를 쓰면 종가와 몇 센트 어긋난다.
                 if (!regularCloseHoliday && Number(byDateDesc[0]?.c) > 0) {
                     regularCloseHoliday = Number(byDateDesc[0].c);
-                    regularCloseHolidayDate = aggDateOf(byDateDesc[0]);
                 }
             }
         }
@@ -1014,16 +1008,6 @@ export async function GET(req: NextRequest) {
 
     const hasMarketClosed = session === "POST" || session === "CLOSED";
     const regularCloseToday = hasMarketClosed ? ((baselineHolidayCorrected ? regularCloseHoliday : null) || S.day?.c || OC.close || null) : null;
-
-    // Preserve provenance before the partial-response merge. A matching price
-    // in an independent history response cannot date an undated snapshot.
-    const nightClosePrice = session === 'PRE' ? prevRegularClose : regularCloseToday;
-    const nightCloseDate = session === 'PRE'
-        ? nightPrevCloseDate
-        : regularCloseHoliday ? regularCloseHolidayDate
-        : S.day?.c ? S._intrinio?.nightRegularDate : OC.from;
-    const nightClose = Number.isFinite(nightClosePrice) && nightClosePrice > 0 && nightCloseDate
-        ? { price: nightClosePrice, date: nightCloseDate } : null;
 
     // ══════════════════════════════════════════════════════════════
     // ★★ 시간외 값은 «라벨»이 아니라 «세션·날짜·체결 시각»으로 고른다  [2026-09-25]
@@ -1307,7 +1291,6 @@ export async function GET(req: NextRequest) {
         price: activePrice,
         changePct: changePctFrac,  // DEPRECATED: fraction
         prevClose: prevRegularClose,
-        nightClose,
         vwap: vwapFromSnapshot ?? chartSessionVwap?.vwap ?? null,
         vwapDate: vwapFromSnapshot != null ? snapRegDate : (chartSessionVwap?.date ?? null),
 

@@ -35,8 +35,6 @@ export interface PriceDisplayInput {
     prevClose?: number | null;
     /** Today's regular session close */
     regularCloseToday?: number | null;
-    /** Price and trading date from one observed regular close, used by NIGHT. */
-    nightClose?: { price: number; date: string } | null;
     /** Previous day's change percent (for weekends/holidays) */
     prevChangePct?: number | null;
     /** Initial/fallback change percent */
@@ -336,9 +334,11 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
         const { nightWindow, isNightPrint, currentPrePrice } = require('../lib/nightQuote') as typeof import('../lib/nightQuote');
         const now = Date.now();
         const w = nightWindow(now);
-        if (w && isNightPrint(night, w, now) && !currentPrePrice(input, now, w)) {
-            const reference = input.nightClose?.date === w.previousSession && ['PRE', 'POST', 'CLOSED'].includes(s)
-                ? posNum(input.nightClose.price) : 0;
+        if (w && isNightPrint(night, w, now) && !currentPrePrice(input, now, w) && ['PRE', 'POST', 'CLOSED'].includes(s)) {
+            // Same reference the existing extended field uses: during PRE the previous regular
+            // close, otherwise today's regular close (the big price shown above the field).
+            const reference = s === 'PRE' ? resolvedPrevClose
+                : (regularCloseToday && regularCloseToday > 0 ? regularCloseToday : displayPrice);
             activeExtPrice = night.price;
             activeExtType = activeExtLabel = 'NIGHT';
             activeExtPctKnown = reference > 0;

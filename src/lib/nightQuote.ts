@@ -44,13 +44,14 @@ export function currentPrePrice(input: PriceDisplayInput, now = Date.now(), w = 
     if (isCurrentPre(input.extended?.prePrice, input.extended?.preTime, w, now)) return input.extended!.prePrice!;
 }
 
-/** The WS receipt time is not a trade. Only a timestamp supplied by the feed counts. */
+/** The WS receipt time is not a trade. Only a timestamp supplied by the feed counts,
+ *  and only for an actual trade: a fair-value (equities edge) price is not a PRE print. */
 export function confirmedPreDate(input: PriceDisplayInput, polled?: { extendedPrice?: number; extendedTime?: string } | null,
-    ws?: { price?: number; priceTime?: number } | null, now = Date.now(), w = nightWindow(now)) {
+    ws?: { price?: number; priceTime?: number; priceBasis?: string | null } | null, now = Date.now(), w = nightWindow(now)) {
     if (!w || now < w.pre) return;
     const ms = relatedSourceTimeMs(ws?.priceTime);
-    if (currentPrePrice(input, now, w) || isCurrentPre(polled?.extendedPrice, polled?.extendedTime, w, now)
-        || (ws?.price && Number.isFinite(ws.price) && ws.price > 0 && ms != null && ms >= w.pre && ms <= now)) return w.date;
+    const wsTrade = ws?.priceBasis === 'trade' && !!ws.price && Number.isFinite(ws.price) && ws.price > 0 && ms != null && ms >= w.pre && ms <= now;
+    if (currentPrePrice(input, now, w) || isCurrentPre(polled?.extendedPrice, polled?.extendedTime, w, now) || wsTrade) return w.date;
 }
 
 /** Equal timestamps retain the first observed price. */
