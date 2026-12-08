@@ -110,7 +110,8 @@ t('진짜 체크 줄·막힘·회색 버튼·설정 대기 중 동의 해제 재
   assert.ok(/if \(!acceptedRef\.current\) return;/.test(onbSrc));
   assert.ok(/\.primaryButton:disabled,\s*\.primaryButton\[aria-disabled='true'\] \{/.test(css));
   // 고정 줄이 동의를 대신 켜는 코드가 없다(사용자가 직접 체크해야 한다)
-  assert.ok(!/setAccepted\(true\)/.test(onbSrc));
+  // 12/8: 동의를 켜는 곳은 사용자가 누른 안드 «동의하고 계속»(onLegalAgree) 한 곳뿐
+  assert.ok((onbSrc.match(/setAccepted\(true\)/g) || []).length === 1 && /const onLegalAgree = \(\) => \{[^}]*setAccepted\(true\);/.test(onbSrc));
 });
 t('판정 조건: 법적 고지가 그려진 동안만 · 그리기 전(useLayoutEffect) · 켜진 뒤엔 다시 재지 않음 · 못 재면 그리지 않음', () => {
   assert.ok(/const legalOn = mounted && visible && !isDocumentRoute && !localePending && step === 'legal';/.test(onbSrc));

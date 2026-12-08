@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  cancelCountry, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, funnelNs, funnelKeys, etDay,
+  cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -12,7 +12,7 @@ import {
 //   ?st=<단계>&s=<출처>&p=<플랫폼>&v=<앱 버전>[&c=<오류 코드>]  — 전부 닫힌 목록(funnelSchema.ts), 모르면 버린다.
 //
 // ★ 저장: EC2 레디스 전용(fx:·fxp: 는 복제 정책 밖) — Upstash 명령 0. 하루 합계 숫자만, 45일 보존.
-// ★ 싣지 않는 것: IP·기기 식별자·사용자 ID. 요청 헤더는 봇 판정·출처 확인에만 쓰고 저장하지 않는다.
+// ★ 싣지 않는 것: IP·기기 식별자·사용자 ID. 헤더 원문은 저장하지 않는다. 안드 법적 고지는 국가 구간별 하루 합계만 센다.
 // ★ 프리뷰·로컬은 fxp: 로 쓴다(운영과 같은 레디스 — 운영 숫자를 오염시키지 않게).
 // ★ 응답은 항상 204 — 집계가 실패해도 화면·결제에 아무 영향이 없다(쓰기는 응답 뒤 after()).
 // 패턴 출처: feat/share-loop 의 /api/share-hit(같은 방식·같은 보존 기간).
@@ -80,10 +80,19 @@ export async function POST(req: NextRequest) {
     if (st === 'prepaid_skip' || (p === 'android' && st === 'prepaid_hidden_mismatch' && isPrepaidHiddenReason(reason))) {
       breakdown = `${ns}:${st}:android:${day}:reason:${reason}`;
     }
+    let legalTime: string | undefined;
+    if (isAndroidLegalEvent(st, s, p)) {
+      const country = req.headers.get('x-vercel-ip-country');
+      const bucket = cancelCountry(country && /^[A-Z]{2}$/.test(country) ? country : null);
+      breakdown = `${k.main}:country:${bucket}`;
+      const elapsed = q.get('elapsed');
+      if (st !== 'onb_show' && isLegalTimeBucket(elapsed)) legalTime = `${k.main}:elapsed:${elapsed}`;
+    }
     after(async () => {
       try {
         await bump(k.main);
         if (breakdown) await bump(breakdown);
+        if (legalTime) await bump(legalTime);
         if (action) await bump(`${k.main}:act:${action}`);
         if (gate) await bump(`${k.main}:gate:${gate.locale}:${gate.variant}`);
         // cancel_country and prepaid_skip fire right next to a buy_cancel of the same tap: they must not

@@ -190,6 +190,31 @@ async function androidCancelRows(ns, dates, readKeys, miss) {
   ];
 }
 
+// 기존 법적 고지 비콘의 ET 날짜와 출처를 그대로 쓴다. 떠남·마침은 각각 첫 발생 시점이다.
+async function androidLegalRows(ns, dates, readKeys, miss) {
+  async function pairs(title, buckets, dimension, stages, separator) {
+    const keys = buckets.flatMap(bucket => stages.flatMap(stage =>
+      dates.map(day => `${ns}:${stage}:onb_legal:android:${day}:${dimension}:${bucket}`)));
+    const before = miss.n;
+    const values = await readKeys(keys, miss);
+    if (miss.n > before) return title + ': 미조회';
+    if (values.every(value => value == null)) return title + ': 기록 없음';
+    const counts = [];
+    for (const [i, bucket] of buckets.entries()) {
+      const pair = stages.map((_, j) => {
+        const from = (i * stages.length + j) * dates.length;
+        return values.slice(from, from + dates.length).reduce((sum, value) => sum + (Number(value) || 0), 0);
+      });
+      if (dimension === 'elapsed' || pair.some(Boolean)) counts.push(bucket + ' ' + pair.join(separator));
+    }
+    return title + ': ' + counts.join(' · ');
+  }
+  return [
+    await pairs('안드 법적 고지 국가 노출→마침', CANCEL_COUNTRIES, 'country', ['onb_show', 'onb_done'], '→'),
+    await pairs('안드 법적 고지 떠남/마침 시간', ['lt3', '3to10', '10to30', 'gt30'], 'elapsed', ['onb_hide', 'onb_done'], '/'),
+  ];
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const DAYS = Math.max(1, Math.min(45, Number(args.find((a) => /^\d+$/.test(a)) || 7)));
@@ -370,6 +395,7 @@ async function main() {
   //   «web 786 → 마침 1» 을 «사람이 벽에 막힌다»로 두 번(11/20·11/24) 읽었다. 그 날짜분을 따로 세어 [web] 머리에 적는다.
   const webProbeEra = onbKeys.reduce((a, [k, p, st, s], i) => a + (p === 'web' && st === 'onb_show' && s === 'onb_legal' && k.slice(-10) <= WEB_PROBE_LAST_ET ? (Number(onbVals[i]) || 0) : 0), 0);
   console.log(`\n── ④ 첫 실행 «가치 먼저» (최근 ${DAYS}일 · 플랫폼별) ──`);
+  for (const line of await androidLegalRows(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss)) console.log(line);
   const onbPlats = PLATS.filter((p) => onb[p]);
   if (!onbPlats.length) console.log('(기록 없음 — 새로 설치한 기기부터 쌓인다. 기존 사용자는 첫 안내를 이미 마쳐 뜨지 않는다)');
   for (const p of onbPlats) {
@@ -711,5 +737,5 @@ async function main() {
   if (miss.n) console.log(`⚠ 못 읽은 키 ${miss.n}개 — 위 숫자는 «최소값»이다(프록시 응답 실패).`);
 }
 
-module.exports = { androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
+module.exports = { androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

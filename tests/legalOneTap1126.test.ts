@@ -78,7 +78,7 @@ t('② 고지 글·항목·링크·단계 표시·동의 문장 그대로(버튼
 });
 
 t('③ 누름 = 동의: acceptedRef → onb_check 실행당 한 번 → onLegalNext(설정 대기·마침 계측 그대로)', () => {
-  assert.ok(/const onLegalAgree = \(\) => \{\s*if \(advancing\) return;\s*acceptedRef\.current = true;\s*if \(!checkCounted\.current\) \{ checkCounted\.current = true; if \(claimOnbShow\('onb_check', sessionStore\(\)\)\) trackFunnel\('onb_check', \{ src: 'onb_legal' \}\); \}\s*void onLegalNext\(\);\s*\};/.test(onbSrc));
+  assert.ok(/const onLegalAgree = \(\) => \{\s*if \(advancing\) return;\s*(?:\/\/[^\n]*\n\s*)*acceptedRef\.current = true;\s*setAccepted\(true\);\s*if \(!checkCounted\.current\) \{ checkCounted\.current = true; if \(claimOnbShow\('onb_check', sessionStore\(\)\)\) trackFunnel\('onb_check', \{ src: 'onb_legal' \}\); \}\s*void onLegalNext\(\);\s*\};/.test(onbSrc));
   assert.ok(/if \(!acceptedRef\.current\) return;/.test(onbSrc), 'onLegalNext 의 재확인은 그대로');
   assert.ok(/trackFunnel\('onb_done', \{ src: 'onb_legal' \}\)/.test(onbSrc));
   // 동의 체크 계측 효과(체크 상자 경로)도 그대로

@@ -94,7 +94,8 @@ t('판독기(mkt-funnel): 닫힌 목록 일치 · ④ 표 키에 새 조합 · �
 t('화면 불변: 진짜·고정 체크 줄 마크업 그대로(onChange 2곳) · 자동 체크 없음 · 버튼 그대로', () => {
   assert.ok(/<label className=\{styles\.ack\} ref=\{ackRef\}>\s*<input\s+type="checkbox"\s+checked=\{accepted\}\s+onChange=\{event => setAccepted\(event\.currentTarget\.checked\)\}\s*\/>\s*<span>\{copy\.ack\}<\/span>\s*<\/label>/.test(onbSrc));
   assert.equal((onbSrc.match(/onChange=\{event => setAccepted\(event\.currentTarget\.checked\)\}/g) || []).length, 2);
-  assert.ok(!/setAccepted\(true\)/.test(onbSrc));
+  // 12/8: 동의를 켜는 곳은 사용자가 누른 안드 «동의하고 계속»(onLegalAgree) 한 곳뿐
+  assert.ok((onbSrc.match(/setAccepted\(true\)/g) || []).length === 1 && /const onLegalAgree = \(\) => \{[^}]*setAccepted\(true\);/.test(onbSrc));
   assert.ok(/aria-disabled=\{blocked \|\| undefined\}/.test(onbSrc));
   assert.ok(!/legalDiag|onb_tap|onb_check|onb_hide/.test(cssSrc), 'CSS 변경 없음');
 });

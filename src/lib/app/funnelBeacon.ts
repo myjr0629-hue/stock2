@@ -6,7 +6,8 @@
 // funnel.ts 가 전부 다시 내보낸다 — 기존 호출부·시험은 그대로.
 // ============================================================================
 
-import { cancelCountry, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { claimLegalTiming } from './legalTiming';
+import { cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -80,12 +81,15 @@ export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; sr
     if (stage === 'prepaid_skip' && !isPrepaidSkipReason(opts.reason)) return;
     const reason = (stage === 'prepaid_skip' || (stage === 'prepaid_hidden_mismatch' && plat === 'android' && isPrepaidHiddenReason(opts.reason)))
       ? `&reason=${opts.reason}` : '';
+    const elapsed = isAndroidLegalEvent(stage, src, plat) ? claimLegalTiming(stage) : null;
+    if (elapsed === false) return;
+    const timing = elapsed ? `&elapsed=${elapsed}` : '';
     const send = (q: string) => {
       try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return; } catch { /* 폴백 */ }
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
     };
     void appVersion(plat).then((v) => {
-      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}`);
+      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}`);
     }).catch(() => {});
     // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country
     // travels separately (≤1.5s later) so a slow storefront lookup never delays or drops it.

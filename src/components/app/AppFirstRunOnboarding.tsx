@@ -897,7 +897,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // ★11/26 안드 한 번 누름 — 누르는 순간이 동의다(같은 동의 문장 copy.ack 가 버튼 바로 위에 늘 보인다). 동의 계측(onb_check)도 이 순간 실행당 한 번
   const onLegalAgree = () => {
     if (advancing) return;
+    // ★12/8 상태로도 동의를 남긴다 — ref 만 바꾸면 설정 읽기를 기다리는 동안의 재렌더(setAdvancing)가
+    //   acceptedRef 를 false(state)로 되돌려 첫 누름이 멈췄다(두 번째 누름에야 진행 · c28 재현 9/9).
     acceptedRef.current = true;
+    setAccepted(true);
     if (!checkCounted.current) { checkCounted.current = true; if (claimOnbShow('onb_check', sessionStore())) trackFunnel('onb_check', { src: 'onb_legal' }); }
     void onLegalNext();
   };

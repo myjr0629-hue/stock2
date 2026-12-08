@@ -163,6 +163,18 @@ export function cancelCountry(value: unknown) {
   return storefrontCodes.find(([two, three]) => code === two || code === three)?.[0] ?? 'other';
 }
 
+export type AndroidLegalStage = 'onb_show' | 'onb_hide' | 'onb_done';
+export function isAndroidLegalEvent(stage: FunnelStage, src: FunnelSrc, platform: FunnelPlatform): stage is AndroidLegalStage {
+  return platform === 'android' && src === 'onb_legal'
+    && (stage === 'onb_show' || stage === 'onb_hide' || stage === 'onb_done');
+}
+
+export const LEGAL_TIME_BUCKETS = ['lt3', '3to10', '10to30', 'gt30'] as const;
+export type LegalTimeBucket = typeof LEGAL_TIME_BUCKETS[number];
+export function isLegalTimeBucket(value: unknown): value is LegalTimeBucket {
+  return LEGAL_TIME_BUCKETS.some(bucket => value === bucket);
+}
+
 // Why the India prepaid card stayed hidden after an Android cancel (12/8).
 // not_in·error go to prepaid_skip. no_offering·no_package·mismatch keep counting as the
 // existing prepaid_hidden_mismatch (same totals as before) with the reason as a breakdown.

@@ -64,7 +64,12 @@ async function main() {
   for (const [ua, platform] of humans) {
     writes.clear(); await hit(ua, platform);
     const keys = [...writes.keys()];
-    assert.equal(keys.length, 2, ua);
+    assert.equal(keys.length, platform === 'android' ? 3 : 2, ua);
+    if (platform === 'android') {
+      const countryKey = keys.find(key => /^fxp:onb_show:onb_legal:android:\d{4}-\d{2}-\d{2}:country:xx$/.test(key));
+      assert.ok(countryKey, ua);
+      assert.equal(writes.get(countryKey), 1);
+    }
     assert.ok(keys.some((key) => new RegExp(`^fxp:onb_show:onb_legal:${platform}:\\d{4}-\\d{2}-\\d{2}$`).test(key)));
     assert.ok(keys.some((key) => /^fxp:v:\d{4}-\d{2}-\d{2}$/.test(key)));
     assert.deepEqual([...writes.values()].find((v) => typeof v === 'object'), { [`onb_show|${platform}|1.0`]: 1 });

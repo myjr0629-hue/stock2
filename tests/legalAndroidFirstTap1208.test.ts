@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import type Module from 'node:module';
+import test from 'node:test';
+import { act, createElement as h } from 'react';
+import { createRoot } from 'react-dom/client';
+
+function mockModule(name: string, exports: unknown) {
+  const id = require.resolve(name);
+  require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
+}
+
+// 12/8 c28 재현: 안드 «동의하고 계속»을 설정(onb 모드) 응답 전에 누르면 기다리는 동안의 재렌더가 동의를 false 로 되돌려
+// 첫 누름이 멈췄다. 이제 첫 누름 한 번으로 응답 뒤 다음 단계로 간다.
+test('안드 한 번 누름: 설정 응답 전 첫 누름 한 번으로 법적 고지를 넘어간다', async () => {
+  const { DOMImplementation, XMLSerializer } = require('@xmldom/xmldom');
+  const doc = new DOMImplementation().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
+  const events = new EventTarget();
+  doc.addEventListener = events.addEventListener.bind(events);
+  doc.removeEventListener = events.removeEventListener.bind(events);
+  doc.documentElement.classList = { toggle() {}, remove() {} };
+  doc.visibilityState = 'visible';
+  const proto = Object.getPrototypeOf(doc.documentElement);
+  proto.addEventListener = proto.removeEventListener = () => {};
+  proto.style = {};
+  let platform = 'android', locale = 'en';
+  const cap = { isNativePlatform: () => platform !== 'web', getPlatform: () => platform };
+  const store = () => {
+    const values = new Map<string, string>();
+    return { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), clear: () => values.clear() };
+  };
+  const win = Object.assign(new EventTarget(), { document: doc, localStorage: store(), sessionStorage: store(),
+    Capacitor: cap, HTMLIFrameElement: class {}, setTimeout, clearTimeout });
+  doc.defaultView = win;
+  Object.assign(globalThis, { window: win, document: doc, IS_REACT_ACT_ENVIRONMENT: true });
+  require.extensions['.css'] = m => { m.exports = new Proxy({}, { get: (_, name) => name === '__esModule' ? false : name }); };
+  mockModule('next-intl', { useLocale: () => locale });
+  mockModule('next/link', (props: object) => h('a', props));
+  mockModule('next/dynamic', () => () => null);
+  mockModule('../src/i18n/routing', { usePathname: () => '/' + locale + '/app-view/dash' });
+  mockModule('../src/lib/appLocale', { resolveAppLocale: () => locale });
+  mockModule('../src/lib/app/funnelBeacon', { observeFunnelPlatform: () => platform, trackFunnel() {} });
+  mockModule('../src/lib/app/hardGate', { hardGateCohort: () => 'existing' });
+  mockModule('@capacitor/core', { Capacitor: { isNativePlatform: () => false } });
+  let release!: (m: string) => void;
+  const pendingMode = new Promise<string>(r => { release = r; });
+  mockModule('../src/components/app/onboardingMode', { useOnbMode: () => null, loadOnbMode: () => pendingMode });
+  mockModule('../src/components/app/useHardGateTier', { useHardGateTier: () => 'revenuecat' });
+  mockModule('../src/components/app/useOneStock', { useDashboardAsk() {}, usePublishedOneStock() {}, useOneStockOffer: () => ({}) });
+  mockModule('../src/components/app/useHardGateAdPass', { useHardGateAdPass: () => ({ passed: false }) });
+  const { AppFirstRunOnboarding } = require('../src/components/app/AppFirstRunOnboarding');
+  const container = doc.createElement('main');
+  const root = createRoot(container);
+  const onLegal = () => new (require('@xmldom/xmldom').XMLSerializer)().serializeToString(container).includes('data-legal-onetap');
+  try {
+    await act(async () => root.render(h(AppFirstRunOnboarding, { onExistingGateSwitch() {} })));
+    assert.ok(onLegal(), 'starts on the legal step');
+    const button = container.getElementsByTagName('button')[0];
+    const propsKey = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
+    await act(async () => { (button as any)[propsKey].onClick(); });
+    await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+    assert.ok(onLegal(), 'still waiting for the mode');
+    await act(async () => { release('v2'); await pendingMode; await new Promise(r => setTimeout(r, 0)); });
+    assert.equal(onLegal(), false, 'one tap is enough');
+  } finally { await act(async () => root.unmount()); }
+});
