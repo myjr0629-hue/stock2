@@ -27,4 +27,5 @@ assert.equal(withOfficialFomc({ hike: 73, storedAt: '2026-12-10T10:00:00Z' }, at
 assert.equal(withOfficialFomc({ hike: 73, timestamp: Date.parse('2026-12-10T10:00:00Z') }, at('2026-12-10T15:00:00Z')).daysUntilFomc, null);
 assert.equal(end.daysUntilFomc, null); assert.equal(end.nextMeetingDate, null);
 assert.equal(withOfficialFomc({ hike: 73, scrapedAt: Date.parse('2026-12-08T10:00:00Z') }, at('2026-12-08T15:00:00Z')).daysUntilFomc, 1);
+assert.equal(withOfficialFomc({ hike: 73, scrapedAt: '2026-12-10T10:00:00Z', scrapedAtFromStore: true }, at('2026-12-10T15:00:00Z')).daysUntilFomc, null);
 console.log('ok - FOMC 날짜·D-day 는 공식 달력');

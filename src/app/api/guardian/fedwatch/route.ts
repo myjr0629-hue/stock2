@@ -36,6 +36,8 @@ export async function POST(request: NextRequest) {
             prevNoChange: body.prevNoChange ?? null,
             prevHike: body.prevHike ?? null,
             scrapedAt: body.scrapedAt || new Date().toISOString(),
+            // 스크래퍼가 시각을 안 보냈으면 위 scrapedAt 은 저장 시각이다 — 어느 회의 확률인지 판별에 쓰지 않게 표시(withOfficialFomc)
+            ...(body.scrapedAt ? {} : { scrapedAtFromStore: true }),
             storedAt: new Date().toISOString(),
         };
 
@@ -133,6 +135,7 @@ export async function GET() {
                     daysUntilFomc: ddbData.daysUntilFomc || null,
                     nextMeetingDate: ddbData.nextMeetingDate || null,
                     scrapedAt: ddbData.scrapedAt || null,
+                    ...(ddbData.scrapedAtFromStore ? { scrapedAtFromStore: true } : {}),
                     prevEase: ddbData.prevEase ?? null,
                     prevNoChange: ddbData.prevNoChange ?? null,
                     prevHike: ddbData.prevHike ?? null,
