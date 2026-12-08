@@ -107,7 +107,7 @@ test('국가는 요청 헤더만 사용하고 ET 1·7일을 실제 수집 키로
   for (const days of [1, 7]) {
     const dates = Array.from({ length: days }, (_, i) => etDay(new Date(Date.now() - i * 86400000)));
     assert.deepEqual(await rows(dates), [
-      '안드 법적 고지 국가 노출→마침: ' + (days === 7 ? 'IN 1→1 · ' : '') + 'US 1→1 · other 1→0 · xx 1→0',
+      '안드 법적 고지 국가 노출→마침→떠남: ' + (days === 7 ? 'IN 1→1→0 · ' : '') + 'US 1→1→1 · other 1→0→0 · xx 1→0→1',
       '안드 법적 고지 떠남/마침 시간: lt3 1/0 · 3to10 0/0 · 10to30 0/1 · gt30 0/' + Number(days === 7),
     ]);
   }

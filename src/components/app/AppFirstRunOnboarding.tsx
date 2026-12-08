@@ -335,6 +335,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 설정 읽기를 기다리는 동안 동의를 풀었는지 — 기다린 뒤 «지금» 값으로 다시 본다(onLegalNext)
   const acceptedRef = useRef(accepted);
   acceptedRef.current = accepted;
+  // ★12/8 설정을 기다리는 사이 이 화면이 내려갔으면(언어 자가 이동 재마운트 등) 마침을 세지도 단계를 바꾸지도 않는다 —
+  //   새로 올라온 화면이 법적 고지에 머무는데 «마침»만 기록되던 불일치(관문 c28 1차)
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const isDocumentRoute = pathname?.includes('/app-view/terms') ||
     pathname?.includes('/app-view/privacy') ||
     pathname?.includes('/app-view/onboarding');
@@ -861,6 +865,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (advancing) return;
     setAdvancing(true);
     const m = cfgMode ?? (await loadOnbMode());
+    if (!alive.current) return;
     setAdvancing(false);
     // ★11/17 설정을 기다리는 동안(최대 5초) 동의 체크를 풀었으면 진행하지 않는다 — 동의 없이 다음 단계로 가는 길을 막는다
     if (!acceptedRef.current) return;

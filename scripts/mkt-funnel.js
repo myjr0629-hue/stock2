@@ -210,7 +210,7 @@ async function androidLegalRows(ns, dates, readKeys, miss) {
     return title + ': ' + counts.join(' · ');
   }
   return [
-    await pairs('안드 법적 고지 국가 노출→마침', CANCEL_COUNTRIES, 'country', ['onb_show', 'onb_done'], '→'),
+    await pairs('안드 법적 고지 국가 노출→마침→떠남', CANCEL_COUNTRIES, 'country', ['onb_show', 'onb_done', 'onb_hide'], '→'),
     await pairs('안드 법적 고지 떠남/마침 시간', ['lt3', '3to10', '10to30', 'gt30'], 'elapsed', ['onb_hide', 'onb_done'], '/'),
   ];
 }

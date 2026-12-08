@@ -38,11 +38,12 @@ test('안드 한 번 누름: 설정 응답 전 첫 누름 한 번으로 법적 �
   mockModule('next/dynamic', () => () => null);
   mockModule('../src/i18n/routing', { usePathname: () => '/' + locale + '/app-view/dash' });
   mockModule('../src/lib/appLocale', { resolveAppLocale: () => locale });
-  mockModule('../src/lib/app/funnelBeacon', { observeFunnelPlatform: () => platform, trackFunnel() {} });
+  const tracked: string[] = [];
+  mockModule('../src/lib/app/funnelBeacon', { observeFunnelPlatform: () => platform, trackFunnel(st: string, o?: { src?: string }) { tracked.push(st + ':' + (o?.src ?? '')); } });
   mockModule('../src/lib/app/hardGate', { hardGateCohort: () => 'existing' });
   mockModule('@capacitor/core', { Capacitor: { isNativePlatform: () => false } });
   let release!: (m: string) => void;
-  const pendingMode = new Promise<string>(r => { release = r; });
+  let pendingMode = new Promise<string>(r => { release = r; });
   mockModule('../src/components/app/onboardingMode', { useOnbMode: () => null, loadOnbMode: () => pendingMode });
   mockModule('../src/components/app/useHardGateTier', { useHardGateTier: () => 'revenuecat' });
   mockModule('../src/components/app/useOneStock', { useDashboardAsk() {}, usePublishedOneStock() {}, useOneStockOffer: () => ({}) });
@@ -61,5 +62,17 @@ test('안드 한 번 누름: 설정 응답 전 첫 누름 한 번으로 법적 �
     assert.ok(onLegal(), 'still waiting for the mode');
     await act(async () => { release('v2'); await pendingMode; await new Promise(r => setTimeout(r, 0)); });
     assert.equal(onLegal(), false, 'one tap is enough');
+    assert.equal(tracked.filter(t => t === 'onb_done:onb_legal').length, 1, 'finish counted once');
+    // The screen goes away (locale re-mount) while the mode is loading: no finish is counted for it.
+    await act(async () => root.render(null));
+    win.localStorage.clear(); win.sessionStorage.clear(); tracked.length = 0;
+    pendingMode = new Promise<string>(r => { release = r; });
+    await act(async () => root.render(h(AppFirstRunOnboarding, { key: 'second', onExistingGateSwitch() {} })));
+    const again = container.getElementsByTagName('button')[0];
+    const key2 = Object.keys(again).find(k => k.startsWith('__reactProps$'))!;
+    await act(async () => { (again as any)[key2].onClick(); });
+    await act(async () => root.render(null));
+    await act(async () => { release('v2'); await pendingMode; await new Promise(r => setTimeout(r, 0)); });
+    assert.equal(tracked.filter(t => t === 'onb_done:onb_legal').length, 0, 'no finish from a screen that went away');
   } finally { await act(async () => root.unmount()); }
 });
