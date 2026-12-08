@@ -86,9 +86,11 @@ export async function POST(req: NextRequest) {
         if (breakdown) await bump(breakdown);
         if (action) await bump(`${k.main}:act:${action}`);
         if (gate) await bump(`${k.main}:gate:${gate.locale}:${gate.variant}`);
-        // cancel_country is a breakdown of an already-counted buy_cancel: it must not rewrite the
-        // shared version/code tables (a concurrent read-modify-write would drop the cancel's entry).
-        if (st !== 'cancel_country') {
+        // cancel_country and prepaid_skip fire right next to a buy_cancel of the same tap: they must not
+        // rewrite the shared version/code tables (a concurrent read-modify-write would drop the cancel's
+        // entry). Their counts live in their own keys. Note: like every funnel counter here, the keys are
+        // plain get/set (EC2 proxy has no INCR) — simultaneous hits on one key can undercount.
+        if (st !== 'cancel_country' && st !== 'prepaid_skip') {
           await bumpField(k.ver, `${st}|${p}|${v}`);
           if (c) await bumpField(k.code, `${st}|${p}|${c}`);
         }

@@ -191,7 +191,7 @@ test('수집 경로의 닫힌 값만 1일·7일 두 줄에 합산하고 구매 �
     ]);
   }
   // The country breakdown never rewrites the shared version table (the buy_cancel entry survives).
-  assert.ok(!Object.keys((writes.get('fxp:v:' + today) as Record<string, number>) || {}).some(f => f.startsWith('cancel_country|')));
+  assert.ok(!Object.keys((writes.get('fxp:v:' + today) as Record<string, number>) || {}).some(f => f.startsWith('cancel_country|') || f.startsWith('prepaid_skip|')));
   assert.equal(Object.entries(writes.get('fxp:v:' + today) as Record<string, number>).filter(([f]) => f.startsWith('buy_cancel|android|')).reduce((n, [, c]) => n + c, 0), 1);
   // Midnight: cancel at 23:59:59.6 ET, country 1s later with lag=1000 → same day as the cancel.
   const jp = (day: string) => Number(writes.get('fxp:buy_cancel:android:' + day + ':country:JP')) || 0;
