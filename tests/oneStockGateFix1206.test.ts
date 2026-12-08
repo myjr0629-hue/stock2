@@ -741,6 +741,25 @@ test('12/8 카드 어디를 눌러도 열고(버튼은 한 번만) 실제 보임
   await see(1)(); // 복귀 재조회로 관찰기가 새로 붙으면 실제 브라우저는 observe() 직후 첫 관찰값을 준다
   await wait(1_000)();
   assert.equal(events.filter(e => e === 'os_card_seen').length, 1, '복귀 뒤 1초');
+  // 관문 12/8 11:33 — 일시정지 «뒤에» 붙은 카드는 앱 공용 전경 상태로 0, 정리 뒤 늦은 관찰값도 0
+  const activity = require('../src/lib/native/appActivity');
+  t.after(() => { try { activity.publishAppActivity(true); } catch { /* 문서가 먼저 정리돼도 전경 상태는 위에서 복원됨 */ } });
+  await act(async () => activity.publishAppActivity(false));
+  assert.equal(await seen([see(1), wait(2_000)]), 0, '일시정지 중에 붙은 카드');
+  await act(async () => activity.publishAppActivity(true));
+  assert.equal(await seen([see(1), wait(1_000)]), 1, '전경이면 1초');
+  {
+    delete require.cache[require.resolve('../src/components/app/OneStockCard')];
+    const Late = require('../src/components/app/OneStockCard').OneStockCard;
+    await act(async () => root.render(null));
+    events.length = 0;
+    await act(async () => root.render(h(Late, {locale:'ko'})));
+    const stale = observed!;
+    await act(async () => root.render(null));
+    await act(async () => stale([{ isIntersecting: true, intersectionRatio: 1 }]));
+    await wait(3_000)();
+    assert.equal(events.filter(e => e === 'os_card_seen').length, 0, '정리 뒤 늦은 관찰값');
+  }
   await act(async () => root.render(null));
   await act(async () => root.render(h(Card, {locale:'ko'})));
   const props = (el: any) => el[Object.keys(el).find(key => key.startsWith('__reactProps$'))!];

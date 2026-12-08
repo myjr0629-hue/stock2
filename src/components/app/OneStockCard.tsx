@@ -9,6 +9,7 @@ import { useOneStockSession } from './useOneStock';
 import styles from './OneStockCard.module.css';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { coveringSheet } from '@/lib/app/coveringSheet';
+import { isAppInForeground } from '@/lib/native/appActivity';
 
 // ★12/6 진단 — «카드 후보 없음»(조회 성공·후보 0)을 WebView 콜드 스타트마다 한 번만 센다(onestock_why/os_nocard). 조회 실패는 세지 않는다.
 let noCardCounted = false;
@@ -111,11 +112,14 @@ export function OneStockCard({ locale }: { locale: string }) {
     // 실제 보임 = 0.25초 표본 4번 연속(면적 50%+·전경·시트에 가리지 않음). 이벤트 순서와 무관하게 표본만 본다(관문 12/8 10:58·11:05).
     let inView = false;
     let streak = 0;
+    let disposed = false;
     let sampler: ReturnType<typeof setInterval> | undefined;
     const covered = () => coveringSheet() || !!document.querySelector('[aria-modal="true"]');
     const stop = () => { clearInterval(sampler); sampler = undefined; streak = 0; };
     const sample = () => {
-      const ok = inView && !pausedRef.current && document.visibilityState !== 'hidden' && !covered();
+      if (disposed) return;
+      // 앱 공용 전경 상태도 본다 — 일시정지 «뒤에» 붙은 카드는 pausedRef 가 false 로 시작한다(관문 12/8 11:33)
+      const ok = inView && !pausedRef.current && isAppInForeground() && !covered();
       streak = ok ? streak + 1 : 0;
       if (streak < 4 || seenCounted) return;
       seenCounted = true;
@@ -124,13 +128,14 @@ export function OneStockCard({ locale }: { locale: string }) {
       observer.disconnect();
     };
     const observer = new IntersectionObserver(entries => {
+      if (disposed) return; // 정리 뒤 늦게 온 관찰값은 버린다(관문 12/8 11:33)
       const entry = entries[entries.length - 1];
       inView = !!entry?.isIntersecting && entry.intersectionRatio >= 0.5;
       if (!inView) stop();
       else if (!sampler) sampler = setInterval(sample, 250);
     }, { threshold: [0, 0.5, 1] });
     observer.observe(el);
-    return () => { stop(); observer.disconnect(); };
+    return () => { disposed = true; stop(); observer.disconnect(); };
   }, [card, available, session]);
   if (!available || !session || !validStockCard(card)) return null;
   const copy = oneStockCopy(locale);
@@ -144,7 +149,7 @@ export function OneStockCard({ locale }: { locale: string }) {
     session.fromCard(card.ticker);
     router.push(`/${locale}/app-view/cmd?t=${encodeURIComponent(card.ticker)}`);
   };
-  return <section ref={sectionRef} className={styles.card} lang={locale} onClick={open} style={{ cursor: 'pointer' }}>
+  return <section ref={sectionRef} className={styles.card} lang={locale} onClick={open} data-haptic="" style={{ cursor: 'pointer' }}>
     <strong>{copy.title}</strong>
     <div className={styles.row}><b>{card.ticker}</b><span>{copy.earnings} {earningsDay(card.date, locale)}</span>
       <span className={styles.move}>{copy.move} <b>±{card.pct.toFixed(1)}%</b></span></div>

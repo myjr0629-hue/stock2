@@ -275,7 +275,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
 
     const onTap = (e: Event) => {
       const el = e.target as HTMLElement | null;
-      if (!el?.closest('button, a, [role="button"], [role="tab"], .info-btn')) return;
+      if (!el?.closest('button, a, [role="button"], [role="tab"], .info-btn, [data-haptic]')) return;
       impact?.({ style: lightStyle }).catch(() => {});
     };
     document.addEventListener('click', onTap, true);
