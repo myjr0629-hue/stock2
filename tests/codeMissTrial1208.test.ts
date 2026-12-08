@@ -370,7 +370,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     delete (doc as any).querySelectorAll;
     await draw();
   });
-  await t.test('12/9 c29 플랜을 바꾸면 그 플랜의 재조회 일수로 다시 판단(연간 3일 → 안내 숨김)', async () => {
+  await t.test('12/9 c29 다른 플랜의 재조회 일수가 화면과 다르면(연간 3일) 받지 않음 · 같으면 플랜 바꿔도 유지', async () => {
     const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
     const { ProPaywall } = require('../src/components/app/ProPaywall');
     const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
@@ -383,11 +383,14 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true,
       detail: { trials: [{ plan: 'monthly', trialDays: 7 }, { plan: 'annual', trialDays: 3 }] } });
     await act(async () => { doc.dispatchEvent(ev); });
-    assert.equal(ev.defaultPrevented, true);
+    assert.equal(ev.defaultPrevented, false);
+    assert.equal(container.textContent.includes(line), false);
+    const ok = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true,
+      detail: { trials: [{ plan: 'monthly', trialDays: 7 }, { plan: 'annual', trialDays: 7 }] } });
+    await act(async () => { doc.dispatchEvent(ok); });
+    assert.equal(ok.defaultPrevented, true);
     assert.ok(container.textContent.includes(line));
     await pick('연간');
-    assert.equal(container.textContent.includes(line), false);
-    await pick('월간');
     assert.ok(container.textContent.includes(line));
     await draw();
   });

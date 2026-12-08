@@ -685,6 +685,8 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   const inlineMissRef = useRef(false);
   inlineMissRef.current = inlineMiss;
   const overlayRef = useRef<HTMLDivElement>(null);
+  const plansRef = useRef(plans);
+  plansRef.current = plans;
   const countedDefault = useRef(false);
   useEffect(() => {
     if (!trialScreen || picked || countedDefault.current) return;
@@ -824,6 +826,8 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
       const trials = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail?.trials;
       const fresh = trials?.find(x => x.plan === trialPlan?.plan);
       if (!trials || !fresh || fresh.trialDays !== trialDays) return;   // 방금 다시 받은 체험 일수와 화면 표시가 다르면 받지 않는다
+      // 어느 플랜이든 화면이 가진 체험 일수와 방금 다시 받은 일수가 다르면 받지 않는다 — 제목·버튼·고지는 연 때의 일수를 쓰므로(관문 12090719 ①)
+      if (plansRef.current.some(p => p.plan !== 'lifetime' && (trials.find(x => x.plan === p.plan)?.trialDays ?? 0) !== (p.trialDays ?? 0))) return;
       // 이 화면이 맨 위 모달일 때만 — 다른 시트에 가려져 있으면 받지 않는다(관문 12090713 ②)
       const modals = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('[aria-modal="true"]') : null;
       if (modals && modals.length && overlayRef.current && modals[modals.length - 1] !== overlayRef.current) return;
