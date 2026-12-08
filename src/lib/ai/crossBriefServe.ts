@@ -276,12 +276,14 @@ export function toServedPayload(sel: SelectedBrief): Record<string, any> {
     if (Array.isArray(indicators)) {
         out.macroIndicators = indicators.map(row => {
             if (!['S&P 500', 'S&P500', 'NASDAQ', 'DOW'].includes(row?.key)) return row;
-            if (row.symbol) return row;   // 원본이 이미 기호(NQ=F 등)를 밝힌 줄은 덮어쓰지 않는다
+            if (/=F$/i.test(String(row.symbol ?? ''))) return row;   // 원본이 선물 기호(NQ=F 등)를 밝힌 줄은 그대로(현물 칸에서 빠진다)
+            // 현물 기호(^IXIC 등)를 단 줄도 근거와 대조한다 — 기호만 믿지 않는다
             const hit = cash.find(([key, q, sym]) => (row.key === key || (key === 'S&P 500' && row.key === 'S&P500'))
                 && q?.symbol === sym && q.sessionDate === sel.date && row.value === q.price && row.changePct === q.changePct);
             if (hit) return { ...row, symbol: hit[2] };
             // 현물 근거와 맞지 않는 지수 줄(10/23 이전 생성기의 선물 대체값 포함)은 «미확인» — 판정 칩·지수 카드·막대에 현물로 그리지 않는다
-            return { ...row, basis: 'unverified' };
+            const { symbol: _claimed, ...plain } = row;
+            return { ...plain, basis: 'unverified' };
         });
     }
     if (sel.source === 'v4' && guard) out.generatedBy = { provider: guard.provider, model: guard.model };

@@ -167,6 +167,10 @@ test('12/8 관문: S&P·다우 현물 기호, Russell(RTY=F) 막대 제외, VIX 
     const served = toServedPayload({ source: 'v3', date, brief: { date, reportEvidence: { regularClose: { nasdaq: nq, spx } }, macroIndicators: [
         { key: 'NASDAQ', symbol: 'NQ=F', value: nq.price, changePct: nq.changePct }, { key: 'S&P 500', value: 100, changePct: 1 }] } }).macroIndicators;
     assert.equal(served[0].symbol, 'NQ=F');
+    const claimed = toServedPayload({ source: 'v3', date, brief: { date, reportEvidence: { regularClose: { nasdaq: { ...nq, price: 100 } } }, macroIndicators: [
+        { key: 'NASDAQ', symbol: '^IXIC', value: 27366.17, changePct: 1 }] } }).macroIndicators;
+    assert.equal(claimed[0].basis, 'unverified'); assert.equal(claimed[0].symbol, undefined);
+    assert.match(color('VIX rose as much as +7.34%'), /red-300">\+7.34%/);
     assert.equal(served[1].basis, 'unverified');
     assert.equal(closingMetrics(served, 'ko').filter(m => m.key !== 'VIX').length, 0);
 });

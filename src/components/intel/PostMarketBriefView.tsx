@@ -518,7 +518,7 @@ export function PostMarketBriefView() {
                                                                     {/* 금리 변화는 bp — 수익률의 상대 %(+1.08%)는 «+1.08%p»로 읽힌다 */}
                                                                     {m.key === 'US 10Y'
                                                                         ? fmtBp(yieldChangeBp({ level: m.value, chgPct: m.changePct }))
-                                                                        : `${m.changePct < 0 || flatIndex ? '' : '+'}${m.changePct.toFixed(2)}%`}
+                                                                        : flatIndex ? '0.00%' : `${m.changePct < 0 ? '' : '+'}${m.changePct.toFixed(2)}%`}
                                                                 </span>
                                                             </div>
                                                         );

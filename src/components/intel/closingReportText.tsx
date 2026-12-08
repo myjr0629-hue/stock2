@@ -80,7 +80,7 @@ function vixOwnsNumber(before: string): boolean {
     if (/[+\-−＋]\s?\d/.test(gap)) return false;
     // 다른 주어(«반도체는»·«金が»)나 다른 지표 이름이 끼면 그 숫자는 VIX 것이 아니다
     if (/(?:는|은|이|가|は|が)(?:\s|$)/u.test(gap)) return false;
-    if (/(?:^|[^A-Za-z])(?!VIX)[A-Z]{2,}|S&P|나스닥|다우|러셀|닛케이|코스피|日経|ナスダック|ダウ|ラッセル|에도|にも|함께|\b(?:but|while|whereas|as|and|with|along)\b/u.test(gap)) return false;
+    if (/(?:^|[^A-Za-z])(?!VIX)[A-Z]{2,}|S&P|나스닥|다우|러셀|닛케이|코스피|日経|ナスダック|ダウ|ラッセル|에도|にも|함께|\b(?:but|while|whereas|and|with)\b/u.test(gap)) return false;
     return true;
 }
 
