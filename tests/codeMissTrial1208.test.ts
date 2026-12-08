@@ -274,4 +274,59 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     assert.equal(shown(), 0);
     assert.equal(count('cta/code_miss'), 3);
   });
+  await t.test('12/9 c29 열린 결제 화면 위 복귀 → 자격·PRO 재확인 뒤 그 화면이 받음(새 시트·24시간 기록 없음), 안 받으면 cm_sheet', async () => {
+    const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
+    let taken = 0; let take = true;
+    const listener = (ev: Event) => { if (take) { ev.preventDefault(); taken++; } };
+    doc.addEventListener(CODE_MISS_INLINE_EVENT, listener);
+    values.delete(stamp);
+    const sheetBase = count('fr_judge/cm_sheet');
+    modal = true;
+    await open(); await finishChecks();
+    assert.equal(taken, 1); assert.equal(shown(), 0); assert.equal(values.get(stamp), undefined);
+    assert.equal(count('fr_judge/cm_sheet'), sheetBase);
+    eligibility = 1;   // 지금은 체험 자격 없음 → 안내 0
+    await open(); await finishChecks();
+    assert.equal(taken, 1); assert.equal(count('fr_judge/cm_noelig') >= 1, true);
+    eligibility = 2;
+    const mark = events.length;
+    take = false;   // 받는 화면이 없음(체험 화면 아님) → 예전처럼 cm_sheet
+    await open(); await finishChecks();
+    assert.equal(count('fr_judge/cm_sheet'), sheetBase + 1, events.slice(mark).join(' '));
+    take = true;   // 복귀 뒤 재조회 중 앱이 뒤로 감 → 안내 0
+    await open(); await backgroundTrip(); await tick(3000);
+    doc.dispatchEvent(new Event('app:pause'));
+    await tick(8000);
+    assert.equal(taken, 1);
+    doc.dispatchEvent(new Event('app:resume'));
+    pro = true;   // 코드로 PRO 가 됨 → 안내 0(맨 끝 — PRO 신호가 남는다)
+    await open(); await finishChecks();
+    assert.equal(taken, 1);
+    pro = false; modal = false; doc.removeEventListener(CODE_MISS_INLINE_EVENT, listener);
+  });
+  await t.test('12/9 c29 첫 실행 체험 페이월이 받음 → 기존 안내 한 줄·cm_inline → 체험 버튼 cm_inline_cta → 코드 다시 열면 지움', async () => {
+    const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
+    const { ProPaywall } = require('../src/components/app/ProPaywall');
+    const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
+    locale = 'ko'; purchase = 'cancel';
+    await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    assert.equal(container.textContent.includes(line), false);
+    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true });
+    await act(async () => { doc.dispatchEvent(ev); });
+    assert.equal(ev.defaultPrevented, true);
+    assert.ok(container.textContent.includes(line));
+    await tick(1);
+    assert.equal(count('fr_judge/cm_inline'), 1);
+    await click(el => el.textContent === '7일 무료로 시작');
+    assert.equal(count('fr_judge/cm_inline_cta'), 1);
+    await click(el => el.textContent === redeem.redeemCopy('ko').label);
+    assert.equal(container.textContent.includes(line), false);
+    // 체험 화면이 아니면(체험 머리 없음) 받지 않는다
+    await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'settings', offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true });
+    await act(async () => { doc.dispatchEvent(ev2); });
+    assert.equal(ev2.defaultPrevented, false);
+    assert.equal(count('fr_judge/cm_inline'), 1);
+    purchase = 'ok'; await draw();
+  });
 });

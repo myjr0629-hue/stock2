@@ -33,6 +33,7 @@ import { useProStatus } from '@/hooks/useProStatus';
 import type { useHardGateReward } from './useHardGateReward';
 import { observePaywallCta, type CtaObservation } from '@/lib/app/paywallCtaVisibility';
 import { beginPaymentSheetRequest } from '@/lib/app/paymentSheetActivity';
+import { CODE_MISS_INLINE_EVENT } from '@/lib/app/codeMissInline';
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
 import { isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
@@ -677,6 +678,9 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   }, [bfCard]);
 
   const trialScreen = !!trialDays && trialHead && !context && !keepOpenWhilePro;
+  // ★12/9 c29 — 이 화면에서 연 iOS 코드 창이 PRO 없이 돌아왔다(CodeMissTrialHost 가 자격·가격·PRO 를 방금 다시 확인) → 안에 기존 안내 한 줄
+  const [inlineMiss, setInlineMiss] = useState(false);
+  const inlineMissRef = useRef(false);
   const countedDefault = useRef(false);
   useEffect(() => {
     if (!trialScreen || picked || countedDefault.current) return;
@@ -740,6 +744,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         if (event) m.trackFunnel(event.stage, { src: event.src });
       }
       if (trialScreen) m.trackFunnel(selectedOffer.plan === 'annual' ? 'trial_cta_annual' : 'trial_cta_monthly', { src: funnelSrc });
+      if (trialScreen && inlineMissRef.current) m.trackFunnel('fr_judge', { src: 'cm_inline_cta' });
     }).catch(() => {});
     setBusy(true);
     setNote(null);
@@ -808,6 +813,20 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
       void funnel().then(m => m.trackFunnel(stage, { src: funnelSrc })).catch(() => {});
     });
   }, [waitingForC, gateVisible, funnelSrc]);
+  useEffect(() => {
+    if (!trialScreen || src === 'code_miss' || typeof document.addEventListener !== 'function') return;
+    const take = (ev: Event) => {
+      if (!alive.current || ev.defaultPrevented) return;
+      ev.preventDefault();
+      inlineMissRef.current = true;
+      setInlineMiss(true);
+      void funnel().then(m => m.trackFunnel('fr_judge', { src: 'cm_inline' })).catch(() => {});
+      // 체험 버튼이 이미 보이면 움직이지 않는다(nearest)
+      setTimeout(() => ctaRef.current?.scrollIntoView?.({ block: 'nearest' }), 0);
+    };
+    document.addEventListener(CODE_MISS_INLINE_EVENT, take);
+    return () => document.removeEventListener(CODE_MISS_INLINE_EVENT, take);
+  }, [trialScreen, src]);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const back = returnFocus ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body
@@ -881,7 +900,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         </button>}
 
         <div className={s.head}>
-          {src === 'code_miss' && trialScreen && <p className={s.codeMiss}>{CODE_MISS_INTRO[loc](trialDays)}</p>}
+          {(src === 'code_miss' || inlineMiss) && trialScreen && <p className={s.codeMiss}>{CODE_MISS_INTRO[loc](trialDays)}</p>}
           <span className={s.eyebrow}>{trialAnnounce && trialHead && trialDays && !context && !keepOpenWhilePro ? t.trialAnnounceEyebrow : t.eyebrow}</span>
           {/* ★11/11 만료 페이월 제목엔 날짜가 들어간다 — 한국어가 «11 / 월»로 갈라지지 않게 낱말 단위 줄바꿈(그 모드에서만) */}
           <h1 className={s.title} style={context ? { wordBreak: 'keep-all' } : undefined}>{head.title}</h1>
@@ -1062,7 +1081,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         {note && <p className={s.note} role="status">{note}</p>}
 
         {/* ★2026-10-05 «코드가 있으신가요? 🎟 쿠폰 코드 입력» — 결제 단추보다 조용하게(네이티브·프리뷰에서만). components/app/RedeemCodeLink */}
-        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { firstAction('code'); onAskAction?.('code'); }}
+        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { inlineMissRef.current = false; setInlineMiss(false); firstAction('code'); onAskAction?.('code'); }}
           onPurchased={onAskAction && (() => onAskAction('buy'))}>
           {adPass?.eligible && <button type="button" className={redeemStyles.btn} disabled={busy || purchasePending || adPass.busy}
             onClick={() => { firstAction('ad'); onAskAction?.('ad'); return adPass.start(); }}>{adPass.label}</button>}

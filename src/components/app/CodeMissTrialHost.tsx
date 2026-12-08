@@ -12,6 +12,8 @@ import { storeProSignal } from '@/lib/app/gatePaywall';
 import { getProSnapshot } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { CODE_MISS_EVENT, redeemReturnActive } from '@/lib/app/redeem';
+import { CODE_MISS_INLINE_EVENT } from '@/lib/app/codeMissInline';
+import { paymentSheetPending } from '@/lib/app/paymentSheetActivity';
 import { ONBOARDED_KEY } from '@/lib/app/trialAnnounce';
 import { fetchProStatus, isStoreFlowActive, rawProOffers, withTrialsStatus, type PlanOffer } from '@/services/revenueCat';
 import type { ProPaywall } from './ProPaywall';
@@ -43,6 +45,14 @@ function skipReason() {
   return null;
 }
 
+/** 코드 창을 연 결제 화면 위로 돌아왔다 — 앱이 앞에 있고, 결제 화면 말고 다른 시트·결제 요청이 없을 때만 */
+function inlineCandidate() {
+  try {
+    return appActive && document.visibilityState === 'visible' && !paymentSheetPending() && !isStoreFlowActive() &&
+      !proPurchaseState.getSnapshot() && !!document.querySelector('[data-pro-paywall][aria-modal="true"]');
+  } catch { return false; }
+}
+
 type Offer = { Sheet: typeof ProPaywall; offers: PlanOffer[]; annualOn: boolean; pathname: string };
 
 export function CodeMissTrialHost() {
@@ -62,7 +72,10 @@ export function CodeMissTrialHost() {
       const from = (ev as CustomEvent<{ path?: string }> | undefined)?.detail?.path;
       if (from && from !== window.location.pathname) { trackFunnel('fr_judge', { src: 'cm_sheet' }); return; }
       const before = accountPro ? 'cm_pro' : loading ? 'cm_unknown' : skipReason();
-      if (before) { trackFunnel('fr_judge', { src: before }); return; }
+      // ★12/9 c29 — 코드 창을 연 결제 화면이 아직 떠 있으면(첫 실행 체험 페이월 등) 새 시트 대신 그 화면 안에 같은 안내를 보인다.
+      //   자격·가격·PRO 는 아래와 똑같이 지금 다시 확인하고, 화면이 받아 주지 않으면 예전처럼 cm_sheet 로 센다.
+      const inline = before === 'cm_sheet' && inlineCandidate();
+      if (before && !inline) { trackFunnel('fr_judge', { src: before }); return; }
       try {
         const [trials, annualOn, { ProPaywall: Sheet }] = await Promise.all([
           rawProOffers().then(withTrialsStatus), readAnnualTrialSwitch(), import('./ProPaywall'),
@@ -77,6 +90,14 @@ export function CodeMissTrialHost() {
         }
         const pro = await fetchProStatus();
         if (!active) return;
+        if (inline) {
+          const late = pro ? 'cm_pro' : redeemReturnActive() || !inlineCandidate() ? 'cm_sheet' : null;
+          if (late) { trackFunnel('fr_judge', { src: late }); return; }
+          // 받아 준 화면이 보임·계측(cm_inline)을 맡는다 — 이 기기 24시간 1회 시트 기록은 건드리지 않는다
+          const accepted = !document.dispatchEvent(new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true }));
+          if (!accepted) trackFunnel('fr_judge', { src: 'cm_sheet' });
+          return;
+        }
         const reason = pro ? 'cm_pro' : redeemReturnActive() ? 'cm_sheet' : skipReason();
         if (reason) { trackFunnel('fr_judge', { src: reason }); return; }
         const stamp = String(Date.now());
