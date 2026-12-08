@@ -86,3 +86,22 @@ export function isAsOfStale(iso: unknown, nowMs: number): boolean {
     const ms = typeof iso === 'string' ? Date.parse(iso) : NaN;
     return !Number.isFinite(ms) || nowMs - ms > ASOF_STALE_MS;
 }
+
+// ── 다음 FOMC 날짜·D-day 는 연준 공표 달력(lib/push/fomcDecisions)으로 ──
+// 12/8 실측: 스크랩이 nextMeetingDate «December 12, 2026»·daysUntilFomc 4 를 줬다 — 실제 결정일은 12/9(회의 12/8~9).
+//   가디언·언더커런트가 «FOMC D-4»를 보여 회의 당일을 나흘 뒤로 안내했다. 확률은 스크랩 그대로 두고 날짜만 공식 달력으로 바꾼다.
+import { FOMC_DECISIONS } from '@/lib/push/fomcDecisions';
+
+export function officialNextFomc(nowMs: number): { date: string; days: number } | null {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(nowMs));
+    const next = FOMC_DECISIONS.find(d => d >= today);
+    if (!next) return null;
+    return { date: next, days: Math.round((Date.parse(`${next}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) };
+}
+
+export function withOfficialFomc<T extends Record<string, any>>(data: T, nowMs = Date.now()): T {
+    const o = officialNextFomc(nowMs);
+    if (!o) return data;
+    const label = new Date(`${o.date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+    return { ...data, nextMeetingDate: label, daysUntilFomc: o.days };
+}
