@@ -86,3 +86,36 @@ export function isAsOfStale(iso: unknown, nowMs: number): boolean {
     const ms = typeof iso === 'string' ? Date.parse(iso) : NaN;
     return !Number.isFinite(ms) || nowMs - ms > ASOF_STALE_MS;
 }
+
+// ── 다음 FOMC 날짜·D-day 는 연준 공표 달력(lib/push/fomcDecisions)으로 ──
+// 12/8 실측: 스크랩이 nextMeetingDate «December 12, 2026»·daysUntilFomc 4 를 줬다 — 실제 결정일은 12/9(회의 12/8~9).
+//   가디언·언더커런트가 «FOMC D-4»를 보여 회의 당일을 나흘 뒤로 안내했다. 확률은 스크랩 그대로 두고 날짜만 공식 달력으로 바꾼다.
+import { FOMC_DECISIONS } from '@/lib/push/fomcDecisions';
+
+// 2026년 지난 결정일(연준 공표 달력) — 달력 시작(12/9) 전 스크랩이 어느 회의 것인지 가려내는 데만 쓴다
+const FOMC_2026_PAST = ['2026-01-28', '2026-03-18', '2026-04-29', '2026-06-17', '2026-07-29', '2026-09-16', '2026-10-28'];
+const ALL_DECISIONS = [...FOMC_2026_PAST, ...FOMC_DECISIONS];
+
+export function officialNextFomc(nowMs: number): { date: string; days: number } | null {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(nowMs));
+    const next = ALL_DECISIONS.find(d => d >= today);
+    if (!next) return null;
+    return { date: next, days: Math.round((Date.parse(`${next}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) };
+}
+
+export function withOfficialFomc<T extends Record<string, any>>(data: T, nowMs = Date.now()): T {
+    const o = officialNextFomc(nowMs);
+    // 달력이 끝났으면 날짜를 모른다 — 스크랩의 지난 날짜를 되살리지 않는다
+    if (!o) return { ...data, nextMeetingDate: null, daysUntilFomc: null };
+    // 스크랩 시각 기준의 다음 회의가 지금의 다음 회의와 다르면(그 사이 결정이 났다) 확률은 지난 회의 것 —
+    //   새 회의 날짜를 붙이지 않고 날짜를 비운다(새 스크랩이 오면 다시 채워진다)
+    //   스크랩 시각을 모르면 어느 회의 확률인지 알 수 없다 — 날짜를 붙이지 않는다
+    // 저장 시각(storedAt·timestamp)은 스크랩보다 늦을 수 있어 회의 판별에 쓰지 않는다 — 스크랩 시각만
+    const stamp = data.scrapedAtFromStore ? null : data.scrapedAt;
+    const scrapedMs = typeof stamp === 'number' ? stamp : Date.parse(String(stamp ?? ''));
+    if (!Number.isFinite(scrapedMs)) return { ...data, nextMeetingDate: null, daysUntilFomc: null };
+    const then = officialNextFomc(scrapedMs);
+    if (!then || then.date !== o.date) return { ...data, nextMeetingDate: null, daysUntilFomc: null, meetingPassed: true };
+    const label = new Date(`${o.date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+    return { ...data, nextMeetingDate: label, daysUntilFomc: o.days };
+}

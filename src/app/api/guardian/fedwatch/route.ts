@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { WEEK_MS, weekAgoFromRow, withWeekBaseline, type WeekAgo } from '@/lib/fedwatchView';
+import { WEEK_MS, weekAgoFromRow, withOfficialFomc, withWeekBaseline, type WeekAgo } from '@/lib/fedwatchView';
 
 const REDIS_KEY = 'fedwatch:latest';
 const REDIS_FALLBACK_KEY = 'fedwatch:fallback'; // Long-lived fallback for weekends
@@ -36,6 +36,8 @@ export async function POST(request: NextRequest) {
             prevNoChange: body.prevNoChange ?? null,
             prevHike: body.prevHike ?? null,
             scrapedAt: body.scrapedAt || new Date().toISOString(),
+            // 스크래퍼가 시각을 안 보냈으면 위 scrapedAt 은 저장 시각이다 — 어느 회의 확률인지 판별에 쓰지 않게 표시(withOfficialFomc)
+            ...(body.scrapedAt ? {} : { scrapedAtFromStore: true }),
             storedAt: new Date().toISOString(),
         };
 
@@ -97,7 +99,7 @@ export async function GET() {
     try {
         // 응답 직전에 prev* 를 «1주 전 값»으로 바꾼다(없으면 null)
         const respond = async (payload: Record<string, unknown>) =>
-            NextResponse.json(withWeekBaseline(payload, await loadWeekAgo()), { headers: CDN_HEADERS });
+            NextResponse.json(withOfficialFomc(withWeekBaseline(payload, await loadWeekAgo())), { headers: CDN_HEADERS });
 
         // Tier 1: Primary Redis cache
         const cached = await getFromCache<Record<string, unknown>>(REDIS_KEY);
@@ -133,6 +135,7 @@ export async function GET() {
                     daysUntilFomc: ddbData.daysUntilFomc || null,
                     nextMeetingDate: ddbData.nextMeetingDate || null,
                     scrapedAt: ddbData.scrapedAt || null,
+                    ...(ddbData.scrapedAtFromStore ? { scrapedAtFromStore: true } : {}),
                     prevEase: ddbData.prevEase ?? null,
                     prevNoChange: ddbData.prevNoChange ?? null,
                     prevHike: ddbData.prevHike ?? null,
