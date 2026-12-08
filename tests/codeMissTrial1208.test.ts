@@ -274,6 +274,24 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     assert.equal(shown(), 0);
     assert.equal(count('cta/code_miss'), 3);
   });
+  await t.test('12/9 c29 실제 조합: 호스트 + 열린 첫 실행 체험 페이월(자기 결제 시트 표식 포함) → 코드 복귀 → 화면 안 안내', async () => {
+    const { ProPaywall } = require('../src/components/app/ProPaywall');
+    const { Fragment } = require('react');
+    const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
+    locale = 'ko'; eligibility = 2; pro = false; values.delete(stamp);
+    const sheetBase = count('fr_judge/cm_sheet'); const inlineBase = count('fr_judge/cm_inline');
+    modal = true;
+    await act(async () => root.render(createElement(Fragment, null, createElement(CodeMissTrialHost),
+      createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} }))));
+    await click(el => el.textContent === redeem.redeemCopy('ko').label);
+    await finishChecks(); await tick(1);
+    assert.ok(container.textContent.includes(line), events.slice(-6).join(' '));
+    assert.equal(count('fr_judge/cm_inline'), inlineBase + 1);
+    assert.equal(count('fr_judge/cm_sheet'), sheetBase);
+    assert.equal(shown(), 1);   // 새 시트 없이 열린 화면 하나
+    assert.equal(values.get(stamp), undefined);
+    modal = false; await draw();
+  });
   await t.test('12/9 c29 열린 결제 화면 위 복귀 → 자격·PRO 재확인 뒤 그 화면이 받음(새 시트·24시간 기록 없음), 안 받으면 cm_sheet', async () => {
     const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
     let taken = 0; let take = true;
@@ -309,24 +327,30 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const { ProPaywall } = require('../src/components/app/ProPaywall');
     const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
     locale = 'ko'; purchase = 'cancel';
+    const inlineBase = count('fr_judge/cm_inline'); const ctaBase = count('fr_judge/cm_inline_cta');
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
     assert.equal(container.textContent.includes(line), false);
-    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true });
+    // 방금 다시 받은 체험 일수가 화면과 다르면(3일) 받지 않는다
+    const evDiff = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', trialDays: 3 }] } });
+    await act(async () => { doc.dispatchEvent(evDiff); });
+    assert.equal(evDiff.defaultPrevented, false);
+    assert.equal(container.textContent.includes(line), false);
+    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev); });
     assert.equal(ev.defaultPrevented, true);
     assert.ok(container.textContent.includes(line));
     await tick(1);
-    assert.equal(count('fr_judge/cm_inline'), 1);
+    assert.equal(count('fr_judge/cm_inline'), inlineBase + 1);
     await click(el => el.textContent === '7일 무료로 시작');
-    assert.equal(count('fr_judge/cm_inline_cta'), 1);
+    assert.equal(count('fr_judge/cm_inline_cta'), ctaBase + 1);
     await click(el => el.textContent === redeem.redeemCopy('ko').label);
     assert.equal(container.textContent.includes(line), false);
     // 체험 화면이 아니면(체험 머리 없음) 받지 않는다
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'settings', offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
-    const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true });
+    const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev2); });
     assert.equal(ev2.defaultPrevented, false);
-    assert.equal(count('fr_judge/cm_inline'), 1);
+    assert.equal(count('fr_judge/cm_inline'), inlineBase + 1);
     purchase = 'ok'; await draw();
   });
 });

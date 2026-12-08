@@ -13,7 +13,6 @@ import { getProSnapshot } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { CODE_MISS_EVENT, redeemReturnActive } from '@/lib/app/redeem';
 import { CODE_MISS_INLINE_EVENT } from '@/lib/app/codeMissInline';
-import { paymentSheetPending } from '@/lib/app/paymentSheetActivity';
 import { ONBOARDED_KEY } from '@/lib/app/trialAnnounce';
 import { fetchProStatus, isStoreFlowActive, rawProOffers, withTrialsStatus, type PlanOffer } from '@/services/revenueCat';
 import type { ProPaywall } from './ProPaywall';
@@ -45,10 +44,11 @@ function skipReason() {
   return null;
 }
 
-/** 코드 창을 연 결제 화면 위로 돌아왔다 — 앱이 앞에 있고, 결제 화면 말고 다른 시트·결제 요청이 없을 때만 */
+/** 코드 창을 연 결제 화면 위로 돌아왔다 — 앱이 앞에 있고, 결제·구매가 진행 중이 아닐 때만.
+ *  결제 화면은 열려 있는 동안 자기 결제 시트 요청 표식(paymentSheetActivity)을 들고 있으므로 그 표식으로는 거르지 않는다(관문 12090705 ①). */
 function inlineCandidate() {
   try {
-    return appActive && document.visibilityState === 'visible' && !paymentSheetPending() && !isStoreFlowActive() &&
+    return appActive && document.visibilityState === 'visible' && !isStoreFlowActive() &&
       !proPurchaseState.getSnapshot() && !!document.querySelector('[data-pro-paywall][aria-modal="true"]');
   } catch { return false; }
 }
@@ -94,7 +94,9 @@ export function CodeMissTrialHost() {
           const late = pro ? 'cm_pro' : redeemReturnActive() || !inlineCandidate() ? 'cm_sheet' : null;
           if (late) { trackFunnel('fr_judge', { src: late }); return; }
           // 받아 준 화면이 보임·계측(cm_inline)을 맡는다 — 이 기기 24시간 1회 시트 기록은 건드리지 않는다
-          const accepted = !document.dispatchEvent(new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true }));
+          // 방금 다시 받은 플랜별 체험 일수를 함께 보낸다 — 화면은 자기 체험 플랜의 일수가 같을 때만 받는다(관문 12090705 ②)
+          const detail = { trials: priced.map(p => ({ plan: p.plan, trialDays: p.trialDays ?? 0 })) };
+          const accepted = !document.dispatchEvent(new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail }));
           if (!accepted) trackFunnel('fr_judge', { src: 'cm_sheet' });
           return;
         }

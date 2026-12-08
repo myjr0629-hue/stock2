@@ -2,3 +2,6 @@
 //   취소 가능 이벤트: 받은 화면이 preventDefault()(= 받음) 하고 «코드가 안 됐나요? 대신 n일 무료» 한 줄 + 체험 버튼 스크롤 + cm_inline 계측.
 //   보내는 쪽: components/app/CodeMissTrialHost(자격·가격·PRO 를 방금 다시 확인한 뒤) · 받는 쪽: components/app/ProPaywall(체험 화면일 때만)
 export const CODE_MISS_INLINE_EVENT = 'signum:ios-code-miss-inline';
+
+/** 보내는 쪽이 방금 다시 받은 플랜별 체험 일수(가격 문자열 있는 상품만) */
+export type CodeMissInlineDetail = { trials: { plan: string; trialDays: number }[] };

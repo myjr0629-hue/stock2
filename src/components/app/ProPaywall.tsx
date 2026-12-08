@@ -33,7 +33,7 @@ import { useProStatus } from '@/hooks/useProStatus';
 import type { useHardGateReward } from './useHardGateReward';
 import { observePaywallCta, type CtaObservation } from '@/lib/app/paywallCtaVisibility';
 import { beginPaymentSheetRequest } from '@/lib/app/paymentSheetActivity';
-import { CODE_MISS_INLINE_EVENT } from '@/lib/app/codeMissInline';
+import { CODE_MISS_INLINE_EVENT, type CodeMissInlineDetail } from '@/lib/app/codeMissInline';
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
 import { isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
@@ -817,6 +817,8 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     if (!trialScreen || src === 'code_miss' || typeof document.addEventListener !== 'function') return;
     const take = (ev: Event) => {
       if (!alive.current || ev.defaultPrevented) return;
+      const fresh = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail?.trials?.find(x => x.plan === trialPlan?.plan);
+      if (!fresh || fresh.trialDays !== trialDays) return;   // 방금 다시 받은 체험 일수와 화면 표시가 다르면 받지 않는다
       ev.preventDefault();
       inlineMissRef.current = true;
       setInlineMiss(true);
@@ -826,7 +828,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     };
     document.addEventListener(CODE_MISS_INLINE_EVENT, take);
     return () => document.removeEventListener(CODE_MISS_INLINE_EVENT, take);
-  }, [trialScreen, src]);
+  }, [trialScreen, src, trialPlan?.plan, trialDays]);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const back = returnFocus ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body
