@@ -22,7 +22,9 @@ export function observePaywallCta(sheet: HTMLElement, button: HTMLElement, state
     if (stage !== 'cta_below') stop();
   }
   function scroll() {
+    // 맨 위로 돌아오면 스크롤 기록을 지운다 — 이후 레이아웃 변화로 보인 것은 스크롤 노출이 아니다(관문 12/8 16:1x)
     if (sheet.scrollTop > 0) state.scrolledAt ??= performance.now();
+    else state.scrolledAt = null;
   }
   function samples(entries: IntersectionObserverEntry[]) {
     if (!observer || document.visibilityState === 'hidden') return;
@@ -60,6 +62,7 @@ export function observePaywallCta(sheet: HTMLElement, button: HTMLElement, state
   document.addEventListener('visibilitychange', visibility);
   return () => {
     stop();
+    if (state.stage === null) state.deadline = undefined; // 판정 전에 가려지면(약관 열기 등) 다시 보일 때 기한을 새로 준다
     document.removeEventListener('visibilitychange', visibility);
   };
 }
