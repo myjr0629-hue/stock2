@@ -689,6 +689,9 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   inlineMissRef.current = inlineMiss;
   const overlayRef = useRef<HTMLDivElement>(null);
   const codeOpenedAt = useRef(0);   // 이 화면에서 마지막으로 «코드 입력»을 누른 시각 — 그 전에 시작한 조회의 안내는 받지 않는다
+  // 이 화면에서 «코드 입력»을 정확히 한 번 연 경우에만 받는다 — 두 번째 시도부터는 어느 시도의 결과인지 가를 수 없으니 받지 않고,
+  //   코드를 연 적 없는 화면도 받지 않는다(관문 12090749 ①②)
+  const codeOpens = useRef(0);
   const plansRef = useRef(plans);
   plansRef.current = plans;
   const countedDefault = useRef(false);
@@ -828,7 +831,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     const take = (ev: Event) => {
       if (!alive.current || ev.defaultPrevented) return;
       const detail = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail;
-      if (!detail || !(detail.startedAt >= codeOpenedAt.current)) return;
+      if (codeOpens.current !== 1 || !detail || !(detail.startedAt >= codeOpenedAt.current)) return;
       const trials = detail.trials;
       const fresh = trials?.find(x => x.plan === trialPlan?.plan && x.product === productIdOf(trialPlan));
       if (!trials || !fresh || fresh.trialDays !== trialDays) return;   // 방금 다시 받은 체험 일수와 화면 표시가 다르면 받지 않는다
@@ -1108,7 +1111,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         {note && <p className={s.note} role="status">{note}</p>}
 
         {/* ★2026-10-05 «코드가 있으신가요? 🎟 쿠폰 코드 입력» — 결제 단추보다 조용하게(네이티브·프리뷰에서만). components/app/RedeemCodeLink */}
-        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { codeOpenedAt.current = Date.now(); setInlineTrials(null); firstAction('code'); onAskAction?.('code'); }}
+        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { codeOpens.current += 1; codeOpenedAt.current = Date.now(); setInlineTrials(null); firstAction('code'); onAskAction?.('code'); }}
           onPurchased={onAskAction && (() => onAskAction('buy'))}>
           {adPass?.eligible && <button type="button" className={redeemStyles.btn} disabled={busy || purchasePending || adPass.busy}
             onClick={() => { firstAction('ad'); onAskAction?.('ad'); return adPass.start(); }}>{adPass.label}</button>}

@@ -333,6 +333,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     locale = 'ko'; purchase = 'cancel';
     const inlineBase = count('fr_judge/cm_inline'); const ctaBase = count('fr_judge/cm_inline_cta');
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    await click(el => el.textContent === redeem.redeemCopy('ko').label);   // 이 화면에서 코드 입력 1회
     assert.equal(container.textContent.includes(line), false);
     // 방금 다시 받은 체험 일수가 화면과 다르면(3일) 받지 않는다
     const evDiff = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 3 }] } });
@@ -349,6 +350,10 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     assert.equal(count('fr_judge/cm_inline_cta'), ctaBase + 1);
     await click(el => el.textContent === redeem.redeemCopy('ko').label);
     assert.equal(container.textContent.includes(line), false);
+    // 두 번째 코드 시도부터는 어느 시도의 결과인지 가를 수 없어 받지 않는다
+    const again = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    await act(async () => { doc.dispatchEvent(again); });
+    assert.equal(again.defaultPrevented, false);
     // 체험 화면이 아니면(체험 머리 없음) 받지 않는다
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'settings', offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
     const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
@@ -361,6 +366,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
     const { ProPaywall } = require('../src/components/app/ProPaywall');
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    await click(el => el.textContent === redeem.redeemCopy('ko').label);   // 이 화면에서 코드 입력 1회
     const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly_b', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev); });
     assert.equal(ev.defaultPrevented, false);
@@ -371,6 +377,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const { ProPaywall } = require('../src/components/app/ProPaywall');
     const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    await click(el => el.textContent === redeem.redeemCopy('ko').label);   // 이 화면에서 코드 입력 1회
     const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev); });
     assert.ok(container.textContent.includes(line));
@@ -383,6 +390,10 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const { ProPaywall } = require('../src/components/app/ProPaywall');
     const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    // 코드를 연 적 없는 화면은 받지 않는다
+    const none = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    await act(async () => { doc.dispatchEvent(none); });
+    assert.equal(none.defaultPrevented, false);
     const startedBefore = Date.now();
     await tick(5);
     await click(el => el.textContent === redeem.redeemCopy('ko').label);
@@ -402,6 +413,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
     const { ProPaywall } = require('../src/components/app/ProPaywall');
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    await click(el => el.textContent === redeem.redeemCopy('ko').label);   // 이 화면에서 코드 입력 1회
     const overlay = container.firstChild;
     const other = doc.createElement('div');
     (doc as any).querySelectorAll = () => [overlay, other];
@@ -423,6 +435,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
       introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } } };
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true,
       offers: [{ ...offer, trialDays: 7 }, annual], onClose() {} })));
+    await click(el => el.textContent === redeem.redeemCopy('ko').label);   // 이 화면에서 코드 입력 1회
     const pick = (word: string) => click(el => (el.textContent ?? '').startsWith(word));
     await pick('월간');
     const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true,
