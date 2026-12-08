@@ -85,12 +85,12 @@ test('같은 NASDAQ 키의 구형 저장본과 근거 있는 현물 종가를 �
                 const label = confirmed ? composite : 'NASDAQ';
                 const formatted = value === cash.price ? '24,186.78' : '20,456.75';
                 const metrics = closingMetrics(macroIndicators, locale);
-                if (!evidence) {
-                    // 현물 근거가 아예 없는 옛 저장본(10/23 이전 생성기는 선물을 같은 키에 넣었다) — 판정 칩·지수 카드는 현물처럼 그리지 않는다
+                if (!confirmed) {
+                    // 현물 근거와 맞지 않는 줄(근거 없음·값/날짜/기호 불일치 — 10/23 이전 생성기는 선물을 같은 키에 넣었다) — 판정 칩·지수 카드는 현물처럼 그리지 않는다
                     assert.equal(macroIndicators[0].basis, 'unverified');
                     assert.equal(metrics.length, 0);
                     const chip = renderToStaticMarkup(<ClosingNarrative metrics={macroIndicators} locale={locale} />).replace(/<[^>]*>/g, '');
-                    assert.ok(!chip.includes('20,456.75'), chip);
+                    assert.ok(!chip.includes(formatted), chip);
                     const tiles = renderToStaticMarkup(<AppClosingMacroTiles indicators={macroIndicators} locale={locale} />).replace(/<[^>]*>/g, '');
                     assert.ok(tiles.includes('NASDAQ'), tiles);   // 기존 매크로 타일 칸은 그대로 둔다(칸 숨김 금지)
                     continue;
@@ -160,5 +160,14 @@ test('12/8 관문: S&P·다우 현물 기호, Russell(RTY=F) 막대 제외, VIX 
     assert.match(color('VIX +3%에도 나스닥은 +1% 상승했다.'), /red-300">\+3%.*emerald-300">\+1%/);
     assert.match(color('VIX +3.00%、日経平均は-1.00%。'), /red-300">\+3.00%.*red-300">-1.00%/);
     assert.match(color('VIX (near-term fear gauge) rose +7.34% to 23.26'), /red-300">\+7.34%/);
+    assert.match(color('VIX 하락과 함께 반도체는 +1%'), /emerald-300">\+1%/);
+    assert.match(color('VIX, a fear gauge, rose +7.34%'), /red-300">\+7.34%/);
+    // 원본이 NQ=F 를 밝힌 줄은 값이 같아도 현물로 덮어쓰지 않는다 · 근거와 다른 지수 줄은 미확인
+    const nq = { symbol: '^IXIC', sessionDate: date, price: 23826.04, changePct: -1.49 };
+    const served = toServedPayload({ source: 'v3', date, brief: { date, reportEvidence: { regularClose: { nasdaq: nq, spx } }, macroIndicators: [
+        { key: 'NASDAQ', symbol: 'NQ=F', value: nq.price, changePct: nq.changePct }, { key: 'S&P 500', value: 100, changePct: 1 }] } }).macroIndicators;
+    assert.equal(served[0].symbol, 'NQ=F');
+    assert.equal(served[1].basis, 'unverified');
+    assert.equal(closingMetrics(served, 'ko').filter(m => m.key !== 'VIX').length, 0);
 });
 

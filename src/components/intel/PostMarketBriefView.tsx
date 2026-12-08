@@ -491,7 +491,8 @@ export function PostMarketBriefView() {
                                                         // VIX 는 오르면 위험 — 색은 상단 판정 칩과 같은 기준(moveColor)
                                                         const isNeg = moveColor(m.key, m.changePct) === '#ef4444';
                                                         const index = verdictMetrics.find(idx => idx.key !== 'VIX' && idx.sourceKey === m.key);
-                                                        const flatIndex = !!index && m.changePct === 0;
+                                                        // 보합(±0.005% 미만)은 지표 종류와 상관없이 회색·부호 없음 — VIX 보합이 초록 «+0.00%»로 보이지 않게
+                                                        const flatIndex = m.key !== 'US 10Y' && Math.abs(m.changePct) < 0.005;
                                                         const meta = INDICATOR_META[index?.key ?? m.key];
                                                         const catColor = meta?.color || 'text-slate-300';
                                                         const borderCol = meta?.borderColor || 'border-white/10';

@@ -71,11 +71,16 @@ function hasTickerContext(text: string, start: number, symbol: string) {
 /** 이 숫자가 VIX 의 등락인가 — VIX 와 숫자 사이에 문장·쉼표 경계, 다른 등락 숫자, 다른 지표 이름이 끼면 아니다
  *  («VIX +3%에도 나스닥은 +1%» 의 +1% 는 나스닥 것). */
 function vixOwnsNumber(before: string): boolean {
-    const m = /VIX(?:3M)?((?:[^.。!?,，、;；%]|\d\.\d)*)$/u.exec(before);
+    // «VIX, a fear gauge, rose» 같은 영어 동격 삽입구는 VIX 의 일부로 본다
+    const flat = before.replace(/VIX(?:3M)?,\s*(?:a|an|the)\s[^,.]{1,40},/gu, m => m.slice(0, m.indexOf(',')));
+    const m = /VIX(?:3M)?((?:[^.。!?,，、;；%]|\d\.\d)*)$/u.exec(flat);
     if (!m) return false;
-    const gap = m[1];
+    // VIX 바로 뒤의 괄호 설명·조사(는/은/이/가/は/が)는 VIX 의 것 — 떼고 본다
+    const gap = m[1].replace(/^\s*[(（][^)）]*[)）]/u, '').replace(/^(?:는|은|이|가|は|が)/u, '');
     if (/[+\-−＋]\s?\d/.test(gap)) return false;
-    if (/(?:^|[^A-Za-z])(?!VIX)[A-Z]{2,}|S&P|나스닥|다우|러셀|닛케이|코스피|日経|ナスダック|ダウ|ラッセル|에도|にも|but|while|whereas/u.test(gap)) return false;
+    // 다른 주어(«반도체는»·«金が»)나 다른 지표 이름이 끼면 그 숫자는 VIX 것이 아니다
+    if (/(?:는|은|이|가|は|が)(?:\s|$)/u.test(gap)) return false;
+    if (/(?:^|[^A-Za-z])(?!VIX)[A-Z]{2,}|S&P|나스닥|다우|러셀|닛케이|코스피|日経|ナスダック|ダウ|ラッセル|에도|にも|함께|\b(?:but|while|whereas|as|and|with|along)\b/u.test(gap)) return false;
     return true;
 }
 

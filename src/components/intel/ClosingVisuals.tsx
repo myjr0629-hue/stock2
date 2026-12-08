@@ -70,8 +70,9 @@ export function VixRatioGauge({ term, locale }: { term: { vix: number; vix3m: nu
     const lo = 0.8, hi = 1.2;
     const pos = Math.max(0, Math.min(1, (term.ratio - lo) / (hi - lo))) * 100;
     const edge = ((1 - lo) / (hi - lo)) * 100;
-    const back = term.ratio > 1;   // 생성기와 같은 기준: 같으면(1.000) CONTANGO
-    const c = back ? '#ef4444' : term.ratio >= 0.95 ? '#f59e0b' : '#10b981';
+    // 생성기가 원값(VIX > VIX3M)으로 정한 상태를 그대로 따른다 — 반올림한 비율로 다시 판정하면 같은 화면의 기간구조 타일과 갈린다
+    const back = term.state === 'BACKWARDATION' || (term.state !== 'CONTANGO' && term.ratio > 1);
+    const c = back ? '#ef4444' : term.ratio >= 0.95 ? '#f59e0b' : '#10b981';   // CONTANGO 라도 0.95 이상은 경계 접근(주황)
     const L = {
         ko: { title: 'VIX 단기/3개월 비율', calm: '평상시', fear: '단기 공포', line: '1.0 = 경계' },
         en: { title: 'VIX / VIX3M ratio', calm: 'Normal', fear: 'Near-term fear', line: '1.0 = line' },
@@ -111,9 +112,13 @@ export function EventTimeline({ events, locale }: { events: CloseEvent[]; locale
     };
     // 일정 원자료는 단위(1.3M·1.9%)를 따로 줄 때가 있다 — 단위가 있으면 붙이고, 문자열 값은 그대로 쓴다
     const num = (v: number | string | null | undefined, unit?: string | null) => {
-        if (typeof v === 'string') return v.trim() || null;
-        if (typeof v !== 'number' || !Number.isFinite(v)) return null;
         const u = typeof unit === 'string' ? unit.trim() : '';
+        if (typeof v === 'string') {
+            const s = v.trim();
+            if (!s) return null;
+            return u && /^[-+]?\d[\d,]*(?:\.\d+)?$/.test(s) ? s + u : s;   // 숫자만 든 문자열이면 단위를 붙인다
+        }
+        if (typeof v !== 'number' || !Number.isFinite(v)) return null;
         return v.toLocaleString('en-US', { maximumFractionDigits: 2 }) + u;
     };
     return (
@@ -156,8 +161,9 @@ export function splitSentences(text: string): string[] {
         const ch = t[i];
         buf += ch;
         if (ch === '。') {
-            while (i + 1 < t.length && CLOSERS.includes(t[i + 1])) buf += t[++i];   // 「…。」 닫는 따옴표는 같은 문장에
-            if (i + 1 < t.length && /[とっ]/.test(t[i + 1])) continue;              // 「…。」と述べた — 인용 안 마침표는 문장 끝 아님
+            let closed = false;
+            while (i + 1 < t.length && CLOSERS.includes(t[i + 1])) { buf += t[++i]; closed = true; }   // 「…。」 닫는 따옴표는 같은 문장에
+            if (closed && i + 1 < t.length && /[とっ]/.test(t[i + 1])) continue;                    // 「…。」と述べた — 인용 안 마침표만 이어 붙인다
             parts.push(buf); buf = ''; continue;
         }
         if ((ch === '.' && !/(^|[\s.])[A-Z]\.$/.test(buf.slice(-3)) && !ABBR.test(buf)) || ch === '!' || ch === '?') {   // U.S.·Corp. 같은 약어는 자르지 않음
