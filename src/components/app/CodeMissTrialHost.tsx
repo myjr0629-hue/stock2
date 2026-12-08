@@ -12,7 +12,7 @@ import { storeProSignal } from '@/lib/app/gatePaywall';
 import { getProSnapshot } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { CODE_MISS_EVENT, redeemReturnActive } from '@/lib/app/redeem';
-import { CODE_MISS_INLINE_EVENT } from '@/lib/app/codeMissInline';
+import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT } from '@/lib/app/codeMissInline';
 import { ONBOARDED_KEY } from '@/lib/app/trialAnnounce';
 import { fetchProStatus, isStoreFlowActive, rawProOffers, withTrialsStatus, type PlanOffer } from '@/services/revenueCat';
 import type { ProPaywall } from './ProPaywall';
@@ -66,8 +66,10 @@ export function CodeMissTrialHost() {
 
   useEffect(() => {
     let active = true;
+    let seq = 0;   // ★12/9 c29 — 인라인은 가장 최근 코드 복귀의 조회 결과만 쓴다(먼저 시작한 느린 조회가 나중 결과를 덮지 않게, 관문 12090737 ①)
     setOffer(null);
     const check = async (ev?: Event) => {
+      const my = ++seq;
       // 코드 입력을 연 화면을 떠났으면(예: 설정 → 이용약관) 그 화면 위에 결제창을 띄우지 않는다(관문 12080941 ③)
       const from = (ev as CustomEvent<{ path?: string }> | undefined)?.detail?.path;
       if (from && from !== window.location.pathname) { trackFunnel('fr_judge', { src: 'cm_sheet' }); return; }
@@ -80,7 +82,7 @@ export function CodeMissTrialHost() {
         const [trials, annualOn, { ProPaywall: Sheet }] = await Promise.all([
           rawProOffers().then(withTrialsStatus), readAnnualTrialSwitch(), import('./ProPaywall'),
         ]);
-        if (!active) return;
+        if (!active || (inline && my !== seq)) return;
         // 가격 문자열이 없는 상품은 시트에 넣지 않는다 — 갱신 금액 빈 채로 구매 버튼이 켜지면 안 됨(관문 지적 1)
         const priced = trials.list.filter(p => !!p.priceString);
         if (!priced.some(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0)) {
@@ -89,7 +91,7 @@ export function CodeMissTrialHost() {
           return;
         }
         const pro = await fetchProStatus();
-        if (!active) return;
+        if (!active || (inline && my !== seq)) return;
         if (inline) {
           // 늦게 온 무료 응답보다 앱이 그 사이 받은 PRO 신호를 우선(관문 12090724 ②)
           const late = pro || getProSnapshot().isPro || storeProSignal.active() ? 'cm_pro' : redeemReturnActive() || !inlineCandidate() ? 'cm_sheet' : null;
@@ -111,6 +113,8 @@ export function CodeMissTrialHost() {
         setOffer({ Sheet, offers: priced, annualOn, pathname });
       } catch { if (active) trackFunnel('fr_judge', { src: 'cm_unknown' }); }
     };
+    // 계정이 PRO 로 바뀌면 열린 화면 안의 안내를 거둔다(관문 12090737 ②)
+    if (accountPro) document.dispatchEvent(new Event(CODE_MISS_INLINE_CLEAR_EVENT));
     document.addEventListener(CODE_MISS_EVENT, check);
     return () => { active = false; document.removeEventListener(CODE_MISS_EVENT, check); };
   }, [pathname, accountPro, loading]);

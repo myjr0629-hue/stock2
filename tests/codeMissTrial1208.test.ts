@@ -362,6 +362,18 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     assert.equal(ev.defaultPrevented, false);
     await draw();
   });
+  await t.test('12/9 c29 계정이 PRO 로 바뀌면(클리어 이벤트) 안내를 거둠', async () => {
+    const { CODE_MISS_INLINE_EVENT, CODE_MISS_INLINE_CLEAR_EVENT } = require('../src/lib/app/codeMissInline');
+    const { ProPaywall } = require('../src/components/app/ProPaywall');
+    const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
+    await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'first_run', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    const ev = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    await act(async () => { doc.dispatchEvent(ev); });
+    assert.ok(container.textContent.includes(line));
+    await act(async () => { doc.dispatchEvent(new Event(CODE_MISS_INLINE_CLEAR_EVENT)); });
+    assert.equal(container.textContent.includes(line), false);
+    await draw();
+  });
   await t.test('12/9 c29 다른 모달이 위에 있으면 받지 않음', async () => {
     const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');
     const { ProPaywall } = require('../src/components/app/ProPaywall');

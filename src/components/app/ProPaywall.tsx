@@ -33,7 +33,7 @@ import { useProStatus } from '@/hooks/useProStatus';
 import type { useHardGateReward } from './useHardGateReward';
 import { observePaywallCta, type CtaObservation } from '@/lib/app/paywallCtaVisibility';
 import { beginPaymentSheetRequest } from '@/lib/app/paymentSheetActivity';
-import { CODE_MISS_INLINE_EVENT, type CodeMissInlineDetail } from '@/lib/app/codeMissInline';
+import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT, type CodeMissInlineDetail } from '@/lib/app/codeMissInline';
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
 import { isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
@@ -684,7 +684,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   // ★12/9 c29 — 이 화면에서 연 iOS 코드 창이 PRO 없이 돌아왔다(CodeMissTrialHost 가 자격·가격·PRO 를 방금 다시 확인) → 안에 기존 안내 한 줄
   //   받은 «플랜별 체험 일수»를 그대로 들고, 그릴 때마다 지금 고른 플랜의 일수가 화면 일수와 같을 때만 보인다(관문 12090713 ①)
   const [inlineTrials, setInlineTrials] = useState<CodeMissInlineDetail['trials'] | null>(null);
-  const inlineMiss = !!inlineTrials && !!trialDays && inlineTrials.find(x => x.plan === trialPlan?.plan && x.product === productIdOf(trialPlan))?.trialDays === trialDays;
+  const inlineMiss = !isPro && !!inlineTrials && !!trialDays && inlineTrials.find(x => x.plan === trialPlan?.plan && x.product === productIdOf(trialPlan))?.trialDays === trialDays;
   const inlineMissRef = useRef(false);
   inlineMissRef.current = inlineMiss;
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -841,8 +841,10 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
       // 체험 버튼이 이미 보이면 움직이지 않는다(nearest)
       setTimeout(() => ctaRef.current?.scrollIntoView?.({ block: 'nearest' }), 0);
     };
+    const clear = () => setInlineTrials(null);
     document.addEventListener(CODE_MISS_INLINE_EVENT, take);
-    return () => document.removeEventListener(CODE_MISS_INLINE_EVENT, take);
+    document.addEventListener(CODE_MISS_INLINE_CLEAR_EVENT, clear);
+    return () => { document.removeEventListener(CODE_MISS_INLINE_EVENT, take); document.removeEventListener(CODE_MISS_INLINE_CLEAR_EVENT, clear); };
   }, [trialScreen, src, trialPlan?.plan, trialDays]);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
