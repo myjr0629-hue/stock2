@@ -33,7 +33,7 @@ const flow = 'src/lib/app/flowEmptyStates.ts';
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 // 현재 구매 함수는 체험 구매 래퍼를 거친다. 실제 구매 대신 호출해 SDK 결과를 그대로 돌려준다.
 const purchaseContext = {
-  onAskAction: undefined, mode: 'limit', bfSelected: false, offerSelected: false, selectedOffer: { plan: 'monthly' },
+  firstAction() {}, onAskAction: undefined, mode: 'limit', bfSelected: false, offerSelected: false, selectedOffer: { plan: 'monthly' },
   hardGate: false, trialScreen: false, trialDays: null, variant: undefined,
   onProConfirmed: undefined, keepOpenWhilePro: false, alive: { current: true }, closedByUser: { current: false },
   purchaseWithTrialStart: async ({ purchase, stillOpen }) => stillOpen() ? { res: await purchase(), claimed: false } : null,
@@ -159,9 +159,11 @@ if(!baseline) {
         if(ts.isJsxOpeningElement(n)||ts.isJsxSelfClosingElement(n)) {
           const attrs = n.attributes.properties.filter(p => {
             if (file !== paywall) return true;
-            // ask 전용 닫기 표식·비활성 및 코드 버튼 계측. 일반 시트에서 모두 undefined다.
+            // 화면에 표시되지 않는 CTA 관찰 ref·코드 계측 콜백과 ask 전용 닫기 속성.
             const name = p.name?.getText(root);
-            if (n.tagName.getText(root) === 'RedeemCodeLink' && ['onOpen', 'onPurchased'].includes(name) &&
+            if (name === 'ref' && p.initializer?.getText(root) === '{ctaRef}') return false;
+            if (n.tagName.getText(root) === 'RedeemCodeLink' && name === 'onOpen') return false;
+            if (n.tagName.getText(root) === 'RedeemCodeLink' && name === 'onPurchased' &&
                 p.initializer?.getText(root).startsWith('{onAskAction &&')) return false;
             return !(n.tagName.getText(root) === 'button' && ['disabled','data-ask-dismiss'].includes(name) &&
               p.initializer?.getText(root).startsWith('{dismissAsk ?'));

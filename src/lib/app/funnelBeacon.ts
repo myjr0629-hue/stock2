@@ -6,7 +6,7 @@
 // funnel.ts 가 전부 다시 내보낸다 — 기존 호출부·시험은 그대로.
 // ============================================================================
 
-import { gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { isFirstAction, type FirstAction, gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -52,7 +52,7 @@ function appVersion(platform: FunnelPlatform): Promise<string> {
 }
 
 /** 퍼널 이벤트 하나. 화면·결제 흐름을 절대 막지 않는다(비동기·예외 삼킴). */
-export function trackFunnel(stage: FunnelStage, opts: { src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant } = {}) {
+export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant } = {}) {
   if (typeof window === 'undefined') return;
   try {
     const plat = nativePlatform ?? observeFunnelPlatform();
@@ -61,9 +61,11 @@ export function trackFunnel(stage: FunnelStage, opts: { src?: FunnelSrc; code?: 
     const code = opts.code ? normalizeCode(opts.code, stage) : '';
     const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant);
     if (stage === 'gate_value_shown' && !gate) return;
+    if (stage === 'first_act' && !isFirstAction(opts.action)) return;
+    const action = stage === 'first_act' ? `&act=${opts.action}` : '';
     const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}` : '';
     void appVersion(plat).then((v) => {
-      const q = `/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}`;
+      const q = `/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}`;
       try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return; } catch { /* 폴백 */ }
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
     }).catch(() => {});

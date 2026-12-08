@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, funnelNs, funnelKeys, etDay,
+  isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -59,6 +59,8 @@ export async function POST(req: NextRequest) {
   const p = q.get('p');
   const ua = req.headers.get('user-agent') || '';
   if (isFunnelStage(st) && isFunnelSrc(s) && isFunnelPlatform(p) && !PREVIEW_BOT_RE.test(ua) && !AUTOMATED_UA_RE.test(ua) && originOk(req)) {
+    const action = st === 'first_act' ? q.get('act') : null;
+    if (st === 'first_act' && !isFirstAction(action)) return new NextResponse(null, { status: 204 });
     const gate = gateFunnelDetail(st, s, q.get('locale'), q.get('variant'));
     if (st === 'gate_value_shown' && !gate) return new NextResponse(null, { status: 204 });
     const v = normalizeVersion(q.get('v'));
@@ -68,6 +70,7 @@ export async function POST(req: NextRequest) {
     after(async () => {
       try {
         await bump(k.main);
+        if (action) await bump(`${k.main}:act:${action}`);
         if (gate) await bump(`${k.main}:gate:${gate.locale}:${gate.variant}`);
         await bumpField(k.ver, `${st}|${p}|${v}`);
         if (c) await bumpField(k.code, `${st}|${p}|${c}`);

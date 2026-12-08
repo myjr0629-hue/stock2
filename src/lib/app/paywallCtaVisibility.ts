@@ -1,0 +1,63 @@
+// 시트가 실제로 표시된 프레임부터 관찰한다. 가려지거나 일찍 닫힌 표본은 아래로 추정하지 않는다.
+type VisibilityStage = 'cta_seen' | 'cta_below' | 'cta_scrolled';
+export type CtaObservation = { stage: VisibilityStage | null; scrolledAt: number | null; deadline?: number };
+
+export function observePaywallCta(sheet: HTMLElement, button: HTMLElement, state: CtaObservation, emit: (stage: VisibilityStage) => void) {
+  if (!window.IntersectionObserver || state.stage === 'cta_seen' || state.stage === 'cta_scrolled') return;
+  let observer: IntersectionObserver | undefined;
+  let frame = 0;
+  let timer = 0;
+
+
+  function stop() {
+    window.cancelAnimationFrame(frame);
+    window.clearTimeout(timer);
+    observer?.disconnect();
+    observer = undefined;
+    sheet.removeEventListener('scroll', scroll);
+  }
+  function record(stage: VisibilityStage) {
+    state.stage = stage;
+    emit(stage);
+    if (stage !== 'cta_below') stop();
+  }
+  function scroll() {
+    if (sheet.scrollTop > 0) state.scrolledAt ??= performance.now();
+  }
+  function samples(entries: IntersectionObserverEntry[]) {
+    if (!observer || document.visibilityState === 'hidden') return;
+    for (const entry of entries) {
+      if (!entry.isIntersecting || entry.intersectionRatio < 1 || !entry.boundingClientRect.height || !entry.boundingClientRect.width) continue;
+      const afterScroll = state.scrolledAt !== null && entry.time >= state.scrolledAt;
+      if (state.stage === null) {
+        record(entry.time <= (state.deadline ?? 0) && !afterScroll ? 'cta_seen' : 'cta_below');
+      }
+      if (state.stage === 'cta_below' && afterScroll) record('cta_scrolled');
+      if (!observer) break;
+    }
+  }
+  function visibility() {
+    stop();
+    if (document.visibilityState === 'hidden' || state.stage === 'cta_seen' || state.stage === 'cta_scrolled') return;
+    sheet.addEventListener('scroll', scroll, { passive: true });
+    frame = window.requestAnimationFrame(start => {
+      scroll();
+      const deadline = state.deadline ??= start + 1500;
+      observer = new window.IntersectionObserver((entries, source) => {
+        if (source === observer) samples(entries);
+      }, { root: sheet, threshold: 1 });
+      observer.observe(button);
+      if (!state.stage) timer = window.setTimeout(() => {
+        if (!observer || document.visibilityState === 'hidden') return;
+        samples(observer.takeRecords());
+        if (!state.stage) record('cta_below');
+      }, Math.max(0, deadline - performance.now()));
+    });
+  }
+  visibility();
+  document.addEventListener('visibilitychange', visibility);
+  return () => {
+    stop();
+    document.removeEventListener('visibilitychange', visibility);
+  };
+}

@@ -69,6 +69,27 @@ async function main() {
     assert.ok(keys.some((key) => /^fxp:v:\d{4}-\d{2}-\d{2}$/.test(key)));
     assert.deepEqual([...writes.values()].find((v) => typeof v === 'object'), { [`onb_show|${platform}|1.0`]: 1 });
   }
+  const { paywallCtaRows, FIRST_ACTIONS } = require('../scripts/mkt-funnel.js');
+  assert.deepEqual(FIRST_ACTIONS, require('../src/lib/app/funnelSchema').FIRST_ACTIONS);
+  writes.clear();
+  async function paywallHit(stage: string, action = '') {
+    await POST(new server.NextRequest(`https://local.test/api/funnel-hit?st=${stage}&s=hard_gate&p=ios&act=${action}`));
+    await Promise.all(pending.splice(0));
+  }
+  await paywallHit('first_act', 'unexpected');
+  await paywallHit('first_act');
+  assert.equal(writes.size, 0);
+  await paywallHit('cta_below');
+  await paywallHit('cta_scrolled');
+  await paywallHit('first_act', 'restore');
+  const below = [...writes.keys()].find(key => key.startsWith('fxp:cta_below:hard_gate:ios:'));
+  assert.ok(below, '서버가 신규 관문 iOS 노출 단계를 집계한다');
+  const day = below.split(':').pop();
+  const rows = await paywallCtaRows('fxp', [day, 'other-day'], async (keys: string[]) => keys.map(key => writes.get(key)));
+  assert.equal(rows.length, 6);
+  assert.match(rows[2], /신규 설치 관문 · ios \| 0\/1\/1 \| cta 0 · code 0 · restore 1 · close 0 · plan_change 0 · ad 0/);
+  assert.ok(rows.filter((_: string, index: number) => index !== 2).every((row: string) => row.includes('0/0/0') && row.includes('restore 0')));
+  console.log('✓ funnel: 새 단계와 첫 동작 저장·플랫폼별 리포트');
   console.log('✓ funnel: 봇 수집 차단 및 브라우저·네이티브 집계');
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -181,3 +181,97 @@ test('코드 대안은 다른 페이월과 같은 일정·고지·버튼에 실�
     assert.equal(extra.replace(/<p class="codeMiss">[^<]+<\/p>/, ''), html({ ...base, src: 'first_run' }));
   }
 });
+
+function controls(src: string) {
+  cursor = 0; slots = []; events.length = 0; effects.length = 0; collectEffects = true;
+  const tree = ProPaywall({ locale: 'en', src, trialHead: true, offers: TRIAL, onClose() {},
+    adPass: { eligible: true, start() {}, label: 'ad' } } as any);
+  collectEffects = false;
+  const nodes: any[] = [];
+  function visit(node: any) {
+    if (Array.isArray(node)) { node.forEach(visit); return; }
+    if (!node?.props) return;
+    nodes.push(node.props);
+    visit(node.props.children);
+  }
+  visit(tree);
+  const byClass = (name: string) => nodes.find(p => p.className === name);
+  const code = nodes.find(p => 'onOpen' in p);
+  return { sheet: byClass('sheet'), cta: byClass('cta'), actions: {
+    cta: byClass('cta').onClick, close: byClass('close').onClick, restore: byClass('link').onClick,
+    plan_change: nodes.find(p => p.role === 'radio' && !p['aria-checked']).onClick,
+    code: () => code.onOpen?.(), ad: nodes.find(p => p.children === 'ad').onClick,
+  } };
+}
+
+test('마운트마다 처음 고른 동작 하나만 기존 출처로 보낸다', async () => {
+  for (const src of ['first_run', 'hard_gate', 'hard_gate_all']) {
+    for (const action of ['cta', 'code', 'restore', 'close', 'plan_change', 'ad'] as const) {
+      const { actions } = controls(src);
+      await actions[action]();
+      await actions.restore();
+      await actions.close();
+      await new Promise<void>(r => setImmediate(r));
+      assert.deepEqual(events.filter(([stage]) => stage === 'first_act'), [['first_act', { src, action }]]);
+    }
+  }
+});
+
+test('시트 안 CTA 전체 노출·기한·실제 스크롤을 마운트당 한 번씩 구분한다', async t => {
+  const src = 'first_run';
+  let now = 100;
+  let frame: FrameRequestCallback;
+  let timeout: () => void;
+  let delay: number;
+  let visibility: () => void;
+  let notify: (entries: any[]) => void;
+  let observed: unknown;
+  let options: IntersectionObserverInit | undefined;
+  const sheet = Object.assign(new EventTarget(), { scrollTop: 0 });
+  const button = {};
+  class Observer {
+    constructor(callback: (entries: any[], source: Observer) => void, init: IntersectionObserverInit) { notify = entries => callback(entries, this); options = init; }
+    observe(target: unknown) { observed = target; }
+    disconnect() {}
+    takeRecords() { return []; }
+  }
+  t.mock.method(performance, 'now', () => now);
+  Object.assign(win, {
+    IntersectionObserver: Observer, requestAnimationFrame: (cb: FrameRequestCallback) => { frame = cb; return 1; },
+    cancelAnimationFrame() {}, setTimeout: (cb: () => void, ms: number) => { if (ms !== 40) { timeout = cb; delay = ms; } return 1; },
+  });
+  const doc = (globalThis as any).document;
+  doc.addEventListener = (name: string, cb: () => void) => { if (name === 'visibilitychange') visibility = cb; };
+  doc.removeEventListener = () => {};
+  const sample = (ratio: number) => notify([{ target: button, isIntersecting: ratio > 0, intersectionRatio: ratio, boundingClientRect: { height: 46, width: 320 }, time: now }]);
+  try {
+    for (const scenario of ['seen', 'below', 'scroll', 'early-scroll', 'late-layout', 'resume']) {
+      now = 100; sheet.scrollTop = 0;
+      const { sheet: root, cta } = controls(src);
+      root.ref.current = sheet;
+      assert.ok(cta.ref, '실제 CTA를 관찰한다');
+      cta.ref.current = button;
+      const cleanups = effects.map(run => run()).filter(fn => typeof fn === 'function') as unknown as (() => void)[];
+      frame!(now);
+      assert.equal(delay!, 1500);
+      assert.equal(observed, button); assert.equal(options?.root, sheet); assert.equal(options?.threshold, 1);
+      sample(0.99);
+      if (scenario === 'seen') { sample(1); sample(1); }
+      if (scenario === 'early-scroll') { sheet.scrollTop = 50; sheet.dispatchEvent(new Event('scroll')); sample(1); }
+      if (scenario === 'resume') {
+        doc.visibilityState = 'hidden'; visibility!(); now += 3000;
+        doc.visibilityState = 'visible'; visibility!(); frame!(now);
+        assert.equal(delay!, 0);
+        sample(1);
+      }
+      now += 1500;
+      if (scenario !== 'seen') timeout!();
+      if (scenario === 'scroll') { sheet.scrollTop = 50; sheet.dispatchEvent(new Event('scroll')); sample(1); sample(1); }
+      if (scenario === 'late-layout') sample(1);
+      await new Promise<void>(r => setImmediate(r));
+      const stages = scenario === 'seen' ? ['cta_seen'] : scenario.includes('scroll') ? ['cta_below', 'cta_scrolled'] : ['cta_below'];
+      assert.deepEqual(events.filter(([st]) => st.startsWith('cta_')), stages.map(st => [st, { src }]), scenario);
+      cleanups.forEach(fn => fn());
+    }
+  } finally { delete win.IntersectionObserver; }
+});

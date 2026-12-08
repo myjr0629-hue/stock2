@@ -59,7 +59,11 @@ export const FIRST_RUN_FREE_REUSE_MS = 10_000;
 export type FirstRunSkip = 'fr_pro' | 'fr_seen' | 'fr_noiap' | 'fr_noelig' | 'fr_unk' | 'fr_nooffer' | 'fr_wait' | 'fr_chk' | 'fr_busy';
 export const FIRST_RUN_SKIPS: readonly FirstRunSkip[] = ['fr_pro', 'fr_seen', 'fr_noiap', 'fr_noelig', 'fr_unk', 'fr_nooffer', 'fr_wait', 'fr_chk', 'fr_busy'];
 
-type OfferLike = { plan: string; trialDays?: number | null; pkg?: { product?: { introPrice?: { price?: number } | null } | null } | null };
+type OfferLike = { plan: string; priceString?: string; trialDays?: number | null; pkg?: { product?: { identifier?: string; introPrice?: { price?: number } | null } | null } | null };
+
+function hasStorePrice(offer: OfferLike): boolean {
+  return !!(offer.priceString?.trim() && offer.pkg?.product?.identifier?.trim());
+}
 
 /** 체험이 붙은 플랜이 있나 */
 export function hasTrialOffer(offers: readonly OfferLike[]): boolean {
@@ -182,7 +186,7 @@ export async function runFirstRunLoop<O extends OfferLike>(d: FirstRunLoopDeps<O
   let retried = false;
   let lastBusy = false;
   const pick = (): O[] => {
-    const hook = d.snap().offers;
+    const hook = d.snap().offers.filter(hasStorePrice);
     if (override && hasTrialOffer(override)) return override;
     if (hasTrialOffer(hook)) return hook;
     return override && override.length ? override : hook;
@@ -217,8 +221,9 @@ export async function runFirstRunLoop<O extends OfferLike>(d: FirstRunLoopDeps<O
     if (act.kind === 'retry_offers') {
       offerTries += 1; retried = true;
       try {
-        const r = await d.trials(await withTimeout(d.rawOffers(), FIRST_RUN_CHECK_TIMEOUT_MS));
-        override = r.list; trialUnknown = r.unknown;
+        const raw = await withTimeout(d.rawOffers(), FIRST_RUN_CHECK_TIMEOUT_MS);
+        const r = await d.trials(raw.filter(hasStorePrice));
+        override = r.list.filter(hasStorePrice); trialUnknown = r.unknown;
       } catch { /* 다음 회차에 다시 */ }
       if (!override || !override.length) await d.sleep(1_500 * offerTries);
       continue;
@@ -228,7 +233,7 @@ export async function runFirstRunLoop<O extends OfferLike>(d: FirstRunLoopDeps<O
       if (trialTries > 1) retried = true;   // 첫 번째는 «자격 없음/모름»을 가리는 확인 — 재시도는 두 번째부터
       try {
         const r = await d.trials(list);
-        override = r.list; trialUnknown = r.unknown;
+        override = r.list.filter(hasStorePrice); trialUnknown = r.unknown;
       } catch { trialUnknown = true; }
       if (trialUnknown) await d.sleep(1_000 * trialTries);
       continue;

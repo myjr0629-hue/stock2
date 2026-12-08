@@ -271,7 +271,7 @@ test(`${platform} ${src} ${required}편 실제 호스트·시트·보상·ET 만
       const failures = count('hg_adpass_fail');
       await act(async () => press());
       assert.equal(count('hg_adpass_fail'), failures + 1);
-      assert.deepEqual(events.at(-1), { stage: 'hg_adpass_fail', src, code });
+      assert.deepEqual(events.filter(e => e.stage !== 'first_act').at(-1), { stage: 'hg_adpass_fail', src, code });
     };
     const pending = t.mock.method(proPurchaseState, 'getSnapshot', () => true);
     await blocked('blocked_pending');

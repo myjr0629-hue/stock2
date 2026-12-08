@@ -136,6 +136,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     assert.ok(beacons[0].startsWith('/api/funnel-hit?'));
     assert.deepEqual(q(beacons[0]), { st: 'open', s: 'preview', p: 'web', v: 'na' });
   });
+  await ta('첫 동작 비콘은 기존 출처와 허용 동작 하나만 보낸다', async () => {
+    beacons.length = 0;
+    f.trackFunnel('first_act', { src: 'hard_gate_all', action: 'plan_change' });
+    f.trackFunnel('first_act', { src: 'hard_gate_all', action: 'unknown' });
+    await sleep(30);
+    assert.deepEqual(beacons.map(q), [{ st: 'first_act', s: 'hard_gate_all', p: 'web', v: 'na', act: 'plan_change' }]);
+  });
   await ta('결과: 오류 코드가 붙는다(rc11)', async () => {
     beacons.length = 0;
     f.trackFunnelOutcome('buy', { ok: false, isPro: false, error: 'x', code: 'rc11' }, 'settings');

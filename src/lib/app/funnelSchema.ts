@@ -20,6 +20,7 @@ export const FUNNEL_STAGES = [
   'shock_card_shown', 'shock_card_expand', 'shock_card_paywall',
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다
+  'cta_seen', 'cta_below', 'cta_scrolled', 'first_act',
   'gate_value_shown',
   'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly',
   'hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price',
@@ -144,6 +145,10 @@ export const FUNNEL_SRCS = [
   'trial_off_bf', 'tk_bf', 'tk_bf_m', 'tk_u0', 'tk_u2', 'tk_u5',
 ] as const;
 export type FunnelSrc = (typeof FUNNEL_SRCS)[number];
+
+export const FIRST_ACTIONS = ['cta', 'code', 'restore', 'close', 'plan_change', 'ad'] as const;
+export type FirstAction = (typeof FIRST_ACTIONS)[number];
+export const isFirstAction = (value: unknown): value is FirstAction => FIRST_ACTIONS.some(action => action === value);
 
 export const FUNNEL_PLATFORMS = ['ios', 'android', 'web'] as const;
 export type FunnelPlatform = (typeof FUNNEL_PLATFORMS)[number];

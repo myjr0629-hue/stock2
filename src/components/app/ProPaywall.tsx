@@ -31,10 +31,11 @@ import { IndiaPrepaidCard } from './IndiaPrepaidCard';
 import redeemStyles from './RedeemCodeLink.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
 import type { useHardGateReward } from './useHardGateReward';
+import { observePaywallCta, type CtaObservation } from '@/lib/app/paywallCtaVisibility';
 import { beginPaymentSheetRequest } from '@/lib/app/paymentSheetActivity';
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
-import { isGateValueSurface, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
+import { isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
 import { shellPlatform } from '@/lib/app/legalOneTap';
@@ -489,6 +490,12 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   const oc = expiredOfferCopy(loc);
   // 퍼널: 연 화면 — 열릴 때 한 번 «open», 구매 버튼에 «cta», 결과는 useProStatus 가 이 출처로 센다
   const funnelSrc: FunnelSrc = src ?? (previewPrice ? 'preview' : lead === 'ads' ? 'other' : 'wl_paywall');
+  const acted = useRef(false);
+  const firstAction = useCallback((action: FirstAction) => {
+    if (acted.current) return;
+    acted.current = true;
+    void funnel().then(m => m.trackFunnel('first_act', { src: funnelSrc, action })).catch(() => {});
+  }, [funnelSrc]);
   // 한 시트가 열린 동안 스토어 복귀·오퍼 재조회로 실험군을 바꾸지 않는다.
   const [initialCard] = useState(gateValue);
   // A·B 시트는 먼저 열릴 수 있다. 부모가 받은 최신 응답을 같은 시트에 표시한다.
@@ -609,10 +616,11 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   }, []);
   const closeByUser = useCallback(() => {
     if (dismissAsk && (busy || purchasePending)) return;
+    firstAction('close');
     closedByUser.current = true;
     if (dismissAsk) { onAskAction?.('close'); dismissAsk(); }
     else onClose();
-  }, [onClose, dismissAsk, busy, purchasePending, onAskAction]);
+  }, [onClose, dismissAsk, busy, purchasePending, onAskAction, firstAction]);
   // ★11/12 할인 카드가 있으면 그것이 기본 선택 — 갱신을 끈 체험자에게 첫 결제 장벽(₩89,000 일시불)보다 낮은 입구가 실결제자 수에 맞다. 연간 카드는 그대로 고를 수 있다
   const [offerOn, setOfferOn] = useState(true);
   const offerSelected = !!offer && offerOn;
@@ -692,6 +700,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
 
   const handleSubscribe = useCallback(async () => {
     if (busy || purchasePending) return;
+    firstAction('cta');
     if (bfSelected) {
       // ★11/26 블프 카드 — 코드가 채워진 애플 적용 창(블프 시트와 같은 경로 · lib/app/redeem). 구매 호출(RevenueCat purchase)은 쓰지 않는다.
       //   새로 PRO 가 되면 위 effect 가 닫는다. 체험 중(keepOpenWhilePro)이면 창을 연 뒤 닫는다(돌아와 열린 채 남지 않게)
@@ -764,11 +773,12 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     // 사용자가 스토어 시트를 직접 닫은 경우는 «실패»가 아니다 — 조용히 둔다.
     if (res.cancelled) showPrepaid();
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
-  }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, priceAnswer, bfSelected, trialScreen, trialDays, hardGate, variant, onAskAction, showPrepaid]);
+  }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, priceAnswer, bfSelected, trialScreen, trialDays, hardGate, variant, onAskAction, showPrepaid, firstAction]);
 
   const handleRestore = useCallback(async () => {
     if (busy) return;
     setBusy(true);
+    firstAction('restore');
     onAskAction?.('restore');
     setNote(t.restoring);
     const res = await restore(funnelSrc);
@@ -776,7 +786,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     if (res.ok && res.isPro) { setNote(t.restored); onProConfirmed?.(); }
     else if (res.ok) setNote(t.nothingToRestore);
     else { markSessionError(); setNote(t.failed); }
-  }, [busy, restore, t, funnelSrc, onProConfirmed, onAskAction]);
+  }, [busy, restore, t, funnelSrc, onProConfirmed, onAskAction, firstAction]);
 
   const go = useCallback((path: 'terms' | 'privacy') => {
     onAskAction?.(path);
@@ -790,6 +800,14 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   // ── 초점: 열리면 닫기 버튼(첫 페인트에 보이는 컨트롤), 닫히면 연 자리로 ──
   //   시트 위에 떠도 초점이 아래 시트에 남아 Tab·스크린리더가 가려진 시트를 돌지 않게.
   const sheetRef = useRef<HTMLDivElement>(null);
+  const ctaRef = useRef<HTMLButtonElement>(null);
+  const observation = useRef<CtaObservation>({ stage: null, scrolledAt: null });
+  useLayoutEffect(() => {
+    if (waitingForC || !gateVisible || !sheetRef.current || !ctaRef.current) return;
+    return observePaywallCta(sheetRef.current, ctaRef.current, observation.current, stage => {
+      void funnel().then(m => m.trackFunnel(stage, { src: funnelSrc })).catch(() => {});
+    });
+  }, [waitingForC, gateVisible, funnelSrc]);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const back = returnFocus ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body
@@ -922,7 +940,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
                 data-plan="annual-bf"
                 data-offer="bf"
                 className={bfSelected ? `${s.plan} ${s.planOn}` : s.plan}
-                onClick={() => { setBfPick(true); setOfferOn(false); }}
+                onClick={() => { if (!bfSelected) firstAction('plan_change'); setBfPick(true); setOfferOn(false); }}
               >
                 <span className={s.planMain}>
                   <span className={s.planName}>
@@ -947,7 +965,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
                 data-plan="monthly-offer"
                 data-offer="expired"
                 className={offerSelected ? `${s.plan} ${s.planOn}` : s.plan}
-                onClick={() => { setOfferOn(true); setBfPick(false); }}
+                onClick={() => { if (!offerSelected) firstAction('plan_change'); setOfferOn(true); setBfPick(false); }}
               >
                 <span className={s.planMain}>
                   <span className={s.planName}>
@@ -980,7 +998,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
                   aria-checked={on}
                   data-plan={p.plan}
                   className={on ? `${s.plan} ${s.planOn}` : s.plan}
-                  onClick={() => { setOfferOn(false); setBfPick(false); setPicked(p.plan); onAskAction?.(p.plan); }}
+                  onClick={() => { if (!on) firstAction('plan_change'); setOfferOn(false); setBfPick(false); setPicked(p.plan); onAskAction?.(p.plan); }}
                 >
                   <span className={s.planMain}>
                     <span className={s.planName}>
@@ -1028,6 +1046,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
 
         <button
           type="button"
+          ref={ctaRef}
           className={s.cta}
           onClick={handleSubscribe}
           disabled={busy || purchasePending || (offerSelected || bfSelected ? false : multi ? (!selectedOffer && !previewPlans) : (!monthly && !previewPrice))}
@@ -1043,10 +1062,10 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         {note && <p className={s.note} role="status">{note}</p>}
 
         {/* ★2026-10-05 «코드가 있으신가요? 🎟 쿠폰 코드 입력» — 결제 단추보다 조용하게(네이티브·프리뷰에서만). components/app/RedeemCodeLink */}
-        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={onAskAction && (() => onAskAction('code'))}
+        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { firstAction('code'); onAskAction?.('code'); }}
           onPurchased={onAskAction && (() => onAskAction('buy'))}>
           {adPass?.eligible && <button type="button" className={redeemStyles.btn} disabled={busy || purchasePending || adPass.busy}
-            onClick={onAskAction ? () => { onAskAction('ad'); adPass.start(); } : adPass.start}>{adPass.label}</button>}
+            onClick={() => { firstAction('ad'); onAskAction?.('ad'); return adPass.start(); }}>{adPass.label}</button>}
         </RedeemCodeLink>
 
         <p className={s.fine} data-bf-pw-fine={bfSelected ? '' : undefined}>{bfSelected && bfCard ? bfc.fine(bfCard.offer, bfCard.regular) : offerSelected && offer ? oc.fine(offer.priceString, offer.regularPriceString) : trialDays && trialPlan ? t.trialFine(trialDays, trialPlan.priceString, trialPlan.plan) : multi ? planFineLine(loc, t, selected) : fineLine(loc, t)}</p>
