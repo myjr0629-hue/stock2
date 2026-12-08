@@ -8,7 +8,11 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
     const key = nightSymbols(symbols).sort().join(',');
     const [quotes, setQuotes] = useState<Record<string, NightQuote>>({});
     useEffect(() => {
-        if (!key) return;
+        if (!key) {
+            setQuotes(old => Object.keys(old).length ? {} : old);
+            return;
+        }
+        const requested = key.split(',');
         let timer: ReturnType<typeof setTimeout>;
         let controller: AbortController | undefined;
         let nextFetch = 0;
@@ -28,6 +32,11 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
                 timer = setTimeout(tick, 60_000 - now % 60_000);
                 return;
             }
+            // A suspended WebView can resume in another night, even if the next fetch fails.
+            setQuotes(old => {
+                const valid = Object.entries(old).filter(([s, q]) => requested.includes(s) && isNightPrint(q, w, now));
+                return valid.length === Object.keys(old).length ? old : Object.fromEntries(valid);
+            });
             if (!controller && now >= nextFetch) {
                 nextFetch = now + 60_000;
                 const req = new AbortController();
@@ -38,15 +47,12 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
                         const rows = await res.json();
                         const at = Date.now();
                         if (req.signal.aborted || !isAppInForeground() || at >= w.end) return;
-                        setQuotes(old => {
-                            const next: Record<string, NightQuote> = {};
-                            for (const s of key.split(',')) {
-                                const q = rows?.[s];
-                                if (isNightPrint(old[s], w, at)) next[s] = old[s];
-                                if (isNightPrint(q, w, at) && (!next[s] || Date.parse(q.time) >= Date.parse(next[s].time))) next[s] = q;
-                            }
-                            return next;
-                        });
+                        const next: Record<string, NightQuote> = {};
+                        for (const s of requested) {
+                            const row = rows?.[s];
+                            if (!row?.pre && isNightPrint(row, w, at)) next[s] = row;
+                        }
+                        setQuotes(next);
                     }).catch(() => {}).finally(() => { if (controller === req) controller = undefined; });
             }
             timer = setTimeout(tick, Math.min(w.end - now, nextFetch > now ? nextFetch - now : 60_000));

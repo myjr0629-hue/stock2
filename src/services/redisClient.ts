@@ -473,7 +473,7 @@ async function ecProxySet<T>(key: string, value: T, ttlSeconds?: number, gate: E
 }
 
 // ?�?� Upstash (HTTP) connection ?�?�
-function getUpstashClient(): UpstashRedis | null {
+export function getUpstashClient(): UpstashRedis | null {
     if (upstashClient) return upstashClient;
 
     const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;

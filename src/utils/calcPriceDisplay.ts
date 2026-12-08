@@ -337,7 +337,8 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
         if (w && isNightPrint(night, w, now)) {
             const prePrice = currentPrePrice(input, now, w);
             if (!prePrice) {
-                const reference = s === 'PRE' ? resolvedPrevClose : (regularCloseToday || displayPrice);
+                const close = s === 'PRE' ? resolvedPrevClose : regularCloseToday;
+                const reference = (s === 'PRE' || s === 'POST' || s === 'CLOSED') ? posNum(close) : 0;
                 activeExtPrice = night.price;
                 activeExtType = activeExtLabel = 'NIGHT';
                 activeExtPctKnown = reference > 0;
