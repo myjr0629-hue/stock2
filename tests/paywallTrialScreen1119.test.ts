@@ -261,7 +261,7 @@ test('시트 안 CTA 전체 노출·기한·실제 스크롤을 마운트당 한
       if (scenario === 'resume') {
         doc.visibilityState = 'hidden'; visibility!(); now += 3000;
         doc.visibilityState = 'visible'; visibility!(); frame!(now);
-        assert.equal(delay!, 0);
+        assert.equal(delay!, 1500, '숨김 동안은 기한을 세지 않음(관문 12/8 15:5x)');
         sample(1);
       }
       now += 1500;
@@ -269,7 +269,7 @@ test('시트 안 CTA 전체 노출·기한·실제 스크롤을 마운트당 한
       if (scenario === 'scroll') { sheet.scrollTop = 50; sheet.dispatchEvent(new Event('scroll')); sample(1); sample(1); }
       if (scenario === 'late-layout') sample(1);
       await new Promise<void>(r => setImmediate(r));
-      const stages = scenario === 'seen' ? ['cta_seen'] : scenario.includes('scroll') ? ['cta_below', 'cta_scrolled'] : ['cta_below'];
+      const stages = scenario === 'seen' || scenario === 'resume' ? ['cta_seen'] : scenario.includes('scroll') ? ['cta_below', 'cta_scrolled'] : ['cta_below'];
       assert.deepEqual(events.filter(([st]) => st.startsWith('cta_')), stages.map(st => [st, { src }]), scenario);
       cleanups.forEach(fn => fn());
     }

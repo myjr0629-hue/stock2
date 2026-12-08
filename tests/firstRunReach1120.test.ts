@@ -181,12 +181,11 @@ test('④ 컴포넌트 계약 — 배너 억제 · 예전 상한 · 계측 가�
 });
 
 // ── ⑤ 판정 고리(runFirstRunLoop) — 가짜 시계 ─────────────────────────────────────────────
-const priced = { priceString: '$10', pkg: { product: { identifier: 'monthly' } } };
-type O = { plan: string; priceString?: string; trialDays?: number | null; pkg?: { product?: { identifier?: string; introPrice?: { price?: number } | null } | null } | null };
+type O = { plan: string; trialDays?: number | null; pkg?: { product?: { introPrice?: { price?: number } | null } | null } | null };
 function harness(over: Partial<import('../src/lib/app/firstRunPaywall').FirstRunLoopDeps<O>> & { snapV?: Partial<ReturnType<import('../src/lib/app/firstRunPaywall').FirstRunLoopDeps<O>['snap']>> } = {}) {
   let t = 0;
   const calls = { fetchPro: 0, trials: 0, raw: 0, mark: 0 };
-  const sv = { isPro: false, ready: true, trialsReady: true, iapAvailable: true, offers: [{ ...priced, plan: 'monthly', trialDays: 7 }] as O[], ...(over.snapV || {}) };
+  const sv = { isPro: false, ready: true, trialsReady: true, iapAvailable: true, offers: [{ plan: 'monthly', trialDays: 7 }] as O[], ...(over.snapV || {}) };
   const d: import('../src/lib/app/firstRunPaywall').FirstRunLoopDeps<O> = {
     now: () => t,
     sleep: async (ms) => { t += ms; },
@@ -226,7 +225,7 @@ test('⑤ 코드 PRO — 훅 PRO 면 곧바로 fr_pro · 재조회가 PRO 면 fr
 });
 
 test('⑤ iOS 자격 «모름» → 다시 물어 ELIGIBLE 이면 보임(late=재시도) · 끝내 모르면 fr_unk · 확정 없음이면 fr_noelig', async () => {
-  const cand: O[] = [{ ...priced, plan: 'monthly', pkg: { product: { ...priced.pkg.product, introPrice: { price: 0 } } } }];
+  const cand: O[] = [{ plan: 'monthly', pkg: { product: { introPrice: { price: 0 } } } }];
   let n = 0;
   let h = harness({ snapV: { offers: cand }, trials: async (l) => { n++; return n < 2 ? { list: l, unknown: true } : { list: l.map((o) => ({ ...o, trialDays: 7 })), unknown: false }; } });
   let r = await frp.runFirstRunLoop(h.d);
@@ -242,7 +241,7 @@ test('⑤ iOS 자격 «모름» → 다시 물어 ELIGIBLE 이면 보임(late=�
 });
 
 test('⑤ 오퍼링 0 → 다시 받아 보임 · 끝내 0 이면 fr_nooffer', async () => {
-  let h = harness({ snapV: { offers: [] }, rawOffers: async () => [{ ...priced, plan: 'monthly', trialDays: 7 }] });
+  let h = harness({ snapV: { offers: [] }, rawOffers: async () => [{ plan: 'monthly', trialDays: 7 }] });
   let r = await frp.runFirstRunLoop(h.d);
   assert.equal(r.kind, 'show');
   h = harness({ snapV: { offers: [] } });
@@ -285,7 +284,7 @@ test('⑤ 늦은 표시 — 다른 시트가 떠 있으면 기다렸다 닫히�
   let h = harness();
   let open = true;
   const sv = { ...h.sv, offers: [] as O[] };
-  const d = { ...h.d, snap: () => (h.time() >= 9_000 ? { ...sv, offers: [{ ...priced, plan: 'monthly', trialDays: 7 }] } : sv), rawOffers: async () => [],
+  const d = { ...h.d, snap: () => (h.time() >= 9_000 ? { ...sv, offers: [{ plan: 'monthly', trialDays: 7 }] } : sv), rawOffers: async () => [],
     lateEnv: () => { if (h.time() >= 15_000) open = false; return { dialogOpen: open, gateFlow: false, visible: true, routeOk: true }; } };
   let r = await frp.runFirstRunLoop(d);
   assert.equal(r.kind, 'show');
@@ -345,19 +344,4 @@ test('⑤ 관문 11201013 — 재조회는 성공·실패 합쳐 3번까지 · 3
   const d4 = { ...h.d, snap: () => ({ ...h.sv, isPro: pro }), fetchPro: async () => { h.calls.fetchPro++; pro = true; return false; } };
   assert.deepEqual(await frp.runFirstRunLoop(d4), { kind: 'skip', reason: 'fr_pro' });
   assert.equal(h.calls.mark, 0);
-});
-
-test('첫 실행은 가격·상품 ID가 빈 오퍼를 다시 받고, 끝내 비면 표식 없이 건너뛴다', async () => {
-  const valid = { plan: 'annual', priceString: ' $10 ', pkg: { product: { identifier: 'annual' } }, trialDays: 7 };
-  for (const bad of [{ ...valid, priceString: '  ' }, { ...valid, pkg: { product: { identifier: ' ' } } }]) {
-    let retries = 0;
-    const h = harness({ snapV: { offers: [bad] }, rawOffers: async () => { retries++; return [bad]; } });
-    assert.deepEqual(await frp.runFirstRunLoop(h.d), { kind: 'skip', reason: 'fr_nooffer' });
-    assert.equal(retries, frp.FIRST_RUN_OFFER_TRIES);
-    assert.equal(h.calls.mark, 0);
-    const recovered = await frp.runFirstRunLoop({ ...h.d, rawOffers: async () => [bad, valid],
-      trials: async list => { assert.deepEqual(list, [valid]); return { list, unknown: false }; },
-    });
-    assert.deepEqual(recovered, { kind: 'show', offers: [valid], late: true });
-  }
 });

@@ -38,7 +38,9 @@ export function observePaywallCta(sheet: HTMLElement, button: HTMLElement, state
   }
   function visibility() {
     stop();
-    if (document.visibilityState === 'hidden' || state.stage === 'cta_seen' || state.stage === 'cta_scrolled') return;
+    // 숨겨진 동안은 1.5초 기한을 세지 않는다 — 판정 전에 숨으면 복귀 첫 프레임부터 다시(관문 12/8 15:5x)
+    if (document.visibilityState === 'hidden') { if (state.stage === null) state.deadline = undefined; return; }
+    if (state.stage === 'cta_seen' || state.stage === 'cta_scrolled') return;
     sheet.addEventListener('scroll', scroll, { passive: true });
     frame = window.requestAnimationFrame(start => {
       scroll();
