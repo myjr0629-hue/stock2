@@ -3901,14 +3901,17 @@ export async function getFilings8KIntrinio(
 export async function getNightLastTrade(ticker: string, end: number, onSend?: () => void) {
     let attempted = false;
     const raw = await callIntrinio(`securities/${ticker}/prices/realtime`, { source: 'delayed_sip' }, undefined, 5000, async () => {
-        // Runs right before the actual fetch (after cache lookup and the concurrency queue).
-        if (attempted || Date.now() >= end) return false;
+        // Runs right before the actual fetch (after cache lookup and the concurrency queue). The 1s
+        // margin keeps the fetch itself inside the caller's deadline.
+        if (attempted || Date.now() >= end - 1000) return false;
         attempted = true;
         onSend?.();
         return true;
     });
     // A failed call is not «no trade»: return null so the caller keeps its confirmed print.
     if (!raw || typeof raw !== 'object') return null;
+    // A body without the trade fields says nothing about trades: treat it as a failed call, not «no trade».
+    if (!('last_price' in raw) && !('last_time' in raw)) return null;
     return {
         price: raw.last_price ?? null, time: raw.last_time ?? null,
         eodClose: num(raw.eod_close_price), eodDate: typeof raw.eod_close_date === 'string' ? raw.eod_close_date : null,

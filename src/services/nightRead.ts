@@ -42,6 +42,8 @@ const localNone = new Map<string, number>(); // last check found no night trade 
 // Each entry is a reserved send: reserved synchronously, re-stamped with the moment the request
 // actually leaves, and it expires 60s after that — so no 60s window can ever hold more than 30 sends.
 const localSends: Array<{ t: number }> = [];
+// An entry occupies 61s (1s margin for the gap between the pre-fetch stamp and the fetch itself).
+const SEND_SPAN_MS = 61_000;
 const pending = new Map<string, Promise<NightRow>>();
 
 export function _resetNightRouteForTest() {
@@ -49,7 +51,7 @@ export function _resetNightRouteForTest() {
 }
 
 function localRoom() {
-    const cutoff = Date.now() - 60_000;
+    const cutoff = Date.now() - SEND_SPAN_MS;
     for (let i = localSends.length - 1; i >= 0; i--) if (localSends[i].t <= cutoff) localSends.splice(i, 1);
     return Math.max(0, NIGHT_LOCAL_PER_MIN - localSends.length);
 }
@@ -74,7 +76,10 @@ async function check(symbol: string, w: NightWindow, known: NightQuote | null, s
     if (Date.now() >= w.end) return UNKNOWN;
     // The slot is re-stamped at the moment the request actually leaves (after the client's cache
     // lookup and concurrency queue); the call is refused at the window end.
-    const raw = await getNightLastTrade(symbol, Math.min(Date.now() + 5000, w.end), () => { slot.t = Date.now(); }).catch(() => null);
+    const raw = await getNightLastTrade(symbol, Math.min(Date.now() + 5000, w.end), () => {
+        slot.t = Date.now();
+        localChecked.set(key, slot.t); // the 30s spacing counts from the actual send
+    }).catch(() => null);
     const at = Date.now();
     if (at >= w.end) return UNKNOWN;
     const life = ttl(w, at);
@@ -170,5 +175,7 @@ export async function readNight(symbols: string[], w: NightWindow, now = Date.no
     if (send.length) void setInCache(budgetKey(now), used + send.length, 120).catch(() => false);
 
     await Promise.all([...tasks, ...joins].map(async ([symbol, task]) => { rows[symbol] = await task; }));
+    // PRE may have been confirmed on this instance while this request waited: it wins over any print.
+    for (const symbol of open) if (isPre(k(w, symbol))) rows[symbol] = PRE;
     return rows;
 }

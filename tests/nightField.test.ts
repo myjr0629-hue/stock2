@@ -146,7 +146,7 @@ mock('../src/services/intrinioClient', {
     // onSend marks the actual fetch: here, after any simulated queue wait (vendorHold).
     getNightLastTrade: async (s: string, end: number, onSend?: () => void) => {
         vendorEntered++; await Promise.resolve(); if (vendorHold) await vendorHold;
-        if (Date.now() >= end) return null;
+        if (Date.now() >= end - 1000) return null; // same deadline margin as the real hook
         vendorCalls++; sendTimes.push(now); onSend?.(); return vendor(s);
     },
 });
@@ -243,7 +243,7 @@ async function server() {
         const inWindow = sendTimes.filter(x => x >= sendTimes[i] && x < sendTimes[i] + 60_000).length;
         assert.ok(inWindow <= NIGHT_LOCAL_PER_MIN, 'rolling window ' + inWindow);
     }
-    now = t0 + 61_500; const before = vendorCalls;
+    now = t0 + 62_500; const before = vendorCalls;
     await readNight(symbols(20, 43), w, now);
     assert.ok(vendorCalls > before, 'room returns after the window');
     // PRE confirmed by another request while this one waited on the store → this one answers PRE too.
@@ -264,6 +264,16 @@ async function server() {
         assert.deepEqual((await readNight(['N'], w2, now)).N, { status: 'none' });
         release();
         assert.deepEqual((await late2).N, { status: 'none' });
+        // PRE marker from the store seen by a second request while the first one's check was in flight:
+        // the first request answers PRE too (never NIGHT after PRE on one instance).
+        reset(); vendor = () => raw(102, '2026-12-07T03:50:00-05:00');
+        let go2!: () => void; vendorHold = new Promise(r => { go2 = r; });
+        const firstReq = readNight(['M', 'M2'], w2, now);
+        vendorEntered = 0; for (let i = 0; i < 100 && vendorEntered < 2; i++) await new Promise(r => setImmediate(r));
+        store.set(`app:night:v4:${w2.date}:M:pre`, true);
+        assert.deepEqual((await readNight(['M'], w2, now)).M, { pre: true });
+        go2(); vendorHold = null;
+        assert.deepEqual((await firstReq).M, { pre: true }, 'first request also PRE');
         // No vendor call once the window has ended while the request waited.
         reset(); now = w2.end - 10;
         mgetHold = new Promise(r => { release = r; });
@@ -272,6 +282,19 @@ async function server() {
         assert.equal(vendorCalls, 0, 'no call after 09:30');
     }
     now = t0; w = nightWindow(now)!;
+
+    // The 30s spacing counts from the actual send: a send that left 3s late, with the shared check
+    // write failing, is not repeated 27s later on this instance. (≥4s late it is refused by the hook.)
+    reset(); failSuffix = ':c'; vendor = () => raw(null, null);
+    { const s0 = now; let go3!: () => void; vendorHold = new Promise(r => { go3 = r; });
+        const slow = readNight(['W'], w, now);
+        await new Promise(r => setImmediate(r)); now = s0 + 3000; go3(); await slow; vendorHold = null;
+        assert.equal(vendorCalls, 1);
+        now = s0 + 30_001; await readNight(['W'], w, now);
+        assert.equal(vendorCalls, 1, 'spacing from actual send');
+        now = s0 + 33_001; await readNight(['W'], w, now);
+        assert.equal(vendorCalls, 2);
+    }
 
     // Vendor error is a check too: no second call within 30s (shared and local).
     reset(); vendor = () => null;
