@@ -50,16 +50,18 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
   let eligibility = 2;
   let purchase: 'ok' | 'cancel' | 'error' = 'ok';
   let duringEligibility: (() => void) | undefined;
-  let onResume!: (s: { isActive: boolean }) => void;
+  const resumeCbs: ((s: { isActive: boolean }) => void)[] = [];
+  const onResume = (st: { isActive: boolean }) => resumeCbs.forEach(cb => cb(st));
   const events: string[] = [];
   const offer = { plan: 'monthly', priceString: '$9.99', pkg: { product: { identifier: 'monthly',
     introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } } };
+  let offers: typeof offer[] = [offer];
   require.extensions['.css'] = m => { m.exports = { __esModule: true, default: new Proxy({}, { get: (_, k) => k }) }; };
   mockModule('../src/contexts/TierContext', { useTier: () => ({ tier: accountPro ? 'pro' : 'guest', isLoggedIn: accountPro, loading: false }) });
   mockModule('next-intl', { useLocale: () => locale });
   mockModule('next/navigation', { usePathname: () => location.pathname, useRouter: () => ({ push() {} }) });
   mockModule('@capacitor/core', { Capacitor: cap });
-  mockModule('@capacitor/app', { App: { addListener: async (_: string, cb: typeof onResume) => { onResume = cb; } } });
+  mockModule('@capacitor/app', { App: { addListener: async (_: string, cb: typeof onResume) => { resumeCbs.push(cb); } } });
   mockModule('@revenuecat/purchases-capacitor', { Purchases: {
     presentCodeRedemptionSheet: async () => {}, invalidateCustomerInfoCache: async () => {},
     syncPurchases: async () => {}, addCustomerInfoUpdateListener: async () => 'test', removeCustomerInfoUpdateListener: async () => {},
@@ -68,7 +70,7 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
   } });
   const rc = require('../src/services/revenueCat');
   mockModule('../src/services/revenueCat', { ...rc, initRevenueCat: async () => true,
-    rawProOffers: async () => [offer], fetchProStatus: async () => pro,
+    rawProOffers: async () => offers, fetchProStatus: async () => pro,
     purchasePro: async (_plan: string, pkg: unknown) => {
       assert.equal(pkg, offer.pkg);
       return { ok: purchase === 'ok', isPro: purchase === 'ok', cancelled: purchase === 'cancel' };
@@ -158,6 +160,25 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
       assert.equal(shown(), 0);
     }
   });
+  await t.test('가격 문자열 없는 상품만 있으면 미노출 · cm_noprice', async () => {
+    values.delete(stamp); eligibility = 2;
+    offers = [{ ...offer, priceString: '' }];
+    await open(); await finishChecks();
+    assert.equal(shown(), 0); assert.equal(count('fr_judge/cm_noprice'), 1);
+    assert.equal(values.has(stamp), false);
+    offers = [offer];
+  });
+  await t.test('앱 비활성(웹뷰는 visible 유지) 중 판정되면 미노출·표식 없음', async () => {
+    values.delete(stamp); eligibility = 2;
+    const before = count('fr_judge/cm_sheet');
+    await open(); await backgroundTrip(); await tick(3000);
+    onResume({ isActive: false });
+    await tick(8000);
+    assert.equal(shown(), 0); assert.equal(values.has(stamp), false);
+    assert.equal(count('fr_judge/cm_sheet'), before + 1);
+    onResume({ isActive: true });
+    values.delete(stamp);
+  });
   await t.test('웜 코드 복귀와 열기 전 PRO였던 경우 미노출', async () => {
     assert.ok(await redeem.openWarmBfRedeem('annual'));
     await finishChecks(); assert.equal(shown(), 0);
@@ -165,12 +186,13 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     await finishChecks(); assert.equal(shown(), 0);
   });
   await t.test('시트 요청·자격 조회 중 열린 모달·온보딩·결제 중·저장 실패 시 버림', async () => {
+    const sheetBase = count('fr_judge/cm_sheet');   // 앞선 시험들이 남긴 cm_sheet 는 빼고 센다
     await open(); const finish = beginPaymentSheetRequest();
     await finishChecks(); finish();
     assert.equal(shown(), 0);
     duringEligibility = () => { modal = true; };
     await open(); await finishChecks(); modal = false; duringEligibility = undefined;
-    assert.equal(count('fr_judge/cm_sheet'), 3);
+    assert.equal(count('fr_judge/cm_sheet'), sheetBase + 2);   // 결제 시트 요청 중 1 + 자격 조회 중 모달 1
     values.delete(ONBOARDED_KEY);
     await open(); await finishChecks(); onboard();
     assert.equal(count('fr_judge/cm_onb'), 1);

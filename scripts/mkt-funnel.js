@@ -37,7 +37,7 @@ const HG_UNOPENED = {
 };
 const HG_CONFIG_SRCS = ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached'];
 const HG_RUN_SRCS = ['hg_pass12', 'hg_reach3', 'hg_age72', 'hg_trial12', 'hg_run1', 'hg_run2', 'hg_run3', 'hg_run4p', 'hg_run_unknown'];
-const CODE_MISS_WHY = { cm_noelig: '체험 자격 없음', cm_day: '24시간 이내', cm_sheet: '다른 시트·화면', cm_pro: 'PRO', cm_busy: '결제 중', cm_onb: '첫 실행 안내', cm_store: '기기 저장 실패', cm_unknown: '스토어 확인 불가' };
+const CODE_MISS_WHY = { cm_noelig: '체험 자격 없음', cm_noprice: '상품·가격 못 받음', cm_day: '24시간 이내', cm_sheet: '다른 시트·화면', cm_pro: 'PRO', cm_busy: '결제 중', cm_onb: '첫 실행 안내', cm_store: '기기 저장 실패', cm_unknown: '스토어 확인 불가' };
 const SRCS = ['settings', 'value_wall', 'ad_modal', 'dash_gate', 'wl_limit', 'wl_upsell', 'wl_paywall', 'preview', 'other', 'push_morning', 'push_closing', 'push_weekly', 'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price', ...VIEW_SCREENS, 'app', 'wl_ai', 'today_picks', 'today_page', 'news_page', 'onb_legal', 'onb_value', 'onb_notif', 'onb_oldalert', 'onb_n1', 'onb_n2', 'onb_n3', 'onb_allow', 'onb_deny', 'onb_ai', 'onb_noai', 'onb_earn', 'onb_lko', 'onb_len', 'onb_lja', 'onb_lrep', 'onb_dflt', 'onb_dkeep', 'onb_dedit', 'trial_notice', 'trial_off', 'trial_off_early', 'push_trial', 'push_trial_d3', 'push_trial_d6', 'push_comeback', 'push_announce', 'push_bf', 'promo_on', 'promo_off', 'pa_ko', 'pa_en', 'pa_ja', 'pa2_ko', 'pa2_en', 'pa2_ja', 'trial_expired', 'trial_expired_offer', 'gate_first', 'ad_nofill', ...ONE_STOCK_WHY, 'hard_gate_onestock', 'card', 'self', 'hard_gate', 'hard_gate_all', 'hg_entitled', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error', ...Object.keys(HG_UNOPENED), ...HG_CONFIG_SRCS, ...HG_SKIP_REASONS, ...HG_RUN_SRCS, 'first_run', 'code_miss', ...Object.keys(CODE_MISS_WHY), 'trial_announce', 'tpush_ai', 'tpush_day1', 'rw_more', 'rw_open', 'rw_cta', 'rw_buy', 'fr_try', 'fr_late', 'fr_pro', 'fr_seen', 'fr_noiap', 'fr_noelig', 'fr_unk', 'fr_nooffer', 'fr_wait', 'fr_chk', 'fr_busy', 'rv_yes', 'rv_no', 'rv_day', 'rv_run', 'rv_watch', 'rv_ai', 'rv_intel', 'rv_earn', 'rv_push', 'rv_pro', 'rv_modal', 'rv_ad', 'rv_gift', 'rv_hidden', 'rv_today', 'rv_gone', 'rv_noplug', 'bf_sheet', 'bf_line', 'bf_sy', 'bf_sm', 'daily_open', 'warm_bf', 'warm_bf_plans', 'warm_bf_m', 'warm_bf_pm', 'warm_bf_reg', 'bf_pw', 'wb_try', 'wb_ok', 'wb_off', 'wb_noinfo', 'wb_nopro', 'wb_store', 'wb_period', 'wb_renew', 'wb_family', 'wb_paid', 'wb_exp', 'wb_prod', 'wb_noprice', 'wb_late', 'bf_and', 'bf_and_line', 'bf_and_y', 'bf_and_m', 'warm_bf_and', 'warm_bf_and_y', 'warm_bf_and_m', 'bf_and_reg', 'bf_and_noopt', ...HG_OPTIONS, 'trial_off_bf', 'tk_bf', 'tk_bf_m', 'tk_u0', 'tk_u2', 'tk_u5'];
 // ★11/20 스토어 평점 요청(rv_*) — 순간·못 부른 이유(lib/app/reviewBeacon). 구매 퍼널이 아니라 아래 «스토어 평점 요청» 칸에서 따로
 const RV_STAGES = ['rv_cap', 'rv_ask', 'rv_block', 'rv_why'];
@@ -189,11 +189,14 @@ async function main() {
 
   const codeMissReasons = Object.entries(CODE_MISS_WHY);
   const codeMissKeys = codeMissReasons.flatMap(([src]) => dates.map(day => `${ns}:fr_judge:${src}:ios:${day}`));
-  const codeMissCounts = await mget(codeMissKeys, KEY, miss);
-  console.log('코드 실패 → 체험 미노출 (iOS)  ' + codeMissReasons.map(([, label], i) => {
+  const codeMissMiss = { n: 0 };
+  const codeMissCounts = await mget(codeMissKeys, KEY, codeMissMiss);
+  miss.n += codeMissMiss.n;
+  // 조회 실패면 0 이 아니라 «미조회»로(관문 지적 5)
+  console.log('코드 실패 → 체험 미노출 (iOS)  ' + (codeMissMiss.n ? '미조회' : codeMissReasons.map(([, label], i) => {
     const counts = codeMissCounts.slice(i * dates.length, (i + 1) * dates.length);
     return label + ' ' + counts.reduce((sum, n) => sum + (Number(n) || 0), 0);
-  }).join(' · '));
+  }).join(' · ')));
 
   const prepaidKeys = PREPAID_STAGES.flatMap(st => dates.map(day => `${ns}:${st}:other:android:${day}`));
   const prepaidMiss = { n: 0 };

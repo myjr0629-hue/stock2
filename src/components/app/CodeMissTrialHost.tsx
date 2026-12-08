@@ -18,6 +18,14 @@ import type { ProPaywall } from './ProPaywall';
 
 const shownKey = 'signumhq.code_miss.shown_at';
 const day = 24 * 60 * 60 * 1000;
+// 앱이 백그라운드로 가도 WebView 는 visible 을 유지할 수 있다 — 네이티브 앱 상태를 따로 기억(관문 지적 3)
+let appActive = true;
+if (typeof window !== 'undefined') {
+  void import('@capacitor/app')
+    .then(({ App }) => App.addListener('appStateChange', (st: { isActive: boolean }) => { appActive = !!st?.isActive; }))
+    .catch(() => {});
+}
+const onSettingsPath = (p: string) => /\/app-view\/settings(\/|$)/.test(p);
 
 function skipReason() {
   if (getProSnapshot().isPro || storeProSignal.active()) return 'cm_pro';
@@ -25,7 +33,7 @@ function skipReason() {
   try {
     if (document.documentElement.classList.contains('app-onboarding-open') ||
         window.localStorage.getItem(ONBOARDED_KEY) !== 'accepted') return 'cm_onb';
-    if (coveringSheet() || document.visibilityState !== 'visible' || document.querySelector('[aria-modal="true"]')) return 'cm_sheet';
+    if (!appActive || coveringSheet() || document.visibilityState !== 'visible' || document.querySelector('[aria-modal="true"]')) return 'cm_sheet';
     const last = window.localStorage.getItem(shownKey);
     if (last !== null && Date.now() - Number(last) < day) return 'cm_day';
   } catch { return 'cm_store'; }
@@ -40,7 +48,8 @@ export function CodeMissTrialHost() {
   const { tier, isLoggedIn, loading } = useTier();
   const accountPro = isLoggedIn && (tier === 'pro' || tier === 'elite');
   const [offer, setOffer] = useState<Offer | null>(null);
-  useBannerSuppression(!!offer && offer.pathname === pathname);
+  // 설정 화면은 화면 전체가 이미 배너를 내려 두었다(훅의 개수 세기 밖) — 여기서 걸면 닫힐 때 설정 위로 배너가 다시 뜬다(관문 지적 2)
+  useBannerSuppression(!!offer && offer.pathname === pathname && !onSettingsPath(pathname));
 
   useEffect(() => {
     let active = true;
@@ -53,8 +62,11 @@ export function CodeMissTrialHost() {
           rawProOffers().then(withTrialsStatus), readAnnualTrialSwitch(), import('./ProPaywall'),
         ]);
         if (!active) return;
-        if (!trials.list.some(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0 && p.priceString)) {
-          trackFunnel('fr_judge', { src: trials.unknown ? 'cm_unknown' : 'cm_noelig' });
+        // 가격 문자열이 없는 상품은 시트에 넣지 않는다 — 갱신 금액 빈 채로 구매 버튼이 켜지면 안 됨(관문 지적 1)
+        const priced = trials.list.filter(p => !!p.priceString);
+        if (!priced.some(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0)) {
+          const eligibleNoPrice = trials.list.some(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0);
+          trackFunnel('fr_judge', { src: trials.unknown ? 'cm_unknown' : !trials.list.length || eligibleNoPrice ? 'cm_noprice' : 'cm_noelig' });
           return;
         }
         const pro = await fetchProStatus();
@@ -66,7 +78,7 @@ export function CodeMissTrialHost() {
           window.localStorage.setItem(shownKey, stamp);
           if (window.localStorage.getItem(shownKey) !== stamp) throw Error();
         } catch { trackFunnel('fr_judge', { src: 'cm_store' }); return; }
-        setOffer({ Sheet, offers: trials.list, annualOn, pathname });
+        setOffer({ Sheet, offers: priced, annualOn, pathname });
       } catch { if (active) trackFunnel('fr_judge', { src: 'cm_unknown' }); }
     };
     document.addEventListener(CODE_MISS_EVENT, check);
