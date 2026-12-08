@@ -13,6 +13,7 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
             return;
         }
         const requested = key.split(',');
+        const preDates = new Map<string, string>();
         let timer: ReturnType<typeof setTimeout>;
         let controller: AbortController | undefined;
         let nextFetch = 0;
@@ -47,12 +48,18 @@ export function useNightQuote(symbols: readonly string[]): Record<string, NightQ
                         const rows = await res.json();
                         const at = Date.now();
                         if (req.signal.aborted || !isAppInForeground() || at >= w.end) return;
-                        const next: Record<string, NightQuote> = {};
-                        for (const s of requested) {
-                            const row = rows?.[s];
-                            if (!row?.pre && isNightPrint(row, w, at)) next[s] = row;
-                        }
-                        setQuotes(next);
+                        for (const s of requested) if (rows?.[s]?.pre === true) preDates.set(s, w.date);
+                        const nextPre = new Set(requested.filter(s => preDates.get(s) === w.date));
+                        setQuotes(old => {
+                            const next: Record<string, NightQuote> = {};
+                            for (const s of requested) {
+                                const row = rows?.[s];
+                                if (nextPre.has(s) || row?.status === 'none') continue;
+                                if (isNightPrint(row, w, at)) next[s] = row;
+                                else if (isNightPrint(old[s], w, at)) next[s] = old[s];
+                            }
+                            return next;
+                        });
                     }).catch(() => {}).finally(() => { if (controller === req) controller = undefined; });
             }
             timer = setTimeout(tick, Math.min(w.end - now, nextFetch > now ? nextFetch - now : 60_000));

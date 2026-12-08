@@ -1,9 +1,9 @@
-import { etDateOf, etMinutesOf, isNonTradingDay } from './marketCalendar';
+import { etDateOf, etMinutesOf, isNonTradingDay, prevTradingDate } from './marketCalendar';
 import type { PriceDisplayInput } from '../utils/calcPriceDisplay';
 import { etWallToMs } from './vendorTime';
 
 export interface NightQuote { price: number; time: string }
-export interface NightWindow { date: string; start: number; pre: number; end: number }
+export interface NightWindow { date: string; previousSession: string; start: number; pre: number; end: number }
 
 export function nightWindow(now: number): NightWindow | null {
     const minute = etMinutesOf(now);
@@ -12,7 +12,7 @@ export function nightWindow(now: number): NightWindow | null {
     const date = etDateOf(minute >= 1260 ? now + 12 * 3600_000 : now);
     if (isNonTradingDay(date)) return null;
     const [y, m, d] = date.split('-').map(Number);
-    return { date, start: etWallToMs(y, m, d - 1, 21), pre: etWallToMs(y, m, d, 4), end: etWallToMs(y, m, d, 9, 30) };
+    return { date, previousSession: prevTradingDate(date), start: etWallToMs(y, m, d - 1, 21), pre: etWallToMs(y, m, d, 4), end: etWallToMs(y, m, d, 9, 30) };
 }
 
 function tradedBetween(price: unknown, time: unknown, start: number, end: number, now: number) {
@@ -26,6 +26,11 @@ function tradedBetween(price: unknown, time: unknown, start: number, end: number
 export function isNightPrint(quote: NightQuote | null | undefined, w: NightWindow, now: number) {
     // During the handoff, trades before 04:00 still belong to this night.
     return !!quote && now < w.end && tradedBetween(quote.price, quote.time, w.start, w.pre, now);
+}
+
+/** A successful empty trade record or a dated print predating this night. */
+export function hasNoNightTrade(quote: NightQuote | null | undefined, w: NightWindow, now: number) {
+    return !!quote && ((quote.price == null && quote.time == null) || tradedBetween(quote.price, quote.time, 0, w.start, now));
 }
 
 export function isCurrentPre(price: unknown, time: unknown, w: NightWindow, now: number) {

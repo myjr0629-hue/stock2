@@ -35,6 +35,9 @@ export interface PriceDisplayInput {
     prevClose?: number | null;
     /** Today's regular session close */
     regularCloseToday?: number | null;
+    /** Trading dates of the corresponding ticker closes, used by NIGHT. */
+    regularCloseDate?: string | null;
+    prevRegularCloseDate?: string | null;
     /** Previous day's change percent (for weekends/holidays) */
     prevChangePct?: number | null;
     /** Initial/fallback change percent */
@@ -334,22 +337,16 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
         const { nightWindow, isNightPrint, currentPrePrice } = require('../lib/nightQuote') as typeof import('../lib/nightQuote');
         const now = Date.now();
         const w = nightWindow(now);
-        if (w && isNightPrint(night, w, now)) {
-            const prePrice = currentPrePrice(input, now, w);
-            if (!prePrice) {
-                const close = s === 'PRE' ? resolvedPrevClose : regularCloseToday;
-                const reference = (s === 'PRE' || s === 'POST' || s === 'CLOSED') ? posNum(close) : 0;
-                activeExtPrice = night.price;
-                activeExtType = activeExtLabel = 'NIGHT';
-                activeExtPctKnown = reference > 0;
-                activeExtPct = reference > 0 ? (night.price - reference) / reference * 100 : 0;
-                activeExtAsOf = null;
-                activeExtCarry = false;
-            } else if (activeExtPrice !== prePrice || activeExtLabel !== 'PRE') {
-                // One existing feed can reach PRE while the other still carries yesterday's POST.
-                const pre = calcPriceDisplay({ ...input, session: 'PRE', liveExtPrice: prePrice, liveExtLabel: 'PRE' });
-                return { ...pre, displayPrice, displayChangePct };
-            }
+        if (w && isNightPrint(night, w, now) && !currentPrePrice(input, now, w)) {
+            const close = s === 'PRE' ? resolvedPrevClose : regularCloseToday;
+            const date = s === 'PRE' ? input.prevRegularCloseDate : input.regularCloseDate;
+            const reference = date === w.previousSession && ['PRE', 'POST', 'CLOSED'].includes(s) ? posNum(close) : 0;
+            activeExtPrice = night.price;
+            activeExtType = activeExtLabel = 'NIGHT';
+            activeExtPctKnown = reference > 0;
+            activeExtPct = reference > 0 ? (night.price - reference) / reference * 100 : 0;
+            activeExtAsOf = null;
+            activeExtCarry = false;
         }
     }
 

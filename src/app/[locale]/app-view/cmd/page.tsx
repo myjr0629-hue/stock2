@@ -2778,6 +2778,8 @@ function CmdDetail({ ticker }: { ticker: string }) {
     prevRegularClose: t?.prices?.prevRegularClose || t?.prevClose || null,
     prevClose: t?.prevClose || null,
     regularCloseToday: t?.prices?.regularCloseToday || ((effectiveSession === 'POST' || effectiveSession === 'CLOSED') ? (t?.prices?.regularCloseToday || undefined) : undefined),
+    regularCloseDate: t?.prices?.regularDate,
+    prevRegularCloseDate: t?.baseline?.value === (t?.prices?.prevRegularClose || t?.prevClose) ? t?.baseline?.dateET : null,
     prevChangePct: t?.prices?.prevChangePct,
     fallbackChangePct: t?.display?.changePctPct || data?.changePct || 0,
     lastTrade: t?.prices?.lastTrade || t?.display?.price || data?.price || 0,
