@@ -541,12 +541,18 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
         openedHardGateRuns.add(run);
       }
       const detail = variant ? { locale: loc, variant } : {};
+      // 열린 순간의 플랫폼·표시를 잡아 둔다 — 비동기 전송 중 브리지가 끊겨도 누락하지 않게(관문 12100706 ②)
+      const shellAtOpen = shellPlatform();
+      const iosTrialAtOpen = hardGate && shellAtOpen !== 'android' ? (iosTrialShown.current ? 'hg_ios_trial' : 'hg_ios_plain') : null;
       // 표시 커밋에서 관찰을 닫는다. 동적 모듈을 기다리는 동안의 pause도 이미 열린 회차다.
       if (scheduledRun) reportGateOpen(scheduledRun, detail);
       void funnel().then(m => {
         if (!scheduledRun) m.trackFunnel('open', { src: funnelSrc, ...detail });
         if (sampleShown) m.trackFunnel('onestock_gate', { src: funnelSrc });
         if (card && !onAskAction) m.trackFunnel('gate_value_shown', { src: funnelSrc, ...detail });
+        // ★12/10 iOS 관문 — 열린 순간 무료 체험이 실제로 보였나(계측만 · 회차 중복 검사 뒤 · open 과 같은 비콘 플랫폼). 맨 끝에 둔다.
+        // 열린 순간 셸이 iOS 이거나, 브리지가 잠시 끊겨(web) 비콘이 iOS 로 붙일 때만 — open 과 같은 플랫폼
+        if (iosTrialAtOpen && (shellAtOpen === 'ios' || m.beaconPlatform?.() === 'ios')) m.trackFunnel(iosTrialAtOpen, { src: funnelSrc });
       }).catch(() => {});
     };
     record();
@@ -554,7 +560,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       document.addEventListener('visibilitychange', record);
       return () => document.removeEventListener('visibilitychange', record);
     }
-  }, [waitingForC, gateVisible, funnelSrc, variant, card, loc, scheduledRun, onAskAction]);
+  }, [waitingForC, gateVisible, funnelSrc, variant, card, loc, scheduledRun, onAskAction, hardGate]);
 
   const askCardShown = useRef(false);
   useLayoutEffect(() => {
@@ -612,6 +618,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     return () => document.removeEventListener('visibilitychange', present);
   }, [offerReal, priceAnswer, exitOffer, offerSrc, onClose]);
   const priceBuying = useRef(false);
+  const iosTrialShown = useRef(false);
   const [regularBusy, setBusy] = useState(false);
   const busy = regularBusy || storeFlowActive;
   const [prepaid, setPrepaid] = useState(false);
@@ -669,6 +676,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   //   ★11/11 수리(코덱스 야간 11/10): 예전 multi 는 «월간이 있을 때만» 참이라, 스토어가 연간·평생만 주면 multi=false →
   //   selectedOffer=monthly=null → 버튼이 잠겨 아무것도 살 수 없었다. 이제 월간이 아닌 플랜이 하나라도 오면 카드로 그리고 그 플랜을 산다.
   const plans: PaywallPlan[] = (previewPlans ?? offers).filter((p) => !subscriptionOnly || p.plan !== 'lifetime');
+  iosTrialShown.current = plans.some((p) => (p.trialDays ?? 0) > 0);
   const defaultTrial = trialHead && !context && !keepOpenWhilePro ? trialDefaultPlan(plans, annualTrialDefault) : null;
   // 코드 대안은 첫 선택부터 실제 무료 체험이어야 한다(연간만 자격이 있는 경우 포함).
   const trialFirst = src === 'code_miss' && !plans.some(p => p.plan === defaultTrial && p.trialDays && p.priceString)

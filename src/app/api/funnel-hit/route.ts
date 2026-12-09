@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
         // rewrite the shared version/code tables (a concurrent read-modify-write would drop the cancel's
         // entry). Their counts live in their own keys. Note: like every funnel counter here, the keys are
         // plain get/set (EC2 proxy has no INCR) — simultaneous hits on one key can undercount.
-        if (st !== 'cancel_country' && st !== 'prepaid_skip') {
+        if (st !== 'cancel_country' && st !== 'prepaid_skip' && st !== 'hg_ios_trial' && st !== 'hg_ios_plain') {
           await bumpField(k.ver, `${st}|${p}|${v}`);
           if (c) await bumpField(k.code, `${st}|${p}|${c}`);
         }

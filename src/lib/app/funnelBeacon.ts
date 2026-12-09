@@ -28,6 +28,9 @@ export function currentFunnelSrc(): FunnelSrc { return lastSrc; }
 let nativePlatform: Exclude<FunnelPlatform, 'web'> | undefined;
 
 // 앱 시작 때 확인한 셸을 비콘에 보존한다. 화면의 자격 판정에는 현재 브리지 값을 돌려준다.
+/** 비콘이 실제로 붙이는 플랫폼(앱 시작 때 본 셸 우선) — 화면 계측을 그 비콘의 open 과 같은 플랫폼으로 묶을 때 */
+export function beaconPlatform(): FunnelPlatform { return nativePlatform ?? observeFunnelPlatform(); }
+
 export function observeFunnelPlatform(): FunnelPlatform {
   const platform = shellPlatform();
   if (platform !== 'web') nativePlatform ??= platform;

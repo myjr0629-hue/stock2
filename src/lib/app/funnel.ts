@@ -13,7 +13,7 @@
 import { setWatchlistAnalyticsTransport, type WatchlistEventName, type WatchlistEventProps } from '@/lib/app/watchlistAnalytics';
 import { outcomeStage, type FunnelSrc, type OutcomeLike } from '@/lib/app/funnelSchema';
 
-export { FUNNEL_SEND_ANDROID, noteFunnelSrc, currentFunnelSrc, trackFunnel } from '@/lib/app/funnelBeacon';
+export { FUNNEL_SEND_ANDROID, noteFunnelSrc, currentFunnelSrc, trackFunnel, beaconPlatform } from '@/lib/app/funnelBeacon';
 import { noteFunnelSrc, trackFunnel } from '@/lib/app/funnelBeacon';
 import { announceAiLineOpened } from '@/lib/app/reviewMoments';
 

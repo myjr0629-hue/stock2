@@ -1323,7 +1323,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       const loading = new Promise<void>(resolve => { release = resolve; });
       mockModule('../src/lib/app/funnel', { ...funnelModule, __esModule: true,
         then(resolve: (value: unknown) => void) {
-          void loading.then(() => resolve({ ...funnelModule, trackFunnel: require(beaconPath).trackFunnel }));
+          void loading.then(() => resolve({ ...funnelModule, trackFunnel: require(beaconPath).trackFunnel, beaconPlatform: require(beaconPath).beaconPlatform }));
         },
       });
       t.after(() => { release(); collectBeacons = false; mockModule('../src/lib/app/funnel', funnelModule); });
@@ -1367,17 +1367,23 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       release();
       await act(async () => { await loading; });
       doc.visibilityState = 'visible';
-      const gateHits = () => hits.filter(hit => /\/(?:hg_(?:reach3|run3|nr_.*|nooffer)|hard_gate|rw_open)$/.test(hit)).sort();
+      const gateHits = () => hits.filter(hit => /\/(?:hg_(?:reach3|run3|nr_.*|nooffer)|hard_gate|rw_open)$/.test(hit) && !/\/hg_ios_/.test(hit)).sort();
+      // ★12/10 iOS 체험 표시 계측은 열린 순간 브리지가 ios 일 때만 1회(브리지가 사라진 순간이면 0) — 따로 본다.
+      const iosTrialHits = () => hits.filter(hit => /\/hg_ios_(?:trial|plain)\//.test(hit));
       const expected = ['ios/fr_judge/hg_reach3'];
       if (scenario !== '빈 상품') expected.push('ios/open/hard_gate', 'ios/fr_judge/hg_run3',
         'ios/gate_value_shown/hard_gate', 'ios/rw_then/rw_open', 'ios/trial_default_annual/hard_gate');
       assert.deepEqual(gateHits(), expected.sort());
+      // 열린 관문 수만큼 정확히(열린 순간 iOS 였으면 브리지가 뒤에 끊겨도 누락 0 · 관문 12100706 ②)
+      assert.deepEqual(iosTrialHits(), hits.filter(hit => /\/open\/hard_gate$/.test(hit)).map(() => 'ios/hg_ios_trial/hard_gate'));
       if (scenario !== '빈 상품') platform = 'ios';
       enabled = false;
       await backgroundTrip(31 * minute);
       await backgroundTrip(minute);
       if (scenario === '빈 상품') expected.push('ios/fr_judge/hg_nooffer');
       assert.deepEqual(gateHits(), expected.sort());
+      // 열린 관문 수만큼 정확히(열린 순간 iOS 였으면 브리지가 뒤에 끊겨도 누락 0 · 관문 12100706 ②)
+      assert.deepEqual(iosTrialHits(), hits.filter(hit => /\/open\/hard_gate$/.test(hit)).map(() => 'ios/hg_ios_trial/hard_gate'));
     });
   }
   await t.test('iOS 안내 마침 순간 브리지가 응답하지 않아도 복귀 회차에서 관문을 연다', async t => {

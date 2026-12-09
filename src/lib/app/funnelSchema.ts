@@ -23,6 +23,7 @@ export const FUNNEL_STAGES = [
   'cta_seen', 'cta_below', 'cta_scrolled', 'first_act',
   'gate_value_shown',
   'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly',
+  'hg_ios_trial', 'hg_ios_plain',   // ★12/10 iOS 관문 열림 때 7일 체험 표시 여부(계측만)
   'hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price',
   'hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10',
   'hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start',
