@@ -76,6 +76,8 @@ export function selectMyStockCard(
     .filter(r => phaseOf(r.date, r.hour || '', nowMs) !== 'done' && !isFrozenTime({ ...r, hour: r.hour || 'bmo' }, nowMs))   // 시각 미정은 장전으로 보수적으로(전 거래일 마감에 고정)
     // 실제 값이 있으면 발표 완료 · 오늘 발표인데 장후(amc)가 아니면(장전·시각 미정) 이미 나왔을 수 있어 쓰지 않는다
     .filter(r => r.epsActual == null && r.revenueActual == null && (r.date > today || r.hour === 'amc'))
+    // 고정 시각을 못 구하는 날짜(휴장일·주말 표기 등)는 만료를 실을 수 없어 쓰지 않는다(검토 12100838)
+    .filter(r => freezeMsOf(r.date, r.hour || 'bmo') != null)
     .map(r => {
       const im = impliedForRow(r, pack, nowMs);
       const pct = im && Number.isFinite(im.pct) && im.pct > 0 ? im.pct : null;

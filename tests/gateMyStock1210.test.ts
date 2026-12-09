@@ -64,16 +64,20 @@ test('검토 12100829 — 완료·당일 장전/미정 제외 · 가까운 날�
     { ticker: 'MU', date: '2026-12-17', hour: 'amc' },
     { ticker: 'GIS', date: '2026-12-10', hour: '', epsActual: 1.1 },
     { ticker: 'FDX', date: '2026-12-10', hour: '' },
-    { ticker: 'KMX', date: '2026-12-12', hour: 'amc', dateStatus: 'est' },
+    { ticker: 'KMX', date: '2026-12-14', hour: 'amc', dateStatus: 'est' },
   ];
   const c = selectMyStockCard(r2, pack, ['MU', 'NKE'], 'ko', NOW)!;
   assert.equal(c.ticker, 'NKE', '날짜만이어도 더 가까운 발표 먼저');
   assert.equal(selectMyStockCard(r2, pack, ['GIS'], 'ko', NOW), null, '실제 값 있는 완료 발표');
   assert.equal(selectMyStockCard(r2, pack, ['FDX'], 'ko', NOW), null, '오늘·시각 미정');
   assert.equal(selectMyStockCard(r2, pack, ['KMX'], 'ko', NOW), null, '예정 일정은 날짜만 카드로 쓰지 않음');
-  const estPack: any = { ...pack, cells: { ...pack.cells, 'KMX|2026-12-12': cell(8.2, '2026-12-18', '2026-12-09') } };
-  assert.equal(selectMyStockCard(r2, estPack, ['KMX'], 'ko', NOW)!.why, '실적 12/12(토)(예정) 장 마감 뒤 · 옵션 시장 예상 변동 ±8.2%');
+  const estPack: any = { ...pack, cells: { ...pack.cells, 'KMX|2026-12-14': cell(8.2, '2026-12-18', '2026-12-09') } };
+  assert.equal(selectMyStockCard(r2, estPack, ['KMX'], 'ko', NOW)!.why, '실적 12/14(월)(예정) 장 마감 뒤 · 옵션 시장 예상 변동 ±8.2%');
   assert.equal(selectMyStockCard(r2, pack, ['MU'], 'ko', NOW)!.expiresAt, Date.parse('2026-12-17T21:00:00Z'), '장후 발표 = 발표일 16:00 ET 만료');
+});
+
+test('검토 12100838 — 고정 시각 없는 날짜(토요일 표기)는 쓰지 않는다', () => {
+  assert.equal(selectMyStockCard([{ ticker: 'KMX', date: '2026-12-12', hour: '' }], pack, ['KMX'], 'ko', NOW), null);
 });
 
 test('문구 숫자는 소수 한 자리', () => {

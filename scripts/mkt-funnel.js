@@ -363,7 +363,8 @@ async function main() {
   const gateKeys = [];
   for (const src of ['hard_gate', 'hard_gate_all', 'first_run', 'hard_gate_onestock']) for (const platform of ['ios', 'android']) {
     for (const locale of ['ko', 'en', 'ja']) for (const variant of ['base', 'value', 'mine']) {
-      for (const stage of variant !== 'base' ? ['open', 'cta', 'gate_value_shown'] : ['open', 'cta']) {
+      // 종목 1개 제안 화면은 언어·변형별로 카드 표시만 저장된다(열림·버튼은 원래 줄에서 본다)
+      for (const stage of src === 'hard_gate_onestock' ? (variant !== 'base' ? ['gate_value_shown'] : []) : variant !== 'base' ? ['open', 'cta', 'gate_value_shown'] : ['open', 'cta']) {
         for (const day of dates) gateKeys.push([`${ns}:${stage}:${src}:${platform}:${day}:gate:${locale}:${variant}`, `${SRC_KO[src]} · ${platform} · ${locale} · ${variant}`, stage]);
       }
     }
@@ -375,7 +376,7 @@ async function main() {
     counts[stage] += Number(gateVals[i]) || 0;
   });
   for (const [row, counts] of Object.entries(gateRows)) {
-    if (counts.open || counts.cta || counts.gate_value_shown) console.log(`${row} | ${counts.cta}/${counts.open} (${pct(counts.cta, counts.open)}) · 카드 ${counts.gate_value_shown}`);
+    if (counts.open || counts.cta || counts.gate_value_shown) console.log(row.includes(SRC_KO.hard_gate_onestock) ? `${row} | 카드 ${counts.gate_value_shown}` : `${row} | ${counts.cta}/${counts.open} (${pct(counts.cta, counts.open)}) · 카드 ${counts.gate_value_shown}`);
   }
 
   // ② 버전·오류 코드(한 날짜에 한 키로 모은 분해표)
