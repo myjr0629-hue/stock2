@@ -649,6 +649,8 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     }
   }, [exitOffer]);
   const offerSelected = !!offer && offerOn;
+  const offerOnNow = useRef(offerOn); // 결제 직전 «지금도 할인 카드를 고른 상태인가» (관문 12100231 ①)
+  offerOnNow.current = offerOn;
   const closeByUser = useCallback(() => {
     if (hardGate && gateExit) {
       if (exitOffer) { if (busy || purchasePending) return; gateExit.dismiss(); setOfferOn(true); setNote(null); return; }
@@ -778,7 +780,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       setBusy(true);
       setNote(null);
       const r = preparedOffer
-        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(preparedOffer, offerSrc, purchaseOffer, () => alive.current && !closedByUser.current && (!exitOffer || (gateExit?.stillShowing(exitOffer) === true && hasRegularMonthly.current))))
+        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(preparedOffer, offerSrc, purchaseOffer, () => alive.current && !closedByUser.current && (!exitOffer || (gateExit?.stillShowing(exitOffer) === true && hasRegularMonthly.current && offerOnNow.current))))
         : await purchaseOffer(offerReal, 'trial_expired_offer');
       priceBuying.current = false;
       if (alive.current) setBusy(false);

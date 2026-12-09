@@ -18,6 +18,7 @@ const offer = { platform: 'android', pkg: monthly.pkg, priceString: 'STORE-D', r
 const hits: string[] = [];
 const trackFunnel = (stage: string, p: { src: string }) => hits.push(stage + '/' + p.src);
 let paid = 0;
+let hold: Promise<void> | null = null;
 let offerResult: { ok: boolean; isPro: boolean } = { ok: true, isPro: true };
 stub('next/navigation', { useRouter: () => ({}) });
 stub('@capacitor/core', { Capacitor: cap });
@@ -30,7 +31,7 @@ stub('../src/components/app/RedeemCodeLink', { RedeemCodeLink: () => null });
 stub('../src/services/indiaPrepaid', { loadIndiaPrepaid: async () => 'not_in' });
 stub('../src/services/trialRenewalOff', { readTrialRenewalOff: async () => ({ platform: cap.platform, customerInfo: clean }) });
 stub('../src/services/revenueCat', { ...require('../src/services/revenueCat'), initRevenueCat: async () => true,
-  rawProOffers: async () => [monthly], withTrials: async () => [monthly], loadExpiredOffer: async () => offer,
+  rawProOffers: async () => [monthly], withTrials: async () => [monthly], loadExpiredOffer: async () => { if (hold) await hold; return offer; },
   purchasePro: async () => ({ ok: false, isPro: false, cancelled: true }),
   purchaseExpiredOffer: async (o: unknown) => { assert.equal(o, offer); paid++; return offerResult; },
 });
@@ -39,7 +40,7 @@ stub('../src/lib/app/funnel', { ...require('../src/lib/app/funnel'), trackFunnel
 stub('../src/lib/app/proEntitlement', { previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
 
 // 'approved, PRO late' 는 맨 앞 — 다른 시나리오의 늦은 권한 신호가 섞이지 않게, 끝에서 남은 승인 대기 상태를 정리한다.
-for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'legal roundtrip', 'Play cancel'] as const) {
+for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'legal roundtrip', 'Play cancel', 'switch during recheck'] as const) {
   test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
     cap.platform = ['ios', 'web'].includes(scenario) ? scenario : 'android';
     offerResult = scenario === 'approved, PRO late' ? { ok: true, isPro: false } : { ok: true, isPro: true };
@@ -121,7 +122,7 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
     assert.equal(el.toString(), original, 'prefetch does not change the gate');
     hits.length = 0;
     if (ask) await tap(button('aria-label', '닫기'));
-    else if (scenario === 'Play cancel' || scenario === 'approved, PRO late') await tap(cta());
+    else if (scenario === 'Play cancel' || scenario === 'approved, PRO late' || scenario === 'switch during recheck') await tap(cta());
     else await back();
     assert.equal(requests, Number(cap.platform === 'android'), 'requests after action');
     if (scenario === 'ask X off') {
@@ -148,6 +149,17 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
       assert.equal(button('data-plan', 'monthly-offer')?.getAttribute('aria-checked'), 'false');
       assert.equal(hits.filter(x => x === 'price_offer_shown/gate_exit_offer').length, 1, 'impression counted once');
       assert.equal(paid, 0);
+      return;
+    }
+    if (scenario === 'switch during recheck') {
+      let release!: () => void; hold = new Promise(r => { release = r; });
+      const b = cta()!; const key = Object.keys(b).find(k => k.startsWith('__reactProps$'))!;
+      let pending!: Promise<unknown>;
+      await act(async () => { pending = (b as any)[key].onClick(); await new Promise(r => setTimeout(r, 5)); });
+      await tap(button('data-plan', 'monthly')); // 재확인 중 정가 월간으로 바꿈
+      assert.equal(button('data-plan', 'monthly')?.getAttribute('aria-checked'), 'true');
+      await act(async () => { hold = null; release(); await pending; });
+      assert.equal(paid, 0, 'plan changed during recheck → no discount purchase');
       return;
     }
     if (scenario === 'approved, PRO late') {
