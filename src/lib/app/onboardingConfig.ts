@@ -128,7 +128,7 @@ export function readOnbDraftForLocaleSwitch(storage: SessionLike | null | undefi
     const draft: OnbDraft = { accepted, step: j.step as OnbStep, loc: j.loc };
     const stock = j.stock;
     if (draft.step === 'notif' && stock && typeof stock.ticker === 'string' && /^[A-Z][A-Z0-9.-]{0,9}$/.test(stock.ticker)
-      && typeof stock.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stock.date)) {
+      && (stock.date === null || (typeof stock.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stock.date)))) {
       draft.stock = { ticker: stock.ticker, date: stock.date };
     }
     return draft;

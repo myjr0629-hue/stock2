@@ -12,7 +12,8 @@
 
 import type { WlLocale } from '@/lib/app/watchlistInsights';
 
-export type NotifStock = { ticker: string; date: string };
+/** 알림 단계 «내 종목» 줄 — 실제로 저장된 첫 종목. date 가 null 이면 날짜 없는 일반 문구(관문 12100448 ①②). */
+export type NotifStock = { ticker: string; date: string | null };
 
 export interface FirstRunCopy {
   value: {

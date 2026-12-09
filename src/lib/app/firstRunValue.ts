@@ -134,10 +134,12 @@ export interface OnbEarnings {
   implied: OnbImplied | null;
 }
 
-export function firstNotifStock(picks: readonly string[], earnings: (ticker: string) => OnbEarnings | null): NotifStock | null {
-  const ticker = picks[0];
-  const next = ticker && earnings(ticker);
-  return next ? { ticker, date: next.date } : null;
+/** 실제로 저장된 종목만 — 알림 등록은 저장 목록을 읽으므로, 저장 못 한 종목은 약속하지 않는다. 날짜는 고른 순서상 첫 저장 종목의 실적일. */
+export function firstNotifStock(picks: readonly string[], saved: (ticker: string) => boolean, earnings: (ticker: string) => OnbEarnings | null): NotifStock | null {
+  const ticker = picks.find(saved);
+  if (!ticker) return null;
+  const next = earnings(ticker);
+  return { ticker, date: next ? next.date : null };
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;

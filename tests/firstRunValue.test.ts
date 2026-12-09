@@ -322,10 +322,14 @@ class MemStorage implements StorageLike {
   });
   t('알림 첫 줄은 첫 선택의 카드 실적만 사용한다 · 3개 언어의 날짜·빈 선택·날짜 없음', () => {
     const earnings = (ticker: string) => imminentEarnings([{ ticker: 'MU', date: '2026-12-17', hour: 'amc' }], ticker, Date.parse('2026-12-10T17:00:00Z'));
-    const dated = firstNotifStock(['MU', 'AAPL'], earnings);
-    assert.deepEqual(dated, { ticker: 'MU', date: '2026-12-17' });
-    assert.equal(firstNotifStock([], earnings), null);
-    assert.equal(firstNotifStock(['AAPL', 'MU'], earnings), null);
+    const all = () => true;
+    assert.deepEqual(firstNotifStock(['MU', 'AAPL'], all, earnings), { ticker: 'MU', date: '2026-12-17' });
+    assert.equal(firstNotifStock([], all, earnings), null);
+    // 관문 12100448 ①: 저장된 종목이 있지만 실적일이 없으면 날짜 없는 일반 문구(종목 알림은 이상 신호로 갈 수 있다)
+    assert.deepEqual(firstNotifStock(['AAPL', 'MU'], all, earnings), { ticker: 'AAPL', date: null });
+    // 관문 12100448 ②: 무료 한도 등으로 저장 못 한 종목은 약속하지 않는다 — 저장된 첫 종목 기준, 하나도 없으면 줄 없음
+    assert.deepEqual(firstNotifStock(['MU', 'AAPL'], (tk) => tk === 'AAPL', earnings), { ticker: 'AAPL', date: null });
+    assert.equal(firstNotifStock(['MU'], () => false, earnings), null);
     const expected = {
       ko: ['내 종목 알림', 'MU 실적 12/17 · 이상 신호', '고른 종목의 실적·이상 신호'],
       en: ['Your stocks', 'MU earnings 12/17 · unusual activity', 'Earnings and unusual activity for your picks'],

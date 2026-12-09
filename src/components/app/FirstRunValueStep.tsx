@@ -206,7 +206,8 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
     if (!picks.length) return;
     let storage: Storage | null = null;
     try { storage = window.localStorage; } catch { /* 저장 차단 시 메모리 목록을 사용 */ }
-    commitPicks(getWatchlistStore(), picks, FREE_LIMIT, storage);
+    const store = getWatchlistStore();
+    commitPicks(store, picks, FREE_LIMIT, storage);
     // 계측 — 하루 합계만(고른 수 · 카드 상태). 종목 이름은 싣지 않는다
     const n = pickSrc(picks.length);
     if (n) trackFunnel('onb_pick', { src: n });
@@ -215,7 +216,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
     trackCards();
     trackFunnel('onb_done', { src: 'onb_value' });
     void hapticNotification('success');
-    onFinish(firstNotifStock(picks, data.earnings));
+    onFinish(firstNotifStock(picks, (tk) => store.has(tk), data.earnings));
   };
   const finishSkip = () => {
     trackCards();
@@ -346,7 +347,7 @@ export function FirstRunNotifStep({ loc, stepLabel, busy, onAllow, onLater, copy
   busy: boolean;
   onAllow: () => void;
   onLater: () => void;
-  /** 첫 실행만 전달한다. null이면 일반 문구, 생략하면 체험자 재동의의 두 줄. */
+  /** 첫 실행만 전달한다. 저장된 종목이 없으면(null·생략) 기존 두 줄만 — 오지 않는 알림은 약속하지 않는다. */
   stock?: NotifStock | null;
   /** ★11/18 체험자 알림 다시 묻기(TrialPushOptInSheet)만 — 제목·한 줄·버튼 둘을 바꾼다. 없으면 첫 실행 문구 그대로 */
   copy?: { title: string; subtitle: string; allow: string; later: string };
@@ -355,7 +356,7 @@ export function FirstRunNotifStep({ loc, stepLabel, busy, onAllow, onLater, copy
   const preview = usePushPreview(loc, true);
   const [myStocks, morning, closing] = t.rows;
   const rows = [
-    ...(stock === undefined ? [] : [{ ...myStocks, text: stock ? t.stockText(stock.ticker, fmtMD(stock.date)) : myStocks.text }]),
+    ...(stock ? [{ ...myStocks, text: stock.date ? t.stockText(stock.ticker, fmtMD(stock.date)) : myStocks.text }] : []),
     { ...morning, text: preview?.body ?? morning.text },
     closing,
   ];
