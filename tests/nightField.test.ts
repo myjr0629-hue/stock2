@@ -20,7 +20,8 @@ const source = (path: string) => fs.readFileSync(path, 'utf8');
 const transpile = (s: string) => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
 
 // activeExtNightLive (12/9, style only) is false without a NIGHT quote; the rest must match the baseline.
-const noNight = (r: any) => { const { activeExtNightLive, ...rest } = r; assert.equal(activeExtNightLive ?? false, false); return rest; };
+const noNight = (r: any) => { const { activeExtNightLive, ...rest } = r; assert.strictEqual(activeExtNightLive, false); return rest; };
+const strip = (r: any) => { const { activeExtNightLive, ...rest } = r; return rest; }; // origin/main has no such field
 
 // 1. Without a NIGHT quote the shared display function is byte-identical to origin/main.
 function compareBaseline() {
@@ -34,7 +35,7 @@ function compareBaseline() {
             for (const price of [null, 0, 100, 102]) {
                 for (const extended of [null, { prePrice: 85 }, { postPrice: 101 }, { prevPostPrice: 93 }]) {
                     const row = { ...base, session, liveExtLabel, liveExtPrice: price, extended };
-                    assert.equal(JSON.stringify(noNight(calc(row))), JSON.stringify(noNight(baseline(row))));
+                    assert.equal(JSON.stringify(noNight(calc(row))), JSON.stringify(strip(baseline(row))));
                     count++;
                 }
             }
@@ -83,7 +84,7 @@ function displayRules(baseline: any) {
     // trade-confirmed PRE does, by not passing the night quote — then the output is the baseline.
     const midPre = { ...pre, liveExtPrice: 103, liveExtLabel: 'PRE', liveExtTime: '2026-12-07T04:00:31-05:00' };
     assert.deepEqual([calc(midPre, night).activeExtLabel, calc(midPre, night).activeExtPrice], ['NIGHT', 102], 'quote_mid PRE keeps NIGHT');
-    assert.equal(JSON.stringify(noNight(calc(midPre))), JSON.stringify(noNight(baseline(midPre))), 'confirmed PRE → caller drops NIGHT → baseline');
+    assert.equal(JSON.stringify(noNight(calc(midPre))), JSON.stringify(strip(baseline(midPre))), 'confirmed PRE → caller drops NIGHT → baseline');
     assert.equal(calc({ ...pre, extended: { prePrice: 108, preTime: '2026-12-04T08:00:00-05:00' } }, night).activeExtLabel, 'NIGHT', 'old PRE is not today');
     now = at('2026-12-12T20:30:00-05:00');
     assert.equal(calc(base, night).activeExtLabel, baseline(base).activeExtLabel, 'Saturday: no night session');
