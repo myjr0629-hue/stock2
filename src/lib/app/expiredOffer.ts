@@ -54,7 +54,8 @@ export function gateOfferEligible(info: Info | null | undefined): boolean {
       !all || typeof all !== 'object' || Array.isArray(all)) return false;
   if (!Array.isArray(info.activeSubscriptions) || info.activeSubscriptions.length) return false;
   const pro = all[PRO_ENTITLEMENT_ID];
-  if (pro) return pro.isActive === false && pro.periodType === 'TRIAL' && hasOnlyTrialPurchases(info, pro);
+  // 체험 이력이 있으면 기존 만료 할인 자격 판정을 그대로 쓴다(결제 문제 기록 제외 등 동일).
+  if (pro) return expiredOfferEligible(info);
   return Object.keys(all).length === 0 && [info.allPurchasedProductIdentifiers, info.nonSubscriptionTransactions]
     .every(list => Array.isArray(list) && list.length === 0);
 }

@@ -13,6 +13,7 @@ require.extensions['.css'] = mod => { mod.exports = {}; };
 const cap = { platform: 'android', isNativePlatform: () => cap.platform !== 'web', getPlatform: () => cap.platform };
 const clean = { entitlements: { active: {}, all: {} }, activeSubscriptions: [], allPurchasedProductIdentifiers: [], nonSubscriptionTransactions: [] };
 const monthly = { plan: 'monthly', pkg: { product: { identifier: 'monthly', currencyCode: 'USD' } }, priceString: 'STORE-R' };
+const annual = { plan: 'annual', pkg: { product: { identifier: 'annual', currencyCode: 'USD' } }, priceString: 'STORE-A' };
 const offer = { platform: 'android', pkg: monthly.pkg, priceString: 'STORE-D', regularPriceString: 'STORE-R', pct: 50 };
 const hits: string[] = [];
 const trackFunnel = (stage: string, p: { src: string }) => hits.push(stage + '/' + p.src);
@@ -36,7 +37,7 @@ stub('../src/lib/app/funnelBeacon', { ...require('../src/lib/app/funnelBeacon'),
 stub('../src/lib/app/funnel', { ...require('../src/lib/app/funnel'), trackFunnel, noteFunnelSrc() {} });
 stub('../src/lib/app/proEntitlement', { previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
 
-for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'Play cancel'] as const) {
+for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'Play cancel'] as const) {
   test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
     cap.platform = ['ios', 'web'].includes(scenario) ? scenario : 'android';
     const doc = new (require('@xmldom/xmldom').DOMImplementation)().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
@@ -65,12 +66,13 @@ for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required bac
       assert.equal(url, '/api/app/exit-offer'); requests++;
       if (scenario === 'timeout') return new Promise(() => {});
       if (scenario === 'offline') throw Error('offline');
-      return Response.json({ on: scenario !== 'off' });
+      return Response.json({ on: scenario !== 'off' && scenario !== 'ask X off' });
     });
-    const ask = ['ask X', 'ios', 'web'].includes(scenario);
+    const ask = ['ask X', 'ios', 'web', 'ask X off'].includes(scenario);
+    const gateOffers = scenario === 'no monthly' ? [annual] : [monthly];
     function Gate() {
       const [closed, setClosed] = useState(false);
-      return closed ? null : h(HardGatePaywall, { locale: 'ko', offers: [monthly], annualOn: false,
+      return closed ? null : h(HardGatePaywall, { locale: 'ko', offers: gateOffers, annualOn: scenario === 'no monthly',
         src: ask ? 'hard_gate_onestock' : 'hard_gate_all', ask: ask ? 'a' : undefined,
         askSession: { claimAskEvent() {}, dismissAsk() { dismiss++; setClosed(true); } },
         onDone() { done++; setClosed(true); } });
@@ -105,13 +107,22 @@ for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required bac
       assert.equal(handleGateBack(), true);
     });
     const cta = () => Array.from(el.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.textContent === 'PRO로 바로 열기');
-    assert.equal(requests, 0);
+    // 12/10 r3 수리: 스위치·고객·옵션은 관문이 보일 때 한 번 미리 읽고, 거절 순간엔 기다리지 않는다.
+    await act(async () => { for (let i = 0; i < 200 && (i < 10 || (cap.platform === 'android' && requests === 0)); i++) await new Promise(r => setTimeout(r, 0)); });
+    await act(async () => { for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0)); });
+    assert.equal(requests, Number(cap.platform === 'android'), 'prefetch request count');
+    assert.equal(el.toString(), original, 'prefetch does not change the gate');
     hits.length = 0;
     if (ask) await tap(button('aria-label', '닫기'));
     else if (scenario === 'Play cancel') await tap(cta());
     else await back();
-    if (scenario === 'timeout') await act(async () => { await new Promise(r => setTimeout(r, 1550)); });
-    assert.equal(requests, Number(cap.platform === 'android'));
+    assert.equal(requests, Number(cap.platform === 'android'), 'requests after action');
+    if (scenario === 'ask X off') {
+      assert.equal(dismiss, 1, 'switch off → X closes at once, no wait'); assert.ok(!hits.some(s => s.includes('gate_exit_offer'))); return;
+    }
+    if (scenario === 'no monthly') {
+      assert.equal(el.toString(), original, 'no regular monthly card → no discount'); assert.ok(!hits.some(s => s.includes('gate_exit_offer'))); return;
+    }
     if (scenario === 'ios' || scenario === 'web') {
       assert.equal(dismiss, 1); assert.ok(!hits.some(s => s.includes('gate_exit_offer'))); return;
     }

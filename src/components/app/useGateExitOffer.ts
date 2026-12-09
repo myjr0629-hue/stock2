@@ -6,36 +6,41 @@ import { getProSnapshot } from '@/lib/app/proEntitlement';
 import { claimGateExitOffer, prepareGateExitOffer } from '@/services/gateExitOffer';
 import type { ExpiredOffer } from '@/services/revenueCat';
 
+// 관문이 처음 자격 상태로 보일 때 스위치·고객·Play 옵션을 «한 번만» 미리 읽는다.
+// 거절(X·뒤로가기·Play 취소) 순간에는 기다리지 않는다 — 준비된 할인이 없으면 바로 원래 동작(main 과 같음).
 export function useGateExitOffer(eligible: boolean) {
   const [offer, setOffer] = useState<ExpiredOffer | null>(null);
   const allowed = useRef(false);
   const displayed = useRef(offer);
-  const attempt = useRef<{ fallback?: () => void } | null>(null);
+  const ready = useRef<ExpiredOffer | null>(null);
+  const started = useRef(false);
+  const alive = useRef(true);
+  const stillEligible = () => alive.current && allowed.current && !storeProSignal.active() && !getProSnapshot().isPro;
   useLayoutEffect(() => {
     allowed.current = eligible;
+    // 관문이 잠시 숨겨져도(약관·개인정보 화면) 고른 할인은 지우지 않는다 — 표시만 자격에 따른다.
     displayed.current = eligible ? offer : null;
-    if (!eligible) setOffer(null);
-  }, [eligible, offer]);
-  useLayoutEffect(() => () => { allowed.current = false; attempt.current = null; }, []);
-
-  const stillEligible = () => allowed.current && !storeProSignal.active() && !getProSnapshot().isPro;
-  function tryOpen(fallback?: () => void) {
-    if (!stillEligible()) { fallback?.(); return; }
-    // Play 취소의 조회 도중 X를 눌러도 같은 응답을 쓰고, off면 원래 X 동작을 한다.
-    if (attempt.current) {
-      if (fallback) attempt.current.fallback = fallback;
-      return;
+    if (eligible && !started.current) {
+      started.current = true;
+      void prepareGateExitOffer(stillEligible).then(result => { if (alive.current) ready.current = result; });
     }
-    const current = attempt.current = { fallback };
-    const live = () => attempt.current === current && stillEligible();
-    void prepareGateExitOffer(live).then(result => {
-      if (attempt.current !== current) return;
-      attempt.current = null;
-      if (result && stillEligible() && claimGateExitOffer()) setOffer(result);
-      else current.fallback?.();
-    });
+  }, [eligible, offer]);
+  useLayoutEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; allowed.current = false; ready.current = null; started.current = false; };
+  }, []);
+
+  /** 동기 판정 — 준비된 할인을 지금 보일 수 있으면 보이고 true, 아니면 fallback 을 바로 부른다. */
+  function tryOpen(fallback?: () => void, canShow: () => boolean = () => true): boolean {
+    const prepared = ready.current;
+    if (prepared && stillEligible() && canShow() && claimGateExitOffer()) {
+      ready.current = null;
+      setOffer(prepared);
+      return true;
+    }
+    fallback?.();
+    return false;
   }
   return { offer: eligible ? offer : null, stillShowing: (shown: ExpiredOffer) => displayed.current === shown && stillEligible(),
-    tryOpen, dismiss: () => setOffer(null),
-    invalidate: () => { attempt.current = null; } };
+    tryOpen, dismiss: () => setOffer(null) };
 }
