@@ -276,14 +276,20 @@ for (const cohort of ['신규', '기존'] as const) {
       prepareHardGate: (...args: Parameters<typeof prepareHardGate>) => { rcChecks++; return prepareHardGate(...args); },
       HardGatePaywall: ({ src = 'hard_gate' }) => h('aside', null, src),
     });
-    const { TierProvider } = require('../src/contexts/TierContext');
+    const { TierProvider, useTier } = require('../src/contexts/TierContext');
+    let confirmedFree: boolean | undefined;
+    function TierProbe() {
+      confirmedFree = useTier().confirmedFree;
+      return null;
+    }
     const { AppFirstRunOnboarding } = require('../src/components/app/AppFirstRunOnboarding') as typeof import('../src/components/app/AppFirstRunOnboarding');
     const gate = h(AppFirstRunOnboarding, { onExistingGateSwitch() {} });
     await act(async () => root.render(h(TierProvider)));
-    await act(async () => root.render(h(TierProvider, null, gate)));
+    await act(async () => root.render(h(TierProvider, null, gate, h(TierProbe))));
     const view = () => container.toString() as string;
     const skip = () => assert.doesNotMatch(view(), /<aside|role="dialog"|data-hard-gate/);
     skip();
+    assert.equal(confirmedFree, false);
     assert.equal(rcChecks, 0, 'pro는 스토어 조회 전에 통과한다');
 
     async function signal() {
@@ -292,8 +298,12 @@ for (const cohort of ['신규', '기존'] as const) {
     profile = async () => ({ data: null, error: { message: 'test read failure' } });
     active = {};
     await signal();
+    assert.equal(confirmedFree, false);
     assert.match(view(), /<aside/, '프로필 읽기 실패 + RC 무료 → gate');
     assert.ok(rcChecks > 0);
+    profile = async () => ({ data: { tier: 'free' } });
+    await signal();
+    assert.equal(confirmedFree, true);
     profile = async () => ({ data: { tier: 'elite' } });
     await signal();
     skip();
@@ -313,6 +323,7 @@ for (const cohort of ['신규', '기존'] as const) {
     user = null;
     await signal();
     await act(async () => finishOldProfile({ data: { tier: 'pro' } }));
+    assert.equal(confirmedFree, true);
     assert.match(view(), /<aside/, '로그아웃 뒤 옛 유료 프로필 응답이 도착해도 RC 무료 판정을 유지한다');
   });
 }

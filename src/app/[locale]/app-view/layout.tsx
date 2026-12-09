@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppBottomNav } from '@/components/app/AppBottomNav';
 import { NetworkStatus } from '@/components/app/NetworkStatus';
-import { noteOneStockDestination } from '@/lib/app/oneStockAutoOpen';
+import { noteOneStockDestination, setPushListening } from '@/lib/app/oneStockAutoOpen';
 import { AppFirstRunOnboarding, type NewGatePaywalls } from '@/components/app/AppFirstRunOnboarding';
 import { AppAnchorAd } from '@/components/app/AppAnchorAd';
 import { WatchlistHost } from '@/components/app/watchlist/WatchlistHost';
@@ -102,6 +102,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
     try { isNative = require('@capacitor/core').Capacitor.isNativePlatform(); } catch { /* web */ }
     if (!isNative) return;
 
+    let disposed = false;
     let remove: (() => void) | undefined;
     (async () => {
       try {
@@ -110,6 +111,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
         const handle = await PushMod.PushNotifications.addListener(
           'pushNotificationActionPerformed',
           (action: { notification?: { data?: Record<string, string> } }) => {
+            noteOneStockDestination();
             const type = action?.notification?.data?.type;
             // ★2026-10-12 계측 — 모닝·마감 푸시를 눌러 연 횟수(/api/funnel-hit · push_open · 하루 합계만, 식별자 없음).
             //   안드로이드 앱도 funnelBeacon.ts 가 보낸다(Play 데이터 보안 «앱 상호작용» 선언·제출 뒤 FUNNEL_SEND_ANDROID=true, 10/14). 읽기: scripts/mkt-push.js
@@ -151,14 +153,12 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             //   코드를 미리 채운 애플 적용 화면을 연다(코드는 데이터 c — 형식 검사 · 화면 이동 없음). 아이폰이 아니면 아무것도 하지 않는다
             // ★2026-11-26 블프 «앱 밖» 안내 푸시(/api/cron/bf-push · lib/push/bfPush) — 탭 계측 push_bf 뒤 대시보드에서 그 플랫폼의 블프 시트(lib/app/bfPushTap)
             if (type === 'bf_offer') {
-              noteOneStockDestination();
               let plat: string | null = null;
               try { plat = require('@capacitor/core').Capacitor.getPlatform(); } catch { /* web */ }
               import('@/lib/app/bfPushTap').then((m) => m.handleBfPushTap({ loc, platform: plat, navigate: (p) => router.push(p) })).catch(() => {});
               return;
             }
             if (type === COMEBACK_PUSH_TYPE) {
-              noteOneStockDestination();
               import('@/lib/app/funnelBeacon').then((m) => m.trackFunnel('push_open', { src: 'push_comeback' })).catch(() => {});
               import('@/lib/app/redeem').then((m) => m.openComebackRedeem(action?.notification?.data?.c, 'push_comeback')).catch(() => {});
               return;
@@ -171,7 +171,6 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
               || reportPushPath(type, loc, action?.notification?.data?.date)
               || (sigPath ? `/${loc}${sigPath}` : wlPath ? `/${loc}${wlPath}` : trialPath ? `/${loc}${trialPath}` : annPath ? `/${loc}${annPath}` : tvPath ? `/${loc}${tvPath}` : null);
             if (!target) return;
-            noteOneStockDestination();
             try {
               if (countRatingPush(type, localStorage, sessionStorage) >= RATING_PUSH_MIN) {
                 // 평점 «좋은 순간» (b) — 가치 알림(내 종목 신호·내 종목 알림·모닝·마감) 탭으로 연 세션(★11/20 3번째 → 첫 번째부터, lib/app/ratingMoments).
@@ -191,9 +190,11 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
           },
         );
         remove = () => { try { handle.remove(); } catch {} };
+        if (disposed) remove();
+        else setPushListening(true);
       } catch { /* plugin unavailable (web) */ }
     })();
-    return () => { remove?.(); };
+    return () => { disposed = true; setPushListening(false); remove?.(); };
   }, [router]);
 
   // ── Native-only: 하루 활성 기기 수(2026-10-12 계측) ──

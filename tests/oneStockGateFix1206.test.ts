@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import Module from 'node:module';
-import path from 'node:path';
+import { fromMain } from './helpers/fromMain';
 import { test } from 'node:test';
 import { act, createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -21,6 +19,24 @@ const gateUrl = '/api/app/hard-gate';
 const switchUrl = '/api/app/one-stock-switch';
 const switchRoute = '../src/app/api/app/one-stock-switch/route';
 const clientFile = 'src/lib/app/hardGate.ts';
+
+test('구버전 종목 스위치 상태·응답 바이트·조회 키는 main과 같다', async () => {
+  let value: unknown;
+  const keys: string[] = [];
+  mock('../src/services/redisClient', { getAuthoritativeCache: async (key: string) => {
+    keys.push(key);
+    return { ok: value !== undefined, value };
+  } });
+  delete require.cache[require.resolve(switchRoute)];
+  const read = async (get: () => Promise<Response>) => {
+    keys.length = 0;
+    const response = await get();
+    return { status:response.status, bytes:Buffer.from(await response.arrayBuffer()), keys:[...keys] };
+  };
+  for (value of [0, 1, undefined]) {
+    assert.deepEqual(await read(require(switchRoute).GET), await read(fromMain('src/app/api/app/one-stock-switch/route.ts').GET));
+  }
+});
 
 test('관문 GET은 두 저장소 장애와 주 저장소의 키 없음을 구분한다', async () => {
   let available = false;
@@ -48,7 +64,7 @@ test('주 저장소의 키 없음은 정상 꺼짐, 시간 초과·오류는 사
   for (const file of ['../src/services/gateConfigRead', gateRoute, switchRoute]) delete require.cache[require.resolve(file)];
   const gate = require(gateRoute).GET;
   const stock = require(switchRoute).GET;
-  assert.deepEqual(await (await stock()).json(), { on:false, ask:false, autoOpen:false, ok:true });
+  assert.deepEqual(await (await stock()).json(), { on:false, ask:false, ok:true });
   // 1.1초 정상 응답은 1.5초 기한 안이라 그대로 on(12/7 c4 관문 보류 1)
   primary = 'slow';
   const slow = gate();
@@ -65,7 +81,7 @@ test('주 저장소의 키 없음은 정상 꺼짐, 시간 초과·오류는 사
   primary = 'error';
   const failed = await stock();
   assert.equal(failed.status, 503);
-  assert.deepEqual(await failed.json(), { on:false, ask:false, autoOpen:false, ok:false });
+  assert.deepEqual(await failed.json(), { on:false, ask:false, ok:false });
 });
 
 test('ask 조회만 실패하면 기본 무료 종목은 켜진 채 200이고 ask는 off', async () => {
@@ -74,7 +90,7 @@ test('ask 조회만 실패하면 기본 무료 종목은 켜진 채 200이고 as
   delete require.cache[require.resolve(switchRoute)];
   const response = await require(switchRoute).GET();
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok:true, on:true, ask:false, autoOpen:false });
+  assert.deepEqual(await response.json(), { ok:true, on:true, ask:false });
 });
 
 for (const gateMs of [4800, 4990]) test(`관문 재시도 ${gateMs}ms 뒤 ask 무응답에도 main과 같은 무료 종목을 연다`, async t => {
@@ -153,7 +169,7 @@ test('on과 ask는 함께 시작하고 각자 기한을 적용한다', async t =
       headerAt = Date.now() - start;
       result = [response.status, await response.json(), Date.now() - start];
     });
-    assert.deepEqual(started, [0, 0, 0]);
+    assert.deepEqual(started, [0, 0]);
     let elapsed = 0;
     for (const next of [...new Set([onMs, askMs, 300, endMs])].sort((a, b) => a - b)) {
       t.mock.timers.tick(next - elapsed);
@@ -161,7 +177,7 @@ test('on과 ask는 함께 시작하고 각자 기한을 적용한다', async t =
       elapsed = next;
     }
     assert.equal(headerAt, onMs);
-    assert.deepEqual(result, [200, { on: true, ask: expectedAsk, autoOpen: onMs < 300, ok: true }, endMs]);
+    assert.deepEqual(result, [200, { on: true, ask: expectedAsk, ok: true }, endMs]);
   }
 });
 
@@ -176,7 +192,7 @@ test('on보다 먼저 도착한 ask도 300ms를 넘기면 꺼진다', async t =>
     t.mock.timers.tick(299);
     await new Promise<void>(resolve => setImmediate(resolve));
     t.mock.timers.tick(201);
-    assert.deepEqual(await (await pending).json(), { on:true, ok:true, ask:askMs < 300, autoOpen:false });
+    assert.deepEqual(await (await pending).json(), { on:true, ok:true, ask:askMs < 300 });
   }
 });
 
@@ -282,12 +298,12 @@ for (const answer of ['on', 'off', 'error', 'storage-timeout', 'http-error', 'ne
     }
     const success = answer === 'on' || answer === 'off';
     assert.deepEqual(await pending, {
-      on: true, delay: 2, oneStock: answer === 'on', autoOpen: answer === 'on', ...(answer === 'on' && { ask:true }), oneStockRead: success ? answer : 'fail',
+      on: true, delay: 2, oneStock: answer === 'on', ...(answer === 'on' && { ask:true, freshOneStock:true }), oneStockRead: success ? answer : 'fail',
     });
     const switches = success ? [switchUrl] : [switchUrl, switchUrl];
     assert.deepEqual(urls, [gateUrl, ...switches]);
     const reachedStore = answer !== 'http-error' && answer !== 'network-timeout';
-    assert.deepEqual(keys, ['hard-gate:on', 'hard-gate:delay', ...(reachedStore ? switches.flatMap(() => ['gate:onestock:on', 'gate:onestock:ask', 'gate:onestock:autoopen']) : [])]);
+    assert.deepEqual(keys, ['hard-gate:on', 'hard-gate:delay', ...(reachedStore ? switches.flatMap(() => ['gate:onestock:on', 'gate:onestock:ask']) : [])]);
   });
 }
 
@@ -326,26 +342,21 @@ function configHarness(t: import('node:test').TestContext) {
 
 for (const [autoDelay, expectedOpen] of [[15, true], [1000, false]] as const) {
   test(`새 스위치 ${autoDelay}ms · 기존 ask 및 헤더 기한 보존`, async t => {
-    const h = configHarness(t);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const keys: string[] = [];
     mock('../src/services/redisClient', { getAuthoritativeCache: async (key: string) => {
+      keys.push(key);
       if (key.endsWith(':autoopen')) await new Promise(resolve => setTimeout(resolve, autoDelay));
       return { ok:true, value:1 };
     } });
-    delete require.cache[require.resolve(switchRoute)];
-    const stock = require(switchRoute).GET;
-    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-      if (url === gateUrl) return Response.json({ on:true, delay:2 });
-      return stock(new Request('http://localhost' + url, init));
-    });
-    const pending = h.startRun();
-    await new Promise<void>(r => setImmediate(r));
-    t.mock.timers.tick(Math.min(autoDelay, 50));
-    const config = await pending;
-    assert.equal(config.ask, true);
-    assert.equal(config.autoOpen, expectedOpen);
-    // 구버전의 GET은 autoOpen 단독 지연으로 기다리지 않는다.
-    const legacy = await (await stock(new Request('http://localhost' + switchUrl))).json();
-    assert.deepEqual(legacy, { on:true, ok:true, ask:true, autoOpen:false });
+    const route = '../src/app/api/app/one-stock-autoopen/route';
+    for (const file of [route, switchRoute]) delete require.cache[require.resolve(file)];
+    const option = require(route).GET();
+    assert.deepEqual(keys, ['gate:onestock:autoopen']);
+    const legacy = await require(switchRoute).GET();
+    assert.deepEqual(await legacy.json(), { on:true, ok:true, ask:true });
+    t.mock.timers.tick(Math.min(autoDelay, 300));
+    assert.deepEqual(await (await option).json(), { autoOpen:expectedOpen });
   });
 }
 
@@ -355,7 +366,7 @@ test('첫 본문 수신 시간 초과 뒤 1회 재시도 성공, 설정·회차 
   const result = h.startRun(2);
   await new Promise<void>(resolve => setImmediate(resolve));
   t.mock.timers.tick(2000);
-  assert.deepEqual(await result, { on: true, delay: 2, oneStock: false, autoOpen:false, oneStockRead: 'none' });
+  assert.deepEqual(await result, { on: true, delay: 2, oneStock: false, oneStockRead: 'none' });
   assert.deepEqual(h.requests, [gateUrl, gateUrl]);
   assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_retry_ok']);
 });
@@ -371,18 +382,19 @@ test('두 GET의 전체 예산 5초, 두 번 실패 후 마지막 성공값 사�
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(h.requests, [gateUrl, gateUrl]);
   t.mock.timers.tick(3000);
-  assert.deepEqual(await pending, saved);
+  const { freshOneStock, ...cached } = saved;
+  assert.deepEqual(await pending, cached);
   assert.equal(Date.now() - h.start, 5000);
   assert.deepEqual(h.requests, [gateUrl, gateUrl]);
   assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
 
   h.setResponse(async () => Response.json({ broken: true }));
   t.mock.timers.setTime(h.start + 24 * 3600_000 - 1);
-  assert.deepEqual(await h.startRun(), saved);
+  assert.deepEqual(await h.startRun(), cached);
   assert.deepEqual(h.requests, [gateUrl, gateUrl, switchUrl, switchUrl]);
   assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
   t.mock.timers.tick(1);
-  assert.deepEqual(await h.startRun(), { on: false, readFailed:true, delay: 3, oneStock: false, autoOpen:false, oneStockRead: 'none' });
+  assert.deepEqual(await h.startRun(), { on: false, readFailed:true, delay: 3, oneStock: false, oneStockRead: 'none' });
   assert.deepEqual(h.events, ['hg_cfg_fail']);
 });
 
@@ -447,15 +459,15 @@ test('delay만 실패하면 503·재시도 뒤 원래 delay=5를 유지하고 �
 
 test('ask·autoOpen은 성공한 현재 응답에서만 켜고 저장값 복구 때는 끈다', async t => {
   const h = configHarness(t);
-  h.setResponse(async url => Response.json(url === gateUrl ? { on:true, delay:2 } : { on:true, ask:true, autoOpen:true }));
+  h.setResponse(async url => Response.json(url === gateUrl ? { on:true, delay:2 } : { on:true, ask:true }));
   const fresh = await h.startRun();
   assert.equal(fresh.ask, true);
-  assert.equal(fresh.autoOpen, true);
+  assert.equal(fresh.freshOneStock, true);
   h.setResponse(async url => url === gateUrl ? Response.json({ on:true, delay:2 }) : new Response(null, { status:503 }));
   const recovered = await h.startRun();
   assert.equal(recovered.oneStock, true);
   assert.equal(!!recovered.ask, false);
-  assert.equal(recovered.autoOpen, false);
+  assert.equal(!!recovered.freshOneStock, false);
 });
 
 test('HTTP 200의 ok:false도 두 스위치에서 실패로 처리하고 재시도·저장값·명시 off 순서를 지킨다', async t => {
@@ -1099,12 +1111,13 @@ for (const ask of [false, true]) test('Flow 보상 광고와 두 번째 종목 P
 });
 
 for (const ask of [false, true]) test('대시보드 기관 신호의 잠금·광고 탭 · ask=' + ask, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { root, container, localStorage } = mount(t, ask);
   const dashboard = require('../src/app/[locale]/app-view/dash/page').default;
   t.mock.method(Date, 'now', () => Date.UTC(2026, 11, 7, ask ? 12 : 8));
   const prices = new Map();
   t.mock.method(require('../src/providers/WebSocketProvider'), 'useRealtimeData', () => ({ prices, getPrice: () => null }));
-  t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url: string) => Response.json({}));
   t.mock.method(require('../src/hooks/useProStatus'), 'useProStatus', () => ({
     ready: true, isPro: false, iapAvailable: false, offers: [],
   }));
@@ -1160,6 +1173,14 @@ for (const ask of [false, true]) test('대시보드 기관 신호의 잠금·광
   assert.equal(reward.mock.callCount(), 1);
   assert.equal(session.ask, undefined);
   assert.ok(!buttons().some(el => el.textContent === '광고 보고 1시간 해제'));
+  // 빈 선물 응답의 첫 재시도는 화면을 떠난 뒤에도 1,200ms에 도착한다.
+  // 이 시험의 시계에서 소비해 뒤의 cmd 요청 목록에 섞이지 않게 한다.
+  await act(async () => root.render(null));
+  const macroReads = () => fetch.mock.calls.filter(call => call.arguments[0] === '/api/market/macro').length;
+  const before = macroReads();
+  await act(async () => t.mock.timers.tick(1200));
+  assert.equal(macroReads(), before + 1);
+
 });
 
 test('내 종목의 잠긴 칩·벨만 B를 요청한다', t => {
@@ -1311,28 +1332,6 @@ test('캐시 삭제 전후 재시작의 신규 분류·회차·72시간·무료 
 });
 
 
-function fromMain(file: string, ref = 'origin/main') {
-  const ts = require('typescript');
-  const source = execFileSync('git', ['show', ref + ':' + file], { encoding: 'utf8' });
-  const filename = path.resolve(file);
-  const mod = new Module(filename, module);
-  mod.filename = filename;
-  mod.paths = module.paths;
-  // main이 앞서 새 모듈을 도입했으면 비교본의 그 의존성도 같은 ref에서 읽는다.
-  const localRequire = mod.require.bind(mod);
-  mod.require = (id: string) => {
-    if (id.startsWith('@/')) {
-      try { require.resolve(id); } catch { return fromMain('src/' + id.slice(2) + '.ts', ref); }
-    }
-    return localRequire(id);
-  };
-  const js = ts.transpileModule(source, { fileName: filename, compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
-  } }).outputText;
-  (mod as any)._compile(js, filename);
-  return mod.exports;
-}
-
 test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청·종목 이벤트 0', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 7, 8) });
   const { root, container, events } = mount(t);
@@ -1343,15 +1342,18 @@ test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청�
   const urls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string) => { urls.push(url); return Response.json({}); });
   const file = 'src/app/[locale]/app-view/cmd/page.tsx';
+  // cmd(시세·차트)와 공시 배지의 종목별 캐시를 양쪽 모두 빈 상태로 시작한다.
+  const badge = require.resolve('../src/components/app/DisclosureBadge');
+  delete require.cache[badge];
+  delete require.cache[require.resolve('../' + file)];
   const current = require('../' + file).default;
-  // 공시 배지는 종목별 GET을 모듈에 저장한다. 두 렌더 모두 빈 캐시에서 비교한다.
-  delete require.cache[require.resolve('../src/components/app/DisclosureBadge')];
+  delete require.cache[badge];
   const main = fromMain(file).default;
   ticker = 'IBM';
   const render = async (Page: typeof current) => {
     await act(async () => root.render(null));
     await act(async () => root.render(h(Page)));
-    return { html: container.toString(), urls: urls.splice(0).sort() };
+    return { html: container.toString(), urls: urls.splice(0) };
   };
   const compare = async (scenario: string) => {
     const result = await render(current);
@@ -1410,6 +1412,7 @@ test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청�
     const app = await render(current);
     const baseline = await render(main);
     assert.equal(app.html, baseline.html);
+    assert.deepEqual(app.urls, baseline.urls);
     assert.ok(!app.urls.some(url => url.includes('gateValue=1') || url.includes('one-stock-switch')));
     t.diagnostic(`ask=false 무료 상세 ${locale} · 375×812 HTML ${Buffer.byteLength(app.html)}바이트 일치`);
   }

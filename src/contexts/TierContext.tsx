@@ -25,6 +25,8 @@ interface TierContextValue {
     tier: UserTier;
     /** 데이터 로딩 중 여부 */
     loading: boolean;
+    /** 인증·프로필 조회로 무료임을 확인한 경우만 true */
+    confirmedFree: boolean;
     /** 유저가 로그인 상태인지 */
     isLoggedIn: boolean;
     /** 관리자 여부 */
@@ -54,6 +56,7 @@ const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || '')
 // ============================================================
 const TierContext = createContext<TierContextValue>({
     tier: 'guest',
+    confirmedFree: false,
     loading: true,
     isLoggedIn: false,
     isAdmin: false,
@@ -69,17 +72,24 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
     const [loading, setLoading] = useState(true);
     const [isLoggedIn, setIsLoggedIn] = useState(false);
     const [isAdmin, setIsAdmin] = useState(false);
+    const [confirmedFree, setConfirmedFree] = useState(false);
     const requestId = useRef(0);
+    const guestCheck = useRef<Promise<boolean> | null>(null);
     const profileOwner = useRef<string | null>(null);
 
     const fetchTier = useCallback(async () => {
         const request = ++requestId.current;
+        setConfirmedFree(false);
         try {
             const supabase = createClient();
-            const { data: { user } } = await supabase.auth.getUser();
+            const auth = supabase.auth.getUser();
+            guestCheck.current = auth.then(({ data, error }) =>
+                !data.user && (!error || error.name === 'AuthSessionMissingError'), () => false);
+            const { data: { user }, error: authError } = await auth;
             if (request !== requestId.current) return;
 
             if (!user) {
+                setConfirmedFree(!authError || authError.name === 'AuthSessionMissingError');
                 profileOwner.current = null;
                 setTier('guest');
                 setIsLoggedIn(false);
@@ -108,7 +118,7 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
             }
 
             // user_profiles 테이블에서 tier 조회
-            const { data: profile } = await supabase
+            const { data: profile, error: profileError } = await supabase
                 .from('user_profiles')
                 .select('tier')
                 .eq('user_id', user.id)
@@ -116,6 +126,8 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
             if (request !== requestId.current) return;
 
             const userTier = profile?.tier as UserTier | undefined;
+
+            setConfirmedFree(!authError && !profileError && (userTier == null || userTier === 'free'));
 
             // [DEBUG] Trace tier resolution
             console.log('[TierContext] user_id:', user.id, '| profile:', profile, '| tier:', userTier);
@@ -154,7 +166,12 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
                 }
                 fetchTier();
             } else {
-                requestId.current++;
+                const request = ++requestId.current;
+                setConfirmedFree(_event === 'SIGNED_OUT');
+                // SDK는 초기 인증 오류에도 INITIAL_SESSION(null)을 보낸다. 진행 중인 기존 인증 응답을 공유한다.
+                if (_event === 'INITIAL_SESSION') void guestCheck.current?.then(guest => {
+                    if (requestId.current === request) setConfirmedFree(guest);
+                });
                 profileOwner.current = null;
                 setTier('guest');
                 setIsLoggedIn(false);
@@ -180,12 +197,13 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
 
     const value = useMemo<TierContextValue>(() => ({
         tier,
+        confirmedFree,
         loading,
         isLoggedIn,
         isAdmin,
         hasAccess,
         refreshTier,
-    }), [tier, loading, isLoggedIn, isAdmin, hasAccess, refreshTier]);
+    }), [tier, confirmedFree, loading, isLoggedIn, isAdmin, hasAccess, refreshTier]);
 
     return (
         <TierContext.Provider value={value}>

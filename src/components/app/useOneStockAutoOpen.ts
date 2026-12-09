@@ -1,76 +1,112 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useTier } from '@/contexts/TierContext';
+import { coveringSheet } from '@/lib/app/coveringSheet';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
-import { validStockCard, type OneStockSession } from '@/lib/app/oneStock';
-import { ONE_STOCK_AUTO_OPEN_KEY, autoOpenCardReady, hasOneStockDestination, noteOneStockDestination } from '@/lib/app/oneStockAutoOpen';
 import { hardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
-import { paymentSheetPending } from '@/lib/app/paymentSheetActivity';
+import { validStockCard, type OneStockSession } from '@/lib/app/oneStock';
+import { ONE_STOCK_AUTO_OPEN_KEY, autoOpenCardReady, launchStatus, noteOneStockDestination, subscribeLaunch, type AutoOpenCard } from '@/lib/app/oneStockAutoOpen';
+import { redeemReturnActive } from '@/lib/app/redeem';
 import { isAppInForeground } from '@/lib/native/appActivity';
+import { fullScreenAds } from '@/services/fullScreenAdSession';
 
-const isDashboard = (path: string) => /\/app-view\/dash\/?$/.test(path);
+const isDashboard = (path: string | null) => /\/app-view\/dash\/?$/.test(path ?? '');
 type Outcome = 'os_autoopen' | 'os_auto_route' | 'os_auto_used' | 'os_auto_blocked' | 'os_auto_timeout' | 'os_auto_nocard' | 'os_auto_storage';
+type Attempt = { run: HardGateRun; path: string; route: string | null; until: number; moved: boolean };
+type Candidate = AutoOpenCard & { session: OneStockSession };
 
-function onPlainDashboard() {
-  if (!window.location) return false;
-  const { pathname, search, hash } = window.location;
-  return isDashboard(pathname) && !search && !hash && !hasOneStockDestination();
+function plainDashboard() {
+  const loc = window.location;
+  if (!loc || !isDashboard(loc.pathname) || loc.search || loc.hash) return false;
+  try { return !window.sessionStorage.getItem('signumhq.pendingDeepLink'); } catch { return false; }
 }
 
-export function useOneStockAutoOpen(run: HardGateRun | null, enabled: boolean, pathname: string | null,
+export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, pathname: string | null,
   afterOnboarding: boolean, blocked: boolean, session: OneStockSession | null) {
-  const pending = useRef<{ run: HardGateRun; until: number } | null>(null);
-  const [expiredRun, setExpiredRun] = useState<HardGateRun | null>(null);
+  const { confirmedFree, loading } = useTier();
+  const launch = useSyncExternalStore(subscribeLaunch, launchStatus, () => 'pending');
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [enabled, setEnabled] = useState(false);
+  const [candidate, setCandidate] = useState<Candidate | null>(null);
   const firstPath = useRef(true);
+  const started = useRef(false);
+  const finish = useCallback((src?: Outcome) => {
+    setAttempt(null);
+    setCandidate(null);
+    if (src) trackFunnel('onestock_why', { src });
+  }, []);
+
   useLayoutEffect(() => {
     if (!pathname) return;
-    // 첫 진입 목적지와 준비 전 열람도 기억한다. 온보딩 중 약관을 읽고 돌아오는 것은 허용한다.
-    if ((firstPath.current && !onPlainDashboard()) || pathname.endsWith('/app-view/cmd')) noteOneStockDestination();
+    if ((firstPath.current && !plainDashboard()) || pathname.endsWith('/app-view/cmd')) noteOneStockDestination();
     firstPath.current = false;
-  }, [pathname]);
+    if (attempt && pathname !== attempt.route) attempt.moved = true;
+  }, [pathname, attempt]);
 
+  // 사용자의 입력은 Next 경로 커밋보다 먼저 온다. 시작 탭의 캡처 단계는 이미 끝났다.
   useLayoutEffect(() => {
-    const attempt = pending.current;
-    if (!enabled || !afterOnboarding || !attempt || attempt.run !== run) return;
-    const { until } = attempt;
-    function finish(src: Outcome) {
-      pending.current = null;
-      if (src === 'os_auto_timeout') setExpiredRun(run);
-      trackFunnel('onestock_why', { src });
-    }
-    function canOpen() {
-      if (pending.current !== attempt || hardGateRuns.current !== run) return false;
-      if (!onPlainDashboard() || !isDashboard(pathname ?? '')) finish('os_auto_route');
-      else if (session?.ticker || session?.openingCard) finish('os_auto_used');
-      else if (blocked || (session && (!session.available || session.ask)) || paymentSheetPending() || !isAppInForeground()) finish('os_auto_blocked');
-      else if (performance.now() >= until) finish('os_auto_timeout');
-      else return true;
-      return false;
-    }
-    if (!canOpen()) return;
-    const timer = setTimeout(() => {
-      if (pending.current === attempt) finish('os_auto_timeout');
-    }, until - performance.now());
-    if (session) autoOpenCardReady.set(session, (card, open) => {
-      if (!canOpen()) return;
-      if (!validStockCard(card)) return finish('os_auto_nocard');
-      try {
-        const store = window.localStorage;
-        if (store.getItem(ONE_STOCK_AUTO_OPEN_KEY) !== null) return finish('os_auto_used');
-        store.setItem(ONE_STOCK_AUTO_OPEN_KEY, '1');
-        if (store.getItem(ONE_STOCK_AUTO_OPEN_KEY) !== '1') return finish('os_auto_storage');
-      } catch { return finish('os_auto_storage'); }
-      open(card.ticker);
-      finish('os_autoopen');
-    });
+    if (!attempt) return;
+    const moved = () => { attempt.moved = true; };
+    const input = ['pointerdown', 'click', 'keydown'];
+    input.forEach(event => document.addEventListener(event, moved, true));
+    window.addEventListener('popstate', moved);
+    window.addEventListener('hashchange', moved);
+    const timer = setTimeout(() => finish(enabled ? 'os_auto_timeout' : undefined),
+      Math.max(0, attempt.until - performance.now()));
     return () => {
       clearTimeout(timer);
-      if (session) autoOpenCardReady.delete(session);
+      input.forEach(event => document.removeEventListener(event, moved, true));
+      window.removeEventListener('popstate', moved);
+      window.removeEventListener('hashchange', moved);
     };
-  }, [enabled, run, afterOnboarding, blocked, session, pathname]);
+  }, [attempt, enabled, finish]);
 
-  const onFinish = () => {
-    if (run?.count === 1 && !pending.current) pending.current = { run, until: performance.now() + 1500 };
+  useLayoutEffect(() => {
+    if (!attempt || !eligible || attempt.run !== run) return;
+    const controller = new AbortController();
+    void fetch('/api/app/one-stock-autoopen', { cache: 'no-store', signal: controller.signal })
+      .then(async response => response.ok && (await response.json()).autoOpen === true)
+      .catch(() => false).then(on => {
+        if (controller.signal.aborted) return;
+        if (on) setEnabled(true);
+        else finish();
+      });
+    return () => controller.abort();
+  }, [attempt, eligible, run, finish]);
+
+  useLayoutEffect(() => {
+    if (!session || !attempt) return;
+    autoOpenCardReady.set(session, offer => setCandidate(offer ? { session, ...offer } : null));
+    return () => { autoOpenCardReady.delete(session); };
+  }, [attempt, session]);
+
+  useLayoutEffect(() => {
+    if (!enabled || !afterOnboarding || !attempt || !eligible || attempt.run !== run || run !== hardGateRuns.current) return;
+    const destination = launchStatus();
+    if (performance.now() >= attempt.until) return finish('os_auto_timeout');
+    if (attempt.moved || window.location.pathname !== attempt.path || !plainDashboard() ||
+        !isDashboard(pathname) || destination === 'directed') return finish('os_auto_route');
+    if (session?.ticker || session?.openingCard) return finish('os_auto_used');
+    if (blocked || (session && !session.available)) return finish('os_auto_blocked');
+    if (loading || !confirmedFree || destination !== 'plain' || !session || candidate?.session !== session) return;
+    if (coveringSheet() || redeemReturnActive() || fullScreenAds.isBusy() || document.querySelector('[aria-modal="true"]') ||
+        !isAppInForeground()) return finish('os_auto_blocked');
+    if (!validStockCard(candidate.card)) return finish('os_auto_nocard');
+    try {
+      const store = window.localStorage;
+      if (store.getItem(ONE_STOCK_AUTO_OPEN_KEY) !== null) return finish('os_auto_used');
+      store.setItem(ONE_STOCK_AUTO_OPEN_KEY, '1');
+      if (store.getItem(ONE_STOCK_AUTO_OPEN_KEY) !== '1') return finish('os_auto_storage');
+    } catch { return finish('os_auto_storage'); }
+    finish('os_autoopen');
+    candidate.open(candidate.card.ticker);
+  }, [attempt, enabled, eligible, run, afterOnboarding, launch, pathname, loading, confirmedFree, blocked, session, candidate, finish]);
+
+  return () => {
+    if (!started.current && run?.count === 1) {
+      started.current = true;
+      setAttempt({ run, path: window.location?.pathname ?? '', route: pathname, until: performance.now() + 1500, moved: false });
+    }
   };
-  return { onFinish, timedOut: enabled && !!run && expiredRun === run };
 }

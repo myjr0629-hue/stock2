@@ -38,8 +38,9 @@ async function selectCard(signal: AbortSignal) {
   return validStockCard(weekly) ? weekly : null;
 }
 
-function openStockCard(session: OneStockSession, ticker: string, locale: string, router: ReturnType<typeof useRouter>) {
-  session.fromCard(ticker);
+function openStockCard(session: OneStockSession, ticker: string, locale: string, router: ReturnType<typeof useRouter>, tapped = false) {
+  if (!session.fromCard(ticker)) return;
+  if (tapped && !tapCounted) { tapCounted = true; trackFunnel('onestock_why', { src: 'os_card_tap' }); }
   router.push(`/${locale}/app-view/cmd?t=${encodeURIComponent(ticker)}`);
 }
 
@@ -63,13 +64,14 @@ export function OneStockCard({ locale }: { locale: string }) {
     let request: AbortController | undefined;
     const refresh = () => {
       request?.abort();
+      autoOpenCardReady.get(session)?.();
       if (document.visibilityState === 'hidden') return;
       setCard(null);
       const controller = request = new AbortController();
       void selectCard(controller.signal).then(data => ({ data, ok: true }), () => ({ data: null, ok: false })).then(({ data, ok }) => {
         if (controller.signal.aborted) return;
         setCard(data);
-        autoOpenCardReady.get(session)?.(data, ticker => openStockCard(session, ticker, locale, router));
+        autoOpenCardReady.get(session)?.({ card: data, open: ticker => openStockCard(session, ticker, locale, router) });
         if (ok && !data && !noCardCounted) { noCardCounted = true; trackFunnel('onestock_why', { src: 'os_nocard' }); }
       });
     };
@@ -78,6 +80,7 @@ export function OneStockCard({ locale }: { locale: string }) {
     document.addEventListener('app:resume', refresh);
     return () => {
       request?.abort();
+      autoOpenCardReady.get(session)?.();
       document.removeEventListener('visibilitychange', refresh);
       document.removeEventListener('app:resume', refresh);
     };
@@ -152,8 +155,7 @@ export function OneStockCard({ locale }: { locale: string }) {
       setCard(null);
       return;
     }
-    if (!tapCounted) { tapCounted = true; trackFunnel('onestock_why', { src: 'os_card_tap' }); }
-    openStockCard(session, card.ticker, locale, router);
+    openStockCard(session, card.ticker, locale, router, true);
   };
   return <section ref={sectionRef} className={styles.card} lang={locale} onClick={open} data-haptic="" style={{ cursor: 'pointer' }}>
     <strong>{copy.title}</strong>

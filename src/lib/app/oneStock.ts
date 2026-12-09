@@ -112,7 +112,11 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
       progress.gateCounted = true;
       return true;
     },
-    fromCard(target: string) { cardTarget = target; },
+    fromCard(target: string) {
+      if (target === cardTarget || target === ticker) return false;
+      cardTarget = target;
+      return true;
+    },
     takeCardTarget(target?: string) {
       const matches = cardTarget !== null && target === cardTarget;
       cardTarget = null;

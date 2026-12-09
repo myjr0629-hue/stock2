@@ -23,7 +23,7 @@ import { tickerName } from '@/lib/app/tickerNames';
 import { EARLY_CLOSE_DATES, toWlLocale, type WlLocale } from '@/lib/app/watchlistInsights';
 import { US_MARKET_HOLIDAYS } from '@/lib/marketCalendar';
 import { resolveAppLocale } from '@/lib/appLocale';
-import { noteOneStockDestination } from './oneStockAutoOpen';
+import { noteOneStockDestination, noteWidgetLaunchChecked } from './oneStockAutoOpen';
 import { noteWatchlistEntry, trackWatchlist } from '@/lib/app/watchlistAnalytics';
 
 export const WIDGET_PLUGIN_NAME = 'WidgetBridge';
@@ -367,7 +367,6 @@ export function createWidgetLinkHandler(deps: WidgetLinkDeps) {
     if (last && last.url === u && now() - last.at < 2_500) return false;
     last = { url: u, at: now() };
     try { s?.setItem(LAUNCH_URL_KEY, u); } catch { /* noop */ }
-    noteOneStockDestination();
     const go = () => { try { deps.navigate(path); } catch { /* noop */ } };
     const isList = path.endsWith('/app-view/watchlist');
     if (isList) noteWatchlistEntry('widget');          // 목록 화면의 wl_view 에 «위젯에서» 가 실린다
@@ -429,9 +428,16 @@ export function startWidgetBridge(opts: { navigate: (path: string) => void; loca
     });
     try {
       const { App } = await import('@capacitor/app');
-      await App.addListener('appUrlOpen', ({ url }) => { links.open(url, 'event'); });
-      const launch = await App.getLaunchUrl().catch(() => undefined);
-      if (launch?.url) links.open(launch.url, 'launch');
+      await App.addListener('appUrlOpen', ({ url }) => {
+        noteOneStockDestination();
+        links.open(url, 'event');
+      });
+      const launch = await App.getLaunchUrl();
+      if (launch?.url) {
+        noteOneStockDestination();
+        links.open(launch.url, 'launch');
+      }
+      noteWidgetLaunchChecked();
     } catch { /* App 플러그인 없음 — 누르면 앱만 열린다 */ }
   })();
   return () => { if (navigateRef === opts.navigate) navigateRef = null; };
