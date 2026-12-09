@@ -170,9 +170,12 @@ mock('../src/services/intrinioClient', {
         if (Date.now() >= end - 1000) return null; // same deadline margin as the real hook
         vendorCalls++; sendTimes.push(now); onSend?.(); return vendor(s);
     },
+    peekOfficialSessionClose: async (s: string, date: string, prev: string) => { officialCalls.push([s, date, prev]); return official(s, date, prev); },
 });
+let official: (s: string, date: string, prev: string) => any = () => null;
+const officialCalls: Array<[string, string, string]> = [];
 const { readNight, _resetNightRouteForTest, NIGHT_SHARED_PER_MIN, NIGHT_LOCAL_PER_MIN } = require('../src/services/nightRead');
-const reset = () => { store.clear(); ttls.clear(); sendTimes.length = 0; storeDown = false; failSuffix = ''; vendorHold = null; mgetHold = null; budgetDelays.length = 0; holdFor.clear(); vendorCalls = 0; _resetNightRouteForTest(); };
+const reset = () => { store.clear(); ttls.clear(); sendTimes.length = 0; storeDown = false; failSuffix = ''; vendorHold = null; mgetHold = null; budgetDelays.length = 0; holdFor.clear(); vendorCalls = 0; official = () => null; officialCalls.length = 0; _resetNightRouteForTest(); };
 
 async function server() {
     now = at('2026-12-06T22:10:00-05:00');
@@ -188,6 +191,27 @@ async function server() {
     assert.equal(vendorCalls, 1);
     now += 10_000; await readNight(['A'], w, now);
     assert.equal(vendorCalls, 1, 'served from the 30s shared cache');
+
+    // Vendor eod_close not yet rolled (date ≠ previousSession) → official close of previousSession from the EOD store.
+    reset(); vendor = () => raw(105, '2026-12-06T22:09:59-05:00', { eodClose: 98, eodDate: '2026-12-03' });
+    official = (_s, date, prev) => (date === '2026-12-04' && prev === '2026-12-03' ? { close: 100, prevClose: 98 } : null);
+    assert.deepEqual((await readNight(['A'], w, now)).A, { ...p(105, '2026-12-06T22:09:59-05:00'), ref: fri });
+    assert.deepEqual(officialCalls, [['A', '2026-12-04', '2026-12-03']]);
+    assert.equal(vendorCalls, 1, 'the official close read costs no vendor call');
+    // Official close missing → no reference («—»).
+    reset(); vendor = () => raw(105, '2026-12-06T22:09:59-05:00', { eodClose: 98, eodDate: '2026-12-03' });
+    assert.deepEqual((await readNight(['A'], w, now)).A, { ...p(105, '2026-12-06T22:09:59-05:00'), ref: null });
+    // Vendor reference with the matching date wins; the store is not read.
+    reset(); vendor = () => raw(105, '2026-12-06T22:09:59-05:00');
+    official = () => ({ close: 777, prevClose: 1 });
+    assert.deepEqual((await readNight(['A'], w, now)).A.ref, fri);
+    assert.equal(officialCalls.length, 0);
+    // Store read failure → no reference, the print is still served.
+    reset(); vendor = () => raw(105, '2026-12-06T22:09:59-05:00', { eodClose: 98, eodDate: '2026-12-03' });
+    official = () => { throw Error('down'); };
+    assert.deepEqual((await readNight(['A'], w, now)).A, { ...p(105, '2026-12-06T22:09:59-05:00'), ref: null });
+    reset(); vendor = () => raw(105, '2026-12-06T22:09:59-05:00');
+    await readNight(['A'], w, now);
 
     // Monotonic: an older print 61s later does not replace the newer one; an empty record keeps it; prior-day print keeps it.
     now += 61_000; vendor = () => raw(102, '2026-12-06T21:05:00-05:00');

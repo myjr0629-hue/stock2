@@ -1,4 +1,5 @@
-import { getNightLastTrade } from '@/services/intrinioClient';
+import { getNightLastTrade, peekOfficialSessionClose } from '@/services/intrinioClient';
+import { prevTradingDate } from '@/lib/marketCalendar';
 import { mgetFromCacheStrict, setInCache } from '@/services/redisClient';
 import { hasNoNightTrade, isCurrentPre, isNightPrint, latestNightQuote, type NightQuote, type NightWindow } from '@/lib/nightQuote';
 
@@ -78,6 +79,19 @@ function reference(raw: NonNullable<Awaited<ReturnType<typeof getNightLastTrade>
     return raw.eodClose && raw.eodClose > 0 && raw.eodDate === w.previousSession ? { price: raw.eodClose, date: raw.eodDate } : null;
 }
 
+// The vendor's eod_close does not roll during the night (12/9: still the session before
+// previousSession), so the record above stays null all night. Fall back to the official close of
+// previousSession from the EOD store we already load (date-keyed, official rows only, vendor calls 0).
+// Missing, provisional or slow → none («—»).
+const OFFICIAL_BUDGET_MS = 800;
+async function officialReference(symbol: string, w: NightWindow): Promise<{ price: number; date: string } | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = peekOfficialSessionClose(symbol, w.previousSession, prevTradingDate(w.previousSession)).catch(() => null);
+    const r = await Promise.race([read, new Promise<null>((res) => { timer = setTimeout(() => res(null), OFFICIAL_BUDGET_MS); })]);
+    if (timer) clearTimeout(timer);
+    return r && Number.isFinite(r.close) && r.close > 0 ? { price: r.close, date: w.previousSession } : null;
+}
+
 async function check(symbol: string, w: NightWindow, known: NightQuote | null, slot: { t: number }, sendBy: number): Promise<NightRow> {
     const key = k(w, symbol);
     if (Date.now() >= w.end) return UNKNOWN;
@@ -100,7 +114,7 @@ async function check(symbol: string, w: NightWindow, known: NightQuote | null, s
     }
     const print = { price: raw.price, time: raw.time } as NightQuote;
     if (isNightPrint(print, w, at)) {
-        const fresh: NightQuote = { ...print, ref: reference(raw, w) };
+        const fresh: NightQuote = { ...print, ref: reference(raw, w) ?? await officialReference(symbol, w) };
         // Read-merge-write the confirmed print; only night prints are ever written to this key.
         const stored = await mgetFromCacheStrict<NightQuote>([key + ':q']).then(r => r[0]).catch(() => null);
         const next = keepLocal(key, best(w, at, stored, known, fresh), w, at)!;
