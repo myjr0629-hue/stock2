@@ -367,7 +367,7 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
   const day = etDay(new Date(now));
   const dayKey = pass === 'value' ? TRIAL_VALUE_DAY_KEY(day) : `push:trial:${pass}:day:${day}`;
   if (dry && pass !== 'value') {
-    const remaining = Math.max(0, TRIAL_VALUE_MAX_PER_DAY - Number(await redis.get(dayKey) ?? 0));
+    const remaining = Math.max(0, TRIAL_VALUE_MAX_PER_DAY - Number(await redis.get(dayKey).catch(() => null) ?? 0));
     if (picked.length > remaining) skipped.day_cap = picked.length - remaining;
     picked.splice(remaining);
   }
@@ -386,8 +386,14 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
     if (pass === 'd1') keys.push(TRIAL_D1_ON_KEY);
     if (pass === 'd5') keys.push(TRIAL_REMINDER_ON_KEY);
     const ttl = pass === 'd5' ? TRIAL_PUSH_SENT_TTL_S : TRIAL_VALUE_SENT_TTL_S;
-    const c = Number(await redis.eval(pass === 'value' ? CLAIM_GAP_LUA : CLAIM_SWITCHED_GAP_LUA, keys,
-      [bindValue(token), String(rec.expiresAt), String(ttl), owner, String(TRIAL_PUSH_GAP_S)]));
+    const claim = () => redis.eval(pass === 'value' ? CLAIM_GAP_LUA : CLAIM_SWITCHED_GAP_LUA, keys,
+      [bindValue(token), String(rec.expiresAt), String(ttl), owner, String(TRIAL_PUSH_GAP_S)]);
+    let c: number;
+    if (pass === 'value') c = Number(await claim());
+    else {
+      // d1/d5: one customer's claim error must not drop the customers already claimed in this run.
+      try { c = Number(await claim()); } catch { skip('claim_failed'); continue; }
+    }
     if (c === -1) { skip('superseded'); continue; }
     if (c === -2) { skip('recent_push'); continue; }
     if (c === -3) { skip('switch_off'); break; }

@@ -15,6 +15,7 @@ const zs = new Map<string, Map<string, number>>();
 // Execute the campaign guard and the subsequent claim as the real Lua source in one command.
 const { runLua, LuaTable } = require('./_giftLuaMock.mjs');
 let beforeClaim: (() => void) | null = null;
+let failEval: ((script: string, keys: string[]) => boolean) | null = null;
 const expiry = new Map<string, number>();
 async function evalCampaign(script: string, keys: string[], args: string[]) {
   if (beforeClaim && Number(args.at(-1)) > 0) { const race = beforeClaim; beforeClaim = null; race(); }
@@ -44,6 +45,7 @@ const fake = {
   incr: async (k: string) => { const n = (Number(kv.get(k)) || 0) + 1; kv.set(k, String(n)); return n; },
   expire: async () => 1,
   eval: async (script: string, keys: string[], args: string[]) => {
+    if (failEval?.(script, keys)) throw new Error('redis eval down');
     if (!MEMORY_IMPL.has(script)) return evalCampaign(script, keys, args);
     const impl = MEMORY_IMPL.get(script);
     assert.ok(impl, 'unknown Lua script');
@@ -381,6 +383,29 @@ async function main() {
     assert.equal((await run('?value=0')).d5.sent, 1);
     assert.equal((await run('?value=0')).d5.sent, 0);
     assert.equal(new Set(sent.map(item => item.token)).size, 101);
+
+    // 12/10 gate 5: the second customer's claim error must not drop the first customer's d5.
+    kv.clear(); zs.clear(); sent.length = 0; Date.now = () => T;
+    kv.set('trial-reminder:on', '1');
+    const pair = new Map<string, number>();
+    zs.set(TRIAL_VALUE_ZSET, pair);
+    for (const [i, token] of ['claim-a', 'claim-b'].entries()) {
+      const owner = 'claim-owner-' + i;
+      reg(token); kv.set('push:trial:owner:' + token, owner); kv.set('push:trial:uid:' + owner, 't:' + token);
+      const record = { ...body(token), token, verified: true, willRenew: false, at: T, startedAt: T - 114 * H, expiresAt: T + 54 * H };
+      kv.set('push:trial:' + token, JSON.stringify(record));
+      pair.set(token, record.expiresAt);
+    }
+    const { CLAIM_SWITCHED_GAP_LUA: switched } = await import('../src/lib/push/trialPushLua');
+    let seen = 0;
+    failEval = (script) => script === switched && ++seen === 2;
+    const broken = await run('?value=0');
+    failEval = null;
+    assert.equal(broken.d5.sent, 1, 'first customer still sent');
+    assert.equal(broken.d5.skipped.claim_failed, 1);
+    const retry = await run('?value=0');
+    assert.equal(retry.d5.sent, 1, 'second customer sent on the next run');
+    assert.deepEqual(sent.map(item => item.token).sort(), ['claim-a', 'claim-b']);
 
     console.log('trialValuePushRoutes: report API → value pushes (d3/d6, code trial, D-2 overlap, kill switch, superseded) passed');
   } finally { Date.now = realNow; }
