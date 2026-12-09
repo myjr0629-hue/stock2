@@ -9,7 +9,7 @@
 import type { Loc } from '@/lib/todayPicks/types';
 import type { GateValue } from '@/lib/app/gateValue';
 import { impliedForRow, type ImpliedPack } from '@/lib/earnings/earningsImplied';
-import { isFrozenTime } from '@/lib/earnings/frozenExpected';
+import { freezeMsOf, isFrozenTime } from '@/lib/earnings/frozenExpected';
 import { addDaysYmd, phaseOf } from '@/lib/earningsWeek';
 import { etDateOf } from '@/lib/marketCalendar';
 
@@ -49,8 +49,10 @@ function hourText(hour: string | null | undefined, loc: Loc): string {
   return '';
 }
 
-export function myStockWhy(row: { date: string; hour?: string | null }, pct: number | null, loc: Loc): string {
-  const when = `${dayText(row.date, loc)}${hourText(row.hour, loc)}`;
+export function myStockWhy(row: { date: string; hour?: string | null; dateStatus?: string }, pct: number | null, loc: Loc): string {
+  // 미확정 일정(dateStatus est)은 «예정»으로 구분한다 — 웹 실적 화면과 같은 구분
+  const est = row.dateStatus === 'est' ? (loc === 'ko' ? '(예정)' : loc === 'ja' ? '（予定）' : ' (est.)') : '';
+  const when = `${dayText(row.date, loc)}${est}${hourText(row.hour, loc)}`;
   const move = pct != null ? `±${pct.toFixed(1)}%` : null;
   if (loc === 'ko') return move ? `실적 ${when} · 옵션 시장 예상 변동 ${move}` : `실적 발표 ${when}`;
   if (loc === 'ja') return move ? `決算 ${when} · オプション市場の想定変動 ${move}` : `決算発表 ${when}`;
@@ -58,7 +60,7 @@ export function myStockWhy(row: { date: string; hour?: string | null }, pct: num
 }
 
 export function selectMyStockCard(
-  rows: ReadonlyArray<{ ticker: string; date: string; hour?: string | null }>,
+  rows: ReadonlyArray<{ ticker: string; date: string; hour?: string | null; dateStatus?: string; epsActual?: number | null; revenueActual?: number | null }>,
   pack: ImpliedPack | null | undefined,
   tickers: readonly string[],
   loc: Loc,
@@ -71,17 +73,21 @@ export function selectMyStockCard(
   const dateOnlyLast = addDaysYmd(today, DATE_ONLY_DAYS);
   const cands = rows
     .filter(r => r && mine.has(String(r.ticker).toUpperCase()) && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.date >= today && r.date <= last)
-    .filter(r => phaseOf(r.date, r.hour || '', nowMs) !== 'done' && !isFrozenTime(r, nowMs))
+    .filter(r => phaseOf(r.date, r.hour || '', nowMs) !== 'done' && !isFrozenTime({ ...r, hour: r.hour || 'bmo' }, nowMs))   // 시각 미정은 장전으로 보수적으로(전 거래일 마감에 고정)
+    // 실제 값이 있으면 발표 완료 · 오늘 발표인데 장후(amc)가 아니면(장전·시각 미정) 이미 나왔을 수 있어 쓰지 않는다
+    .filter(r => r.epsActual == null && r.revenueActual == null && (r.date > today || r.hour === 'amc'))
     .map(r => {
       const im = impliedForRow(r, pack, nowMs);
       const pct = im && Number.isFinite(im.pct) && im.pct > 0 ? im.pct : null;
       return { r, pct };
     })
-    .filter(c => c.pct != null || c.r.date <= dateOnlyLast)
-    // 변동폭 있는 발표 먼저, 같은 조건이면 가까운 날짜·고른 순서
-    .sort((a, b) => (Number(b.pct != null) - Number(a.pct != null)) || a.r.date.localeCompare(b.r.date)
+    .filter(c => c.pct != null || (c.r.date <= dateOnlyLast && c.r.dateStatus !== 'est'))
+    // 가장 가까운 발표 먼저, 같은 날이면 변동폭 있는 것·고른 순서
+    .sort((a, b) => a.r.date.localeCompare(b.r.date) || (Number(b.pct != null) - Number(a.pct != null))
       || tickers.indexOf(String(a.r.ticker).toUpperCase()) - tickers.indexOf(String(b.r.ticker).toUpperCase()));
   const top = cands[0];
   if (!top) return null;
-  return { locale: loc, ticker: String(top.r.ticker).toUpperCase(), why: myStockWhy(top.r, top.pct, loc), kind: 'mine' };
+  // 미리 받은 카드가 고정 시각(기준 세션 마감) 뒤에 보이지 않게 만료를 싣는다 — 시각 미정은 장전 기준
+  const expiresAt = freezeMsOf(top.r.date, top.r.hour || 'bmo');
+  return { locale: loc, ticker: String(top.r.ticker).toUpperCase(), why: myStockWhy(top.r, top.pct, loc), kind: 'mine', ...(expiresAt != null && Number.isFinite(expiresAt) ? { expiresAt } : {}) };
 }

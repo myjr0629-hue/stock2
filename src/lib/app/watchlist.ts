@@ -361,3 +361,8 @@ export function useAppWatchlist(): AppWatchlist {
     };
   }, [items, limit, pro.isPro, pro.ready, store]);
 }
+
+/** ★12/10 관문 카드 요청에 싣는 이 기기 관심 종목(최대 10) — 읽기 실패면 빈 목록(= 기존 카드) */
+export function myGateTickers(): string[] {
+  try { return getWatchlistStore().tickers().slice(0, 10); } catch { return []; }
+}

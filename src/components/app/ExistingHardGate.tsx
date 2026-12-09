@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { HARD_GATE_WAIT_MS, hardGateAllSwitch } from '@/lib/app/hardGate';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
+import { myGateTickers } from '@/lib/app/watchlist';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { HardGatePaywall, prepareHardGate } from './HardGatePaywall';
 import { useHardGateAdPass } from './useHardGateAdPass';
@@ -57,7 +58,7 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
           if (!wasOpen) trackFunnel('hg_all_skip', { src: 'hg_entitled' });
           return;
         }
-        const value = wasOpen ? null : readGateValue(locale);
+        const value = wasOpen ? null : readGateValue(locale, false, myGateTickers());
         const result = await withinDeadline(async () => {
           const { HardGatePaywall: Paywall, prepareHardGate } = await import('./HardGatePaywall');
           if (turn !== generation) return null;

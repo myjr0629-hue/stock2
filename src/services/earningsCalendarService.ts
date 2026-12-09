@@ -229,6 +229,18 @@ export function withConfirmedDates(p: EarningsCalendarPayload): EarningsCalendar
  * 캘린더 한 벌 — 읽는 곳 전부가 쓰는 출구. 원천(FMP) 행에 «회사가 공지한 일정»을 입혀 돌려준다.
  *   메모 → Redis(6시간) → 실패 캐시(90초) → 만들기는 getRawMarketEarningsCalendar 그대로(벤더 호출·캐시 키·TTL 불변).
  */
+/** ★12/10 저장본만 읽는다(메모·캐시·마지막 정상본) — 없으면 null. 만들기(공급사 호출)·Redis 쓰기 0 · 관문 카드 등 사용자 경로 부가 읽기용 */
+export async function readCachedMarketEarningsCalendar(): Promise<EarningsCalendarPayload | null> {
+  const now = Date.now();
+  let p: EarningsCalendarPayload | null = memo && youngerThanTtl(memo.payload, now) ? memo.payload : null;
+  if (!p) p = await getFromCache<EarningsCalendarPayload>(EARNINGS_CALENDAR_CACHE_KEY).catch(() => null);
+  if (!p) {
+    const last = await getFromCache<EarningsCalendarPayload>(EARNINGS_CALENDAR_LAST_GOOD_KEY).catch(() => null);
+    p = last && last.ok === true ? last : null;
+  }
+  return p && Array.isArray(p.rows) && p.rows.length ? withConfirmedDates(p) : null;
+}
+
 export async function getMarketEarningsCalendar(opts: { fresh?: boolean } = {}): Promise<EarningsCalendarResult> {
   const r = await getRawMarketEarningsCalendar(opts);
   return r.ok ? { ...r, payload: withConfirmedDates(r.payload) } : r;

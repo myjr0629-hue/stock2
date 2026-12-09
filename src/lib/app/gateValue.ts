@@ -33,12 +33,11 @@ export function selectGateValue(view: PicksView, locale: Loc, now = new Date()):
 }
 
 /** 자격·가격 조회와 병렬로 시작한다. 읽기 오류·지연은 관문 판정과 독립이다. */
-export async function readGateValue(locale: string, ask = false): Promise<GateValue | null> {
+export async function readGateValue(locale: string, ask = false, myTickers: readonly string[] = []): Promise<GateValue | null> {
   const loc = locale === 'ko' || locale === 'ja' ? locale : 'en';
   try {
     // ★12/10 고른 종목(이 기기 관심 종목, 최대 10)을 함께 보낸다 — 21일 안 실적이 있으면 서버가 «내 종목 다음 사건» 카드로 답한다
-    let mine = '';
-    try { const { getWatchlistStore } = await import('./watchlist'); mine = getWatchlistStore().tickers().slice(0, 10).join(','); } catch { /* 저장소 없음 = 기존 카드 */ }
+    const mine = myTickers.slice(0, 10).join(',');
     const response = await fetchResponseWithDeadline(`/api/today-picks?loc=${loc}&gateValue=1${ask ? '&ask=1' : ''}${mine ? `&t=${encodeURIComponent(mine)}` : ''}`, 2500, { cache: 'no-store' });
     if (!response.ok) return null;
     const data = await response.json();

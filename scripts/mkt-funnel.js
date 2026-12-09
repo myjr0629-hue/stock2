@@ -361,7 +361,7 @@ async function main() {
 
   console.log('\n── 체험 화면 인사이트 · 화면 언어별 버튼/열림 ──');
   const gateKeys = [];
-  for (const src of ['hard_gate', 'hard_gate_all', 'first_run']) for (const platform of ['ios', 'android']) {
+  for (const src of ['hard_gate', 'hard_gate_all', 'first_run', 'hard_gate_onestock']) for (const platform of ['ios', 'android']) {
     for (const locale of ['ko', 'en', 'ja']) for (const variant of ['base', 'value', 'mine']) {
       for (const stage of variant !== 'base' ? ['open', 'cta', 'gate_value_shown'] : ['open', 'cta']) {
         for (const day of dates) gateKeys.push([`${ns}:${stage}:${src}:${platform}:${day}:gate:${locale}:${variant}`, `${SRC_KO[src]} · ${platform} · ${locale} · ${variant}`, stage]);

@@ -22,6 +22,7 @@ import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig, type HardGateSkipRea
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
+import { myGateTickers } from '@/lib/app/watchlist';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
 import { useHardGateAdPass } from './useHardGateAdPass';
@@ -704,7 +705,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   useEffect(() => {
     if (!published || !config?.ask) return;
     let alive = true;
-    void readGateValue(locale, true).then(value => { if (alive) setAskValue(value); });
+    void readGateValue(locale, true, myGateTickers()).then(value => { if (alive) setAskValue(value); });
     return () => { alive = false; };
   }, [published, locale, config?.ask]);
   useLayoutEffect(() => {
@@ -755,7 +756,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (!checkGate) return; // 아직 실행 스위치가 도착하지 않아도 8초 예산은 시작됐다.
     let alive = true;
     const remaining = Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started));
-    const value = readGateValue(locale);
+    const value = readGateValue(locale, false, myGateTickers());
     void withinDeadline(async () => {
       const { HardGatePaywall: Sheet, prepareHardGate } = await import('./HardGatePaywall');
       if (!alive) return null;

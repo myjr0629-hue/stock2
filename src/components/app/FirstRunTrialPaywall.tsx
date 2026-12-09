@@ -24,6 +24,7 @@ import { PAYWALL_OPEN_KEY, gateFlowActive, trialAnnounceRouteOk } from '@/lib/ap
 import { claimOnbShow } from '@/lib/app/onboardingConfig';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
+import { myGateTickers } from '@/lib/app/watchlist';
 import { readAnnualTrialSwitch } from '@/lib/app/annualTrialDefault';
 import { ProPaywall } from './ProPaywall';
 
@@ -60,7 +61,7 @@ export function FirstRunTrialPaywall({ locale, onDone }: { locale: string; onDon
     let alive = true;
     let annualOn: boolean | null = null;
     let gateValue: GateValue | null = null;
-    void Promise.all([readAnnualTrialSwitch(), readGateValue(locale)]).then(([on, card]) => { annualOn = on; gateValue = card; });
+    void Promise.all([readAnnualTrialSwitch(), readGateValue(locale, false, myGateTickers())]).then(([on, card]) => { annualOn = on; gateValue = card; });
     countOnce('fr_try', 'fr_try');
     void runFirstRunLoop<PlanOffer>({
       now: () => Date.now(),

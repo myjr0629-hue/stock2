@@ -11,7 +11,7 @@ import { getAuthoritativeCache } from '@/services/redisClient';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import { selectGateValue } from '@/lib/app/gateValue';
 import { parseMyTickers, selectMyStockCard } from '@/lib/app/gateMyStock';
-import { getMarketEarningsCalendar } from '@/services/earningsCalendarService';
+import { readCachedMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { readImpliedPack } from '@/services/earningsImpliedService';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView } from '@/lib/todayPicks/view';
@@ -33,19 +33,21 @@ export async function GET(request: Request) {
         try {
             const flag = await withinDeadline(() => getAuthoritativeCache<unknown>('gate:value:on'), 1500);
             if (flag.ok && (flag.value === 1 || flag.value === '1')) {
-                // ★12/10 내 종목 다음 사건 — 캘린더·변동폭 저장본 읽기만(공급사 호출 0), 1.5초 안에 못 읽거나 해당 없으면 기존 카드
+                // ★12/10 내 종목 다음 사건 — «오늘 볼 것» 읽기와 동시에, 캘린더·변동폭 «저장본만»(만들기·공급사 호출·쓰기 0) 800ms 안
                 const mine = parseMyTickers(q.get('t'));
-                if (mine.length) {
-                    const got = await withinDeadline(() => Promise.all([getMarketEarningsCalendar(), readImpliedPack()]), 1000).catch(() => null);
+                const mineRead = mine.length
+                    ? withinDeadline(() => Promise.all([readCachedMarketEarningsCalendar(), readImpliedPack()]), 800).catch(() => null)
+                    : Promise.resolve(null);
+                const picksRead = withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS).catch(() => null);
+                const [got, read] = await Promise.all([mineRead, picksRead]);
+                const view = read ? buildView(read.doc, loc, read.off, q.get('ask') === '1' ? true : undefined) : null;
+                // 기존 끄기(todaypicks:off·TODAY_PICKS_OFF)는 카드 전체를 끈다 — 내 종목 카드도 같다
+                if (read && !read.off && view && !view.off) {
                     const [cal, pack] = got ?? [null, null];
-                    if (cal && cal.ok) card = selectMyStockCard(cal.payload.rows || [], pack, mine, loc);
+                    if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
+                    if (!card && view) card = selectGateValue(view, loc);
                 }
-            }
-            if (!card && flag.ok && (flag.value === 1 || flag.value === '1')) {
-                const read = await withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS);
-                const view = buildView(read.doc, loc, read.off, q.get('ask') === '1' ? true : undefined);
-                card = selectGateValue(view, loc);
-                etDate = view.etDate;
+                etDate = view?.etDate;
             }
         } catch { /* 스위치·저장본 읽기 실패는 기본 화면 */ }
         return NextResponse.json({ card, etDate }, { headers: HEADERS });
