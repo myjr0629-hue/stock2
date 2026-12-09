@@ -29,6 +29,7 @@ import { ExistingHardGate } from './ExistingHardGate';
 import { oneStockRun, type AskMoment, type OneStockSession } from '@/lib/app/oneStock';
 import { adPassDay, adPassGranted } from '@/lib/app/hardGateAdPass';
 import { useDashboardAsk, useOneStockOffer, usePublishedOneStock } from './useOneStock';
+import { useOneStockAutoOpen } from './useOneStockAutoOpen';
 import { useHardGateTier } from './useHardGateTier';
 import type { HardGatePaywall } from './HardGatePaywall';
 import { ONB_BACK_EVENT } from '@/lib/app/onbBack';
@@ -673,6 +674,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const published = afterOnboarding && !adPass.passed && !webEntitled
     ? (gateActive ? gateSheet?.blockedSession : null) ?? sample?.session ?? null : null;
   usePublishedOneStock(published);
+  const autoOpen = useOneStockAutoOpen(run, oneStockTarget && config?.autoOpen === true, pathname, afterOnboarding,
+    webEntitled || adPass.passed || sampleGate || !!(sample && !sample.session), published);
   // 화면에 걸림은 무료 종목 세션마다 한 번(긴 복귀로 회차가 바뀌어도 같은 세션이면 다시 세지 않는다).
   useEffect(() => {
     if (!published || publishedSessions.has(published)) return;
@@ -787,7 +790,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     </ExistingHardGate>;
   }
 
-  if (mounted && afterOnboarding && oneStockTarget && !legalDoc && !webEntitled &&
+  if (mounted && afterOnboarding && oneStockTarget && !autoOpen.timedOut && !legalDoc && !webEntitled &&
       (tierDecision === 'loading' || !sample)) {
     return <div className={styles.overlay} role="dialog" aria-modal="true" aria-busy="true">
       <div className={styles.shell}><div className={styles.localeWait} aria-hidden="true" /></div>
@@ -834,6 +837,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     // 이미 완료한 안내 상태는 순간적인 브리지 응답과 독립적으로 보존한다.
     setOnboarded(true);
     if (isNativeShell()) {
+      autoOpen.onFinish();
       setTrialPaywall(true);
     }
   };

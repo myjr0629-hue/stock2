@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ONE_STOCK_PICKS_KEY, oneStockCopy, validStockCard, type StockCard } from '@/lib/app/oneStock';
+import { ONE_STOCK_PICKS_KEY, oneStockCopy, validStockCard, type OneStockSession, type StockCard } from '@/lib/app/oneStock';
+import { autoOpenCardReady } from '@/lib/app/oneStockAutoOpen';
 import { stockReleaseAt } from '@/lib/app/watchlistInsights';
 import { getWatchlistStore } from '@/lib/app/watchlist';
 import { useOneStockSession } from './useOneStock';
@@ -37,6 +38,11 @@ async function selectCard(signal: AbortSignal) {
   return validStockCard(weekly) ? weekly : null;
 }
 
+function openStockCard(session: OneStockSession, ticker: string, locale: string, router: ReturnType<typeof useRouter>) {
+  session.fromCard(ticker);
+  router.push(`/${locale}/app-view/cmd?t=${encodeURIComponent(ticker)}`);
+}
+
 // 실적일(YYYY-MM-DD, 미국 날짜)을 언어별 짧은 표기로 — 시간대 이동 없이 그 날짜 그대로
 function earningsDay(date: string, locale: string) {
   const d = new Date(date + 'T12:00:00Z');
@@ -63,6 +69,7 @@ export function OneStockCard({ locale }: { locale: string }) {
       void selectCard(controller.signal).then(data => ({ data, ok: true }), () => ({ data: null, ok: false })).then(({ data, ok }) => {
         if (controller.signal.aborted) return;
         setCard(data);
+        autoOpenCardReady.get(session)?.(data, ticker => openStockCard(session, ticker, locale, router));
         if (ok && !data && !noCardCounted) { noCardCounted = true; trackFunnel('onestock_why', { src: 'os_nocard' }); }
       });
     };
@@ -146,8 +153,7 @@ export function OneStockCard({ locale }: { locale: string }) {
       return;
     }
     if (!tapCounted) { tapCounted = true; trackFunnel('onestock_why', { src: 'os_card_tap' }); }
-    session.fromCard(card.ticker);
-    router.push(`/${locale}/app-view/cmd?t=${encodeURIComponent(card.ticker)}`);
+    openStockCard(session, card.ticker, locale, router);
   };
   return <section ref={sectionRef} className={styles.card} lang={locale} onClick={open} data-haptic="" style={{ cursor: 'pointer' }}>
     <strong>{copy.title}</strong>

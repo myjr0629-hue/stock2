@@ -24,7 +24,7 @@ const VIEW_SCREENS = ['dash', 'earnings', 'flow', 'intel', 'guardian', 'heatmap'
 const PRICE_OFFER_STAGES = ['price_offer_shown', 'price_offer_tap', 'price_offer_success', 'price_offer_cancel', 'price_offer_error'];
 const ONE_STOCK_STAGES = ['onestock_card_shown', 'onestock_open', 'onestock_gate', 'onestock_why'];
 const ASK_ACTIONS = ['show', 'cta', 'buy', 'close', 'ad', 'code', 'restore', 'terms', 'privacy', 'monthly', 'annual', 'lifetime'];
-const ONE_STOCK_WHY = [...['a', 'b', 'c'].flatMap(moment => ASK_ACTIONS.map(action => `os_ask_${moment}_${action}`)), 'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard', 'os_card_seen', 'os_card_tap'];
+const ONE_STOCK_WHY = [...['a', 'b', 'c'].flatMap(moment => ASK_ACTIONS.map(action => `os_ask_${moment}_${action}`)), 'os_autoopen', 'os_auto_route', 'os_auto_used', 'os_auto_blocked', 'os_auto_timeout', 'os_auto_nocard', 'os_auto_storage', 'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard', 'os_card_seen', 'os_card_tap'];
 const PREPAID_STAGES = ['prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prepaid_cancel', 'prepaid_pending', 'prepaid_error', 'prepaid_pending_ent', 'prepaid_hidden_mismatch'];
 const SHOCK_STAGES = ['shock_card_shown', 'shock_card_expand', 'shock_card_paywall'];
 const CTA_VISIBILITY = ['cta_seen', 'cta_below', 'cta_scrolled'];
@@ -528,7 +528,7 @@ async function main() {
       const askCounts = moment => ASK_ACTIONS.map(action => c[`os_ask_${moment}_${action}`] || 0).join('/');
       console.log(`     첫 실행 제안(노출/구독 버튼/결제/닫기/광고/코드/복원/약관/개인정보/월간/연간/평생)  A ${askCounts('a')} · B ${askCounts('b')} · C ${askCounts('c')}`);
       printAdPass(p, 'hard_gate_onestock');
-      console.log(`     진단(12/6~)  대상 ${c.os_target} · 스위치 꺼짐(구버전은 저장소 실패 포함)/읽기 실패 ${c.os_switch_off}/${c.os_switch_fail} · 웹 권한·판정 불가 ${c.os_tier} → 준비됨 ${c.os_session} · 준비 실패·시간 초과 ${c.os_fallback} · PRO·결제 중 ${c.os_skip} · 광고 하루 이용 ${c.os_adpass} → 세션 연결(카드 표시 전·재마운트 시 중복 가능) ${c.os_pub} · 카드 후보 없음(원천 실패 포함) ${c.os_nocard} · 실제 카드 표시는 위 «카드 노출»`);
+      console.log(`     진단(12/6~)  대상 ${c.os_target} · 스위치 꺼짐(구버전은 저장소 실패 포함)/읽기 실패 ${c.os_switch_off}/${c.os_switch_fail} · 웹 권한·판정 불가 ${c.os_tier} → 준비됨 ${c.os_session} · 준비 실패·시간 초과 ${c.os_fallback} · PRO·결제 중 ${c.os_skip} · 광고 하루 이용 ${c.os_adpass} → 세션 연결(카드 표시 전·재마운트 시 중복 가능) ${c.os_pub} · 카드 후보 없음(원천 실패 포함) ${c.os_nocard} · 자동 열기 ${c.os_autoopen} · 실제 카드 표시는 위 «카드 노출»`);
     }
     const oneStockRows = rows.filter(([src]) => src === 'hard_gate_onestock');
     if (oneStockRows.length) {

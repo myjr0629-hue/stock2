@@ -74,6 +74,14 @@ async function main() {
     assert.ok(keys.some((key) => /^fxp:v:\d{4}-\d{2}-\d{2}$/.test(key)));
     assert.deepEqual([...writes.values()].find((v) => typeof v === 'object'), { [`onb_show|${platform}|1.0`]: 1 });
   }
+  for (const platform of ['ios', 'android']) {
+    for (const src of ['os_autoopen', 'os_auto_route', 'os_auto_used', 'os_auto_blocked', 'os_auto_timeout', 'os_auto_nocard', 'os_auto_storage']) {
+      const { etDay } = require('../src/lib/app/funnelSchema');
+      await POST(new server.NextRequest(`https://local.test/api/funnel-hit?st=onestock_why&s=${src}&p=${platform}`));
+      await Promise.all(pending.splice(0));
+      assert.equal(writes.get(`fxp:onestock_why:${src}:${platform}:${etDay()}`), 1);
+    }
+  }
   const { paywallCtaRows, FIRST_ACTIONS } = require('../scripts/mkt-funnel.js');
   assert.deepEqual(FIRST_ACTIONS, require('../src/lib/app/funnelSchema').FIRST_ACTIONS);
   writes.clear();
