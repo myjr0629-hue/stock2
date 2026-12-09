@@ -289,6 +289,7 @@
       "path": "/api/cron/pro-alerts",
       "schedule": "*/5 13-21 * * 1-5"
     },
+    { "path": "/api/cron/newbie-d1-push", "schedule": "43 5,17 * * *" },
     {
       "path": "/api/cron/trial-push",
       "schedule": "17 * * * *"

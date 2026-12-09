@@ -1,0 +1,96 @@
+import type { Redis } from '@upstash/redis';
+import { trialSwitchOn } from '@/lib/app/trialReminder';
+import { etDateOf } from '@/lib/signals/calendar';
+import { FLASH_KEYS } from '@/lib/signals/earningsFlash';
+import { SIG_KEYS } from '@/lib/signals/plan';
+import { newbieDevice, newbieItem, upcomingEvents } from './newbieD1';
+import type { SignalPushItem } from './sendSignal';
+import { TRIAL_PUSH_OWNER_KEY } from './trialVerify';
+
+const SWITCH = 'newbie-d1-push:on';
+const RUN_CAP = 10;
+const DAY_CAP = 30;
+const WEEK = 7 * 86400;
+
+// KEYS 1–5 belong to existing state and are only read. Only this campaign's
+// marker and attempts counter (6–7) are written, atomically, before delivery.
+const CHECK = `
+if ARGV[1] == 'live' and redis.call('GET', KEYS[1]) ~= '1' then return 'switch_off' end
+if redis.call('GET', KEYS[2]) ~= ARGV[2] then return 'registration_changed' end
+if redis.call('EXISTS', KEYS[3]) == 1 then return 'trial' end
+if tonumber(redis.call('GET', KEYS[4]) or '0') > 0 then return 'signal_today' end
+if tonumber(redis.call('GET', KEYS[5]) or '0') > 0 then return 'flash_today' end
+if redis.call('EXISTS', KEYS[6]) == 1 then return 'already_sent' end
+local attempts = tonumber(redis.call('GET', KEYS[7]) or '0')
+if attempts + tonumber(ARGV[3]) >= tonumber(ARGV[4]) then return 'day_cap' end
+`;
+const CLAIM = CHECK + `
+if not redis.call('SET', KEYS[6], '1', 'NX', 'EX', ARGV[5]) then return 'already_sent' end
+redis.call('INCR', KEYS[7])
+redis.call('EXPIRE', KEYS[7], 172800)
+return 'ready'
+`;
+
+async function loadEvents(now: number) {
+  const [calendar, { readImpliedPack }, { getFromCache }] = await Promise.all([
+    import('@/services/earningsCalendarService'), import('@/services/earningsImpliedService'), import('@/services/redisClient'),
+  ]);
+  type Calendar = import('@/services/earningsCalendarService').EarningsCalendarPayload;
+  const [snapshot, pack] = await Promise.all([
+    getFromCache<Calendar>(calendar.EARNINGS_CALENDAR_CACHE_KEY).then(v => v ?? getFromCache<Calendar>(calendar.EARNINGS_CALENDAR_LAST_GOOD_KEY)),
+    readImpliedPack(),
+  ]);
+  return snapshot?.ok && pack ? upcomingEvents(calendar.withConfirmedDates(snapshot).rows, pack, now) : [];
+}
+
+const runtime = {
+  now: Date.now,
+  events: loadEvents,
+  send: async (item: SignalPushItem) => (await (await import('./sendSignal')).sendSignalPushes([item])).get(item.id),
+};
+
+export async function runNewbieD1(redis: Redis, dry: boolean, deps = runtime) {
+  const skipped: Record<string, number> = {};
+  const skip = (reason: string) => { skipped[reason] = (skipped[reason] || 0) + 1; };
+  const preview: Array<{ locale: string; ticker: string; title: string }> = [];
+  const result = { on: false, candidates: 0, wouldSend: 0, skipped, preview };
+  try { result.on = trialSwitchOn(await redis.get(SWITCH)); } catch { skip('switch_unavailable'); }
+  if (!result.on && !dry) return result;
+
+  const start = deps.now();
+  const day = etDateOf(start);
+  const [events, tokens] = await Promise.all([deps.events(start), redis.smembers<string[]>('push:token_list')]);
+  const statsKey = `push:stats:newbie:${day}`;
+  for (let i = 0; i < tokens.length; i += 100) {
+    const batch = tokens.slice(i, i + 100);
+    const keys = batch.map(token => `push:tokens:${token}`);
+    const records = await redis.mget(...keys);
+    for (const [j, token] of batch.entries()) {
+      const now = deps.now();
+      if (etDateOf(now) !== day) { skip('day_changed'); return result; }
+      const raw = records[j];
+      const device = newbieDevice(token, raw, now);
+      if (typeof device === 'string') { skip(device); continue; }
+      result.candidates++;
+      const item = newbieItem(device, events);
+      if (!item) { skip('no_data'); continue; }
+      if (result.wouldSend >= RUN_CAP) { skip('run_cap'); continue; }
+      const guardKeys = [SWITCH, keys[j], TRIAL_PUSH_OWNER_KEY(token), SIG_KEYS.cap(day, device.dev),
+        FLASH_KEYS.cap(day, device.dev), `push:newbie:d1:sent:${device.dev}`, `push:newbie:d1:attempts:${day}`];
+      const registration = typeof raw === 'string' ? raw : JSON.stringify(raw);
+      const reason = dry
+        ? await redis.evalRo<(string | number)[], string>(CHECK + "return 'ready'", guardKeys, ['dry', registration, result.wouldSend, DAY_CAP])
+        : await redis.eval<(string | number)[], string>(CLAIM, guardKeys, ['live', registration, 0, DAY_CAP, WEEK]);
+      if (reason !== 'ready') { skip(reason); continue; }
+      result.wouldSend++;
+      if (dry) {
+        preview.push({ locale: device.locale, ticker: item.data.t, title: item.title });
+        continue;
+      }
+      const outcome = await deps.send(item).catch(() => 'fail');
+      const field = outcome === 'ok' ? 'sent' : outcome === 'dead' ? 'dead' : 'fail';
+      await redis.multi().hincrby(statsKey, field, 1).expire(statsKey, 60 * 86400).exec();
+    }
+  }
+  return result;
+}

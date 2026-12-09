@@ -134,6 +134,8 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             const wlPath = type === 'watchlist_alert' && WATCHLIST_ALERTS_BUILD_FLAG
               ? watchlistAlertPath(action?.notification?.data?.path)
               : null;
+            const newbiePath = type === 'newbie_d1' ? signalTapPath(action?.notification?.data?.path) : null;
+            if (newbiePath) trackFunnel('push_open', { src: 'push_newbie_d1' });
             const sigPath = type === 'wl_signal' ? signalTapPath(action?.notification?.data?.path) : null;
             // ★2026-11-11 체험 종료 D-2 푸시(/api/cron/trial-push) — 탭 계측(push_trial) 뒤 대시보드로. 대시보드의 체험 종료 안내가
             //   «오늘 이미 봤음»을 한 번 건너뛰고 뜨도록 세션 표식을 남긴다(갱신을 이미 켰으면 안내는 뜨지 않는다).
@@ -170,6 +172,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
               || (type === 'night' ? nightPushPath(loc, getWatchlistStore().tickers()) : null)
               || (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
               || reportPushPath(type, loc, action?.notification?.data?.date)
+              || (newbiePath ? `/${loc}${newbiePath}` : null)
               || (sigPath ? `/${loc}${sigPath}` : wlPath ? `/${loc}${wlPath}` : trialPath ? `/${loc}${trialPath}` : annPath ? `/${loc}${annPath}` : tvPath ? `/${loc}${tvPath}` : null);
             if (!target) return;
             try {
