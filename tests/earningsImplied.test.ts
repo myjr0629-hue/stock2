@@ -205,7 +205,7 @@ const SUNDAY = '2026-10-11T16:00:00Z';     // ET 일요일 12:00
     assert.ok(writeKeys.includes(EI.EARNINGS_IMPLIED_KEY));
     assert.deepEqual(writeKeys.filter((k) => k !== EI.EARNINGS_IMPLIED_KEY && k !== `${EI.EARNINGS_IMPLIED_KEY}:lock`), ['earnings:event-probe:v3:JPM:2026-10-13:same', 'earnings:event-probe:v3:TSM:2026-10-15:same', 'earnings:event-probe:v3:NFLX:2026-10-20:next', 'earnings:event-probe:v3:PSA:2026-10-26:next'], '근거리 행의 실제 첫 만기 확인 결과만 추가 저장');
     assert.equal((store.get('earnings:event-probe:v3:PSA:2026-10-26:next') as any).im, null, '없는 체인으로 숫자를 만들지 않는다');
-    const saved = await EIS.readImpliedPack();
+    const saved = await at(SUNDAY, () => EIS.readImpliedPack());
     assert.equal(saved!.cells['TSM|2026-10-15'].p, 4.3);
     const r2 = await at(SUNDAY, () => EIS.refreshImpliedPack(ROWS));
     assert.equal(r2.skipped, 'locked', '90초 잠금');
@@ -214,7 +214,7 @@ const SUNDAY = '2026-10-11T16:00:00Z';     // ET 일요일 12:00
     for (const k of [...store.keys()]) if (/^structure:|^polygon:/.test(k)) store.delete(k);
     const r3 = await at(SUNDAY, () => EIS.refreshImpliedPack(ROWS));
     assert.equal(r3.ok, true); assert.equal(r3.withValue, 3); assert.equal(r3.carried, 3);
-    const kept = await EIS.readImpliedPack();
+    const kept = await at(SUNDAY, () => EIS.readImpliedPack());
     assert.equal(kept!.cells['TSM|2026-10-15'].p, 4.3); assert.equal(kept!.cells['TSM|2026-10-15'].k, 1);
     assert.equal(kept!.cells['TSM|2026-10-15'].s, '2026-10-09');
     // 직전 묶음도 없고 값도 없으면 저장하지 않는다(빈 묶음으로 덮지 않음)
@@ -222,6 +222,16 @@ const SUNDAY = '2026-10-11T16:00:00Z';     // ET 일요일 12:00
     const r4 = await at(SUNDAY, () => EIS.refreshImpliedPack(ROWS));
     assert.equal(r4.ok, false); assert.equal(r4.withValue, 0);
     assert.equal(store.get(EI.EARNINGS_IMPLIED_KEY), undefined);
+  });
+
+  await ta('★12/10 readImpliedPack 나이 상한 — 48시간 넘은 묶음(Upstash 옛 사본)은 없음으로', async () => {
+    const base = ms(SUNDAY);
+    store.set(EI.EARNINGS_IMPLIED_KEY, { v: 1, at: base, day: '2026-10-11', cells: { 'TSM|2026-10-15': { p: 4.3, e: '2026-10-16', b: 'eod', s: '2026-10-09', r: null } } });
+    assert.ok(await at(new Date(base + 47 * 3600_000).toISOString(), () => EIS.readImpliedPack()), '47시간은 읽는다');
+    assert.equal(await at(new Date(base + 49 * 3600_000).toISOString(), () => EIS.readImpliedPack()), null, '49시간은 버린다');
+    store.set(EI.EARNINGS_IMPLIED_KEY, { v: 1, day: '2026-10-11', cells: {} });
+    assert.equal(await at(SUNDAY, () => EIS.readImpliedPack()), null, '시각 없는 묶음도 버린다');
+    store.delete(EI.EARNINGS_IMPLIED_KEY);
   });
 
   t('장중 저장본이 빈 칸(no_snapshot)은 직전 값을 세션 꼬리표째 잇는다 · 부분 체인 결측도 잇고 만기 지남·5일 넘은 값은 잇지 않는다', () => {

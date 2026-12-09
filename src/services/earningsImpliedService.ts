@@ -26,6 +26,8 @@ import { newBgCtx, runWithBg } from '@/lib/intrinioBackground';
 import { persistPackFreezes } from '@/services/frozenExpectedService';
 
 const TTL_SEC = 36 * 3600;
+/** 읽기 나이 상한(갱신은 장중 5분·그 밖 60분 — 정상이면 이보다 훨씬 젊다) */
+export const IMPLIED_PACK_MAX_AGE_MS = 48 * 3600_000;
 /** 한 번에 읽는 종목 수 — readImpliedMoveRows 한 번 = 구조 mget(2키×N) + 필요 시 체인 mget(1키×N) */
 const CHUNK = 12;
 const CONCURRENCY = 3;
@@ -33,7 +35,9 @@ const CONCURRENCY = 3;
 export async function readImpliedPack(): Promise<ImpliedPack | null> {
   try {
     const p = await getFromCache<ImpliedPack>(EARNINGS_IMPLIED_KEY);
-    return p && p.v === 1 && p.cells ? p : null;
+    // ★12/10 나이 상한 — EC2 읽기가 잠깐 실패하면 getFromCache 가 Upstash 사본(갱신 안 되는 옛 묶음, 12/10 실측 4일 전 12/6)을 준다.
+    //   48시간보다 오래된 묶음은 «없음»으로 — 옛 변동폭을 현재 값처럼 보이지 않고, 오래됨 판정으로 바로 다시 만든다.
+    return p && p.v === 1 && p.cells && Number.isFinite(p.at) && Date.now() - p.at <= IMPLIED_PACK_MAX_AGE_MS ? p : null;
   } catch {
     return null;
   }
