@@ -339,7 +339,7 @@ async function main() {
     assert.deepEqual(sent.map(i => [i.token, i.data.v ?? i.data.type]), [[cancel, 'trial_end'], [renew, 'd5'], [first, 'd1b']]);
     const firstStats = JSON.parse(kv.get(statsKey)!);
     assert.equal(firstStats.d1_sent, 1); assert.equal(firstStats.d5_sent, 1);
-    assert.ok(firstStats.d5_candidates >= 2 && firstStats.d5_skip_renewal_off >= 1);
+    assert.ok(firstStats.d5_candidates >= 2 && firstStats.d5_skip_sent >= 1, "D-2 and d5 share the sent marker");
     await run(); assert.equal(sent.length, 3);
     // Fake Redis has no clock. Expire the exact gap key as Redis does at 20h.
     const gap = TRIAL_PUSH_LAST_UID_KEY(trialUidHash(uidOf(renew)));

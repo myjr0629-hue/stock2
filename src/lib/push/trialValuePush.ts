@@ -85,7 +85,7 @@ export type TrialValueSkip = 'renewal_off' | 'd5_priority' | 'invalid' | 'unveri
 
 export type TrialValueTokenRec = {
   app?: string; platform?: string; preferences?: { enabled?: boolean; morning?: boolean; closing?: boolean } | null;
-  notifPerm?: boolean; tz?: string; watchlist?: { t?: unknown } | null;
+  notifPerm?: boolean; tz?: string; watchlist?: { t?: unknown } | null; locale?: string;
   /** 마지막 앱 실행 때 푸시 등록 시각(ISO — 앱을 켤 때마다 갱신) */
   lastSeenAt?: string;
 };
@@ -106,8 +106,8 @@ export function trialValueDecision(
   const pass = state.pass ?? 'value';
   const step = pass === 'value' ? trialValueStepAt(rec, now)?.step : shortTrialWindow(rec, now, pass) ? pass : null;
   if (!step) return skip('window');
-  // 자동 갱신 꺼짐 + 남은 48시간 이하 = D-2 사실 알림 차례 → 가치 알림은 양보(같은 날 두 통 금지)
-  if (step === 'd5' && trialPushWanted(rec)) return skip('renewal_off');
+  // 12/9 r3: d5 no longer yields to D-2 by state alone (D-2 can be skipped for a recent app open, leaving 0 reminders).
+  //   The same run's D-2 recipients are excluded through recentPush, and the shared 20h owner gap separates later ones.
   if (step === 'd6' && state.reminderOn && !trialPushWanted(rec) &&
       shortTrialWindow(rec, now, 'd5') && !state.sent('d5')) return skip('d5_priority');
   if (step === 'd6' && rec.willRenew === false && rec.expiresAt - now <= TRIAL_PUSH_MAX_MS) return skip('d2_overlap');
@@ -190,9 +190,11 @@ export function trialValueContent(step: Exclude<TrialValueStep, 'd5'>, locale: s
 
 export function trialStageContent(step: TrialValueStep, rec: TrialPushRecord, device: TrialValueTokenRec | null) {
   if (step !== 'd5') return trialValueContent(step, rec.locale, device);
-  const tz = device?.tz && localHourIn(rec.expiresAt, device.tz) !== null ? device.tz : fallbackTimeZone(rec.locale);
-  const copy = REMINDER[toTrialSaveLocale(rec.locale)];
-  return { variant: 'd5' as const, title: copy.title(trialEndDateText(rec.expiresAt, rec.locale, tz)), body: copy.body(rec.platform === 'ios') };
+  // The device's current push language wins over the language recorded at trial start.
+  const locale = device?.locale || rec.locale;
+  const tz = device?.tz && localHourIn(rec.expiresAt, device.tz) !== null ? device.tz : fallbackTimeZone(locale);
+  const copy = REMINDER[toTrialSaveLocale(locale)];
+  return { variant: 'd5' as const, title: copy.title(trialEndDateText(rec.expiresAt, locale, tz)), body: copy.body(rec.platform === 'ios') };
 }
 
 /** 푸시 데이터(문자열만 — FCM 규칙). 앱은 type·v 로 계측하고 닫힌 목록의 화면으로 간다 */

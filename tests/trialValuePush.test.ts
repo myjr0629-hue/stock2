@@ -177,7 +177,15 @@ for (const step of ['d1', 'd5'] as const) {
   assert.equal(decide(step, atAge(step === 'd1' ? 21 : 30 * 24 - 48, 30)).kind, 'skip');
   assert.equal(decide(step, { ...r, at: S - H }).kind, step === 'd1' ? 'skip' : 'send');
 }
-assert.deepEqual(decide('d5', { ...atAge(120), willRenew: false }), { kind: 'skip', reason: 'renewal_off' });
+// 12/9 r3: a renewal-off customer whose D-2 was skipped (recent app open) still gets the promised d5.
+assert.deepEqual(decide('d5', { ...atAge(120), willRenew: false }), { kind: 'send', step: 'd5' });
+// The device's current push language wins over the trial's recorded language.
+{
+  const ja = trialStageContent('d5', { ...atAge(120), locale: 'ko' }, tok({ tz: 'Asia/Tokyo', locale: 'ja' } as any));
+  assert.match(ja.body, /24時間/);
+  const kept = trialStageContent('d5', { ...atAge(120), locale: 'ko' }, tok({ tz: 'Asia/Seoul' }));
+  assert.match(kept.body, /24시간/);
+}
 
 assert.equal(TRIAL_PUSH_GAP_S, 20 * 3600);
 for (const [input, expected] of [[true, false], ['true', false], [null, false], [0, false], ['0', false], [1, true], ['1', true]] as const) {

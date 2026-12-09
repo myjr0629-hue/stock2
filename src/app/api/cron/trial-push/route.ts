@@ -85,10 +85,10 @@ export async function GET(request: Request) {
   const dry = searchParams.get('dry') === '1';
   const now = Date.now();
   try {
-    const [valueOffFlag, firstDayFlag, reminderFlag] = await redis.mget<unknown[]>(TRIAL_VALUE_OFF_KEY, TRIAL_D1_ON_KEY, TRIAL_REMINDER_ON_KEY)
-      .catch(async () => [await redis.get(TRIAL_VALUE_OFF_KEY).catch(() => null), null, null]);
-    const valueOn = searchParams.get('value') !== '0' && !isOn(valueOffFlag);
-    const d1On = valueOn && trialSwitchOn(firstDayFlag);
+    // New opt-in switches only. The existing value kill switch is read where main reads it (after D-2 selection).
+    let switchReadFailed = false;
+    const [firstDayFlag, reminderFlag] = await redis.mget<unknown[]>(TRIAL_D1_ON_KEY, TRIAL_REMINDER_ON_KEY)
+      .catch(() => { switchReadFailed = true; return [null, null]; });
     const d5On = trialSwitchOn(reminderFlag);
     // 지난 만료는 목록에서 걷는다(기록은 TTL 로 사라진다)
     if (!dry) await redis.zremrangebyscore(TRIAL_PUSH_DUE_ZSET, 0, now);
@@ -150,12 +150,14 @@ export async function GET(request: Request) {
       if (tokens.length < TRIAL_PUSH_SCAN_LIMIT) break;
     }
     const dayKey = TRIAL_PUSH_DAY_KEY(etDay(new Date(now)));
+    const valueOn = searchParams.get('value') !== '0' && !isOn(await redis.get(TRIAL_VALUE_OFF_KEY).catch(() => null));
+    const d1On = valueOn && trialSwitchOn(firstDayFlag);
     const passes: TrialPass[] = [];
     if (d5On || dry) passes.push('d5');
     if (valueOn) passes.push('value');
     if (d1On || dry) passes.push('d1');
     const results: Partial<Record<TrialPass, Awaited<ReturnType<typeof runValue>>>> = {};
-    const stageFailed: TrialPass[] = [];
+    const stageFailed: Array<TrialPass | 'switches'> = switchReadFailed ? ['switches'] : [];
     async function runPasses() {
       for (const pass of passes) {
         // An off-stage dry preview must not reserve a customer in the live-policy preview.
@@ -389,8 +391,16 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
     if (c === -3) { skip('switch_off'); break; }
     if (c !== 1) { skip('sent'); continue; }
     const release = () => redis.del(keys[0], keys[1], keys[4]);
-    const fresh = parseRecord<TrialPushRecord>(await redis.get(TRIAL_PUSH_KEY(token)));
-    const device = pass === 'value' ? tokenRec : parseRecord<TokenRec>(await redis.get(`push:tokens:${token}`));
+    let fresh: TrialPushRecord | null, device: TokenRec | null;
+    try {
+      fresh = parseRecord<TrialPushRecord>(await redis.get(TRIAL_PUSH_KEY(token)));
+      device = pass === 'value' ? tokenRec : parseRecord<TokenRec>(await redis.get(`push:tokens:${token}`));
+    } catch {
+      // Nothing was handed to the provider: free the claim so the next run can try again.
+      await release().catch(() => {});
+      skip('reread_failed');
+      continue;
+    }
     // A d6 overlapping a renewing trial's d5 window was picked only after the reminder's claim.
     const again = trialValueDecision(fresh, device, now, { pass, sent: () => false, recentPush: false });
     if (again.kind !== 'send' || again.step !== step || fresh!.expiresAt !== rec.expiresAt) {
