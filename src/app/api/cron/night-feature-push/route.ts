@@ -13,6 +13,8 @@ export const maxDuration = 300;
 const locales: NightLocale[] = ['ko', 'ja'];
 const BATCH_SIZE = 20;
 const SEND_ALLOWANCE_MS = 55_000;
+// Manual one-time campaign (no Vercel cron). Stop well before 04:00 ET so no batch reaches the PRE session.
+const NIGHT_END_MARGIN_MS = 15 * 60_000;
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -34,7 +36,7 @@ export async function GET(request: Request) {
     if (!dry) {
       const flag = await getAuthoritativeCache('night-push:on').catch(() => null);
       if (!flag?.ok || (flag.value !== 1 && flag.value !== '1')) return skip('switch-off');
-      if (!window || now < window.start || now >= window.pre) return skip('outside-night');
+      if (!window || now < window.start || now >= window.pre - NIGHT_END_MARGIN_MS) return skip('outside-night');
     }
 
     const redis = Redis.fromEnv();
@@ -55,7 +57,7 @@ export async function GET(request: Request) {
 
     const loc = locale!;
     const day = nightDay(now, loc);
-    const deadline = Math.min(now + maxDuration * 1000 - SEND_ALLOWANCE_MS, window!.pre);
+    const deadline = Math.min(now + maxDuration * 1000 - SEND_ALLOWANCE_MS, window!.pre - NIGHT_END_MARGIN_MS);
     const withinBudget = () => Date.now() < deadline && etDateOf(Date.now()) === day.day;
     const counters = { targets: selected.length, sent: 0, fail: 0, unattempted: selected.length, iosSent: 0, androidSent: 0 };
     const warnings: string[] = [];
@@ -79,19 +81,26 @@ export async function GET(request: Request) {
         }));
         counters.unattempted -= items.length;
         const outcomes = await sendSignalPushes(items).catch(() => null);
+        const failed: string[] = [];
         for (const item of items) {
           if (outcomes?.get(item.id) === 'ok') {
             counters.sent++;
             counters[item.platform === 'ios' ? 'iosSent' : 'androidSent']++;
-          } else counters.fail++;
+          } else {
+            counters.fail++;
+            if (outcomes) failed.push(item.token);
+          }
         }
+        // A known failure releases its lifetime mark so a later manual call can retry it;
+        // an unknown result (outcomes lost) keeps the marks to avoid a duplicate.
+        if (failed.length) await redis.del(...failed.map(nightMark)).catch(() => warnings.push('night-unmark-failed'));
         if (!outcomes) { warnings.push('send-result-unavailable'); break; }
       } catch { warnings.push('night-claim-failed'); break; }
     }
     if (!counters.targets) return skip('no-targets');
     const key = `push:stats:night:${day.day}`;
     if (!await saveCampaignStats(redis, key, loc, counters).catch(() => false)) warnings.push('night-stats-failed');
-    return Response.json({ locale: loc, ...counters, warnings }, { status: !counters.sent && (warnings.length || counters.fail) ? 503 : 200 });
+    return Response.json({ locale: loc, ...counters, warnings }, { status: !counters.sent && (warnings.length || counters.fail || counters.unattempted) ? 503 : 200 });
   } catch {
     return Response.json({ error: 'night-feature-failed' }, { status: 503 });
   }
