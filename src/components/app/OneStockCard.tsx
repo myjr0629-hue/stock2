@@ -38,8 +38,15 @@ async function selectCard(signal: AbortSignal) {
   return validStockCard(weekly) ? weekly : null;
 }
 
+// 자동 열기 직후 700ms 안에 아직 보이는 같은 카드를 누르면 한 번 더 이동하지 않는다.
+// 사람이 누른 것끼리는 origin/main 그대로(이동 취소 뒤 재탭 등 항상 연다 · 관문 검토 2차 12/9).
+let lastAutoOpen: { ticker: string; at: number } | null = null;
+const AUTO_REOPEN_GUARD_MS = 700;
 function openStockCard(session: OneStockSession, ticker: string, locale: string, router: ReturnType<typeof useRouter>, tapped = false) {
-  if (!session.fromCard(ticker)) return;
+  const now = Date.now();
+  if (tapped && lastAutoOpen && lastAutoOpen.ticker === ticker && now - lastAutoOpen.at < AUTO_REOPEN_GUARD_MS) return;
+  if (!tapped) lastAutoOpen = { ticker, at: now };
+  session.fromCard(ticker);
   if (tapped && !tapCounted) { tapCounted = true; trackFunnel('onestock_why', { src: 'os_card_tap' }); }
   router.push(`/${locale}/app-view/cmd?t=${encodeURIComponent(ticker)}`);
 }

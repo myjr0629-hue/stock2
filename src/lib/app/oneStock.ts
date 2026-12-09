@@ -112,11 +112,9 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
       progress.gateCounted = true;
       return true;
     },
-    fromCard(target: string) {
-      if (target === cardTarget || target === ticker) return false;
-      cardTarget = target;
-      return true;
-    },
+    // origin/main 그대로 — 매번 대상만 갱신(이동 취소 뒤 같은 카드 재탭이 막히지 않게, 관문 검토 2차 12/9).
+    // 자동 열기 직후 같은 카드의 중복 이동은 OneStockCard 의 짧은 시간 중복 무시로 막는다.
+    fromCard(target: string) { cardTarget = target; return true; },
     takeCardTarget(target?: string) {
       const matches = cardTarget !== null && target === cardTarget;
       cardTarget = null;

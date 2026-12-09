@@ -811,6 +811,9 @@ test('12/8 카드 어디를 눌러도 열고(버튼은 한 번만) 실제 보임
   let stopped = 0;
   await act(async () => props(button).onClick({ stopPropagation: () => { stopped++; } }));
   assert.deepEqual([push.mock.callCount(), stopped], [2, 1], '버튼은 부모로 전파하지 않음');
+  // 12/9 관문 검토 2차: 이동이 취소돼 대상(cardTarget)이 남은 채 대시보드에 머물러도 같은 카드 재탭은 다시 연다(origin/main 동일)
+  await act(async () => props(section).onClick());
+  assert.equal(push.mock.callCount(), 3, '이동 취소 뒤 재탭');
   assert.equal(events.filter(e => e === 'os_card_tap').length, 1, '누름은 실행당 1');
 });
 
