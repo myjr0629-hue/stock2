@@ -177,6 +177,7 @@ async function checkReports(statsKey: string) {
         return { ok: true, json: () => ({ results: keys.map(k => {
           if (k.startsWith(statsKey)) return cache.get(k);
           if (/^fx:(open|onestock_gate):hard_gate_onestock:ios:/.test(k)) return 1;
+          if (k.startsWith('fx:push_open:push_night:')) return k.split(':')[3] === 'android' ? 3 : 0;
           if (!k.startsWith('fx:push_open:push_weekly:')) return null;
           const platform = k.split(':')[3];
           taps.add(platform); return platform === 'ios' ? 7 : 1;
@@ -187,6 +188,7 @@ async function checkReports(statsKey: string) {
     if (script === 'mkt-funnel') {
       const report = lines.join('\n');
       assert.match(report, /주간 미리보기 푸시 탭 .*ios 7/);
+      assert.match(report, /야간 기능 푸시 탭 +ios 0 · android 3 · web 0/);
       const [before, after] = report.split('── 종목 1개 무료 (횟수) ──');
       const [sample, rest] = after.split('── 기존 사용자 관문');
       assert.doesNotMatch(before + rest, /종목 1개 무료 관문/);

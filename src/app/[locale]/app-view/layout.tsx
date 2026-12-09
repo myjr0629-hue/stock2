@@ -24,13 +24,13 @@ import { AndroidBfHost } from '@/components/app/AndroidBfHost';
 import { PromoAskHost } from '@/components/app/PromoAskHost';
 import { WATCHLIST_ALERTS_BUILD_FLAG } from '@/lib/app/watchlistFlags';
 import { usePathname } from '@/i18n/routing';
-import { reportPushPath, weeklyPushPath, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
+import { nightPushPath, reportPushPath, weeklyPushPath, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { watchBottomSafe } from '@/utils/androidBottomInset';
 import { claimScreenView } from '@/lib/app/screenView';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { etDay } from '@/lib/app/funnelSchema';
-import { WATCHLIST_CHANGE_EVENT } from '@/lib/app/watchlist';
+import { getWatchlistStore, WATCHLIST_CHANGE_EVENT } from '@/lib/app/watchlist';
 import { syncSignalWatchlist } from '@/lib/app/signalSync';
 import { signalFunnelSrc, signalTapPath } from '@/lib/app/signalTap';
 import { ANNOUNCE_PUSH_TYPE, announceTapPath } from '@/lib/app/announceTap';
@@ -161,7 +161,9 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
               return;
             }
             if (type === 'weekly') trackFunnel('push_open', { src: 'push_weekly' });
+            if (type === 'night') trackFunnel('push_open', { src: 'push_night' });
             const target = (type === 'weekly' ? weeklyPushPath(loc) : null)
+              || (type === 'night' ? nightPushPath(loc, getWatchlistStore().tickers()) : null)
               || (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
               || reportPushPath(type, loc, action?.notification?.data?.date)
               || (sigPath ? `/${loc}${sigPath}` : wlPath ? `/${loc}${wlPath}` : trialPath ? `/${loc}${trialPath}` : annPath ? `/${loc}${annPath}` : tvPath ? `/${loc}${tvPath}` : null);

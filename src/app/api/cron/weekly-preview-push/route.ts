@@ -4,7 +4,8 @@ import { PUSH_LOCALES, type PushLocale } from '@/lib/push/aiLine';
 import { planPush } from '@/lib/push/send';
 import { sendSignalPushes, type SignalPushItem } from '@/lib/push/sendSignal';
 import { nextPreviewWeek, weeklyPayload } from '@/lib/push/weeklyPreview';
-import { getAuthoritativeCache, setInCache } from '@/services/redisClient';
+import { saveCampaignStats } from '@/lib/push/campaignStats';
+import { getAuthoritativeCache } from '@/services/redisClient';
 import { readWeeklyStocks } from '@/services/weeklyPreviewStocks';
 import { weekdayOfYmd } from '@/lib/earningsWeek';
 
@@ -31,19 +32,6 @@ async function markWeeklyDone(redis: Redis, key: string) {
     } catch { /* 동일한 주·언어 키를 같은 값으로 재시도한다. */ }
   }
   return false;
-}
-
-async function saveStats(redis: Redis, key: string, loc: PushLocale, counters: Record<string, number>) {
-  const pipe = redis.multi();
-  for (const [field, value] of Object.entries(counters)) {
-    pipe.hincrby(key, field, value);
-    pipe.hincrby(key, `${loc}_${field}`, value);
-  }
-  pipe.expire(key, 60 * 86400);
-  const totals = await pipe.exec<number[]>();
-  // mkt-push reads the per-locale cumulative snapshot via EC2 MGET.
-  const summary = Object.fromEntries(Object.keys(counters).map((field, i) => [field, totals[2 * i + 1]]));
-  return setInCache(`${key}:${loc}`, summary, 60 * 86400);
 }
 
 export async function GET(request: Request) {
@@ -132,7 +120,7 @@ export async function GET(request: Request) {
       const unattempted = items.length - attempted;
       const key = `push:stats:weekly:${week.today}`;
       const counters = { targets: items.length, sent, fail, unattempted, iosSent: platformSent.ios, androidSent: platformSent.android };
-      if (!await saveStats(redis, key, loc, counters).catch(() => false)) warnings.push('weekly-stats-failed');
+      if (!await saveCampaignStats(redis, key, loc, counters).catch(() => false)) warnings.push('weekly-stats-failed');
       return Response.json({ ...base, locale: loc, targets: items.length, sent, fail, unattempted, warnings }, { status: sent ? 200 : 503 });
     } finally {
       // 표식 미저장은 TTL까지 잠금을 보존한다. 해제 실패도 전송 결과를 뒤집지 않는다.
