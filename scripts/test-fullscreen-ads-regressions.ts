@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { AdMob, FakeAdMob, deferred, flush, advance, storage, writes, mount, timeoutCount } from './test-fullscreen-ads.shim';
-import { FullScreenAdSession, fullScreenAds, FULL_SCREEN_AD_SHOW_START_TIMEOUT_MS } from '../src/services/fullScreenAdSession';
+import { FullScreenAdSession, fullScreenAds, FULL_SCREEN_AD_SHOW_START_TIMEOUT_MS, FULL_SCREEN_AD_VIEW_TIMEOUT_MS } from '../src/services/fullScreenAdSession';
 import { adManager } from '../src/services/adManager';
 // Existing non-Pro user; individual install/Pro scenarios override these inputs.
 void adManager.setPro(false);
@@ -198,9 +198,9 @@ for (const format of ['rewarded', 'interstitial'] as const) {
     const load = deferred();
     const result = session.run({ format, load: async () => ({ ad }), prepare: () => load.promise });
     await flush(); advance(110_000); load.resolve(); await flush();
-    ad.emit(event + 'Showed'); advance(10 * 60_000); await flush();
+    ad.emit(event + 'Showed'); advance(FULL_SCREEN_AD_VIEW_TIMEOUT_MS - 10_000); await flush();
     assert.equal(session.isBusy(), true, 'visible ad must retain its reward listener past startup deadlines');
-    assert.equal(timeoutCount(), 0, 'no viewing deadline may drop an unearned reward');
+    assert.equal(timeoutCount(), 1, 'only the 180s caller deadline is pending (12/9)');
     if (format === 'rewarded') ad.emit(prefix + 'Reward', reward);
     ad.emit(event + 'Dismissed');
     assert.deepEqual(await completed(result), { reward: format === 'rewarded' ? reward : null, shown: true });

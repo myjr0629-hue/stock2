@@ -13,6 +13,8 @@ export interface FullScreenAdPlugin {
 
 export type FullScreenAdFormat = 'rewarded' | 'interstitial';
 export const FULL_SCREEN_AD_TIMEOUT_MS = 120_000;
+/** Caller deadline from Showed: a rewarded ad is ~30s plus an end card; this only answers a caller whose ad never reports. */
+export const FULL_SCREEN_AD_VIEW_TIMEOUT_MS = 180_000;
 export const FULL_SCREEN_AD_SHOW_START_TIMEOUT_MS = 120_000;
 export const FULL_SCREEN_AD_REWARD_CLOSE_TIMEOUT_MS = 120_000;
 
@@ -78,6 +80,15 @@ export class FullScreenAdSession {
       let reward: AdReward | null = null;
       let shown = false;
       let timer: ReturnType<typeof setTimeout>;
+      let viewTimer: ReturnType<typeof setTimeout> | undefined;
+      let answered = false;
+      // The caller is answered once; the session itself is released only by settle().
+      const answer = (value: { reward: AdReward | null; shown: boolean }) => {
+        if (answered) return;
+        answered = true;
+        clearTimeout(viewTimer);
+        resolve(value);
+      };
       const active = () => !settled && generation === this.generation;
       const markStarted = () => {
         if (!active() || !presenting || started) return;
@@ -95,7 +106,7 @@ export class FullScreenAdSession {
         handles.splice(0).forEach(remove);
         this.busy = false;
         if (shown) this.lastEnded = Date.now();
-        resolve({ reward, shown });
+        answer({ reward, shown });
       };
       timer = setTimeout(settle, FULL_SCREEN_AD_TIMEOUT_MS);
 
@@ -121,6 +132,14 @@ export class FullScreenAdSession {
             // A visible ad may run past either startup deadline. Keep listening
             // for its earned reward and dismissal; do not time out viewing.
             if (!reward) clearTimeout(timer);
+            // 12/9: Android ads that sent Showed and then nothing left the caller (the gate
+            // day-pass button) waiting forever (7d: start 2 → done 0 · fail 0). After 180s the
+            // caller gets 'shown, no reward'; the session stays busy until this ad's own
+            // Dismissed/FailedToShow (or Reward + close deadline), so no later ad can start while
+            // this one may still deliver events (native events carry no ad id).
+            if (!reward && viewTimer === undefined) {
+              viewTimer = setTimeout(() => answer({ reward: null, shown: true }), FULL_SCREEN_AD_VIEW_TIMEOUT_MS);
+            }
           }),
           listen(events.dismissed, () => {
             if (!presenting) return;
@@ -139,6 +158,7 @@ export class FullScreenAdSession {
               reward = value;
               shown = true;
               clearTimeout(timer);
+              clearTimeout(viewTimer); // earned in time: the caller waits for the close as before
               // Reward is already retained, so a missing dismissal can safely
               // release the caller without losing a late earned reward.
               timer = setTimeout(settle, FULL_SCREEN_AD_REWARD_CLOSE_TIMEOUT_MS);
