@@ -18,6 +18,7 @@ const offer = { platform: 'android', pkg: monthly.pkg, priceString: 'STORE-D', r
 const hits: string[] = [];
 const trackFunnel = (stage: string, p: { src: string }) => hits.push(stage + '/' + p.src);
 let paid = 0;
+let offerResult: { ok: boolean; isPro: boolean } = { ok: true, isPro: true };
 stub('next/navigation', { useRouter: () => ({}) });
 stub('@capacitor/core', { Capacitor: cap });
 stub('@revenuecat/purchases-capacitor', { Purchases: { getCustomerInfo: async () => ({ customerInfo: clean }), addCustomerInfoUpdateListener: async () => null } });
@@ -31,15 +32,19 @@ stub('../src/services/trialRenewalOff', { readTrialRenewalOff: async () => ({ pl
 stub('../src/services/revenueCat', { ...require('../src/services/revenueCat'), initRevenueCat: async () => true,
   rawProOffers: async () => [monthly], withTrials: async () => [monthly], loadExpiredOffer: async () => offer,
   purchasePro: async () => ({ ok: false, isPro: false, cancelled: true }),
-  purchaseExpiredOffer: async (o: unknown) => { assert.equal(o, offer); paid++; return { ok: true, isPro: true }; },
+  purchaseExpiredOffer: async (o: unknown) => { assert.equal(o, offer); paid++; return offerResult; },
 });
 stub('../src/lib/app/funnelBeacon', { ...require('../src/lib/app/funnelBeacon'), trackFunnel });
 stub('../src/lib/app/funnel', { ...require('../src/lib/app/funnel'), trackFunnel, noteFunnelSrc() {} });
 stub('../src/lib/app/proEntitlement', { previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
 
-for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'legal roundtrip', 'Play cancel'] as const) {
+// 'approved, PRO late' 는 맨 앞 — 다른 시나리오의 늦은 권한 신호가 섞이지 않게, 끝에서 남은 승인 대기 상태를 정리한다.
+for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'legal roundtrip', 'Play cancel'] as const) {
   test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
     cap.platform = ['ios', 'web'].includes(scenario) ? scenario : 'android';
+    offerResult = scenario === 'approved, PRO late' ? { ok: true, isPro: false } : { ok: true, isPro: true };
+    paid = 0;
+    { const { proPurchaseState } = require('../src/lib/app/proPurchaseState'); for (let i = 0; i < 400 && proPurchaseState.getSnapshot(); i++) await new Promise(r => setTimeout(r, 5)); }
     const doc = new (require('@xmldom/xmldom').DOMImplementation)().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
     const target = new EventTarget();
     doc.visibilityState = 'visible';
@@ -116,7 +121,7 @@ for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required bac
     assert.equal(el.toString(), original, 'prefetch does not change the gate');
     hits.length = 0;
     if (ask) await tap(button('aria-label', '닫기'));
-    else if (scenario === 'Play cancel') await tap(cta());
+    else if (scenario === 'Play cancel' || scenario === 'approved, PRO late') await tap(cta());
     else await back();
     assert.equal(requests, Number(cap.platform === 'android'), 'requests after action');
     if (scenario === 'ask X off') {
@@ -143,6 +148,15 @@ for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required bac
       assert.equal(button('data-plan', 'monthly-offer')?.getAttribute('aria-checked'), 'false');
       assert.equal(hits.filter(x => x === 'price_offer_shown/gate_exit_offer').length, 1, 'impression counted once');
       assert.equal(paid, 0);
+      return;
+    }
+    if (scenario === 'approved, PRO late') {
+      hits.length = 0; // 첫 탭(정가 결제 → 취소)의 관문 CTA 는 정상 집계 — 할인 구매 탭만 본다
+      await tap(cta());
+      assert.equal(paid, 1); assert.equal(done, 1, 'approved discount closes the gate even before PRO syncs');
+      assert.equal(hits.filter(x => x === 'cta/gate_exit_offer').length, 1);
+      assert.equal(hits.filter(x => x.startsWith('cta/hard_gate')).length, 0, 'no double count');
+      require('../src/lib/app/proPurchaseState').proPurchaseState.confirm(); // PRO 확인이 도착한 것으로 정리
       return;
     }
     if (scenario === 'Play cancel') {

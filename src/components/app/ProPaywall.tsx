@@ -772,14 +772,19 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       if (!offerReal) return;
       if (preparedOffer && (!offerSeen.current || priceBuying.current)) return;
       if (preparedOffer) priceBuying.current = true;
-      void funnel().then((m) => { m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) }); m.trackFunnel('cta', { src: offerSrc }); }).catch(() => {});
+      // 관문 할인은 할인 출처 한 줄로만 센다(관문 출처와 이중 집계 금지 · 관문 12100220 ③). 만료 할인은 기존대로 두 줄.
+      if (exitOffer) onAskAction?.('cta');
+      void funnel().then((m) => { if (!exitOffer) m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) }); m.trackFunnel('cta', { src: offerSrc }); }).catch(() => {});
       setBusy(true);
       setNote(null);
       const r = preparedOffer
-        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(preparedOffer, offerSrc, purchaseOffer, () => alive.current && !closedByUser.current && (!exitOffer || gateExit?.stillShowing(exitOffer) === true)))
+        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(preparedOffer, offerSrc, purchaseOffer, () => alive.current && !closedByUser.current && (!exitOffer || (gateExit?.stillShowing(exitOffer) === true && hasRegularMonthly.current))))
         : await purchaseOffer(offerReal, 'trial_expired_offer');
       priceBuying.current = false;
       if (alive.current) setBusy(false);
+      if (exitOffer && r.ok) onAskAction?.('buy');
+      // 정가 결제와 같게 — 스토어 승인 뒤 권한 동기화가 늦어도 관문에 가두지 않는다(관문 12100220 ①).
+      if (hardGate && r.ok && !r.isPro) { onClose(); return; }
       if (r.busy || (r.ok && r.isPro)) return; // 위 effect 가 닫는다
       if (r.cancelled) showPrepaid();
       if (!r.ok && !r.cancelled) { markSessionError(); setNote(t.failed); }

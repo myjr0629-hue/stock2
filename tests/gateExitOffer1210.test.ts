@@ -51,7 +51,7 @@ test('Android 거절 순간 1 GET, 확정 무료·이력·선불·Play 옵션, o
   info = clean; prepaid = {}; assert.equal(await prepare(), null);
   prepaid = 'not_in'; option = null; assert.equal(await prepare(), null);
   option = plan; assert.deepEqual(await prepare(), plan);
-  const trial = { productIdentifier: PRO_MONTHLY_PRODUCT_ID, isActive: false, periodType: 'TRIAL', willRenew: false,
+  const trial = { productIdentifier: PRO_MONTHLY_PRODUCT_ID, isActive: false, periodType: 'TRIAL', willRenew: false, store: 'PLAY_STORE',
     originalPurchaseDate: '2026-01-01', latestPurchaseDate: '2026-01-01' };
   info = { ...clean, entitlements: { all: { pro: trial }, active: {} }, allPurchasedProductIdentifiers: [PRO_MONTHLY_PRODUCT_ID] };
   assert.deepEqual(await prepare(), plan);
