@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseMyTickers, selectMyStockCard, myStockWhy } from '../src/lib/app/gateMyStock';
+import { gateFunnelDetail } from '../src/lib/app/funnelSchema';
+
+// 2026-12-10 ET 03:00 (화면 판독 시각과 비슷한 장외)
+const NOW = Date.parse('2026-12-10T08:00:00Z');
+const cell = (p: number, e: string, s: string) => ({ p, e, b: 'eod', s, r: null, f: e });
+const pack: any = { v: 1, at: NOW - 600e3, day: '2026-12-10', cells: {
+  'MU|2026-12-17': cell(14.1, '2026-12-18', '2026-12-09'),
+  'ORCL|2026-12-14': cell(16.9, '2026-12-18', '2026-12-09'),
+} };
+const rows = [
+  { ticker: 'COST', date: '2026-12-10', hour: 'amc' },
+  { ticker: 'ORCL', date: '2026-12-14', hour: '' },
+  { ticker: 'MU', date: '2026-12-17', hour: 'amc' },
+  { ticker: 'NKE', date: '2026-12-15', hour: 'amc' },
+  { ticker: 'AAPL', date: '2027-02-04', hour: 'amc' },
+];
+
+test('종목 목록 — 형식·중복·최대 10', () => {
+  assert.deepEqual(parseMyTickers(' mu,MU,aapl,<x>,BRK.B'), ['MU', 'AAPL', 'BRK.B']);
+  assert.equal(parseMyTickers(Array.from({ length: 15 }, (_, i) => `T${i}`).join(',')).length, 10);
+  assert.deepEqual(parseMyTickers(null), []);
+});
+
+test('내 종목 중 21일 안·변동폭 있는 가까운 발표', () => {
+  const c = selectMyStockCard(rows, pack, ['AAPL', 'MU', 'ORCL'], 'ko', NOW)!;
+  assert.equal(c.ticker, 'ORCL'); assert.equal(c.kind, 'mine');
+  assert.equal(c.why, '실적 12/14(월) · 옵션 시장 예상 변동 ±16.9%');
+  assert.equal(selectMyStockCard(rows, pack, ['MU'], 'en', NOW)!.why, 'Earnings Dec 17 (Thu) after close · options price a ±14.1% move');
+  assert.equal(selectMyStockCard(rows, pack, ['MU'], 'ja', NOW)!.why, '決算 12/17(木) 引け後 · オプション市場の想定変動 ±14.1%');
+});
+
+test('변동폭 없으면 7일 안만 날짜로 · 21일 넘음·없는 종목은 null', () => {
+  assert.equal(selectMyStockCard(rows, pack, ['NKE'], 'ko', NOW)!.why, '실적 발표 12/15(화) 장 마감 뒤');
+  assert.equal(selectMyStockCard(rows, pack, ['NKE'], 'ko', Date.parse('2026-12-01T08:00:00Z')), null, '8일 이상 남은 날짜만 카드는 안 씀');
+  assert.equal(selectMyStockCard(rows, pack, ['AAPL'], 'ko', NOW), null);
+  assert.equal(selectMyStockCard(rows, pack, ['TSLA'], 'ko', NOW), null);
+  assert.equal(selectMyStockCard(rows, pack, [], 'ko', NOW), null);
+});
+
+test('고정 시각을 지난 발표(오늘 장후 COST, 장 마감 뒤)는 쓰지 않는다', () => {
+  const afterClose = Date.parse('2026-12-10T21:30:00Z');   // ET 16:30
+  assert.equal(selectMyStockCard(rows, pack, ['COST'], 'ko', afterClose), null);
+});
+
+test('옛 묶음·만기 지난 값은 impliedForRow 가 거른다 → 날짜만 또는 null', () => {
+  const stale: any = { ...pack, cells: { 'MU|2026-12-17': cell(14.1, '2026-12-09', '2026-12-04') } };
+  assert.equal(selectMyStockCard(rows, stale, ['MU'], 'ko', NOW)!.why, '실적 발표 12/17(목) 장 마감 뒤', '7일 안이라 날짜만 — 옛 변동폭은 안 씀');
+  assert.equal(selectMyStockCard(rows, stale, ['MU'], 'ko', Date.parse('2026-12-09T08:00:00Z')), null, '8일 남음·변동폭 없음 → 카드 없음');
+});
+
+test('계측 변형 mine — open·cta·카드 표시 허용', () => {
+  assert.deepEqual(gateFunnelDetail('open', 'hard_gate', 'ko', 'mine'), { locale: 'ko', variant: 'mine' });
+  assert.deepEqual(gateFunnelDetail('gate_value_shown', 'hard_gate_all', 'en', 'mine'), { locale: 'en', variant: 'mine' });
+  assert.equal(gateFunnelDetail('gate_value_shown', 'hard_gate', 'en', 'base'), null);
+  assert.equal(gateFunnelDetail('open', 'hard_gate', 'ko', 'other'), null);
+});
+
+test('문구 숫자는 소수 한 자리', () => {
+  assert.equal(myStockWhy({ date: '2026-12-17', hour: 'bmo' }, 9, 'ko'), '실적 12/17(목) 장 시작 전 · 옵션 시장 예상 변동 ±9.0%');
+});

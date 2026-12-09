@@ -516,7 +516,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   // A·B 시트는 먼저 열릴 수 있다. 부모가 받은 최신 응답을 같은 시트에 표시한다.
   const value = onAskAction ? gateValue : initialCard;
   const card = (onAskAction || isGateValueSurface(funnelSrc)) && value?.locale === loc ? value : null;
-  const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? 'value' : 'base') : undefined;
+  const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? (card.kind === 'mine' ? 'mine' : 'value') : 'base') : undefined;
   const scheduledRun = funnelSrc === 'hard_gate' ? hardGateRuns.current : null;
   const opened = useRef<{ run: typeof scheduledRun } | null>(null);
   useLayoutEffect(() => {
@@ -568,7 +568,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     const record = () => {
       if (document.visibilityState === 'hidden' || askCardShown.current) return;
       askCardShown.current = true;
-      void funnel().then(m => m.trackFunnel('gate_value_shown', { src: funnelSrc, locale: loc, variant: 'value' })).catch(() => {});
+      void funnel().then(m => m.trackFunnel('gate_value_shown', { src: funnelSrc, locale: loc, variant: card.kind === 'mine' ? 'mine' : 'value' })).catch(() => {});
     };
     record();
     if (!askCardShown.current) {

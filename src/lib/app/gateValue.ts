@@ -7,6 +7,8 @@ export interface GateValue {
   ticker: string;
   why: string;
   expiresAt?: number;
+  /** ★12/10 «내 종목 다음 사건» 카드(lib/app/gateMyStock) — 계측 변형 'mine' */
+  kind?: 'mine';
 }
 
 export const GATE_VALUE_BRIDGE: Record<Loc, string> = {
@@ -34,11 +36,14 @@ export function selectGateValue(view: PicksView, locale: Loc, now = new Date()):
 export async function readGateValue(locale: string, ask = false): Promise<GateValue | null> {
   const loc = locale === 'ko' || locale === 'ja' ? locale : 'en';
   try {
-    const response = await fetchResponseWithDeadline(`/api/today-picks?loc=${loc}&gateValue=1${ask ? '&ask=1' : ''}`, 2500, { cache: 'no-store' });
+    // ★12/10 고른 종목(이 기기 관심 종목, 최대 10)을 함께 보낸다 — 21일 안 실적이 있으면 서버가 «내 종목 다음 사건» 카드로 답한다
+    let mine = '';
+    try { const { getWatchlistStore } = await import('./watchlist'); mine = getWatchlistStore().tickers().slice(0, 10).join(','); } catch { /* 저장소 없음 = 기존 카드 */ }
+    const response = await fetchResponseWithDeadline(`/api/today-picks?loc=${loc}&gateValue=1${ask ? '&ask=1' : ''}${mine ? `&t=${encodeURIComponent(mine)}` : ''}`, 2500, { cache: 'no-store' });
     if (!response.ok) return null;
     const data = await response.json();
     const card = data?.card;
     return card?.locale === loc && typeof card.ticker === 'string' && card.ticker.trim()
-      && typeof card.why === 'string' && card.why.trim() ? card : null;
+      && typeof card.why === 'string' && card.why.trim() ? { locale: card.locale, ticker: card.ticker, why: card.why, ...(card.expiresAt ? { expiresAt: card.expiresAt } : {}), ...(card.kind === 'mine' ? { kind: 'mine' as const } : {}) } : null;
   } catch { return null; }
 }

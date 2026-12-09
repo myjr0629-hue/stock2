@@ -197,7 +197,7 @@ export const FUNNEL_PLATFORMS = ['ios', 'android', 'web'] as const;
 export type FunnelPlatform = (typeof FUNNEL_PLATFORMS)[number];
 
 export const isGateValueSurface = (src: unknown) => src === 'hard_gate' || src === 'hard_gate_all' || src === 'first_run';
-export type GateVariant = 'value' | 'base';
+export type GateVariant = 'value' | 'base' | 'mine';   // mine = ★12/10 «내 종목 다음 사건» 카드
 export type GateLocale = 'ko' | 'en' | 'ja';
 
 export function notifMystockDetail(stage: FunnelStage, src: FunnelSrc, value: unknown): 0 | 1 | null {
@@ -210,8 +210,8 @@ export function notifMystockDetail(stage: FunnelStage, src: FunnelSrc, value: un
 export function gateFunnelDetail(stage: FunnelStage, src: FunnelSrc, locale: unknown, variant: unknown) {
   if (locale !== 'ko' && locale !== 'en' && locale !== 'ja') return null;
   if (!isGateValueSurface(src) && !(src === 'hard_gate_onestock' && stage === 'gate_value_shown')) return null;
-  if (variant !== 'base' && variant !== 'value') return null;
-  if (stage !== 'open' && stage !== 'cta' && !(stage === 'gate_value_shown' && variant === 'value')) return null;
+  if (variant !== 'base' && variant !== 'value' && variant !== 'mine') return null;
+  if (stage !== 'open' && stage !== 'cta' && !(stage === 'gate_value_shown' && variant !== 'base')) return null;
   return { locale, variant } as const;
 }
 

@@ -10,6 +10,9 @@ import { NextResponse } from 'next/server';
 import { getAuthoritativeCache } from '@/services/redisClient';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import { selectGateValue } from '@/lib/app/gateValue';
+import { parseMyTickers, selectMyStockCard } from '@/lib/app/gateMyStock';
+import { getMarketEarningsCalendar } from '@/services/earningsCalendarService';
+import { readImpliedPack } from '@/services/earningsImpliedService';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView } from '@/lib/todayPicks/view';
 import type { Loc } from '@/lib/todayPicks/types';
@@ -30,6 +33,15 @@ export async function GET(request: Request) {
         try {
             const flag = await withinDeadline(() => getAuthoritativeCache<unknown>('gate:value:on'), 1500);
             if (flag.ok && (flag.value === 1 || flag.value === '1')) {
+                // ★12/10 내 종목 다음 사건 — 캘린더·변동폭 저장본 읽기만(공급사 호출 0), 1.5초 안에 못 읽거나 해당 없으면 기존 카드
+                const mine = parseMyTickers(q.get('t'));
+                if (mine.length) {
+                    const got = await withinDeadline(() => Promise.all([getMarketEarningsCalendar(), readImpliedPack()]), 1000).catch(() => null);
+                    const [cal, pack] = got ?? [null, null];
+                    if (cal && cal.ok) card = selectMyStockCard(cal.payload.rows || [], pack, mine, loc);
+                }
+            }
+            if (!card && flag.ok && (flag.value === 1 || flag.value === '1')) {
                 const read = await withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS);
                 const view = buildView(read.doc, loc, read.off, q.get('ask') === '1' ? true : undefined);
                 card = selectGateValue(view, loc);
