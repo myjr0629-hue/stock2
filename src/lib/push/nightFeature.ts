@@ -20,7 +20,8 @@ export const nightMark = (token: string) => `push:sent:night:${devKey(token)}`;
 // 기존 캠페인은 자리 잡을 때 고정 TTL을 한 번 설정한다. 남은 TTL로 ET 자정 이후의 자리만 거른다.
 const campaignMarks = [
   { key: (t: string) => ANN_KEYS.dev(devKey(t)), ttl: ANN_DEV_TTL_S },
-  { key: TRIAL_PUSH_SENT_KEY, ttl: TRIAL_PUSH_SENT_TTL_S },
+  { key: TRIAL_PUSH_SENT_KEY, ttl: TRIAL_PUSH_SENT_TTL_S }, // D-2 and d5 share this marker.
+  { key: (t: string) => TRIAL_VALUE_SENT_KEY('d1', t), ttl: TRIAL_VALUE_SENT_TTL_S },
   { key: (t: string) => TRIAL_VALUE_SENT_KEY('d3', t), ttl: TRIAL_VALUE_SENT_TTL_S },
   { key: (t: string) => TRIAL_VALUE_SENT_KEY('d6', t), ttl: TRIAL_VALUE_SENT_TTL_S },
   { key: COMEBACK_SENT_TOKEN_KEY, ttl: COMEBACK_SENT_TTL_S },

@@ -150,6 +150,10 @@ test('수집 경로의 닫힌 값만 1일·7일 두 줄에 합산하고 구매 �
   }
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-07T15:00:00Z') });
   const first = etDay();
+  const openKey = `fxp:open:other:android:${first}`;
+  await hit('open'); await hit('open', 'remind_line=1');
+  assert.equal(writes.get(openKey), 1);
+  assert.equal(writes.get(openKey + ':remind_line:1'), 1);
   await hit('cancel_country', 'country=IND');
   await hit('prepaid_skip', 'reason=not_in');
   // Before any country event: the row says «no record», not a column of zeros.

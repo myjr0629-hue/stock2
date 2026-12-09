@@ -35,7 +35,7 @@ import { getWatchlistStore, WATCHLIST_CHANGE_EVENT } from '@/lib/app/watchlist';
 import { syncSignalWatchlist } from '@/lib/app/signalSync';
 import { signalFunnelSrc, signalTapPath } from '@/lib/app/signalTap';
 import { ANNOUNCE_PUSH_TYPE, announceTapPath } from '@/lib/app/announceTap';
-import { TRIAL_VALUE_PUSH_TYPE, trialValueTapPath } from '@/lib/app/trialValueTap';
+import { TRIAL_VALUE_PUSH_TYPE, trialTapSource, trialValueTapPath } from '@/lib/app/trialValueTap';
 import { COMEBACK_PUSH_TYPE } from '@/lib/app/comebackOffer';
 import { registerAppStatusTap } from '@/lib/app/statusTap';
 import '@/styles/app-tokens.css';
@@ -148,7 +148,8 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             // ★2026-11-19 체험 중 가치 알림(/api/cron/trial-push · lib/push/trialValuePush) — 변형(v)으로 닫힌 목록의 화면만 연다 · 탭 계측 push_trial_d3/d6(하루 합계만)
             const tvVariant = type === TRIAL_VALUE_PUSH_TYPE ? action?.notification?.data?.v : null;
             const tvPath = tvVariant ? trialValueTapPath(tvVariant) : null;
-            if (tvPath) import('@/lib/app/funnelBeacon').then((m) => m.trackFunnel('push_open', { src: tvVariant === 'd6' ? 'push_trial_d6' : 'push_trial_d3' })).catch(() => {});
+            const tapSource = trialTapSource(tvVariant);
+            if (tapSource) import('@/lib/app/funnelBeacon').then((m) => m.trackFunnel('push_open', { src: tapSource })).catch(() => {});
             // ★2026-11-21 체험 만료 다음 날 «다시 시작» 할인 코드 푸시(/api/cron/trial-push · lib/push/comebackPush) — 탭 계측 push_comeback 뒤
             //   코드를 미리 채운 애플 적용 화면을 연다(코드는 데이터 c — 형식 검사 · 화면 이동 없음). 아이폰이 아니면 아무것도 하지 않는다
             // ★2026-11-26 블프 «앱 밖» 안내 푸시(/api/cron/bf-push · lib/push/bfPush) — 탭 계측 push_bf 뒤 대시보드에서 그 플랫폼의 블프 시트(lib/app/bfPushTap)

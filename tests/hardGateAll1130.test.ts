@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test';
 import { act, createElement as h, Fragment, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { fromMain } from './helpers/fromMain';
 import { HARD_GATE_KEY, hardGateCohort, hardGateDecision } from '../src/lib/app/hardGate';
 import { ONBOARDED_KEY } from '../src/lib/app/trialAnnounce';
 
@@ -77,9 +78,15 @@ mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => nul
 const { HardGatePaywall, prepareHardGate } = require('../src/components/app/HardGatePaywall') as typeof import('../src/components/app/HardGatePaywall');
 
 test('양쪽 실제 관문 HTML 일치 · 체험 자격 및 정가 · 쿠폰/복원/법적 문서', () => {
+  const main = fromMain('src/components/app/ProPaywall.tsx').ProPaywall;
+  const { ProPaywall } = require('../src/components/app/ProPaywall');
   for (const locale of ['ko', 'en', 'ja']) for (const trialDays of [7, null]) {
     const offers = [{ ...priced, trialDays }] as unknown as Parameters<typeof HardGatePaywall>[0]['offers'];
     const props = { locale, offers, annualOn: true, onDone() {} };
+    for (const src of ['settings', 'hard_gate', 'hard_gate_all', 'hard_gate_onestock']) {
+      const same = { ...props, src, hardGate: src !== 'settings', trialHead: src !== 'settings' };
+      assert.equal(renderToStaticMarkup(h(ProPaywall, same)), renderToStaticMarkup(h(main, same)));
+    }
     const original = renderToStaticMarkup(h(HardGatePaywall, props));
     assert.equal(renderToStaticMarkup(h(HardGatePaywall, { ...props, src: 'hard_gate_all' })), original);
     if (locale === 'ko') {
@@ -327,3 +334,58 @@ for (const cohort of ['신규', '기존'] as const) {
     assert.match(view(), /<aside/, '로그아웃 뒤 옛 유료 프로필 응답이 도착해도 RC 무료 판정을 유지한다');
   });
 }
+
+test('공통 체험 약속 줄은 새 설정·실제 7일 상품·기기 허용에만 노출되고 열림을 다시 세지 않는다', async t => {
+  const { root, container } = mountAppDom(t);
+  const { TrialReminderLine } = require('../src/components/app/TrialReminderLine');
+  const { beginReminderConfigRead } = require('../src/lib/app/trialReminderConfig');
+  const { withTrialReminder } = require('../src/services/trialReminderConfig');
+  const { Redis } = require('@upstash/redis');
+  const before = process.env.UPSTASH_REDIS_REST_URL;
+  process.env.UPSTASH_REDIS_REST_URL = 'http://localhost';
+  t.after(() => { if (before === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = before; });
+  let value: unknown = null;
+  const read = t.mock.method(Redis, 'fromEnv', () => ({ get: async (k: string) => {
+    assert.equal(k, 'trial-reminder:on');
+    if (value instanceof Error) throw value;
+    return value;
+  }}));
+  const config = async () => {
+    await act(async () => {
+      const publish = beginReminderConfigRead();
+      const res = await withTrialReminder(Promise.resolve(Response.json({ on: false })));
+      publish(res);
+    });
+  };
+  let perm = 'granted';
+  const permission = t.mock.method(require('../src/lib/native/pushPerm'), 'checkPushPerm', async () => perm);
+  const track = t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', () => {});
+  const fetches = t.mock.method(globalThis, 'fetch', () => { throw Error('unexpected fetch'); });
+  const render = (eligible = true, locale = 'ko') => act(async () => root.render(h(TrialReminderLine, { eligible, locale, src: 'hard_gate_all' })));
+  await config(); await render();
+  assert.equal(container.textContent, '');
+  assert.equal(permission.mock.callCount(), 0);
+  value = '1'; await config();
+  assert.equal(container.textContent, '끝나기 2일 전에 알림으로 미리 알려드려요');
+  assert.deepEqual(track.mock.calls.map(c => c.arguments), [['open', { src: 'hard_gate_all', remind_line: 1 }]]);
+  for (const [locale, message] of [['en', "We'll remind you 2 days before your trial ends"], ['ja', '終了の2日前に通知でお知らせします']]) {
+    await render(true, locale); assert.equal(container.textContent, message);
+  }
+  await render(false); assert.equal(container.textContent, '');
+  for (const os of ['ios', 'android']) {
+    t.mock.method(platform, 'getPlatform', () => os);
+    for (const p of ['denied', 'prompt', 'unknown', 'granted']) {
+      perm = p;
+      await render(false); await render();
+      assert.equal(!!container.textContent, p === 'granted');
+    }
+  }
+  value = new Error('offline'); await config(); assert.equal(container.textContent, '');
+  // A late successful response cannot resurrect the promise after a newer failed request.
+  const late = beginReminderConfigRead(); beginReminderConfigRead();
+  await act(async () => late(new Response(null, { headers: { 'x-trial-reminder': '1' } })));
+  assert.equal(container.textContent, '');
+  assert.equal(fetches.mock.callCount(), 0);
+  assert.equal(track.mock.callCount(), 1);
+  assert.equal(read.mock.callCount(), 3);
+});

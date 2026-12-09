@@ -1,3 +1,4 @@
+import { beginReminderConfigRead } from './trialReminderConfig';
 import { hardGateDelay, hardGateRuns, hardGateDue } from './hardGateDelay';
 import { trackFunnel } from './funnelBeacon';
 import { LEGAL_SEEN_KEY } from './legalDiag';
@@ -22,10 +23,13 @@ export function hardGateCohort(store: MiniStore | null, starting: boolean, onMar
   return 'existing';
 }
 
-function readSwitch(url: string): Promise<boolean> {
-  return fetchResponseWithDeadline(url, 2000, { cache: 'no-store' })
-    .then(async r => r.ok && (await r.json())?.on === true)
-    .catch(() => false);
+async function readGateResponse(url: string, timeout: number) {
+  const publish = beginReminderConfigRead();
+  const response = await fetchResponseWithDeadline(url, timeout, { cache: 'no-store' });
+  if (!response.ok) return null;
+  const body = await response.json();
+  if (body?.ok !== false && typeof body?.on === 'boolean') publish(response);
+  return body;
 }
 
 type GateConfig = { on: boolean; oneStock: boolean; freshOneStock?: true; ask?: true; delay: number; readFailed?: true; oneStockRead?: 'on' | 'off' | 'fail' | 'none' };
@@ -88,8 +92,7 @@ async function readGateSettings(run: Run): Promise<GateConfig> {
       const timeout = attempt === 0 ? Math.min(2000, remaining) : remaining;
       try {
         const body = name === 'one-stock-switch' ? await readOneStockSwitch(timeout)
-          : await fetchResponseWithDeadline('/api/app/hard-gate', timeout, { cache: 'no-store' })
-            .then(response => response.ok ? response.json() : null);
+          : await readGateResponse('/api/app/hard-gate', timeout);
         if (body?.ok !== false && typeof body?.on === 'boolean' &&
             !(name === 'hard-gate' && body.ok === true && body.on && body.delay !== hardGateDelay(body.delay))) {
           const value = { on: body.on, delay: !body.on && body.delay === undefined ? undefined : hardGateDelay(body.delay) };
@@ -157,7 +160,7 @@ let allRead: { at: number; result: Promise<boolean> } | undefined;
 export function hardGateAllSwitch(): Promise<boolean> {
   const now = performance.now();
   if (!allRead || now - allRead.at >= 10_000) {
-    allRead = { at: now, result: readSwitch('/api/app/hard-gate-all') };
+    allRead = { at: now, result: readGateResponse('/api/app/hard-gate-all', 2000).then(body => body?.on === true).catch(() => false) };
   }
   return allRead.result;
 }

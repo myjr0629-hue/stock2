@@ -65,7 +65,7 @@ async function androidCancelCountry() {
 }
 
 /** 퍼널 이벤트 하나. 화면·결제 흐름을 절대 막지 않는다(비동기·예외 삼킴). */
-export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
+export function trackFunnel(stage: FunnelStage, opts: { remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
   if (typeof window === 'undefined') return;
   try {
     const plat = nativePlatform ?? observeFunnelPlatform();
@@ -75,6 +75,7 @@ export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; sr
     const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant);
     if (stage === 'gate_value_shown' && !gate) return;
     if (stage === 'first_act' && !isFirstAction(opts.action)) return;
+    const reminder = stage === 'open' && opts.remind_line === 1 && plat !== 'web' ? '&remind_line=1' : '';
     const action = stage === 'first_act' ? `&act=${opts.action}` : '';
     const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}` : '';
     if ((stage === 'prepaid_skip' || stage === 'cancel_country') && plat !== 'android') return;
@@ -89,10 +90,11 @@ export function trackFunnel(stage: FunnelStage, opts: { action?: FirstAction; sr
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
     };
     void appVersion(plat).then((v) => {
-      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}`);
+      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}`);
     }).catch(() => {});
     // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country
     // travels separately (≤1.5s later) so a slow storefront lookup never delays or drops it.
+    if (reminder) return; // Dimension-only impression, after the original paywall open.
     if (stage === 'buy_cancel' && plat === 'android') {
       const cancelledAt = performance.now();
       void Promise.all([appVersion(plat), androidCancelCountry()]).then(([v, cc]) => {

@@ -1,6 +1,7 @@
 /** Offline: npx tsx tests/trialValuePushRoutes.test.ts — 체험 중 가치 알림(3일째·6일째)을 보고 API → 크론까지 메모리 Redis·가짜 RC·가짜 발송기로 끝까지 (2026-11-19) */
 import assert from 'node:assert/strict';
 import Module from 'node:module';
+import { fromMain } from './helpers/fromMain';
 import { MEMORY_IMPL } from '../src/lib/push/trialPushLua';
 
 function mock(name: string, exports: unknown) {
@@ -253,6 +254,99 @@ async function main() {
       assert.equal(zs.get(TRIAL_VALUE_ZSET)!.has('old'.padEnd(64, 'o')), false);
       assert.equal(sent.some((x) => x.token === tokL), false);
     }
+    // Start an isolated cohort through the real report handler; dry must leave all state intact.
+    kv.clear(); zs.clear(); sent.length = 0;
+    async function enroll(t: string, elapsed: number, off = false) {
+      reg(t);
+      rc.set(uidOf(t), rcTrial(T - elapsed * H, T + (168 - elapsed) * H, off));
+      assert.equal((await post(body(t, { willRenew: !off }))).body.verified, true);
+      age(t);
+    }
+    const first = 'first-device', renew = 'renew-device', cancel = 'cancel-device';
+    await enroll(first, 20);
+    await enroll(renew, 120);
+    await enroll(cancel, 120, true);
+    const beforeDry = [...kv];
+    const baseline = await run('?dry=1');
+    assert.deepEqual([...kv], beforeDry);
+    assert.deepEqual([baseline.d1.on, baseline.d1.send, baseline.d1.wouldSend], [false, 0, 1]);
+    assert.deepEqual([baseline.d5.on, baseline.d5.send, baseline.d5.wouldSend], [false, 0, 1]);
+    assert.deepEqual(baseline.valuePreview.map((x: any) => x.step), ['d6']);
+    assert.equal(baseline.send, 1);
+    const beforeSets = [...zs].map(([key, members]) => [key, new Map(members)] as const);
+    const previousCron = fromMain('src/app/api/cron/trial-push/route.ts').GET;
+    const priorResult = await (await previousCron(new Request('http://x/api/cron/trial-push'))).json();
+    const priorPayloads = sent.splice(0);
+    function rewind() {
+      kv.clear(); zs.clear();
+      for (const [key, value] of beforeDry) kv.set(key, value);
+      for (const [key, members] of beforeSets) zs.set(key, new Map(members));
+    }
+    rewind();
+    assert.deepEqual(await run(), priorResult);
+    assert.deepEqual(sent.splice(0), priorPayloads);
+    rewind();
+    kv.set('trial-d1-push:on', '1'); kv.set('trial-reminder:on', '1');
+    const { etDay } = await import('../src/lib/app/funnelSchema');
+    const quota = `push:trial:d5:day:${etDay(new Date(T))}`;
+    kv.set(quota, '300');
+    const capped = await run('?dry=1');
+    assert.equal(capped.d5.wouldSend, 0); assert.equal(capped.d5.skipped.day_cap, 1);
+    assert.equal(capped.value.send, 0, 'd6 cannot take a due reminder slot when d5 is capped');
+    assert.equal(capped.d1.send, 1, 'independent d1 cap');
+    kv.delete(quota);
+    const enabled = await run('?dry=1');
+    assert.equal(enabled.d5.send, 1); assert.equal(enabled.d1.send, 1);
+    assert.equal(enabled.value.send, 0);
+    assert.match(enabled.d5.preview[0].body, /해지/);
+    assert.equal(enabled.d1.preview[0].body, '앱에서 보기');
+    await run();
+    assert.deepEqual(sent.map(i => [i.token, i.data.v ?? i.data.type]), [[cancel, 'trial_end'], [renew, 'd5'], [first, 'd1b']]);
+    const firstStats = JSON.parse(kv.get(statsKey)!);
+    assert.equal(firstStats.d1_sent, 1); assert.equal(firstStats.d5_sent, 1);
+    assert.ok(firstStats.d5_candidates >= 2 && firstStats.d5_skip_renewal_off >= 1);
+    await run(); assert.equal(sent.length, 3);
+    // Fake Redis has no clock. Expire the exact gap key as Redis does at 20h.
+    const gap = TRIAL_PUSH_LAST_UID_KEY(trialUidHash(uidOf(renew)));
+    assert.ok(kv.has(gap)); Date.now = () => T + 20 * H - 1;
+    assert.equal((await run('?dry=1')).value.send, 0);
+    Date.now = () => T + 21 * H; kv.delete(gap); // UTC 09:00, still in d6
+    await run(); assert.equal(sent.at(-1).data.v, 'd6');
+    // Same customer's renewal was disabled later; even after the gap, D-2 cannot duplicate d5.
+    fresh(renew); rc.set(uidOf(renew), rcTrial(T - 120 * H, T + 48 * H, true));
+    assert.equal((await post(body(renew, { willRenew: false }))).body.due, true);
+    age(renew); kv.delete(gap);
+    const count = sent.length; await run(); assert.equal(sent.length, count);
+
+    const conflict = 'unknown-renewal';
+    reg(conflict); rc.set(uidOf(conflict), rcTrial(T - 120 * H, T + 48 * H, true));
+    assert.equal((await post(body(conflict))).body.due, true, 'enabled reminder uses RC cancellation for the D-2 lane');
+    assert.equal(JSON.parse(kv.get(`push:trial:${conflict}`)!).willRenew, false);
+    // Concurrent switch-off between selection and claim creates no sent marker.
+    const { CLAIM_GAP_LUA } = await import('../src/lib/push/trialPushLua');
+    const claim = MEMORY_IMPL.get(CLAIM_GAP_LUA)!;
+    kv.delete('trial-reminder:on');
+    assert.equal(claim({ kv, zs }, ['t-sent', 'u-sent', 'binding', 'owner', 'recent', 'trial-reminder:on'], []), -3);
+    assert.equal(kv.has('t-sent'), false);
+
+    // A full d5 run and the last daily slot use their own counter.
+    kv.clear(); zs.clear(); sent.length = 0; Date.now = () => T;
+    kv.set('trial-reminder:on', '1');
+    const due = new Map<string, number>();
+    zs.set(TRIAL_VALUE_ZSET, due);
+    for (let i = 0; i < 102; i++) {
+      const token = 'capacity-' + i, owner = 'owner-' + i;
+      reg(token); kv.set('push:trial:owner:' + token, owner); kv.set('push:trial:uid:' + owner, 't:' + token);
+      const record = { ...body(token), token, verified: true, at: T, startedAt: T - 120 * H, expiresAt: T + 48 * H };
+      kv.set('push:trial:' + token, JSON.stringify(record));
+      due.set(token, record.expiresAt);
+    }
+    assert.equal((await run('?value=0')).d5.sent, 100);
+    kv.set(quota, '299');
+    assert.equal((await run('?value=0')).d5.sent, 1);
+    assert.equal((await run('?value=0')).d5.sent, 0);
+    assert.equal(new Set(sent.map(item => item.token)).size, 101);
+
     console.log('trialValuePushRoutes: report API → value pushes (d3/d6, code trial, D-2 overlap, kill switch, superseded) passed');
   } finally { Date.now = realNow; }
 }

@@ -1,5 +1,5 @@
 // ============================================================================
-// 체험 중 «가치 알림» 2통(3일째 · 6일째) — 순수 규칙(발송 크론 /api/cron/trial-push · 보고 API /api/push/trial · 시험이 같이 쓴다) (2026-11-19)
+// 체험 중 가치 알림과 종료 전 알림 — 순수 규칙(발송 크론 /api/cron/trial-push · 보고 API /api/push/trial · 시험이 같이 쓴다) (2026-11-19)
 // ----------------------------------------------------------------------------
 // 왜: 11/12~17 앱 안 7일 체험자 27명 중 해지 예정 23(85%) · 실결제 0. 체험 중 앱을 다시 열게 하는 알림이 없었다
 //   (기존 trialPush 는 자동 갱신을 끈 사람에게 종료 D-2 사실 알림 1통뿐).
@@ -15,10 +15,11 @@
 //   · 자동 갱신 꺼짐이고 남은 시간 48시간 이하(= D-2 사실 알림 차례 — 같은 날 두 통 금지) · 알림 전체/해당 종류(아침·마감)를 끔
 //   · iOS 는 시스템 알림 권한이 «허용»으로 보고된 기기만(애플 4.5.4 — 이미 동의한 사람만) · 안드는 권한 «없음» 보고면 제외.
 // 문구: 사실·기능만. 가격·긴급함·투자 권유·방향 예측 없음.
+// 추가 단계(기본 꺼짐): d1 = 시작 +16~28시간, d5 = 만료 −60~−36시간. 짧은 스토어 체험만. d5는 최근 앱 실행·아침·마감 설정과 무관하며 종료 알림 표식을 D-2와 공유한다.
 // 끄기: Redis `trial-value-push:off` = '1'(크론 ?valueOff=1 로 켜고 ?valueOff=0 으로 끈다 — 인증 필요) · 한 회차만 빼기 ?value=0.
 // ============================================================================
-import { fallbackTimeZone, localHourIn, TRIAL_PUSH_HOURS, TRIAL_PUSH_MAX_MS, TRIAL_PUSH_RECENT_OPEN_MS, type TrialPushRecord } from '@/lib/push/trialPush';
-import { toTrialSaveLocale } from '@/lib/app/trialSaveDate';
+import { fallbackTimeZone, localHourIn, TRIAL_PUSH_HOURS, TRIAL_PUSH_SENT_KEY, TRIAL_PUSH_SENT_UID_KEY, TRIAL_PUSH_MAX_MS, TRIAL_PUSH_RECENT_OPEN_MS, type TrialPushRecord } from '@/lib/push/trialPush';
+import { trialEndDateText, toTrialSaveLocale } from '@/lib/app/trialSaveDate';
 import { TRIAL_VALUE_PUSH_TYPE, TRIAL_VALUE_TAP_PATHS, trialValueTapPath, type TrialValueVariant } from '@/lib/app/trialValueTap';
 
 const DAY = 86400_000;
@@ -27,10 +28,11 @@ const DAY = 86400_000;
 export const TRIAL_VALUE_ZSET = 'push:trial:value';
 /** 끄기 스위치(다른 기능의 `<기능>:off` 관례) */
 export const TRIAL_VALUE_OFF_KEY = 'trial-value-push:off';
-export type TrialValueStep = 'd3' | 'd6';
+export type TrialValueStep = 'd1' | 'd3' | 'd5' | 'd6';
+export type TrialPass = 'value' | 'd1' | 'd5';
 /** «보냄» 표식 — 단계별 · 토큰/RC 고객 단위. 체험 최장(40일)보다 길게 둔다 */
-export const TRIAL_VALUE_SENT_KEY = (step: TrialValueStep, token: string) => `push:trial:v:${step}:sent:${token}`;
-export const TRIAL_VALUE_SENT_UID_KEY = (step: TrialValueStep, uidHash: string) => `push:trial:v:${step}:sentuid:${uidHash}`;
+export const TRIAL_VALUE_SENT_KEY = (step: TrialValueStep, token: string) => step === 'd5' ? TRIAL_PUSH_SENT_KEY(token) : `push:trial:v:${step}:sent:${token}`;
+export const TRIAL_VALUE_SENT_UID_KEY = (step: TrialValueStep, uidHash: string) => step === 'd5' ? TRIAL_PUSH_SENT_UID_KEY(uidHash) : `push:trial:v:${step}:sentuid:${uidHash}`;
 export const TRIAL_VALUE_SENT_TTL_S = 45 * 86400;
 /** 같은 RC 고객에게 체험 알림(D-2 · 가치) 마지막 발송 표식 — 이 시간 안에는 가치 알림을 더 보내지 않는다(하루 두 통 금지) */
 export const TRIAL_PUSH_LAST_UID_KEY = (uidHash: string) => `push:trial:last:${uidHash}`;
@@ -68,7 +70,17 @@ export function trialValueStepAt(rec: Pick<TrialPushRecord, 'expiresAt' | 'start
   return trialValueSchedule(rec.startedAt, rec.expiresAt).find((x) => now >= x.from && now < x.to) ?? null;
 }
 
-export type TrialValueSkip = 'invalid' | 'unverified' | 'not_trial' | 'no_start' | 'window' | 'd2_overlap' | 'sent' | 'recent_push'
+function shortTrialWindow(rec: TrialPushRecord, now: number, step: 'd1' | 'd5') {
+  const start = rec.startedAt!;
+  const length = rec.expiresAt - start;
+  if (!(length >= TRIAL_VALUE_MIN_LEN_MS && length <= TRIAL_VALUE_SHORT_MAX_MS)) return false;
+  if (rec.store !== (rec.platform === 'ios' ? 'APP_STORE' : 'PLAY_STORE')) return false;
+  const hour = 3600_000;
+  return step === 'd1' ? now >= start + 16 * hour && now < start + 28 * hour
+    : now >= rec.expiresAt - 60 * hour && now < rec.expiresAt - 36 * hour;
+}
+
+export type TrialValueSkip = 'renewal_off' | 'd5_priority' | 'invalid' | 'unverified' | 'not_trial' | 'no_start' | 'window' | 'd2_overlap' | 'sent' | 'recent_push'
   | 'unregistered' | 'muted' | 'no_permission' | 'recent_open' | 'quiet_hours';
 
 export type TrialValueTokenRec = {
@@ -83,7 +95,7 @@ export function trialValueDecision(
   rec: TrialPushRecord | null,
   tokenRec: TrialValueTokenRec | null,
   now: number,
-  state: { sent: (step: TrialValueStep) => boolean; recentPush: boolean },
+  state: { sent: (step: TrialValueStep) => boolean; recentPush: boolean; pass?: TrialPass; reminderOn?: boolean },
 ): { kind: 'send'; step: TrialValueStep } | { kind: 'skip'; reason: TrialValueSkip } {
   const skip = (reason: TrialValueSkip) => ({ kind: 'skip' as const, reason });
   if (!rec || typeof rec.expiresAt !== 'number') return skip('invalid');
@@ -91,24 +103,28 @@ export function trialValueDecision(
   if (rec.verified !== true) return skip('unverified');
   if (rec.periodType !== 'TRIAL') return skip('not_trial');
   if (typeof rec.startedAt !== 'number') return skip('no_start');
-  const w = trialValueStepAt(rec, now);
-  if (!w) return skip('window');
+  const pass = state.pass ?? 'value';
+  const step = pass === 'value' ? trialValueStepAt(rec, now)?.step : shortTrialWindow(rec, now, pass) ? pass : null;
+  if (!step) return skip('window');
   // 자동 갱신 꺼짐 + 남은 48시간 이하 = D-2 사실 알림 차례 → 가치 알림은 양보(같은 날 두 통 금지)
-  if (w.step === 'd6' && rec.willRenew === false && rec.expiresAt - now <= TRIAL_PUSH_MAX_MS) return skip('d2_overlap');
-  if (state.sent(w.step)) return skip('sent');
+  if (step === 'd5' && (rec.willRenew !== true || rec.rcRenewalOff)) return skip('renewal_off');
+  if (step === 'd6' && state.reminderOn && rec.willRenew && !rec.rcRenewalOff &&
+      shortTrialWindow(rec, now, 'd5') && !state.sent('d5')) return skip('d5_priority');
+  if (step === 'd6' && rec.willRenew === false && rec.expiresAt - now <= TRIAL_PUSH_MAX_MS) return skip('d2_overlap');
+  if (state.sent(step)) return skip('sent');
   if (state.recentPush) return skip('recent_push');
   if (!tokenRec || (tokenRec.app && tokenRec.app !== 'signum')) return skip('unregistered');
   if (tokenRec.platform && tokenRec.platform !== rec.platform) return skip('unregistered');
   const p = tokenRec.preferences;
-  if (p && (p.enabled === false || (w.step === 'd3' ? p.morning === false : p.closing === false))) return skip('muted');
+  if (p && (p.enabled === false || ((step === 'd1' || step === 'd3') && p.morning === false) || (step === 'd6' && p.closing === false))) return skip('muted');
   // iOS: 시스템 권한 «허용»이 보고된 기기만(4.5.4) · 안드: «없음» 보고면 제외(13 미만은 권한 단계가 없다)
   if (rec.platform === 'ios' ? tokenRec.notifPerm !== true : tokenRec.notifPerm === false) return skip('no_permission');
   // 마지막으로 앱을 연 시각 = 체험 보고(rec.at)와 앱 실행 때 푸시 등록(lastSeenAt) 중 늦은 쪽(관문 11192141 ③ — 보고는 같은 날 한 번이라 홀로는 늦다)
   const seen = Math.max(typeof rec.at === 'number' ? rec.at : 0, Date.parse(tokenRec.lastSeenAt ?? '') || 0);
-  if (now - seen < TRIAL_PUSH_RECENT_OPEN_MS) return skip('recent_open');
+  if (step !== 'd5' && now - seen < TRIAL_PUSH_RECENT_OPEN_MS) return skip('recent_open');
   const hour = localHourIn(now, tokenRec.tz || fallbackTimeZone(rec.locale)) ?? localHourIn(now, fallbackTimeZone(rec.locale));
   if (hour == null || hour < TRIAL_PUSH_HOURS[0] || hour >= TRIAL_PUSH_HOURS[1]) return skip('quiet_hours');
-  return { kind: 'send', step: w.step };
+  return { kind: 'send', step };
 }
 
 /** 내 종목 첫 종목(서버 사본 — 기기가 올린 것) · 형식이 맞을 때만 */
@@ -140,12 +156,34 @@ const COPY = {
   },
 } as const;
 
-export function trialValueContent(step: TrialValueStep, locale: string, tokenRec: TrialValueTokenRec | null): { variant: TrialValueVariant; title: string; body: string } {
+const FIRST_DAY = {
+  ko: { title: (t: string) => `${t} 실적과 수급 한 줄 요약`, fallback: '무료 종목 실적 한 줄 요약', body: '앱에서 보기' },
+  en: { title: (t: string) => `${t} earnings and flows at a glance`, fallback: 'Earnings at a glance for free stocks', body: 'View in the app' },
+  ja: { title: (t: string) => `${t}の決算と需給をひとことで`, fallback: '無料銘柄の決算をひとことで', body: 'アプリで見る' },
+} as const;
+const REMINDER = {
+  ko: { title: (d: string) => `무료 체험이 ${d}에 끝나요.`, body: '그 뒤 구독이 자동으로 시작됩니다. 원하지 않으면 그 전에 설정 › 구독에서 해지할 수 있어요.' },
+  en: { title: (d: string) => `Your free trial ends on ${d}.`, body: 'Your subscription starts automatically after that. To cancel beforehand, go to Settings › Subscriptions.' },
+  ja: { title: (d: string) => `無料体験は${d}に終了します。`, body: 'その後、サブスクリプションが自動的に始まります。ご希望でない場合は、それまでに設定 › サブスクリプションから解約できます。' },
+} as const;
+
+export function trialValueContent(step: Exclude<TrialValueStep, 'd5'>, locale: string, tokenRec: TrialValueTokenRec | null): { variant: TrialValueVariant; title: string; body: string } {
   const loc = toTrialSaveLocale(locale);
   if (step === 'd6') return { variant: 'd6', ...COPY.d6[loc] };
   const t = firstWatchTicker(tokenRec);
+  if (step === 'd1') {
+    const copy = FIRST_DAY[loc];
+    return { variant: t ? 'd1' : 'd1b', title: t ? copy.title(t) : copy.fallback, body: copy.body };
+  }
   if (t) return { variant: 'd3', title: COPY.d3[loc].title(t), body: COPY.d3[loc].body };
   return { variant: 'd3b', ...COPY.d3b[loc] };
+}
+
+export function trialStageContent(step: TrialValueStep, rec: TrialPushRecord, device: TrialValueTokenRec | null) {
+  if (step !== 'd5') return trialValueContent(step, rec.locale, device);
+  const tz = device?.tz && localHourIn(rec.expiresAt, device.tz) !== null ? device.tz : fallbackTimeZone(rec.locale);
+  const copy = REMINDER[toTrialSaveLocale(rec.locale)];
+  return { variant: 'd5' as const, title: copy.title(trialEndDateText(rec.expiresAt, rec.locale, tz)), body: copy.body };
 }
 
 /** 푸시 데이터(문자열만 — FCM 규칙). 앱은 type·v 로 계측하고 닫힌 목록의 화면으로 간다 */

@@ -16,19 +16,21 @@
 //     (?comebackOff=1 켬 / ?comebackOff=0 끔 — 인증 필요) · 한 회차만 빼기 ?comeback=0 · ?dry=1 이면 comeback(대상 수·이유)도 돌려준다(보내지 않음·표식 없음).
 //     ★11/27 혜택·할인 알림 명시 동의(promo === true)한 기기만 · 한국 수신자 «(광고)»·수신거부·08~20:59 · ?dry=1&cbSim=1 이면 지금 체험 주인 토큰 전부를
 //     기기 조건만으로 옛 규칙(동의 확인 없음)·새 규칙 비교(comebackSim — 플랫폼×한국 수 · 읽기만).
+// d1/d5는 개별 opt-in. dry의 send는 현재 스위치 기준이며 wouldSend와 preview는 스위치를 켰을 때의 결과다.
 // Auth: Authorization: Bearer ${CRON_SECRET} (또는 ?secret=) — 다른 크론과 같다.
 // ============================================================================
 import { NextResponse } from 'next/server';
 import { Redis } from '@upstash/redis';
 import { parseRecord } from '@/lib/push/prefs';
 import { sendSignalPushes, type SignalPushItem } from '@/lib/push/sendSignal';
+import { trialSwitchOn, TRIAL_D1_ON_KEY, TRIAL_REMINDER_ON_KEY } from '@/lib/app/trialReminder';
 import { etDay } from '@/lib/app/funnelSchema';
 import { TRIAL_PUSH_OWNER_KEY, TRIAL_PUSH_UID_KEY } from '@/lib/push/trialVerify';
 import { bindValue, boundToken, CLAIM_GAP_LUA, COMEBACK_CLAIM_LUA, DROP_DUE_IF_SAME_LUA, SWEEP_IF_UNBOUND_LUA } from '@/lib/push/trialPushLua';
 import {
-  TRIAL_PUSH_GAP_S, TRIAL_PUSH_LAST_UID_KEY, TRIAL_VALUE_DAY_KEY, TRIAL_VALUE_MAX_LEN_MS, TRIAL_VALUE_MAX_PER_DAY, TRIAL_VALUE_MAX_PER_RUN,
+  TRIAL_PUSH_GAP_S, TRIAL_PUSH_LAST_UID_KEY, TRIAL_VALUE_DAY_KEY, TRIAL_VALUE_MIN_LEN_MS, TRIAL_VALUE_SHORT_MAX_MS, TRIAL_VALUE_MAX_LEN_MS, TRIAL_VALUE_MAX_PER_DAY, TRIAL_VALUE_MAX_PER_RUN,
   TRIAL_VALUE_OFF_KEY, TRIAL_VALUE_SCAN_LIMIT, TRIAL_VALUE_SCAN_PAGES, TRIAL_VALUE_SENT_KEY, TRIAL_VALUE_SENT_TTL_S, TRIAL_VALUE_SENT_UID_KEY,
-  TRIAL_VALUE_ZSET, trialValueContent, trialValueData, trialValueDecision, type TrialValueStep, type TrialValueTokenRec,
+  TRIAL_VALUE_ZSET, trialStageContent, trialValueData, trialValueDecision, type TrialPass, type TrialValueStep,
 } from '@/lib/push/trialValuePush';
 import {
   TRIAL_PUSH_DATA, TRIAL_PUSH_DAY_KEY, TRIAL_PUSH_DUE_ZSET, TRIAL_PUSH_KEY, TRIAL_PUSH_MAX_MS, TRIAL_PUSH_MAX_PER_DAY, TRIAL_PUSH_MAX_PER_RUN,
@@ -138,18 +140,45 @@ export async function GET(request: Request) {
       if (tokens.length < TRIAL_PUSH_SCAN_LIMIT) break;
     }
     const dayKey = TRIAL_PUSH_DAY_KEY(etDay(new Date(now)));
-    const valueOn = searchParams.get('value') !== '0' && !isOn(await redis.get(TRIAL_VALUE_OFF_KEY).catch(() => null));
+    const [valueOffFlag, firstDayFlag, reminderFlag] = await redis.mget<unknown[]>(TRIAL_VALUE_OFF_KEY, TRIAL_D1_ON_KEY, TRIAL_REMINDER_ON_KEY)
+      .catch(async () => [await redis.get(TRIAL_VALUE_OFF_KEY).catch(() => null), null, null]);
+    const valueOn = searchParams.get('value') !== '0' && !isOn(valueOffFlag);
+    const d1On = valueOn && trialSwitchOn(firstDayFlag);
+    const d5On = trialSwitchOn(reminderFlag);
+    const passes: TrialPass[] = [];
+    if (d5On || dry) passes.push('d5');
+    if (valueOn) passes.push('value');
+    if (d1On || dry) passes.push('d1');
+    const results: Partial<Record<TrialPass, Awaited<ReturnType<typeof runValue>>>> = {};
+    async function runPasses() {
+      for (const pass of passes) {
+        // An off-stage dry preview must not reserve a customer in the live-policy preview.
+        const owners = dry && pass === 'd5' && !d5On ? new Set(pickedOwners) : pickedOwners;
+        try { results[pass] = await runValue(now, dry, owners, pass, d5On); }
+        catch (error) {
+          if (dry) throw error;
+          console.error('[Cron/TrialPush] stage failed', pass);
+        }
+      }
+    }
     // 코드 설정(COMEBACK_OFFER_CODE)이 없으면 꺼진 것으로 본다
     const cbCode = comebackCode();
     const comebackOn = !!cbCode && searchParams.get('comeback') !== '0' && !comebackEnvOff() && !isOn(await redis.get(COMEBACK_OFF_KEY).catch(() => null));
     if (dry) {
-      const v = valueOn ? await runValue(now, true, pickedOwners) : null;
+      await runPasses();
+      const v = results.value;
       const cb = comebackOn ? await runComeback(now, true, cbCode!) : null;
       const cbSim = searchParams.get('cbSim') === '1' ? await simComebackGate() : undefined;
       return NextResponse.json({ ok: true, dry: true, ...(cbSim ? { comebackSim: cbSim } : {}), candidates, attemptsToday: Number(await redis.get(dayKey)) || 0, send: picked.length, skipped,
         preview: picked.map(({ rec, tokenRec }) => ({ platform: rec.platform, locale: rec.locale, title: trialPushContent(rec, tokenRec?.tz).title, hoursLeft: Math.round((rec.expiresAt - now) / 3600_000) })),
         value: v ? { on: true, candidates: v.candidates, send: v.preview.length, skipped: v.skipped } : { on: false },
         valuePreview: v?.preview ?? [],
+        ...Object.fromEntries((['d1', 'd5'] as const).flatMap(step => {
+          const result = results[step];
+          const on = step === 'd5' ? d5On : d1On;
+          return result ? [[step, { on, candidates: result.candidates, send: on ? result.preview.length : 0,
+            wouldSend: result.preview.length, skipped: result.skipped, preview: result.preview }]] : [];
+        })),
         comeback: cb ? { on: true, candidates: cb.candidates, send: cb.preview.length, skipped: cb.skipped, preview: cb.preview } : { on: false } });
     }
 
@@ -204,10 +233,8 @@ export async function GET(request: Request) {
       await redis.eval(SWEEP_IF_UNBOUND_LUA, [TRIAL_PUSH_UID_KEY(owner), TRIAL_PUSH_DUE_ZSET, TRIAL_PUSH_OWNER_KEY(token)], [bindValue(token), token, owner]).catch(() => {});
     }
     // ★11/19 가치 알림(D-2 뒤 — D-2 가 이번 회차에 고른 고객은 건너뛴다). 실패해도 D-2 결과·통계는 남긴다
-    let value: Awaited<ReturnType<typeof runValue>> | null = null;
-    if (valueOn) {
-      try { value = await runValue(now, false, pickedOwners); } catch (e: any) { console.error('[Cron/TrialPush] value', e?.message || e); }
-    }
+    await runPasses();
+    const value = results.value;
     // ★11/21 체험 만료 D+1 «다시 시작» 할인 코드(맨 뒤 — 실패해도 앞 결과·통계는 남긴다)
     let comeback: Awaited<ReturnType<typeof runComeback>> | null = null;
     if (comebackOn) {
@@ -220,8 +247,18 @@ export async function GET(request: Request) {
     if (value) {
       const add = (k: string, n: number) => { if (n) stats[k] = (prev[k] || 0) + n; };
       add('v_candidates', value.candidates); add('v_sent', value.sent); add('v_failed', value.failed); add('v_dead', value.dead);
-      add('v_sent_d3', value.sentByStep.d3); add('v_sent_d6', value.sentByStep.d6);
+      add('v_sent_d3', value.sentByStep.d3 ?? 0); add('v_sent_d6', value.sentByStep.d6 ?? 0);
       for (const [k, v] of Object.entries(value.skipped)) add(`v_skip_${k}`, v);
+    }
+    for (const step of ['d1', 'd5'] as const) {
+      const result = results[step];
+      if (!result) continue;
+      for (const key of ['candidates', 'sent', 'failed', 'dead'] as const) {
+        stats[`${step}_${key}`] = (prev[`${step}_${key}`] || 0) + result[key];
+      }
+      for (const [reason, n] of Object.entries(result.skipped)) {
+        stats[`${step}_skip_${reason}`] = (prev[`${step}_skip_${reason}`] || 0) + n;
+      }
     }
     if (comeback) {
       const add = (k: string, n: number) => { if (n) stats[k] = (prev[k] || 0) + n; };
@@ -231,6 +268,10 @@ export async function GET(request: Request) {
     await redis.set(statsKey, JSON.stringify(stats), { ex: 60 * 86400 });
     return NextResponse.json({ ok: true, candidates, sent, failed, dead, skipped,
       value: value ? { on: true, candidates: value.candidates, sent: value.sent, failed: value.failed, dead: value.dead, sentByStep: value.sentByStep, skipped: value.skipped } : { on: valueOn },
+      ...Object.fromEntries((['d1', 'd5'] as const).flatMap(step => {
+        const r = results[step];
+        return r ? [[step, { candidates: r.candidates, sent: r.sent, failed: r.failed, dead: r.dead, skipped: r.skipped }]] : [];
+      })),
       comeback: comeback ? { on: true, candidates: comeback.candidates, sent: comeback.sent, failed: comeback.failed, dead: comeback.dead, skipped: comeback.skipped } : { on: comebackOn } });
   } catch (e: any) {
     console.error('[Cron/TrialPush]', e?.message || e);
@@ -244,38 +285,46 @@ export async function GET(request: Request) {
  *   자리 잡기(CLAIM_GAP_LUA: 묶음 확인 + 토큰·고객 보냄 표식 + 최근 표식을 한 번에) → 기록 재확인 → 하루 상한 예약(INCR) → 보내기.
  *   실패(응답 유실 포함)도 표식을 놓지 않는다(D-2 와 같은 원칙 — 중복보다 한 통 누락). dry 면 표식·통계 없이 미리보기만.
  */
-async function runValue(now: number, dry: boolean, d2Owners: Set<string>) {
+async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pass: TrialPass, reminderOn: boolean) {
   const skipped: Record<string, number> = {};
   const skip = (k: string) => { skipped[k] = (skipped[k] || 0) + 1; };
-  if (!dry) await redis.zremrangebyscore(TRIAL_VALUE_ZSET, 0, now);
+  if (!dry && pass === 'value') await redis.zremrangebyscore(TRIAL_VALUE_ZSET, 0, now);
   type ValuePick = { token: string; rec: TrialPushRecord; tokenRec: TokenRec | null; owner: string; step: TrialValueStep };
   const picked: ValuePick[] = [];
   const pickedOwners = new Set<string>();
   const stale: Array<{ token: string; owner: string }> = [];
   let candidates = 0;
+  const steps: TrialValueStep[] = pass === 'value' ? (reminderOn ? ['d3', 'd6', 'd5'] : ['d3', 'd6']) : [pass];
+  const hour = 3600_000;
+  const min = pass === 'd5' ? now + 36 * hour : pass === 'd1' ? now + TRIAL_VALUE_MIN_LEN_MS - 28 * hour : now;
+  const max = pass === 'd5' ? now + 60 * hour : pass === 'd1' ? now + TRIAL_VALUE_SHORT_MAX_MS - 16 * hour : now + TRIAL_VALUE_MAX_LEN_MS + 86400_000;
+  async function sentFlags(ids: string[], key: (step: TrialValueStep, id: string) => string) {
+    const entries = await Promise.all(steps.map(async step => {
+      const values = await redis.mget<unknown[]>(...ids.map(id => key(step, id)));
+      return [step, new Set(ids.filter((_, index) => values[index] != null))] as const;
+    }));
+    return new Map(entries);
+  }
   for (let page = 0; page < TRIAL_VALUE_SCAN_PAGES && picked.length < TRIAL_VALUE_MAX_PER_RUN; page++) {
-    const tokens = ((await redis.zrange(TRIAL_VALUE_ZSET, now, now + TRIAL_VALUE_MAX_LEN_MS + 86400_000,
+    const tokens = ((await redis.zrange(TRIAL_VALUE_ZSET, min, max,
       { byScore: true, offset: page * TRIAL_VALUE_SCAN_LIMIT, count: TRIAL_VALUE_SCAN_LIMIT })) || []) as string[];
     candidates += tokens.length;
     for (let i = 0; i < tokens.length && picked.length < TRIAL_VALUE_MAX_PER_RUN; i += 50) {
       const chunk = tokens.slice(i, i + 50);
-      const [trialRaw, tokenRaw, ownerRaw, sentD3, sentD6] = await Promise.all([
+      const [trialRaw, tokenRaw, ownerRaw, tokenSent] = await Promise.all([
         redis.mget<unknown[]>(...chunk.map((t) => TRIAL_PUSH_KEY(t))),
         redis.mget<unknown[]>(...chunk.map((t) => `push:tokens:${t}`)),
         redis.mget<unknown[]>(...chunk.map((t) => TRIAL_PUSH_OWNER_KEY(t))),
-        redis.mget<unknown[]>(...chunk.map((t) => TRIAL_VALUE_SENT_KEY('d3', t))),
-        redis.mget<unknown[]>(...chunk.map((t) => TRIAL_VALUE_SENT_KEY('d6', t))),
+        sentFlags(chunk, TRIAL_VALUE_SENT_KEY),
       ]);
       const owners = ownerRaw.map((o) => (o == null ? null : String(o)));
       const ownerList = [...new Set(owners.filter((o): o is string => !!o))];
-      const [boundRaw, uidD3, uidD6, lastRaw] = ownerList.length ? await Promise.all([
+      const [boundRaw, ownerSent, lastRaw] = ownerList.length ? await Promise.all([
         redis.mget<unknown[]>(...ownerList.map((o) => TRIAL_PUSH_UID_KEY(o))),
-        redis.mget<unknown[]>(...ownerList.map((o) => TRIAL_VALUE_SENT_UID_KEY('d3', o))),
-        redis.mget<unknown[]>(...ownerList.map((o) => TRIAL_VALUE_SENT_UID_KEY('d6', o))),
+        sentFlags(ownerList, TRIAL_VALUE_SENT_UID_KEY),
         redis.mget<unknown[]>(...ownerList.map((o) => TRIAL_PUSH_LAST_UID_KEY(o))),
-      ]) : [[], [], [], []];
+      ]) : [[], new Map<TrialValueStep, Set<string>>(), []];
       const bound = new Map(ownerList.map((o, k) => [o, boundToken(boundRaw[k])]));
-      const sentUid = { d3: new Map(ownerList.map((o, k) => [o, uidD3[k] != null])), d6: new Map(ownerList.map((o, k) => [o, uidD6[k] != null])) };
       const last = new Map(ownerList.map((o, k) => [o, lastRaw[k] != null]));
       for (let j = 0; j < chunk.length; j++) {
         const token = chunk[j];
@@ -288,10 +337,9 @@ async function runValue(now: number, dry: boolean, d2Owners: Set<string>) {
           if (owner) stale.push({ token, owner });
           continue;
         }
-        const sentTok = { d3: sentD3[j] != null, d6: sentD6[j] != null };
-        const d = trialValueDecision(rec, tokenRec as TrialValueTokenRec | null, now, {
-          sent: (st) => sentTok[st] || (!!owner && sentUid[st].get(owner) === true),
-          recentPush: !!owner && (last.get(owner) === true || d2Owners.has(owner) || pickedOwners.has(owner)),
+        const d = trialValueDecision(rec, tokenRec, now, {
+          pass, reminderOn, sent: (st) => tokenSent.get(st)?.has(token) === true || (!!owner && ownerSent.get(st)?.has(owner) === true),
+          recentPush: !!owner && (last.get(owner) === true || priorOwners.has(owner) || pickedOwners.has(owner)),
         });
         if (d.kind !== 'send' || !rec || !owner) { skip(d.kind === 'skip' ? d.reason : 'unverified'); continue; }
         pickedOwners.add(owner);
@@ -300,25 +348,38 @@ async function runValue(now: number, dry: boolean, d2Owners: Set<string>) {
     }
     if (tokens.length < TRIAL_VALUE_SCAN_LIMIT) break;
   }
+  const day = etDay(new Date(now));
+  const dayKey = pass === 'value' ? TRIAL_VALUE_DAY_KEY(day) : `push:trial:${pass}:day:${day}`;
+  if (dry && pass !== 'value') {
+    const remaining = Math.max(0, TRIAL_VALUE_MAX_PER_DAY - Number(await redis.get(dayKey) ?? 0));
+    if (picked.length > remaining) skipped.day_cap = picked.length - remaining;
+    picked.splice(remaining);
+  }
   const preview = picked.map(({ rec, tokenRec, step }) => {
-    const c = trialValueContent(step, rec.locale, tokenRec as TrialValueTokenRec | null);
-    return { step, variant: c.variant, platform: rec.platform, locale: rec.locale, title: c.title, dayOfTrial: Math.floor((now - (rec.startedAt as number)) / 86400_000) + 1 };
+    const c = trialStageContent(step, rec, tokenRec);
+    return { step, variant: c.variant, platform: rec.platform, locale: rec.locale, title: c.title, ...(pass !== 'value' && { body: c.body }), dayOfTrial: Math.floor((now - (rec.startedAt as number)) / 86400_000) + 1 };
   });
-  const sentByStep = { d3: 0, d6: 0 };
+  const sentByStep: Partial<Record<TrialValueStep, number>> = pass === 'value' ? { d3: 0, d6: 0 } : { [pass]: 0 };
+  if (dry) for (const { owner } of picked) priorOwners.add(owner);
   if (dry) return { candidates, sent: 0, failed: 0, dead: 0, sentByStep, skipped, preview };
 
-  const dayKey = TRIAL_VALUE_DAY_KEY(etDay(new Date(now)));
   const items: SignalPushItem[] = [];
   const stepOf = new Map<string, TrialValueStep>();
   for (const { token, rec, tokenRec, owner, step } of picked) {
     const keys = [TRIAL_VALUE_SENT_KEY(step, token), TRIAL_VALUE_SENT_UID_KEY(step, owner), TRIAL_PUSH_UID_KEY(owner), TRIAL_PUSH_OWNER_KEY(token), TRIAL_PUSH_LAST_UID_KEY(owner)];
-    const c = Number(await redis.eval(CLAIM_GAP_LUA, keys, [bindValue(token), String(rec.expiresAt), String(TRIAL_VALUE_SENT_TTL_S), owner, String(TRIAL_PUSH_GAP_S)]));
+    if (pass === 'd1') keys.push(TRIAL_D1_ON_KEY);
+    if (pass === 'd5') keys.push(TRIAL_REMINDER_ON_KEY);
+    const ttl = pass === 'd5' ? TRIAL_PUSH_SENT_TTL_S : TRIAL_VALUE_SENT_TTL_S;
+    const c = Number(await redis.eval(CLAIM_GAP_LUA, keys, [bindValue(token), String(rec.expiresAt), String(ttl), owner, String(TRIAL_PUSH_GAP_S)]));
     if (c === -1) { skip('superseded'); continue; }
     if (c === -2) { skip('recent_push'); continue; }
+    if (c === -3) { skip('switch_off'); break; }
     if (c !== 1) { skip('sent'); continue; }
     const release = () => redis.del(keys[0], keys[1], keys[4]);
     const fresh = parseRecord<TrialPushRecord>(await redis.get(TRIAL_PUSH_KEY(token)));
-    const again = trialValueDecision(fresh, tokenRec as TrialValueTokenRec | null, now, { sent: () => false, recentPush: false });
+    const device = pass === 'value' ? tokenRec : parseRecord<TokenRec>(await redis.get(`push:tokens:${token}`));
+    // A d6 overlapping a renewing trial's d5 window was picked only after the reminder's claim.
+    const again = trialValueDecision(fresh, device, now, { pass, sent: () => false, recentPush: false });
     if (again.kind !== 'send' || again.step !== step || fresh!.expiresAt !== rec.expiresAt) {
       await release();
       skip('changed');
@@ -331,7 +392,7 @@ async function runValue(now: number, dry: boolean, d2Owners: Set<string>) {
       skip('day_cap');
       break;
     }
-    const content = trialValueContent(step, fresh!.locale, tokenRec as TrialValueTokenRec | null);
+    const content = trialStageContent(step, fresh!, device);
     items.push({ id: token, token, platform: fresh!.platform, title: content.title, body: content.body, data: trialValueData(content.variant), quiet: false, thread: 'trial_value' });
     stepOf.set(token, step);
   }
@@ -339,7 +400,7 @@ async function runValue(now: number, dry: boolean, d2Owners: Set<string>) {
   let sent = 0, failed = 0, dead = 0;
   for (const it of items) {
     const r = out.get(it.id);
-    if (r === 'ok') { sent++; sentByStep[stepOf.get(it.token)!]++; }
+    if (r === 'ok') { sent++; const step = stepOf.get(it.token)!; sentByStep[step] = (sentByStep[step] ?? 0) + 1; }
     else if (r === 'dead') dead++;
     else failed++;   // 표식을 놓지 않는다(D-2 와 같은 원칙)
   }

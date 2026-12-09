@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { trialUidHash } from '../src/lib/push/trialVerify';
 import { mockRedis } from './_giftLuaMock.mjs';
 import { summarize } from '../scripts/rc-cohort.mjs';
 import { authorized, insert, normalize, TTL_SECONDS } from '../src/lib/rcCohort/core';
@@ -41,6 +42,27 @@ async function main() {
   assert.equal(measure([{...trial, transaction:null}]).unlinked, 1);
   assert.equal(measure([trial, {...trial, purchased:start - 1000}]).retrial, 1);
   assert.throws(() => summarize([], '2026-02-30', '2026-03-03'));
+  // An authenticated RC change after the last app open selects just one reminder lane.
+  const owner = trialUidHash(raw.app_user_id), device = 'offline-device';
+  const recKey = 'push:trial:' + device;
+  const rec = { verified:true, store:'APP_STORE', periodType:'TRIAL', at:start, startedAt:start, expiresAt:end, willRenew:true };
+  await redis.set('push:trial:uid:' + owner, 't:' + device);
+  await redis.set('push:trial:owner:' + device, owner);
+  await redis.set(recKey, JSON.stringify(rec));
+  async function change(type: string, offset: number) {
+    const event = normalize({ event: { ...raw, type, store:'APP_STORE', product_id:'com.signumhq.app.pro.monthly',
+      event_timestamp_ms:start + offset, id:type + offset } }, 'test-secret');
+    assert(event && event !== 'ignore');
+    await insert(store, event, start + offset);
+  }
+  const due = () => redis.eval("return redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', '+inf')", 1, 'push:trial:due');
+  await change('CANCELLATION', 1); assert.deepEqual(JSON.parse(await redis.get(recKey)), rec);
+  await redis.set('trial-reminder:on', '1');
+  await change('CANCELLATION', 3); assert.deepEqual(await due(), [device]);
+  assert.deepEqual(JSON.parse(await redis.get(recKey)), { ...rec, willRenew:false });
+  await change('UNCANCELLATION', 2); assert.deepEqual(await due(), [device]); // delayed earlier event
+  await change('UNCANCELLATION', 4); assert.deepEqual(await due(), []);
+  assert.deepEqual(JSON.parse(await redis.get(recKey)), rec);
   console.log('rc cohort: all offline tests passed');
 }
 main().catch(() => { console.error('rc cohort: test failed'); process.exitCode = 1; });

@@ -21,12 +21,13 @@
 //    ★11/16 대표 «매출» 지시로 스토어 소개 오퍼(7일 무료 체험)를 켠다 — 3.1.2 요건대로
 //    «체험 자격이 확인된 플랜 카드»에서만(토글 아님) 명시 CTA(«7일 무료로 시작») + 버튼 바로 위
 //    «오늘 무료 → 날짜·가격·주기 자동 결제 · 언제든 해지» 한 줄 + 고지문(24시간 전 해지)을 그린다.
-//    알림(5일차)은 약속하지 않는다(보내지 않는 것을 말하지 않는다). 자격 없음·모름 = 예전 화면 그대로.
+//    종료 전 알림 약속은 스위치·기기 권한·실제 7일 상품이 확인될 때만 표시한다.
 // ============================================================================
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import s from './ProPaywall.module.css';
+import { TrialReminderLine } from './TrialReminderLine';
 import { IndiaPrepaidCard } from './IndiaPrepaidCard';
 import redeemStyles from './RedeemCodeLink.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
@@ -1082,8 +1083,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
 
         {/* ★11/16 무료 체험 조건 — 결제 버튼 바로 위, 본문 크기(작은 글씨 아님). 체험이 적용될 때만 */}
         {trialDays && trialPlan && trialScreen ? (
-          /* ★11/19 체험 일정 3단 — 결제 버튼 바로 위, 본문 크기. 오늘 무료 · 종료 24시간 전까지 해지하면 결제 없음(해지 장소) · N일 뒤 가격·주기·자동 갱신.
-             종료 전 알림은 약속하지 않는다(D-2 푸시는 «갱신 끈 체험자»에게만 간다 — lib/push/trialPush) */
+          /* ★11/19 체험 일정 3단 — 결제 버튼 바로 위, 본문 크기. 오늘 무료 · 종료 24시간 전까지 해지하면 결제 없음(해지 장소) · N일 뒤 가격·주기·자동 갱신. */
           <ol className={loc === 'ko' ? `${s.steps} ${s.ko}` : s.steps} data-trial-days={trialDays} data-trial-steps="">
             {t.trialSteps(trialDays, trialPlan.priceString, trialPlan.plan, t.cancelPlace[storeOs]).map(([when, what], i) => (
               <li key={i} className={i === 2 ? `${s.step} ${s.stepPay}` : s.step}>
@@ -1121,6 +1121,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
         </RedeemCodeLink>
 
         <p className={s.fine} data-bf-pw-fine={bfSelected ? '' : undefined}>{bfSelected && bfCard ? bfc.fine(bfCard.offer, bfCard.regular) : offerSelected && offer ? oc.fine(offer.priceString, offer.regularPriceString) : trialDays && trialPlan ? t.trialFine(trialDays, trialPlan.priceString, trialPlan.plan) : multi ? planFineLine(loc, t, selected) : fineLine(loc, t)}</p>
+        <TrialReminderLine eligible={gateVisible && !previewPlans && trialDays === 7 && selectedOffer?.trialDays === 7} locale={loc} src={funnelSrc} />
         {/* 관문(신규 설치 체험 필수) — Google Play 구독 정책: 앱 이용에 구독이 필요함을 분명히 고지 */}
         {hardGate && !dismissAsk && <p className={s.fine} data-hard-gate-notice>{samplePaidOnly
           ? (loc === 'ko' ? 'SIGNUM 앱은 PRO 구독 또는 쿠폰 코드로 이용할 수 있습니다.' : loc === 'ja' ? 'SIGNUMアプリはPRO定期購読またはクーポンコードでご利用いただけます。' : 'SIGNUM requires a PRO subscription or a coupon code to use.')

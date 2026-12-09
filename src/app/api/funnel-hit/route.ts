@@ -90,6 +90,10 @@ export async function POST(req: NextRequest) {
     }
     after(async () => {
       try {
+        if (st === 'open' && p !== 'web' && q.get('remind_line') === '1') {
+          await bump(`${k.main}:remind_line:1`);
+          return;
+        }
         await bump(k.main);
         if (breakdown) await bump(breakdown);
         if (legalTime) await bump(legalTime);
