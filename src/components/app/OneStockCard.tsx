@@ -43,7 +43,7 @@ async function selectCard(signal: AbortSignal) {
 let lastAutoOpen: { ticker: string; at: number } | null = null;
 const AUTO_REOPEN_GUARD_MS = 700;
 function openStockCard(session: OneStockSession, ticker: string, locale: string, router: ReturnType<typeof useRouter>, tapped = false) {
-  const now = Date.now();
+  const now = performance.now(); // 경과 시간은 단조 시계로(기기 시계 조정에 영향 없음 · 관문 검토 3차)
   if (tapped && lastAutoOpen && lastAutoOpen.ticker === ticker && now - lastAutoOpen.at < AUTO_REOPEN_GUARD_MS) return;
   if (!tapped) lastAutoOpen = { ticker, at: now };
   session.fromCard(ticker);
