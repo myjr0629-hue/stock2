@@ -73,16 +73,14 @@ function compareTradeTime(a: string, b: string) {
 }
 
 /** Newer print wins, with its own record's reference only (never borrowed from another record).
- *  Equal timestamps: the incoming wins when it carries a verified close — the reference has one source
- *  (the EOD store's official close of the previous session, since 12/9 v5), so the latest read is the
- *  current official value; an incoming without one never drops a stored one. */
+ *  Equal timestamps keep the first observed one, unless only the incoming carries a verified close. */
 export function latestNightQuote(previous: NightQuote | null | undefined, incoming: NightQuote | null | undefined, w: NightWindow, now: number) {
     const old = isNightPrint(previous, w, now) ? previous : null;
     if (!incoming || !isNightPrint(incoming, w, now)) return old ?? null;
     if (!old) return incoming;
     const order = compareTradeTime(incoming.time, old.time);
     if (order !== 0) return order > 0 ? incoming : old;
-    return nightReference(incoming, w) ? incoming : old;
+    return !nightReference(old, w) && nightReference(incoming, w) ? incoming : old;
 }
 
 export function nightSymbols(symbols: readonly string[]): string[] {

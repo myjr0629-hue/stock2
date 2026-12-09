@@ -211,10 +211,7 @@ async function server() {
     assert.deepEqual((await readNight(['A'], w, now)).A.ref, fri);
     now += 31_000; official = () => null;
     assert.deepEqual((await readNight(['A'], w, now)).A.ref, fri, 'a later null never drops the stored reference');
-    // A corrected official close for the same print replaces the earlier one (single source → latest read).
-    now += 31_000; official = (_s, date, prev) => (date === '2026-12-04' && prev === '2026-12-03' ? { close: 101, prevClose: 98 } : null);
-    assert.deepEqual((await readNight(['A'], w, now)).A.ref, { price: 101, date: '2026-12-04' });
-    now -= 93_000;
+    now -= 62_000;
     reset(); vendor = () => raw(105, '2026-12-06T22:09:59-05:00');
     await readNight(['A'], w, now);
 
