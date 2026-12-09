@@ -19,6 +19,7 @@ const hits: string[] = [];
 const trackFunnel = (stage: string, p: { src: string }) => hits.push(stage + '/' + p.src);
 let paid = 0;
 let hold: Promise<void> | null = null;
+let holding = false;
 let offerResult: { ok: boolean; isPro: boolean } = { ok: true, isPro: true };
 stub('next/navigation', { useRouter: () => ({}) });
 stub('@capacitor/core', { Capacitor: cap });
@@ -31,7 +32,7 @@ stub('../src/components/app/RedeemCodeLink', { RedeemCodeLink: () => null });
 stub('../src/services/indiaPrepaid', { loadIndiaPrepaid: async () => 'not_in' });
 stub('../src/services/trialRenewalOff', { readTrialRenewalOff: async () => ({ platform: cap.platform, customerInfo: clean }) });
 stub('../src/services/revenueCat', { ...require('../src/services/revenueCat'), initRevenueCat: async () => true,
-  rawProOffers: async () => [monthly], withTrials: async () => [monthly], loadExpiredOffer: async () => { if (hold) await hold; return offer; },
+  rawProOffers: async () => [monthly], withTrials: async () => [monthly], loadExpiredOffer: async () => { if (hold) { holding = true; await hold; } return offer; },
   purchasePro: async () => ({ ok: false, isPro: false, cancelled: true }),
   purchaseExpiredOffer: async (o: unknown) => { assert.equal(o, offer); paid++; return offerResult; },
 });
@@ -155,7 +156,9 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
       let release!: () => void; hold = new Promise(r => { release = r; });
       const b = cta()!; const key = Object.keys(b).find(k => k.startsWith('__reactProps$'))!;
       let pending!: Promise<unknown>;
-      await act(async () => { pending = (b as any)[key].onClick(); await new Promise(r => setTimeout(r, 5)); });
+      holding = false;
+      await act(async () => { pending = (b as any)[key].onClick(); for (let i = 0; i < 400 && !holding; i++) await new Promise(r => setTimeout(r, 5)); });
+      assert.ok(holding, 'purchase reached the price re-check');
       await tap(button('data-plan', 'monthly')); // 재확인 중 정가 월간으로 바꿈
       assert.equal(button('data-plan', 'monthly')?.getAttribute('aria-checked'), 'true');
       await act(async () => { hold = null; release(); await pending; });
