@@ -292,14 +292,13 @@ async function main() {
     await enroll(renew, 120);
     await enroll(cancel, 120, true);
     const { nightMark } = await import('../src/lib/push/nightFeature');
-    const { trialCampaignDay } = await import('../src/lib/push/trialCampaignDay');
     kv.set('trial-reminder:on', '1');
-    kv.set(nightMark(renew), String(trialCampaignDay(T).midnight));
+    kv.set(nightMark(renew), '1');
     const afterNight = await run('?dry=1');
     await run('?value=0');
     const alreadySent = sent.some(item => item.token === renew);
-    console.log('검토 6 NIGHT 후 d5 미리보기·발송', afterNight.d5.send, alreadySent);
-    assert.deepEqual([afterNight.d5.send, alreadySent], [0, false]);
+    // 12/9 r3: the paywall promised d5, so another campaign's push on the same day does not cancel it.
+    assert.deepEqual([afterNight.d5.send, alreadySent], [1, true]);
     kv.clear(); zs.clear(); sent.length = 0;
     await enroll(first, 20); await enroll(renew, 120); await enroll(cancel, 120, true);
     const beforeDry = [...kv];
@@ -382,70 +381,6 @@ async function main() {
     assert.equal((await run('?value=0')).d5.sent, 1);
     assert.equal((await run('?value=0')).d5.sent, 0);
     assert.equal(new Set(sent.map(item => item.token)).size, 101);
-
-    // NIGHT at 21:00 ET → trial cron at 21:17 ET (Korean device daytime).
-    const nightRun = Date.parse('2026-12-10T02:17:00Z');
-    Date.now = () => nightRun;
-    const today = trialCampaignDay(nightRun);
-    for (const [token, elapsed] of [['d1',18], ['d3',60], ['d5',120], ['d6',138], ['D-2',120]] as const) {
-      kv.clear(); zs.clear(); sent.length = 0;
-      kv.set('trial-d1-push:on', '1'); kv.set('trial-reminder:on', '1');
-      const off = token === 'D-2';
-      const exp = nightRun + (168 - elapsed) * H;
-      reg(token, { tz:'Asia/Seoul' });
-      kv.set('push:trial:' + token, JSON.stringify({ ...body(token), verified:true, willRenew:!off,
-        at:nightRun - 8*H, startedAt:nightRun - elapsed*H, expiresAt:exp }));
-      kv.set('push:trial:owner:' + token, 'owner'); kv.set('push:trial:uid:owner', 't:' + token);
-      zs.set(TRIAL_VALUE_ZSET, new Map([[token, exp]]));
-      if (off) zs.set('push:trial:due', new Map([[token, exp]]));
-      kv.set(nightMark(token), '1'); // old, undated lifetime mark
-      const preview = await run('?dry=1');
-      assert.equal(preview.send + preview.value.send + preview.d1.send + preview.d5.send, 0);
-      assert.equal(kv.get(nightMark(token)), '1');
-      await run(); assert.equal(sent.length, 0);
-      assert.equal(kv.get(nightMark(token)), String(today.midnight));
-      kv.delete(nightMark(token));
-      beforeClaim = () => kv.set(nightMark(token), String(today.midnight));
-      await run(); assert.equal(sent.length, 0, 'NIGHT reserved between preview and claim');
-      assert.equal(beforeClaim, null);
-      Date.now = () => today.end + 17 * 60000;
-      await run();
-      assert.deepEqual(sent.map(x => x.data.v ?? x.data.type), [off ? 'trial_end' : token === 'd1' || token === 'd3' ? token + 'b' : token]);
-      Date.now = () => nightRun;
-    }
-    const { campaignMarks } = await import('../src/lib/push/nightFeature');
-    const { availableAfterCampaigns } = await import('../src/lib/push/trialCampaignDay');
-    const probe = { token:'probe', tokenRec:{ locale:'ko' } };
-    const availability = () => availableAfterCampaigns({ ...fake, pipeline } as never, today, [probe], true, () => {});
-    for (const mark of campaignMarks) {
-      kv.clear(); const key = mark.key(probe.token);
-      kv.set(key, '1'); expiry.set(key, today.midnight + mark.ttl*1000);
-      assert.equal((await availability()).length, 0, 'ET midnight included');
-      expiry.set(key, today.midnight - 1 + mark.ttl*1000);
-      assert.equal((await availability()).length, 1, 'previous ET date excluded');
-    }
-
-    const { SIG_KEYS, devKey } = await import('../src/lib/signals/plan');
-    const { FLASH_KEYS } = await import('../src/lib/signals/earningsFlash');
-    for (const capKey of [SIG_KEYS.cap, FLASH_KEYS.cap]) {
-      kv.clear();
-      const key = capKey(today.day, devKey(probe.token));
-      kv.set(key, '1'); assert.equal((await availability()).length, 0);
-      kv.set(key, '0'); assert.equal((await availability()).length, 1);
-    }
-    for (const kind of ['morning', 'closing'] as const) {
-      kv.clear();
-      kv.set('push:sent:' + kind + ':' + today.day, '1');
-      assert.equal((await availability()).length, 0);
-      const muted = { ...probe, tokenRec:{ preferences:{ [kind]:false } } };
-      assert.equal((await availableAfterCampaigns({ ...fake, pipeline } as never, today, [muted], true, () => {})).length, 1);
-    }
-    Date.now = () => Date.parse('2026-12-07T02:17:00Z');
-    const sunday = trialCampaignDay(Date.now());
-    for (const key of ['push:sent:weekly:', 'push:lock:weekly:']) {
-      kv.clear(); kv.set(key + sunday.weekly + ':ko', '1');
-      assert.equal((await availableAfterCampaigns({ ...fake, pipeline } as never, sunday, [probe], true, () => {})).length, 0);
-    }
 
     console.log('trialValuePushRoutes: report API → value pushes (d3/d6, code trial, D-2 overlap, kill switch, superseded) passed');
   } finally { Date.now = realNow; }

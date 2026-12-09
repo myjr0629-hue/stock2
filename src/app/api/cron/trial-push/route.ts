@@ -24,7 +24,6 @@ import { Redis } from '@upstash/redis';
 import { parseRecord } from '@/lib/push/prefs';
 import { sendSignalPushes, type SignalPushItem } from '@/lib/push/sendSignal';
 import { trialSwitchOn, TRIAL_D1_ON_KEY, TRIAL_REMINDER_ON_KEY } from '@/lib/app/trialReminder';
-import { availableAfterCampaigns, claimAfterCampaigns, trialCampaignDay } from '@/lib/push/trialCampaignDay';
 import { etDay } from '@/lib/app/funnelSchema';
 import { TRIAL_PUSH_OWNER_KEY, TRIAL_PUSH_UID_KEY } from '@/lib/push/trialVerify';
 import { bindValue, boundToken, CLAIM_GAP_LUA, CLAIM_SWITCHED_GAP_LUA, COMEBACK_CLAIM_LUA, DROP_DUE_IF_SAME_LUA, SWEEP_IF_UNBOUND_LUA } from '@/lib/push/trialPushLua';
@@ -91,8 +90,6 @@ export async function GET(request: Request) {
     const valueOn = searchParams.get('value') !== '0' && !isOn(valueOffFlag);
     const d1On = valueOn && trialSwitchOn(firstDayFlag);
     const d5On = trialSwitchOn(reminderFlag);
-    // 두 새 스위치가 모두 꺼져 있으면 기존 D-2·d3·d6 발송 정책을 그대로 사용한다.
-    const campaignDay = trialSwitchOn(firstDayFlag) || d5On ? trialCampaignDay(now) : null;
     // 지난 만료는 목록에서 걷는다(기록은 TTL 로 사라진다)
     if (!dry) await redis.zremrangebyscore(TRIAL_PUSH_DUE_ZSET, 0, now);
     const skipped: Record<string, number> = {};
@@ -129,7 +126,7 @@ export async function GET(request: Request) {
         const recentPush = new Map(ownerList.map((o, i) => [o, lastRaw[i] != null]));
         for (let j = 0; j < chunk.length; j++) {
           const token = chunk[j];
-          if (!campaignDay && picked.length + ready.length >= TRIAL_PUSH_MAX_PER_RUN) { skip('run_cap'); continue; }
+          if (picked.length + ready.length >= TRIAL_PUSH_MAX_PER_RUN) { skip('run_cap'); continue; }
           const rec = parseRecord<TrialPushRecord>(trialRaw[j]);
           const tokenRec = parseRecord<TokenRec>(tokenRaw[j]);
           const owner = rec?.verified === true ? owners[j] : null;
@@ -144,7 +141,7 @@ export async function GET(request: Request) {
           if (owner && recentPush.get(owner) === true) { skip('recent_push'); continue; }
           ready.push({ token, rec, tokenRec, owner });
         }
-        for (const item of await availableAfterCampaigns(redis, campaignDay, ready, dry, skip)) {
+        for (const item of ready) {
           if (picked.length >= TRIAL_PUSH_MAX_PER_RUN) { skip('run_cap'); continue; }
           if (item.owner) pickedOwners.add(item.owner);
           picked.push(item);
@@ -158,13 +155,15 @@ export async function GET(request: Request) {
     if (valueOn) passes.push('value');
     if (d1On || dry) passes.push('d1');
     const results: Partial<Record<TrialPass, Awaited<ReturnType<typeof runValue>>>> = {};
+    const stageFailed: TrialPass[] = [];
     async function runPasses() {
       for (const pass of passes) {
         // An off-stage dry preview must not reserve a customer in the live-policy preview.
         const owners = dry && pass === 'd5' && !d5On ? new Set(pickedOwners) : pickedOwners;
-        try { results[pass] = await runValue(now, dry, owners, pass, d5On, campaignDay ?? (pass !== 'value' ? trialCampaignDay(now) : null)); }
+        try { results[pass] = await runValue(now, dry, owners, pass, d5On); }
         catch (error) {
           if (dry) throw error;
+          stageFailed.push(pass);
           console.error('[Cron/TrialPush] stage failed', pass);
         }
       }
@@ -198,22 +197,14 @@ export async function GET(request: Request) {
       if (owner) {
         // 확인된 기록: «지금도 이 고객의 묶인 토큰»인지 확인과 토큰·고객 자리 잡기를 한 번에(겹친 실행·묶음 변경 사이 경합 없음)
         //   ★11/19 같은 고객의 «최근 체험 알림»(20시간) 표식 확인·세우기도 같은 Lua 안에서(겹친 회차의 가치 알림과 하루 두 통 금지 — 관문 11192147)
-        const c = await claimAfterCampaigns(redis, campaignDay, token, tokenRec, CLAIM_GAP_LUA, [TRIAL_PUSH_SENT_KEY(token), TRIAL_PUSH_SENT_UID_KEY(owner), TRIAL_PUSH_UID_KEY(owner), TRIAL_PUSH_OWNER_KEY(token), TRIAL_PUSH_LAST_UID_KEY(owner)],
-          [bindValue(token), String(rec.expiresAt), String(TRIAL_PUSH_SENT_TTL_S), owner, String(TRIAL_PUSH_GAP_S)]);
-        if (c === -4) { skip('campaign_today'); continue; }
+        const c = Number(await redis.eval(CLAIM_GAP_LUA, [TRIAL_PUSH_SENT_KEY(token), TRIAL_PUSH_SENT_UID_KEY(owner), TRIAL_PUSH_UID_KEY(owner), TRIAL_PUSH_OWNER_KEY(token), TRIAL_PUSH_LAST_UID_KEY(owner)],
+          [bindValue(token), String(rec.expiresAt), String(TRIAL_PUSH_SENT_TTL_S), owner, String(TRIAL_PUSH_GAP_S)]));
         if (c === -1) { skip('superseded'); continue; }
         if (c === -2) { skip('recent_push'); continue; }
         if (c !== 1) { skip('sent'); continue; }
       } else {
-        if (campaignDay) {
-          const result = await claimAfterCampaigns(redis, campaignDay, token, tokenRec,
-            "if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'EX', ARGV[2]) then return 1 end return 0",
-            [TRIAL_PUSH_SENT_KEY(token)], [String(rec.expiresAt), String(TRIAL_PUSH_SENT_TTL_S)]);
-          if (result !== 1) { skip(result === -4 ? 'campaign_today' : 'sent'); continue; }
-        } else {
-          const claimed = await redis.set(TRIAL_PUSH_SENT_KEY(token), String(rec.expiresAt), { nx: true, ex: TRIAL_PUSH_SENT_TTL_S });
-          if (claimed !== 'OK') { skip('sent'); continue; }
-        }
+        const claimed = await redis.set(TRIAL_PUSH_SENT_KEY(token), String(rec.expiresAt), { nx: true, ex: TRIAL_PUSH_SENT_TTL_S });
+        if (claimed !== 'OK') { skip('sent'); continue; }
       }
       const fresh = parseRecord<TrialPushRecord>(await redis.get(TRIAL_PUSH_KEY(token)));
       if (trialPushDecision(fresh, tokenRec, now, false) !== 'send' || fresh!.expiresAt !== rec.expiresAt) {
@@ -282,7 +273,7 @@ export async function GET(request: Request) {
       for (const [k, v] of Object.entries(comeback.skipped)) add(`c_skip_${k}`, v);
     }
     await redis.set(statsKey, JSON.stringify(stats), { ex: 60 * 86400 });
-    return NextResponse.json({ ok: true, candidates, sent, failed, dead, skipped,
+    return NextResponse.json({ ok: true, candidates, sent, failed, dead, skipped, ...(stageFailed.length ? { stageFailed } : {}),
       value: value ? { on: true, candidates: value.candidates, sent: value.sent, failed: value.failed, dead: value.dead, sentByStep: value.sentByStep, skipped: value.skipped } : { on: valueOn },
       ...Object.fromEntries((['d1', 'd5'] as const).flatMap(step => {
         const r = results[step];
@@ -301,7 +292,7 @@ export async function GET(request: Request) {
  *   자리 잡기(CLAIM_GAP_LUA: 묶음 확인 + 토큰·고객 보냄 표식 + 최근 표식을 한 번에) → 기록 재확인 → 하루 상한 예약(INCR) → 보내기.
  *   실패(응답 유실 포함)도 표식을 놓지 않는다(D-2 와 같은 원칙 — 중복보다 한 통 누락). dry 면 표식·통계 없이 미리보기만.
  */
-async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pass: TrialPass, reminderOn: boolean, campaignDay: ReturnType<typeof trialCampaignDay> | null) {
+async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pass: TrialPass, reminderOn: boolean) {
   const skipped: Record<string, number> = {};
   const skip = (k: string) => { skipped[k] = (skipped[k] || 0) + 1; };
   if (!dry && pass === 'value') await redis.zremrangebyscore(TRIAL_VALUE_ZSET, 0, now);
@@ -345,7 +336,7 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
       const last = new Map(ownerList.map((o, k) => [o, lastRaw[k] != null]));
       for (let j = 0; j < chunk.length; j++) {
         const token = chunk[j];
-        if (!campaignDay && picked.length + ready.length >= TRIAL_VALUE_MAX_PER_RUN) { skip('run_cap'); continue; }
+        if (picked.length + ready.length >= TRIAL_VALUE_MAX_PER_RUN) { skip('run_cap'); continue; }
         const rec = parseRecord<TrialPushRecord>(trialRaw[j]);
         const tokenRec = parseRecord<TokenRec>(tokenRaw[j]);
         const owner = rec?.verified === true ? owners[j] : null;
@@ -361,7 +352,7 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
         if (d.kind !== 'send' || !rec || !owner) { skip(d.kind === 'skip' ? d.reason : 'unverified'); continue; }
         ready.push({ token, rec, tokenRec, owner, step: d.step });
       }
-      for (const item of await availableAfterCampaigns(redis, campaignDay, ready, dry, skip)) {
+      for (const item of ready) {
         if (picked.length >= TRIAL_VALUE_MAX_PER_RUN) { skip('run_cap'); continue; }
         if (item.owner) pickedOwners.add(item.owner);
         picked.push(item);
@@ -391,9 +382,8 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
     if (pass === 'd1') keys.push(TRIAL_D1_ON_KEY);
     if (pass === 'd5') keys.push(TRIAL_REMINDER_ON_KEY);
     const ttl = pass === 'd5' ? TRIAL_PUSH_SENT_TTL_S : TRIAL_VALUE_SENT_TTL_S;
-    const c = await claimAfterCampaigns(redis, campaignDay, token, tokenRec, pass === 'value' ? CLAIM_GAP_LUA : CLAIM_SWITCHED_GAP_LUA, keys,
-      [bindValue(token), String(rec.expiresAt), String(ttl), owner, String(TRIAL_PUSH_GAP_S)]);
-    if (c === -4) { skip('campaign_today'); continue; }
+    const c = Number(await redis.eval(pass === 'value' ? CLAIM_GAP_LUA : CLAIM_SWITCHED_GAP_LUA, keys,
+      [bindValue(token), String(rec.expiresAt), String(ttl), owner, String(TRIAL_PUSH_GAP_S)]));
     if (c === -1) { skip('superseded'); continue; }
     if (c === -2) { skip('recent_push'); continue; }
     if (c === -3) { skip('switch_off'); break; }

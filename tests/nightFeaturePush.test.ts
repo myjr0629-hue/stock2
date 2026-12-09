@@ -22,11 +22,9 @@ const devices = new Map<string, object>([
   ['trial', { locale: 'ja', tier: 'trial' }], ['expired', { locale: 'ja', tier: 'expired' }],
   ['en', { locale: 'en' }], ['other', { locale: 'fr' }],
   ['off', { locale: 'ko', preferences: { enabled: false } }], ['muted', { locale: 'ja', preferences: { morning: false } }],
-  ['first-day', { locale: 'ko' }], ['fifth-day', { locale: 'ja' }], ['today', { locale: 'ko' }], ['yesterday', { locale: 'ko' }], ['prior', { locale: 'ja' }],
+  ['today', { locale: 'ko' }], ['yesterday', { locale: 'ko' }], ['prior', { locale: 'ja' }],
 ]);
 const marked = new Map<string, number>([
-  [TRIAL_VALUE_SENT_KEY('d1', 'first-day'), now],
-  [TRIAL_VALUE_SENT_KEY('d5', 'fifth-day'), now],
   [ANN_KEYS.dev(devKey('today')), Date.parse('2026-12-09T05:00:00Z')],
   [TRIAL_VALUE_SENT_KEY('d3', 'yesterday'), Date.parse('2026-12-09T04:59:59.999Z')],
   [nightMark('prior'), 0],
@@ -53,10 +51,7 @@ function select(script: string, keys: string[], [midnight, weekly, ...ttls]: num
     indices.push((i - weekly) / (1 + ttls.length) + 1);
     if (claim) { writes++; marked.set(keys[i], now); }
   }
-  if (claim) {
-    assert.match(script, /redis\.call\('SET', KEYS\[weeklyKeys \+ 1 \+ \(i - 1\) \* stride\], ARGV\[1\]\)/);
-    afterClaim();
-  }
+  if (claim) afterClaim();
   return indices;
 }
 mock('@upstash/redis', { Redis: { fromEnv: () => ({
@@ -149,8 +144,7 @@ async function main() {
   assert.ok(!marked.has(nightMark('late')));
   afterClaim = () => {};
   now = Date.parse('2027-07-07T01:00:00Z'); // 서머타임 ET 21:00
-  assert.equal((await json('locale=ja')).sent, 2);
-  assert.deepEqual(delivered.slice(-2).sort(), ['fifth-day', 'late']); // the d5 day has long since passed
+  assert.equal((await json('locale=ja')).sent, 1);
   assert.equal(nightPushPath('ja', ['BRK.B', 'AAPL']), '/ja/app-view/cmd?t=BRK.B');
   assert.equal(nightPushPath('ko', []), '/ko/app-view/cmd?t=NVDA');
   assert.ok(isFunnelSrc('push_night'));

@@ -70,10 +70,18 @@ export function hasRegisteredPushToken(): boolean {
   } catch { return false; }
 }
 
-/** 등록 POST 가 목록을 함께 올렸을 때 기록 — 곧이어 목록 변경 훅이 같은 내용을 또 보내지 않게 */
-export function markSignalSynced(tickers: readonly string[], token: string): void {
+/** 서버에 «권한 꺼짐»(notifPerm:false)을 알렸다 — 등록 기록을 지워 약속 줄을 숨기고, 권한이 돌아오면 다음 동기화가 notifPerm:true 로 다시 올린다 */
+export function markPushPermOff(): void {
   try {
-    window.localStorage.setItem(SIGNAL_SYNC_KEY, JSON.stringify({ h: tickersFingerprint(tickers), d: etDay(), tok: token }));
+    window.localStorage.removeItem(SIGNAL_SYNC_KEY);
+    document.dispatchEvent(new Event(REGISTRATION_CHANGE));
+  } catch { /* 저장소 없음 */ }
+}
+
+/** 등록 POST 가 목록을 함께 올렸을 때 기록 — 곧이어 목록 변경 훅이 같은 내용을 또 보내지 않게 */
+export function markSignalSynced(tickers: readonly string[], token: string, day: string = etDay()): void {
+  try {
+    window.localStorage.setItem(SIGNAL_SYNC_KEY, JSON.stringify({ h: tickersFingerprint(tickers), d: day, tok: token }));
     document.dispatchEvent(new Event(REGISTRATION_CHANGE));
   } catch { /* 저장소 없음 */ }
 }
@@ -107,7 +115,7 @@ export async function syncSignalWatchlist(): Promise<'sent' | 'skip'> {
       body: JSON.stringify({ token, platform: Capacitor.getPlatform(), locale: resolveAppLocale(), tickers, ...(tz ? { tz } : {}), notifPerm: true }),
     });
     if (!res.ok) return 'skip';
-    markSignalSynced(tickers, token);
+    markSignalSynced(tickers, token, day);
     return 'sent';
   } catch { return 'skip'; }
 }

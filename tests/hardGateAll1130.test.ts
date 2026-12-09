@@ -432,6 +432,15 @@ test('열린 페이월의 토큰 회전·권한·상품·언어 및 늦은 GET �
   await render(true, 'en');
   assert.equal(container.textContent, "We'll remind you 2 days before your trial ends");
   assert.equal(track.mock.callCount(), 1);
+  // 12/9 r3: the app told the server notifPerm:false; the OS permission comes back in the same session.
+  window.localStorage.removeItem = (key) => { storage.delete(key); };
+  const { markPushPermOff } = require('../src/lib/app/signalSync');
+  await act(async () => markPushPermOff());
+  await resume();
+  assert.equal(container.textContent, '', 'no promise until the server has notifPerm:true again');
+  await act(async () => markSignalSynced([], 'b'));
+  await resume();
+  assert.equal(container.textContent, "We'll remind you 2 days before your trial ends");
   await render(false, 'en'); assert.equal(container.textContent, '');
   for (const os of ['ios', 'android']) {
     t.mock.method(platform, 'getPlatform', () => os);

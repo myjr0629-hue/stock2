@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { usePathname } from '@/i18n/routing';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
-import { markSignalSynced, saveDevicePushToken, signalSyncExtras } from '@/lib/app/signalSync';
+import { markPushPermOff, markSignalSynced, saveDevicePushToken, signalSyncExtras } from '@/lib/app/signalSync';
 import dynamic from 'next/dynamic';
 import { observeFunnelPlatform, trackFunnel } from '@/lib/app/funnelBeacon';
 import {
@@ -475,6 +475,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
           try {
             const saved = window.localStorage.getItem('signumhq.push.token');
             if (saved && !cancelled) {
+              markPushPermOff();
               fetch('/api/push/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: saved, notifPerm: false }) }).catch(() => {});
             }
           } catch { /* 저장소 없음 */ }
