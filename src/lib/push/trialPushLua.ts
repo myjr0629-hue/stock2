@@ -8,8 +8,6 @@
 // 시험(tests/trialPushRoutes)은 아래 MEMORY_IMPL 로 같은 규칙을 흉내 낸다 — Lua 와 JS 를 같이 고칠 것.
 // ============================================================================
 
-import { TRIAL_REMINDER_ON_KEY } from '@/lib/app/trialReminder';
-
 export const TRIAL_PUSH_SEQ_KEY = (token: string) => `push:trial:seq:${token}`;
 export const TRIAL_PUSH_UIDSEQ_KEY = (uidHash: string) => `push:trial:uidseq:${uidHash}`;
 /** 순서표 보관 — 보고를 받는 만료 범위(40일) + 여유 */
@@ -24,13 +22,9 @@ const SEQ_OK = (k: string, a: string) => `(tonumber(redis.call('GET', ${k}) or '
 export const WRITE_VERIFIED_LUA = [
   `if not (${SEQ_OK('KEYS[5]', 'ARGV[7]')}) or not (${SEQ_OK('KEYS[6]', 'ARGV[7]')}) then return 0 end`,
   "redis.call('SET', KEYS[5], ARGV[7], 'EX', ARGV[8]); redis.call('SET', KEYS[6], ARGV[7], 'EX', ARGV[8])",
-  // A renewing client report historically suppresses D-2 even if RC observed a cancellation.
-  // With reminders enabled, route a verified short trial with conflicting reports to D-2 only.
-  "local record = ARGV[2]; local due = ARGV[5]; local result = 1",
-  `if ARGV[10] == '1' and redis.call('GET', '${TRIAL_REMINDER_ON_KEY}') == '1' then local rec = cjson.decode(record); rec.willRenew = false; record = cjson.encode(rec); due = '1'; result = 2 end`,
-  "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[3]); redis.call('SET', KEYS[2], record, 'EX', ARGV[3]); redis.call('SET', KEYS[4], ARGV[9], 'EX', ARGV[3])",
-  "if due == '1' then redis.call('ZADD', KEYS[3], ARGV[4], ARGV[6]) else redis.call('ZREM', KEYS[3], ARGV[6]) end",
-  'return result',
+  "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[3]); redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3]); redis.call('SET', KEYS[4], ARGV[9], 'EX', ARGV[3])",
+  "if ARGV[5] == '1' then redis.call('ZADD', KEYS[3], ARGV[4], ARGV[6]) else redis.call('ZREM', KEYS[3], ARGV[6]) end",
+  'return 1',
 ].join('\n');
 
 /** 토큰 지우기(해제 · RC 에 체험 없음). KEYS 대상·기록·주인·토큰seq · ARGV 토큰·now·seqTTL */
@@ -67,14 +61,14 @@ export const CLAIM_VERIFIED_LUA = [
  *  잡으면 그 표식도 함께 세운다(겹친 크론 회차 사이에도 확인과 표식이 한 번에 — 관문 11192147). KEYS 토큰보냄·고객보냄·고객→토큰·토큰주인·고객최근 · ARGV 묶음값·만료·TTL·고객해시·최근TTL
  *  → 1 잡음 · 0 이미 보냄 · -1 지금 토큰 아님 · -2 최근에 체험 알림을 받음 */
 export const CLAIM_GAP_LUA = [
-  // Optional sixth key for opt-in d1/d5 only. Recheck the switch atomically with both claims.
-  "if KEYS[6] and redis.call('GET', KEYS[6]) ~= '1' then return -3 end",
   "if redis.call('GET', KEYS[4]) ~= ARGV[4] or redis.call('GET', KEYS[3]) ~= ARGV[1] then return -1 end",
   "if redis.call('EXISTS', KEYS[1]) == 1 or redis.call('EXISTS', KEYS[2]) == 1 then return 0 end",
   "if redis.call('EXISTS', KEYS[5]) == 1 then return -2 end",
   "redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]); redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3]); redis.call('SET', KEYS[5], ARGV[2], 'EX', ARGV[5])",
   'return 1',
 ].join('\n');
+
+export const CLAIM_SWITCHED_GAP_LUA = "if redis.call('GET', KEYS[6]) ~= '1' then return -3 end\n" + CLAIM_GAP_LUA;
 
 /** 발송 크론 — 고객의 지금 토큰이 아닐 때만 대상에서 걷는다(그 사이 다시 묶였으면 걷지 않는다 — 관문 11121127 ②). KEYS 고객→토큰·대상 · ARGV 묶음값·토큰 */
 //   토큰의 주인이 아직 그 고객일 때만(그 사이 다른 고객이 이 토큰을 정상 등록했으면 걷지 않는다 — 관문 11121132). KEYS 고객→토큰·대상·토큰주인 · ARGV 묶음값·토큰·고객해시
@@ -110,11 +104,9 @@ export const MEMORY_IMPL = new Map<string, (m: MemRedis, keys: string[], a: stri
   [WRITE_VERIFIED_LUA, (m, k, a) => {
     if (!seqOk(m, k[4], a[6]) || !seqOk(m, k[5], a[6])) return 0;
     m.kv.set(k[4], a[6]); m.kv.set(k[5], a[6]);
-    const off = a[9] === '1' && m.kv.get(TRIAL_REMINDER_ON_KEY) === '1';
-    const record = off ? JSON.stringify({ ...JSON.parse(a[1]), willRenew: false }) : a[1];
-    m.kv.set(k[0], a[0]); m.kv.set(k[1], record); m.kv.set(k[3], a[8]);
-    if (off || a[4] === '1') zset(m, k[2]).set(a[5], Number(a[3])); else m.zs.get(k[2])?.delete(a[5]);
-    return off ? 2 : 1;
+    m.kv.set(k[0], a[0]); m.kv.set(k[1], a[1]); m.kv.set(k[3], a[8]);
+    if (a[4] === '1') zset(m, k[2]).set(a[5], Number(a[3])); else m.zs.get(k[2])?.delete(a[5]);
+    return 1;
   }],
   [DROP_LUA, (m, k, a) => {
     if (!seqOk(m, k[3], a[1])) return 0;
@@ -137,7 +129,6 @@ export const MEMORY_IMPL = new Map<string, (m: MemRedis, keys: string[], a: stri
     m.kv.set(k[0], a[1]); m.kv.set(k[1], a[1]); return 1;
   }],
   [CLAIM_GAP_LUA, (m, k, a) => {
-    if (k[5] && m.kv.get(k[5]) !== '1') return -3;
     if (m.kv.get(k[3]) !== a[3] || m.kv.get(k[2]) !== a[0]) return -1;
     if (m.kv.has(k[0]) || m.kv.has(k[1])) return 0;
     if (m.kv.has(k[4])) return -2;
@@ -158,3 +149,6 @@ export const MEMORY_IMPL = new Map<string, (m: MemRedis, keys: string[], a: stri
   }],
   [UNLOCK_LUA, (m, k, a) => { if (m.kv.get(k[0]) === a[0]) { m.kv.delete(k[0]); return 1; } return 0; }],
 ]);
+
+MEMORY_IMPL.set(CLAIM_SWITCHED_GAP_LUA, (m, keys, args) => m.kv.get(keys[5]) === '1'
+  ? MEMORY_IMPL.get(CLAIM_GAP_LUA)!(m, keys, args) : -3);

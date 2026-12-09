@@ -55,14 +55,23 @@ async function main() {
     assert(event && event !== 'ignore');
     await insert(store, event, start + offset);
   }
-  const due = () => redis.eval("return redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', '+inf')", 1, 'push:trial:due');
-  await change('CANCELLATION', 1); assert.deepEqual(JSON.parse(await redis.get(recKey)), rec);
+  await change('CANCELLATION', 1);
   await redis.set('trial-reminder:on', '1');
-  await change('CANCELLATION', 3); assert.deepEqual(await due(), [device]);
-  assert.deepEqual(JSON.parse(await redis.get(recKey)), { ...rec, willRenew:false });
-  await change('UNCANCELLATION', 2); assert.deepEqual(await due(), [device]); // delayed earlier event
-  await change('UNCANCELLATION', 4); assert.deepEqual(await due(), []);
-  assert.deepEqual(JSON.parse(await redis.get(recKey)), rec);
+  await change('CANCELLATION', 1); // same event after the switch flips
+  const { trialStageContent, trialValueDecision } = require('../src/lib/push/trialValuePush');
+  const stale = { ...JSON.parse(await redis.get(recKey)), locale: 'ko', platform: 'ios' };
+  const deviceInfo = { tz: 'UTC', notifPerm: true };
+  const now = end - 48 * 3600000 + 12 * 3600000 - 1;
+  assert.equal(trialValueDecision(stale, deviceInfo, now, { pass:'d5', sent:() => false, recentPush:false }).kind, 'send');
+  const neutral = !/자동/.test(trialStageContent('d5', stale, deviceInfo).body);
+  await redis.set(recKey, '{');
+  let stored = false;
+  try {
+    await change('CANCELLATION', 3);
+    stored = (await redis.hget('rc:cohort:v1:received:2026-10-01', 'CANCELLATION')) === '2';
+  } catch { /* a malformed push record must not prevent collection */ }
+  console.log('검토 1 중립 문구', neutral, '검토 7 손상 기록과 독립 저장', stored);
+  assert.deepEqual([neutral, stored], [true, true]);
   console.log('rc cohort: all offline tests passed');
 }
 main().catch(() => { console.error('rc cohort: test failed'); process.exitCode = 1; });

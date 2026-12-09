@@ -141,7 +141,25 @@ const decide = (pass: 'd1' | 'd5', r: TrialPushRecord, device = tok(), now = S) 
 function atAge(hours: number, days = 7) {
   return rec({ startedAt: S - hours * H, expiresAt: S - hours * H + days * D, at: S - 7 * H });
 }
-for (const [hours, send] of [[16 - 1/60, false], [16, true], [28 - 1/60, true], [28, false]] as const) {
+const earlyStart = Date.parse('2026-12-09T05:00:00Z');
+const early = rec({ startedAt: earlyStart, expiresAt: earlyStart + 7 * D, at: earlyStart });
+const firstDaySlots = Array.from({length: 36}, (_, h) => earlyStart + h * H + 17 * 60000)
+  .filter(now => decide('d1', early, tok({ tz: 'UTC' }), now).kind === 'send');
+const androidCopy = trialStageContent('d5', { ...atAge(120), locale:'ko', platform:'android', store:'PLAY_STORE' }, tok());
+const storeAndDeadline = androidCopy.body.includes('Google Play › 정기 결제') && androidCopy.body.includes('종료 24시간 전까지');
+console.log('검토 5 스토어·기한', storeAndDeadline, '검토 8 05시 시작 d1 후보', firstDaySlots.length);
+assert.deepEqual([storeAndDeadline, firstDaySlots.length > 0], [true, true]);
+for (const tz of ['Asia/Seoul', 'Asia/Kolkata', 'America/New_York']) {
+  for (const day of ['2026-03-07', '2026-10-31']) {
+    for (let hour = 0; hour < 24; hour++) {
+      const start = Date.parse(day + 'T00:00:00Z') + hour * H;
+      const trial = rec({ startedAt:start, at:start, expiresAt:start + 7 * D });
+      assert.ok(Array.from({ length:24 }, (_, i) => start + (12+i) * H + 17*60000)
+        .some(now => decide('d1', trial, tok({ tz }), now).kind === 'send'), tz + ' ' + day + ' ' + hour);
+    }
+  }
+}
+for (const [hours, send] of [[12 - 1/60, false], [12, true], [36 - 1/60, true], [36, false]] as const) {
   assert.equal(decide('d1', atAge(hours)).kind === 'send', send);
 }
 for (const [left, send] of [[60 + 1/60, false], [60, true], [36 + 1/60, true], [36, false]] as const) {
@@ -160,7 +178,7 @@ for (const step of ['d1', 'd5'] as const) {
   assert.equal(decide(step, { ...r, at: S - H }).kind, step === 'd1' ? 'skip' : 'send');
 }
 assert.deepEqual(decide('d5', { ...atAge(120), willRenew: false }), { kind: 'skip', reason: 'renewal_off' });
-assert.equal(decide('d5', { ...atAge(120), rcRenewalOff: true }).kind, 'skip');
+
 assert.equal(TRIAL_PUSH_GAP_S, 20 * 3600);
 for (const [input, expected] of [[true, false], ['true', false], [null, false], [0, false], ['0', false], [1, true], ['1', true]] as const) {
   assert.equal(trialSwitchOn(input), expected);
@@ -170,8 +188,12 @@ for (const locale of ['ko', 'en', 'ja'] as const) {
   const zone = 'America/Los_Angeles';
   const d5 = trialStageContent('d5', r, tok({ tz: zone }));
   assert.ok(d5.title.includes(trialEndDateText(r.expiresAt, locale, zone)));
-  assert.match(d5.body, /자동|automatically|自動/);
-  assert.match(d5.body, /해지|cancel|解約/i);
+  assert.doesNotMatch(d5.body, /자동|automatically|自動/);
+  for (const platform of ['ios', 'android'] as const) {
+    const content = trialStageContent('d5', { ...r, platform }, tok({ tz:zone }));
+    assert.match(content.body, platform === 'ios' ? /Apple ID/ : /Google Play/);
+    assert.match(content.body, /24시간|24 hours|24時間/);
+  }
   for (const device of [tok(), tok({ watchlist: { t: ['MSFT'] } })]) {
     const d1 = trialStageContent('d1', r, device);
     assert.ok(d1.title.includes('MSFT') === !!device.watchlist);

@@ -15,10 +15,10 @@
 //   · 자동 갱신 꺼짐이고 남은 시간 48시간 이하(= D-2 사실 알림 차례 — 같은 날 두 통 금지) · 알림 전체/해당 종류(아침·마감)를 끔
 //   · iOS 는 시스템 알림 권한이 «허용»으로 보고된 기기만(애플 4.5.4 — 이미 동의한 사람만) · 안드는 권한 «없음» 보고면 제외.
 // 문구: 사실·기능만. 가격·긴급함·투자 권유·방향 예측 없음.
-// 추가 단계(기본 꺼짐): d1 = 시작 +16~28시간, d5 = 만료 −60~−36시간. 짧은 스토어 체험만. d5는 최근 앱 실행·아침·마감 설정과 무관하며 종료 알림 표식을 D-2와 공유한다.
+// 추가 단계(기본 꺼짐): d1 = 시작 +12~36시간, d5 = 만료 −60~−36시간. 짧은 스토어 체험만. d5는 최근 앱 실행·아침·마감 설정과 무관하며 종료 알림 표식을 D-2와 공유한다.
 // 끄기: Redis `trial-value-push:off` = '1'(크론 ?valueOff=1 로 켜고 ?valueOff=0 으로 끈다 — 인증 필요) · 한 회차만 빼기 ?value=0.
 // ============================================================================
-import { fallbackTimeZone, localHourIn, TRIAL_PUSH_HOURS, TRIAL_PUSH_SENT_KEY, TRIAL_PUSH_SENT_UID_KEY, TRIAL_PUSH_MAX_MS, TRIAL_PUSH_RECENT_OPEN_MS, type TrialPushRecord } from '@/lib/push/trialPush';
+import { fallbackTimeZone, localHourIn, trialPushWanted, TRIAL_PUSH_HOURS, TRIAL_PUSH_SENT_KEY, TRIAL_PUSH_SENT_UID_KEY, TRIAL_PUSH_MAX_MS, TRIAL_PUSH_RECENT_OPEN_MS, type TrialPushRecord } from '@/lib/push/trialPush';
 import { trialEndDateText, toTrialSaveLocale } from '@/lib/app/trialSaveDate';
 import { TRIAL_VALUE_PUSH_TYPE, TRIAL_VALUE_TAP_PATHS, trialValueTapPath, type TrialValueVariant } from '@/lib/app/trialValueTap';
 
@@ -76,7 +76,7 @@ function shortTrialWindow(rec: TrialPushRecord, now: number, step: 'd1' | 'd5') 
   if (!(length >= TRIAL_VALUE_MIN_LEN_MS && length <= TRIAL_VALUE_SHORT_MAX_MS)) return false;
   if (rec.store !== (rec.platform === 'ios' ? 'APP_STORE' : 'PLAY_STORE')) return false;
   const hour = 3600_000;
-  return step === 'd1' ? now >= start + 16 * hour && now < start + 28 * hour
+  return step === 'd1' ? now >= start + 12 * hour && now < start + 36 * hour
     : now >= rec.expiresAt - 60 * hour && now < rec.expiresAt - 36 * hour;
 }
 
@@ -107,8 +107,8 @@ export function trialValueDecision(
   const step = pass === 'value' ? trialValueStepAt(rec, now)?.step : shortTrialWindow(rec, now, pass) ? pass : null;
   if (!step) return skip('window');
   // 자동 갱신 꺼짐 + 남은 48시간 이하 = D-2 사실 알림 차례 → 가치 알림은 양보(같은 날 두 통 금지)
-  if (step === 'd5' && (rec.willRenew !== true || rec.rcRenewalOff)) return skip('renewal_off');
-  if (step === 'd6' && state.reminderOn && rec.willRenew && !rec.rcRenewalOff &&
+  if (step === 'd5' && trialPushWanted(rec)) return skip('renewal_off');
+  if (step === 'd6' && state.reminderOn && !trialPushWanted(rec) &&
       shortTrialWindow(rec, now, 'd5') && !state.sent('d5')) return skip('d5_priority');
   if (step === 'd6' && rec.willRenew === false && rec.expiresAt - now <= TRIAL_PUSH_MAX_MS) return skip('d2_overlap');
   if (state.sent(step)) return skip('sent');
@@ -162,9 +162,18 @@ const FIRST_DAY = {
   ja: { title: (t: string) => `${t}の決算と需給をひとことで`, fallback: '無料銘柄の決算をひとことで', body: 'アプリで見る' },
 } as const;
 const REMINDER = {
-  ko: { title: (d: string) => `무료 체험이 ${d}에 끝나요.`, body: '그 뒤 구독이 자동으로 시작됩니다. 원하지 않으면 그 전에 설정 › 구독에서 해지할 수 있어요.' },
-  en: { title: (d: string) => `Your free trial ends on ${d}.`, body: 'Your subscription starts automatically after that. To cancel beforehand, go to Settings › Subscriptions.' },
-  ja: { title: (d: string) => `無料体験は${d}に終了します。`, body: 'その後、サブスクリプションが自動的に始まります。ご希望でない場合は、それまでに設定 › サブスクリプションから解約できます。' },
+  ko: {
+    title: (d: string) => `무료 체험이 ${d}에 끝나요.`,
+    body: (ios: boolean) => `계속 쓸지 지금 정해 보세요 — 구독은 ${ios ? '설정 › Apple ID › 구독' : 'Google Play › 정기 결제'}에서 관리할 수 있어요(종료 24시간 전까지).`,
+  },
+  en: {
+    title: (d: string) => `Your free trial ends ${d}.`,
+    body: (ios: boolean) => `Decide now whether to keep it — manage your subscription in ${ios ? 'Settings › Apple ID › Subscriptions' : 'Google Play › Subscriptions'} (at least 24 hours before it ends).`,
+  },
+  ja: {
+    title: (d: string) => `無料体験は${d}に終了します。`,
+    body: (ios: boolean) => `続けるか今決めてください — 定期購入は${ios ? '設定 › Apple ID › サブスクリプション' : 'Google Play › 定期購入'}で管理できます（終了の24時間前まで）。`,
+  },
 } as const;
 
 export function trialValueContent(step: Exclude<TrialValueStep, 'd5'>, locale: string, tokenRec: TrialValueTokenRec | null): { variant: TrialValueVariant; title: string; body: string } {
@@ -183,7 +192,7 @@ export function trialStageContent(step: TrialValueStep, rec: TrialPushRecord, de
   if (step !== 'd5') return trialValueContent(step, rec.locale, device);
   const tz = device?.tz && localHourIn(rec.expiresAt, device.tz) !== null ? device.tz : fallbackTimeZone(rec.locale);
   const copy = REMINDER[toTrialSaveLocale(rec.locale)];
-  return { variant: 'd5' as const, title: copy.title(trialEndDateText(rec.expiresAt, rec.locale, tz)), body: copy.body };
+  return { variant: 'd5' as const, title: copy.title(trialEndDateText(rec.expiresAt, rec.locale, tz)), body: copy.body(rec.platform === 'ios') };
 }
 
 /** 푸시 데이터(문자열만 — FCM 규칙). 앱은 type·v 로 계측하고 닫힌 목록의 화면으로 간다 */

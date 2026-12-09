@@ -17,7 +17,11 @@ import Module from 'node:module';
 const ROOT = path.resolve(__dirname, '..');
 function mock(name: string, exports: unknown) {
   const id = require.resolve(name);
-  require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
+  const stub = new Module(id, module);
+  stub.filename = id;
+  stub.loaded = true;
+  stub.exports = exports;
+  require.cache[id] = stub;
 }
 
 // ── React 훅 흉내: 슬롯 상태 + deps 비교 effect(렌더 뒤 commit() 에서 돈다) ──

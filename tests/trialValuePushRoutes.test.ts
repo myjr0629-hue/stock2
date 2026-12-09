@@ -12,6 +12,30 @@ function mock(name: string, exports: unknown) {
 // ── 메모리 Redis(쓰는 명령만 — tests/trialPushRoutes 와 같은 흉내) ──
 const kv = new Map<string, string>();
 const zs = new Map<string, Map<string, number>>();
+// Execute the campaign guard and the subsequent claim as the real Lua source in one command.
+const { runLua, LuaTable } = require('./_giftLuaMock.mjs');
+let beforeClaim: (() => void) | null = null;
+const expiry = new Map<string, number>();
+async function evalCampaign(script: string, keys: string[], args: string[]) {
+  if (beforeClaim && Number(args.at(-1)) > 0) { const race = beforeClaim; beforeClaim = null; race(); }
+  return runLua(script, keys, args, (op: string, key: string, ...values: string[]) => {
+    if (op === 'TIME') {
+      const time = new LuaTable();
+      time.set(1, Math.floor(Date.now() / 1000)); time.set(2, (Date.now() % 1000) * 1000);
+      return time;
+    }
+    if (op === 'GET') return kv.get(key) ?? false;
+    if (op === 'EXISTS') return Number(kv.has(key));
+    if (op === 'PTTL') return kv.has(key) ? (expiry.has(key) ? expiry.get(key)! - Date.now() : -1) : -2;
+    if (op === 'SET') {
+      if (values.includes('NX') && kv.has(key)) return false;
+      kv.set(key, String(values[0]));
+      if (values.includes('EX')) expiry.set(key, Date.now() + 1000 * Number(values[values.indexOf('EX') + 1]));
+      return 'OK';
+    }
+    assert.fail('Unexpected Redis command ' + op);
+  });
+}
 const fake = {
   get: async (k: string) => (kv.has(k) ? kv.get(k)! : null),
   set: async (k: string, v: string, o?: { nx?: boolean; ex?: number }) => { if (o?.nx && kv.has(k)) return null; kv.set(k, String(v)); return 'OK'; },
@@ -20,6 +44,7 @@ const fake = {
   incr: async (k: string) => { const n = (Number(kv.get(k)) || 0) + 1; kv.set(k, String(n)); return n; },
   expire: async () => 1,
   eval: async (script: string, keys: string[], args: string[]) => {
+    if (!MEMORY_IMPL.has(script)) return evalCampaign(script, keys, args);
     const impl = MEMORY_IMPL.get(script);
     assert.ok(impl, 'unknown Lua script');
     return impl!({ kv, zs }, keys, args);
@@ -32,7 +57,7 @@ const fake = {
     return all.slice(o.offset ?? 0, (o.offset ?? 0) + (o.count ?? all.length));
   },
 };
-const pipeline = () => { const ops: Array<() => Promise<unknown>> = []; const p = { incr: (k: string) => { ops.push(() => fake.incr(k)); return p; }, expire: (_k: string, _t: number) => { ops.push(async () => 1); return p; }, exec: async () => { const out = []; for (const o of ops) out.push(await o()); return out; } }; return p; };
+const pipeline = () => { const ops: Array<() => Promise<unknown>> = []; const p = { eval: (s: string, k: string[], a: string[]) => { ops.push(() => evalCampaign(s, k, a)); return p; }, incr: (k: string) => { ops.push(() => fake.incr(k)); return p; }, expire: (_k: string, _t: number) => { ops.push(async () => 1); return p; }, exec: async () => { const out = []; for (const o of ops) out.push(await o()); return out; } }; return p; };
 mock('@upstash/redis', { Redis: { fromEnv: () => ({ ...fake, pipeline }) } });
 process.env.NEXT_PUBLIC_RC_IOS_KEY = 'appl_test'; process.env.NEXT_PUBLIC_RC_ANDROID_KEY = 'goog_test';
 const rc = new Map<string, unknown>();
@@ -266,6 +291,17 @@ async function main() {
     await enroll(first, 20);
     await enroll(renew, 120);
     await enroll(cancel, 120, true);
+    const { nightMark } = await import('../src/lib/push/nightFeature');
+    const { trialCampaignDay } = await import('../src/lib/push/trialCampaignDay');
+    kv.set('trial-reminder:on', '1');
+    kv.set(nightMark(renew), String(trialCampaignDay(T).midnight));
+    const afterNight = await run('?dry=1');
+    await run('?value=0');
+    const alreadySent = sent.some(item => item.token === renew);
+    console.log('검토 6 NIGHT 후 d5 미리보기·발송', afterNight.d5.send, alreadySent);
+    assert.deepEqual([afterNight.d5.send, alreadySent], [0, false]);
+    kv.clear(); zs.clear(); sent.length = 0;
+    await enroll(first, 20); await enroll(renew, 120); await enroll(cancel, 120, true);
     const beforeDry = [...kv];
     const baseline = await run('?dry=1');
     assert.deepEqual([...kv], beforeDry);
@@ -298,7 +334,7 @@ async function main() {
     const enabled = await run('?dry=1');
     assert.equal(enabled.d5.send, 1); assert.equal(enabled.d1.send, 1);
     assert.equal(enabled.value.send, 0);
-    assert.match(enabled.d5.preview[0].body, /해지/);
+    assert.match(enabled.d5.preview[0].body, /종료 24시간 전까지/);
     assert.equal(enabled.d1.preview[0].body, '앱에서 보기');
     await run();
     assert.deepEqual(sent.map(i => [i.token, i.data.v ?? i.data.type]), [[cancel, 'trial_end'], [renew, 'd5'], [first, 'd1b']]);
@@ -320,11 +356,11 @@ async function main() {
 
     const conflict = 'unknown-renewal';
     reg(conflict); rc.set(uidOf(conflict), rcTrial(T - 120 * H, T + 48 * H, true));
-    assert.equal((await post(body(conflict))).body.due, true, 'enabled reminder uses RC cancellation for the D-2 lane');
-    assert.equal(JSON.parse(kv.get(`push:trial:${conflict}`)!).willRenew, false);
+    assert.equal((await post(body(conflict))).body.due, false, 'reminder leaves the original D-2 decision intact');
+    assert.equal(JSON.parse(kv.get(`push:trial:${conflict}`)!).willRenew, true);
     // Concurrent switch-off between selection and claim creates no sent marker.
-    const { CLAIM_GAP_LUA } = await import('../src/lib/push/trialPushLua');
-    const claim = MEMORY_IMPL.get(CLAIM_GAP_LUA)!;
+    const { CLAIM_SWITCHED_GAP_LUA } = await import('../src/lib/push/trialPushLua');
+    const claim = MEMORY_IMPL.get(CLAIM_SWITCHED_GAP_LUA)!;
     kv.delete('trial-reminder:on');
     assert.equal(claim({ kv, zs }, ['t-sent', 'u-sent', 'binding', 'owner', 'recent', 'trial-reminder:on'], []), -3);
     assert.equal(kv.has('t-sent'), false);
@@ -346,6 +382,70 @@ async function main() {
     assert.equal((await run('?value=0')).d5.sent, 1);
     assert.equal((await run('?value=0')).d5.sent, 0);
     assert.equal(new Set(sent.map(item => item.token)).size, 101);
+
+    // NIGHT at 21:00 ET → trial cron at 21:17 ET (Korean device daytime).
+    const nightRun = Date.parse('2026-12-10T02:17:00Z');
+    Date.now = () => nightRun;
+    const today = trialCampaignDay(nightRun);
+    for (const [token, elapsed] of [['d1',18], ['d3',60], ['d5',120], ['d6',138], ['D-2',120]] as const) {
+      kv.clear(); zs.clear(); sent.length = 0;
+      kv.set('trial-d1-push:on', '1'); kv.set('trial-reminder:on', '1');
+      const off = token === 'D-2';
+      const exp = nightRun + (168 - elapsed) * H;
+      reg(token, { tz:'Asia/Seoul' });
+      kv.set('push:trial:' + token, JSON.stringify({ ...body(token), verified:true, willRenew:!off,
+        at:nightRun - 8*H, startedAt:nightRun - elapsed*H, expiresAt:exp }));
+      kv.set('push:trial:owner:' + token, 'owner'); kv.set('push:trial:uid:owner', 't:' + token);
+      zs.set(TRIAL_VALUE_ZSET, new Map([[token, exp]]));
+      if (off) zs.set('push:trial:due', new Map([[token, exp]]));
+      kv.set(nightMark(token), '1'); // old, undated lifetime mark
+      const preview = await run('?dry=1');
+      assert.equal(preview.send + preview.value.send + preview.d1.send + preview.d5.send, 0);
+      assert.equal(kv.get(nightMark(token)), '1');
+      await run(); assert.equal(sent.length, 0);
+      assert.equal(kv.get(nightMark(token)), String(today.midnight));
+      kv.delete(nightMark(token));
+      beforeClaim = () => kv.set(nightMark(token), String(today.midnight));
+      await run(); assert.equal(sent.length, 0, 'NIGHT reserved between preview and claim');
+      assert.equal(beforeClaim, null);
+      Date.now = () => today.end + 17 * 60000;
+      await run();
+      assert.deepEqual(sent.map(x => x.data.v ?? x.data.type), [off ? 'trial_end' : token === 'd1' || token === 'd3' ? token + 'b' : token]);
+      Date.now = () => nightRun;
+    }
+    const { campaignMarks } = await import('../src/lib/push/nightFeature');
+    const { availableAfterCampaigns } = await import('../src/lib/push/trialCampaignDay');
+    const probe = { token:'probe', tokenRec:{ locale:'ko' } };
+    const availability = () => availableAfterCampaigns({ ...fake, pipeline } as never, today, [probe], true, () => {});
+    for (const mark of campaignMarks) {
+      kv.clear(); const key = mark.key(probe.token);
+      kv.set(key, '1'); expiry.set(key, today.midnight + mark.ttl*1000);
+      assert.equal((await availability()).length, 0, 'ET midnight included');
+      expiry.set(key, today.midnight - 1 + mark.ttl*1000);
+      assert.equal((await availability()).length, 1, 'previous ET date excluded');
+    }
+
+    const { SIG_KEYS, devKey } = await import('../src/lib/signals/plan');
+    const { FLASH_KEYS } = await import('../src/lib/signals/earningsFlash');
+    for (const capKey of [SIG_KEYS.cap, FLASH_KEYS.cap]) {
+      kv.clear();
+      const key = capKey(today.day, devKey(probe.token));
+      kv.set(key, '1'); assert.equal((await availability()).length, 0);
+      kv.set(key, '0'); assert.equal((await availability()).length, 1);
+    }
+    for (const kind of ['morning', 'closing'] as const) {
+      kv.clear();
+      kv.set('push:sent:' + kind + ':' + today.day, '1');
+      assert.equal((await availability()).length, 0);
+      const muted = { ...probe, tokenRec:{ preferences:{ [kind]:false } } };
+      assert.equal((await availableAfterCampaigns({ ...fake, pipeline } as never, today, [muted], true, () => {})).length, 1);
+    }
+    Date.now = () => Date.parse('2026-12-07T02:17:00Z');
+    const sunday = trialCampaignDay(Date.now());
+    for (const key of ['push:sent:weekly:', 'push:lock:weekly:']) {
+      kv.clear(); kv.set(key + sunday.weekly + ':ko', '1');
+      assert.equal((await availableAfterCampaigns({ ...fake, pipeline } as never, sunday, [probe], true, () => {})).length, 0);
+    }
 
     console.log('trialValuePushRoutes: report API → value pushes (d3/d6, code trial, D-2 overlap, kill switch, superseded) passed');
   } finally { Date.now = realNow; }

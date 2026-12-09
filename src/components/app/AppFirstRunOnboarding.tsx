@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { usePathname } from '@/i18n/routing';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
-import { markSignalSynced, signalSyncExtras } from '@/lib/app/signalSync';
+import { markSignalSynced, saveDevicePushToken, signalSyncExtras } from '@/lib/app/signalSync';
 import dynamic from 'next/dynamic';
 import { observeFunnelPlatform, trackFunnel } from '@/lib/app/funnelBeacon';
 import {
@@ -218,9 +218,7 @@ export async function requestPushAndRegister(): Promise<PushResult> {
       // real-device push test, which a simulator cannot give us. Left in place.
       const postToken = (token: string, attempt = 0) => {
         if (!token) return;
-        try {
-          window.localStorage.setItem('signumhq.push.token', token);
-        } catch {}
+        saveDevicePushToken(token);
         // Retry with backoff: a single fire-and-forget POST is lost if the
         // first-launch network blips, and onboarding never re-runs — so the
         // device would never register. Retry a few times before giving up.
@@ -486,7 +484,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
         const postToken = (token: string, attempt = 0) => {
           if (!token) return;
-          try { window.localStorage.setItem('signumhq.push.token', token); } catch {}
+          saveDevicePushToken(token);
           // ★2026-10-13 내 종목 이름 목록·시간대·알림 권한(허용됨)도 함께 — 서버가 «내 종목 이상 신호»에 쓴다(lib/app/signalSync)
           const extras = signalSyncExtras();
           fetch('/api/push/register', {

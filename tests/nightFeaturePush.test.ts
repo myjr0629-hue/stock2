@@ -53,7 +53,10 @@ function select(script: string, keys: string[], [midnight, weekly, ...ttls]: num
     indices.push((i - weekly) / (1 + ttls.length) + 1);
     if (claim) { writes++; marked.set(keys[i], now); }
   }
-  if (claim) afterClaim();
+  if (claim) {
+    assert.match(script, /redis\.call\('SET', KEYS\[weeklyKeys \+ 1 \+ \(i - 1\) \* stride\], ARGV\[1\]\)/);
+    afterClaim();
+  }
   return indices;
 }
 mock('@upstash/redis', { Redis: { fromEnv: () => ({

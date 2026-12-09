@@ -1,13 +1,10 @@
-import { withTrialReminder } from '@/services/trialReminderConfig';
 import { NextResponse } from 'next/server';
 import { readGateKey } from '@/services/gateConfigRead';
 import { hardGateDelay } from '@/lib/app/hardGateDelay';
 
 export const dynamic = 'force-dynamic';
 
-export function GET() { return withTrialReminder(readConfig()); }
-
-async function readConfig() {
+export async function GET() {
   const headers = { 'cache-control': 'no-store' };
   // delay 조회를 함께 시작하되, 스위치가 꺼짐으로 확인되면 delay 를 기다리지 않는다
   // (비상 끄기가 느린 delay 조회에 막혀 앱이 저장된 on 을 쓰는 경로 차단 — 12/7 g6 검토 1).

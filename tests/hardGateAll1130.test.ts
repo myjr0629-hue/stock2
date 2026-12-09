@@ -335,57 +335,120 @@ for (const cohort of ['신규', '기존'] as const) {
   });
 }
 
-test('공통 체험 약속 줄은 새 설정·실제 7일 상품·기기 허용에만 노출되고 열림을 다시 세지 않는다', async t => {
-  const { root, container } = mountAppDom(t);
-  const { TrialReminderLine } = require('../src/components/app/TrialReminderLine');
-  const { beginReminderConfigRead } = require('../src/lib/app/trialReminderConfig');
-  const { withTrialReminder } = require('../src/services/trialReminderConfig');
-  const { Redis } = require('@upstash/redis');
-  const before = process.env.UPSTASH_REDIS_REST_URL;
+test('검토 4 비상 관문은 알림 저장소를 기다리지 않고 main과 같은 응답을 준다', async t => {
+  mockModule('../src/services/redisClient', { getAuthoritativeCache: async () => ({ ok: true, value: 0 }) });
+  mockModule('../src/services/gateConfigRead', { readGateKey: async () => 0 });
+  t.mock.method(require('@upstash/redis').Redis, 'fromEnv', () => ({ get: () => new Promise(() => {}) }));
+  const previous = process.env.UPSTASH_REDIS_REST_URL;
   process.env.UPSTASH_REDIS_REST_URL = 'http://localhost';
-  t.after(() => { if (before === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = before; });
-  let value: unknown = null;
-  const read = t.mock.method(Redis, 'fromEnv', () => ({ get: async (k: string) => {
-    assert.equal(k, 'trial-reminder:on');
-    if (value instanceof Error) throw value;
-    return value;
-  }}));
-  const config = async () => {
-    await act(async () => {
-      const publish = beginReminderConfigRead();
-      const res = await withTrialReminder(Promise.resolve(Response.json({ on: false })));
-      publish(res);
-    });
-  };
-  let perm = 'granted';
-  const permission = t.mock.method(require('../src/lib/native/pushPerm'), 'checkPushPerm', async () => perm);
-  const track = t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', () => {});
-  const fetches = t.mock.method(globalThis, 'fetch', () => { throw Error('unexpected fetch'); });
-  const render = (eligible = true, locale = 'ko') => act(async () => root.render(h(TrialReminderLine, { eligible, locale, src: 'hard_gate_all' })));
-  await config(); await render();
-  assert.equal(container.textContent, '');
-  assert.equal(permission.mock.callCount(), 0);
-  value = '1'; await config();
-  assert.equal(container.textContent, '끝나기 2일 전에 알림으로 미리 알려드려요');
-  assert.deepEqual(track.mock.calls.map(c => c.arguments), [['open', { src: 'hard_gate_all', remind_line: 1 }]]);
-  for (const [locale, message] of [['en', "We'll remind you 2 days before your trial ends"], ['ja', '終了の2日前に通知でお知らせします']]) {
-    await render(true, locale); assert.equal(container.textContent, message);
+  t.after(() => { if (previous === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = previous; });
+  const lags: number[] = [];
+  for (const name of ['hard-gate', 'hard-gate-all']) {
+    const path = 'src/app/api/app/' + name + '/route.ts';
+    delete require.cache[require.resolve('../' + path)];
+    const base = fromMain(path).GET, current = require('../' + path).GET;
+    async function measure(get: () => Promise<Response>) {
+      const start = performance.now();
+      const r = await get();
+      return { ms: performance.now() - start, bytes: Buffer.from(await r.arrayBuffer()), headers: [...r.headers], status: r.status };
+    }
+    const { ms: mainMs, ...expected } = await measure(base);
+    const { ms: actualMs, ...actual } = await measure(current);
+    assert.deepEqual(actual, expected);
+    console.log(name, 'main/r2 ms', Math.round(mainMs), Math.round(actualMs));
+    lags.push(actualMs - mainMs);
   }
-  await render(false); assert.equal(container.textContent, '');
+  assert.ok(lags.every(lag => lag < 100));
+});
+
+for (const issue of [2, 3]) test('검토 ' + issue + ' 약속 줄은 현재 등록·새 설정을 확인한다', async t => {
+  const { root, container, storage } = mountAppDom(t);
+  const { TrialReminderLine } = require('../src/components/app/TrialReminderLine');
+  const { PUSH_TOKEN_KEY, SIGNAL_SYNC_KEY } = require('../src/lib/app/signalSync');
+  let on = true;
+  const get = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, '/api/app/trial-reminder');
+    assert.equal(init?.cache, 'no-store');
+    return Response.json({ on });
+  });
+  t.mock.method(require('../src/lib/native/pushPerm'), 'checkPushPerm', async () => 'granted');
+  const render = () => act(async () => root.render(h(TrialReminderLine, { eligible:true, locale:'ko', src:'settings' })));
+  const close = () => act(async () => root.render(null));
+  const openCopy = '끝나기 2일 전에 알림으로 미리 알려드려요';
+  if (issue === 2) {
+    await render(); assert.equal(container.textContent, ''); await close();
+    storage.set(PUSH_TOKEN_KEY, 'device');
+    await render(); assert.equal(container.textContent, ''); await close();
+    storage.set(SIGNAL_SYNC_KEY, JSON.stringify({ h:'h', d:'day', tok:'old' }));
+    await render(); assert.equal(container.textContent, ''); await close();
+  }
+  storage.set(PUSH_TOKEN_KEY, 'device');
+  storage.set(SIGNAL_SYNC_KEY, JSON.stringify({ h:'h', d:'day', tok:'device' }));
+  await render(); assert.equal(container.textContent, openCopy);
+  await close(); on = false; await render();
+  assert.equal(container.textContent, '');
+  assert.ok(get.mock.callCount() >= 2);
+});
+
+test('독립 알림 GET은 매번 원본을 읽고 시간 초과와 읽기 실패를 숨긴다', async t => {
+  let read = async (): Promise<unknown> => '1';
+  const fromEnv = t.mock.method(require('@upstash/redis').Redis, 'fromEnv', () => ({
+    get: (key: string) => { assert.equal(key, 'trial-reminder:on'); return read(); },
+  }));
+  const { GET } = require('../src/app/api/app/trial-reminder/route');
+  async function check(on: boolean) {
+    const result = await GET();
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await result.json(), { on });
+  }
+  await check(true);
+  read = async () => 0; await check(false);
+  read = async () => { throw Error('offline'); }; await check(false);
+  read = () => new Promise(() => {});
+  const start = performance.now();
+  await check(false);
+  assert.ok(performance.now() - start < 1000);
+  assert.equal(fromEnv.mock.callCount(), 4);
+});
+
+test('열린 페이월의 토큰 회전·권한·상품·언어 및 늦은 GET 응답', async t => {
+  const { root, container, doc, storage } = mountAppDom(t);
+  window.localStorage.setItem = (key, value) => { storage.set(key, value); };
+  const { TrialReminderLine } = require('../src/components/app/TrialReminderLine');
+  const { saveDevicePushToken, markSignalSynced } = require('../src/lib/app/signalSync');
+  let reply = async () => Response.json({ on:true });
+  let permission = 'granted';
+  t.mock.method(globalThis, 'fetch', () => reply());
+  t.mock.method(require('../src/lib/native/pushPerm'), 'checkPushPerm', async () => permission);
+  const track = t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', () => {});
+  const render = (eligible: boolean, locale: string) => act(async () => root.render(h(TrialReminderLine, { eligible, locale, src:'settings' })));
+  const resume = () => act(async () => { doc.dispatchEvent(new Event('app:resume')); });
+  await render(true, 'ja');
+  await act(async () => { saveDevicePushToken('a'); markSignalSynced([], 'a'); });
+  assert.equal(container.textContent, '終了の2日前に通知でお知らせします');
+  await act(async () => saveDevicePushToken('b'));
+  assert.equal(container.textContent, '');
+  await act(async () => markSignalSynced([], 'b'));
+  await render(true, 'en');
+  assert.equal(container.textContent, "We'll remind you 2 days before your trial ends");
+  assert.equal(track.mock.callCount(), 1);
+  await render(false, 'en'); assert.equal(container.textContent, '');
   for (const os of ['ios', 'android']) {
     t.mock.method(platform, 'getPlatform', () => os);
-    for (const p of ['denied', 'prompt', 'unknown', 'granted']) {
-      perm = p;
-      await render(false); await render();
+    for (const p of ['denied','prompt','unknown','granted']) {
+      permission = p; await render(true, 'ko'); await resume();
       assert.equal(!!container.textContent, p === 'granted');
     }
   }
-  value = new Error('offline'); await config(); assert.equal(container.textContent, '');
-  // A late successful response cannot resurrect the promise after a newer failed request.
-  const late = beginReminderConfigRead(); beginReminderConfigRead();
-  await act(async () => late(new Response(null, { headers: { 'x-trial-reminder': '1' } })));
+  let finish!: (response: Response) => void;
+  reply = () => new Promise(resolve => { finish = resolve; });
+  await resume(); assert.equal(container.textContent, '');
+  reply = async () => { throw Error('offline'); };
+  await resume();
+  await act(async () => finish(Response.json({ on:true })));
   assert.equal(container.textContent, '');
-  assert.equal(fetches.mock.callCount(), 0);
-  assert.equal(track.mock.callCount(), 1);
-  assert.equal(read.mock.callCount(), 3);
+  reply = () => new Promise(() => {});
+  const start = performance.now();
+  assert.equal(await require('../src/lib/app/trialReminderConfig').readTrialReminder(), false);
+  assert.ok(performance.now() - start < 1500);
 });

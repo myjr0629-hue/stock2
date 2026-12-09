@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { reminderEnabled, subscribeReminder } from '@/lib/app/trialReminderConfig';
+import { readTrialReminder } from '@/lib/app/trialReminderConfig';
+import { hasRegisteredPushToken, subscribePushRegistration } from '@/lib/app/signalSync';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { checkPushPerm } from '@/lib/native/pushPerm';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
@@ -17,19 +18,23 @@ const copy = {
 };
 
 export function TrialReminderLine({ eligible, locale, src }: { eligible: boolean; locale: TrialSaveLocale; src: FunnelSrc }) {
-  const on = useSyncExternalStore(subscribeReminder, reminderEnabled, () => false);
+  const registered = useSyncExternalStore(subscribePushRegistration, hasRegisteredPushToken, () => false);
   const [granted, setGranted] = useState(false);
   const line = useRef<HTMLParagraphElement>(null);
   const counted = useRef(false);
   useEffect(() => {
     setGranted(false);
-    if (!eligible || !on || shellPlatform() === 'web') return;
+    if (shellPlatform() === 'web') return;
     let generation = 0;
     const check = () => {
       const turn = ++generation;
       setGranted(false);
-      if (document.visibilityState !== 'visible' || readStoredPushPrefs()?.enabled === false) return;
-      void checkPushPerm().then(p => { if (turn === generation) setGranted(p === 'granted'); });
+      if (document.visibilityState !== 'visible') return;
+      void readTrialReminder().then(async on => {
+        if (!on || turn !== generation || !eligible || readStoredPushPrefs()?.enabled === false) return;
+        const permission = await checkPushPerm();
+        if (turn === generation) setGranted(permission === 'granted');
+      });
     };
     check();
     document.addEventListener('visibilitychange', check);
@@ -39,9 +44,9 @@ export function TrialReminderLine({ eligible, locale, src }: { eligible: boolean
       document.removeEventListener('visibilitychange', check);
       document.removeEventListener('app:resume', check);
     };
-  }, [eligible, on]);
+  }, [eligible]);
 
-  const shown = eligible && on && granted;
+  const shown = eligible && registered && granted;
   useEffect(() => {
     if (!shown || !line.current || counted.current) return;
     const record = () => {

@@ -49,9 +49,33 @@ function readLast(): LastSync | null {
   } catch { return null; }
 }
 
+const REGISTRATION_CHANGE = 'app:push-registration-change';
+
+export function subscribePushRegistration(notify: () => void) {
+  document.addEventListener(REGISTRATION_CHANGE, notify);
+  return () => document.removeEventListener(REGISTRATION_CHANGE, notify);
+}
+
+export function saveDevicePushToken(token: string) {
+  try {
+    window.localStorage.setItem(PUSH_TOKEN_KEY, token);
+    document.dispatchEvent(new Event(REGISTRATION_CHANGE));
+  } catch { /* 저장소 없음 */ }
+}
+
+export function hasRegisteredPushToken(): boolean {
+  try {
+    const token = window.localStorage.getItem(PUSH_TOKEN_KEY);
+    return !!token && readLast()?.tok === token;
+  } catch { return false; }
+}
+
 /** 등록 POST 가 목록을 함께 올렸을 때 기록 — 곧이어 목록 변경 훅이 같은 내용을 또 보내지 않게 */
 export function markSignalSynced(tickers: readonly string[], token: string): void {
-  try { window.localStorage.setItem(SIGNAL_SYNC_KEY, JSON.stringify({ h: tickersFingerprint(tickers), d: etDay(), tok: token })); } catch { /* 저장소 없음 */ }
+  try {
+    window.localStorage.setItem(SIGNAL_SYNC_KEY, JSON.stringify({ h: tickersFingerprint(tickers), d: etDay(), tok: token }));
+    document.dispatchEvent(new Event(REGISTRATION_CHANGE));
+  } catch { /* 저장소 없음 */ }
 }
 
 /** 지금 보낼 필요가 있는가(순수 — 시험용) */
@@ -83,7 +107,7 @@ export async function syncSignalWatchlist(): Promise<'sent' | 'skip'> {
       body: JSON.stringify({ token, platform: Capacitor.getPlatform(), locale: resolveAppLocale(), tickers, ...(tz ? { tz } : {}), notifPerm: true }),
     });
     if (!res.ok) return 'skip';
-    try { window.localStorage.setItem(SIGNAL_SYNC_KEY, JSON.stringify({ h, d: day, tok: token })); } catch { /* 저장소 없음 — 다음에 다시 */ }
+    markSignalSynced(tickers, token);
     return 'sent';
   } catch { return 'skip'; }
 }

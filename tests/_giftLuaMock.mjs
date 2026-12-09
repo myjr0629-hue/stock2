@@ -397,7 +397,6 @@ export function mockRedis({ atomic = true } = {}) {
       case 'EXPIRE': return db.has(key) ? 1 : 0;
       case 'TYPE': return { ok: db.get(key)?.type || 'none' };
       case 'ZADD': { const e = ofType(key, 'zset', true); let added = 0; for (let i = 1; i < args.length; i += 2) { if (!e.value.has(args[i + 1])) added++; e.value.set(args[i + 1], Number(args[i])); } return added; }
-      case 'ZREM': { const e = ofType(key, 'zset'); const count = e ? args.slice(1).filter(m => e.value.delete(m)).length : 0; dropEmpty(key); return count; }
       case 'ZRANGEBYSCORE': {
         const e = ofType(key, 'zset'); if (!e) return [];
         const min = parseScore(args[1]), max = parseScore(args[2]);

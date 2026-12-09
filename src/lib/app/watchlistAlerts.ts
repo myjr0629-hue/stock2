@@ -16,6 +16,7 @@
 // 원칙(기획서 1-2): 목록 원본은 폰이다. 서버엔 «알림을 켠 PRO 기기»의 토큰+종목 사본만 간다.
 // ============================================================================
 
+import { saveDevicePushToken } from './signalSync';
 import {
   PRICE_ALERTS_EVENT, PRICE_ALERTS_KEY, mergeFired, parsePriceAlerts, payloadLevels, samePayload, type PriceAlertPrefs,
 } from './priceAlerts';
@@ -149,7 +150,7 @@ export async function ensurePushToken(ask: boolean): Promise<{ token: string | n
       let settled = false;
       const finish = (v: string | null) => { if (!settled) { settled = true; resolve(v); } };
       P.addListener('registration', (t: { value: string }) => {
-        try { localStorage.setItem('signumhq.push.token', t.value); } catch { /* noop */ }
+        saveDevicePushToken(t.value);
         finish(t.value);
       });
       P.addListener('registrationError', () => finish(null));

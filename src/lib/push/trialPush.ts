@@ -49,8 +49,6 @@ export interface TrialPushRecord {
   verified?: boolean;
   /** ★11/19 체험 시작 시각(RC purchase_date — 확인된 기록에만, 기기 값은 받지 않는다). 가치 알림(lib/push/trialValuePush) 일정용 */
   startedAt?: number;
-  /** The client can suppress D-2 even when RC reports cancellation. Never promise renewal in that case. */
-  rcRenewalOff?: true;
 }
 
 /** ★11/12 야간 검토 ② — 이 시각 «뒤»에 쓰인 기록은 RC 확인 표식(verified)이 있어야 보낸다. 그 전 기록(확인 없는 옛 보고 API 가 쓴 것 — 이 배포의 운영 반영 기한 KST 17시. 새 API 는 대상 기록에 항상 verified 를 단다)은

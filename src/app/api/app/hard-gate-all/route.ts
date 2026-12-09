@@ -1,13 +1,10 @@
-import { withTrialReminder } from '@/services/trialReminderConfig';
 import { NextResponse } from 'next/server';
 import { getAuthoritativeCache } from '@/services/redisClient';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 
 export const dynamic = 'force-dynamic';
 
-export function GET() { return withTrialReminder(readConfig()); }
-
-async function readConfig() {
+export async function GET() {
   let on = process.env.HARD_GATE_ALL_ON === '1';
   if (!on) {
     try {

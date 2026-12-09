@@ -15,7 +15,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Redis } from '@upstash/redis';
 import { TRIAL_PUSH_DUE_ZSET, TRIAL_PUSH_KEY, TRIAL_PUSH_RL_KEY, sanitizeTrialReport, trialPushWanted, validPushToken, type TrialPushRecord } from '@/lib/push/trialPush';
-import { TRIAL_VALUE_ZSET, TRIAL_VALUE_MIN_LEN_MS, TRIAL_VALUE_SHORT_MAX_MS } from '@/lib/push/trialValuePush';
+import { TRIAL_VALUE_ZSET } from '@/lib/push/trialValuePush';
 import { RC_UID_RE, TRIAL_PUSH_OWNER_KEY, TRIAL_PUSH_UID_KEY, trialUidHash, verifyTrialWithRc, type TrialVerifyStore } from '@/lib/push/trialVerify';
 import { clientIpFrom } from '@/lib/guruLens/proAccess';
 import { bindValue, boundToken, DROP_IF_OWNER_LUA, DROP_LUA, TRIAL_PUSH_SEQ_KEY, TRIAL_PUSH_SEQ_TTL_S, TRIAL_PUSH_UIDSEQ_KEY, UNLOCK_LUA, WRITE_UNVERIFIED_LUA, WRITE_VERIFIED_LUA } from '@/lib/push/trialPushLua';
@@ -123,7 +123,6 @@ async function addVerified(req: NextRequest, token: string, uid: string, rec: Tr
   const uh = trialUidHash(uid);
   const out: TrialPushRecord = {
     ...rec, expiresAt: trial.expiresAt, willRenew: adds ? trial.willRenew : true, periodType: trial.periodType, store: trial.store, verified: true,
-    ...(!adds && !trial.willRenew && { rcRenewalOff: true as const }),
     ...(typeof trial.startedAt === 'number' ? { startedAt: trial.startedAt } : {}),
   };
   const ttl = Math.max(60, Math.ceil((out.expiresAt - now) / 1000) + KEEP_AFTER_EXPIRY_S);
@@ -132,11 +131,9 @@ async function addVerified(req: NextRequest, token: string, uid: string, rec: Tr
   // 주인 표식 · 기록 · 고객→토큰 묶음 · 대상 목록을 «한 번에» 쓴다 — 늦게 끝난 다른 고객 요청이 주인과 기록을 서로 다른 고객으로 엇갈리게 하지 못한다(관문 11121033)
   //   늦게 시작한 다른 요청(같은 토큰의 해제·갱신 켬, 같은 고객의 다른 토큰)이 이미 썼으면 쓰지 않는다(순서표 — 관문 11121052 ①③)
   const due = trialPushWanted(out);
-  const length = out.expiresAt - (out.startedAt ?? NaN);
-  const routeConflict = out.rcRenewalOff && length >= TRIAL_VALUE_MIN_LEN_MS && length <= TRIAL_VALUE_SHORT_MAX_MS;
   const wrote = await redis.eval(WRITE_VERIFIED_LUA, [TRIAL_PUSH_OWNER_KEY(token), TRIAL_PUSH_KEY(token), TRIAL_PUSH_DUE_ZSET, uidKey, TRIAL_PUSH_SEQ_KEY(token), TRIAL_PUSH_UIDSEQ_KEY(uh)],
-    [uh, JSON.stringify(out), String(ttl), String(out.expiresAt), due ? '1' : '0', token, String(now), SEQ_TTL, bindValue(token), routeConflict ? '1' : '0']);
-  if (Number(wrote) !== 1 && Number(wrote) !== 2) return json({ ok: true, stored: false, skipped: 'stale' }, 409);
+    [uh, JSON.stringify(out), String(ttl), String(out.expiresAt), due ? '1' : '0', token, String(now), SEQ_TTL, bindValue(token)]);
+  if (Number(wrote) !== 1) return json({ ok: true, stored: false, skipped: 'stale' }, 409);
   // ★11/19 가치 알림 대상 목록(점수 = 만료) — 시작 시각이 있는 확인된 체험만. 크론이 보내기 전에 기록·주인·묶음을 다시 확인하므로
   //   늦게 들어간 항목(그 사이 해제)은 건너뛰고 만료 뒤 걷힌다. 실패해도 보고 자체는 성공(다음 날 보고에 다시 넣는다)
   if (typeof out.startedAt === 'number') await redis.zadd(TRIAL_VALUE_ZSET, { score: out.expiresAt, member: token }).catch(() => {});
@@ -146,5 +143,5 @@ async function addVerified(req: NextRequest, token: string, uid: string, rec: Tr
   if (typeof prevTok === 'string' && prevTok && prevTok !== token) {
     await redis.eval(DROP_IF_OWNER_LUA, [TRIAL_PUSH_OWNER_KEY(prevTok), TRIAL_PUSH_DUE_ZSET, TRIAL_PUSH_KEY(prevTok), TRIAL_PUSH_SEQ_KEY(prevTok)], [uh, prevTok, String(now), SEQ_TTL]);
   }
-  return json({ ok: true, stored: true, due: due || Number(wrote) === 2, verified: true });
+  return json({ ok: true, stored: true, due, verified: true });
 }
