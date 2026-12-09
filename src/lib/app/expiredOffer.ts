@@ -55,7 +55,8 @@ export function gateOfferEligible(info: Info | null | undefined): boolean {
   if (!Array.isArray(info.activeSubscriptions) || info.activeSubscriptions.length) return false;
   const pro = all[PRO_ENTITLEMENT_ID];
   // 체험 이력이 있으면 기존 만료 할인 자격 판정을 그대로 쓴다(결제 문제 기록 제외 등 동일).
-  if (pro) return expiredOfferEligible(info);
+  // 기존 만료 화면(trialExpiredNotice)이 따로 빼는 결제 문제·가족 공유·다른 스토어 체험도 똑같이 뺀다.
+  if (pro) return expiredOfferEligible(info) && !pro.billingIssueDetectedAt && pro.ownershipType !== 'FAMILY_SHARED' && pro.store === 'PLAY_STORE';
   return Object.keys(all).length === 0 && [info.allPurchasedProductIdentifiers, info.nonSubscriptionTransactions]
     .every(list => Array.isArray(list) && list.length === 0);
 }

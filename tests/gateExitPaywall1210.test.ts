@@ -37,7 +37,7 @@ stub('../src/lib/app/funnelBeacon', { ...require('../src/lib/app/funnelBeacon'),
 stub('../src/lib/app/funnel', { ...require('../src/lib/app/funnel'), trackFunnel, noteFunnelSrc() {} });
 stub('../src/lib/app/proEntitlement', { previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
 
-for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'Play cancel'] as const) {
+for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'legal roundtrip', 'Play cancel'] as const) {
   test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
     cap.platform = ['ios', 'web'].includes(scenario) ? scenario : 'android';
     const doc = new (require('@xmldom/xmldom').DOMImplementation)().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
@@ -69,10 +69,12 @@ for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required bac
       return Response.json({ on: scenario !== 'off' && scenario !== 'ask X off' });
     });
     const ask = ['ask X', 'ios', 'web', 'ask X off'].includes(scenario);
-    const gateOffers = scenario === 'no monthly' ? [annual] : [monthly];
+    const gateOffers = scenario === 'no monthly' ? [annual] : scenario === 'legal roundtrip' ? [monthly, annual] : [monthly];
+    let setShown: (v: boolean) => void = () => {};
     function Gate() {
       const [closed, setClosed] = useState(false);
-      return closed ? null : h(HardGatePaywall, { locale: 'ko', offers: gateOffers, annualOn: scenario === 'no monthly',
+      const [shown, setS] = useState(true); setShown = setS;
+      return closed ? null : h(HardGatePaywall, { visible: shown, locale: 'ko', offers: gateOffers, annualOn: scenario === 'no monthly',
         src: ask ? 'hard_gate_onestock' : 'hard_gate_all', ask: ask ? 'a' : undefined,
         askSession: { claimAskEvent() {}, dismissAsk() { dismiss++; setClosed(true); } },
         onDone() { done++; setClosed(true); } });
@@ -132,6 +134,17 @@ for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required bac
     assert.equal(button('data-plan', 'monthly-offer')?.getAttribute('aria-checked'), 'true');
     for (const text of ['STORE-D', 'STORE-R', '50% 할인', '자동 갱신']) assert.ok(el.toString().includes(text), text);
     assert.equal(dismiss + done, 0);
+    if (scenario === 'legal roundtrip') {
+      await tap(button('data-plan', 'annual'));
+      assert.equal(button('data-plan', 'annual')?.getAttribute('aria-checked'), 'true');
+      await act(async () => setShown(false));
+      await act(async () => setShown(true));
+      assert.equal(button('data-plan', 'annual')?.getAttribute('aria-checked'), 'true', 'annual choice kept after legal page');
+      assert.equal(button('data-plan', 'monthly-offer')?.getAttribute('aria-checked'), 'false');
+      assert.equal(hits.filter(x => x === 'price_offer_shown/gate_exit_offer').length, 1, 'impression counted once');
+      assert.equal(paid, 0);
+      return;
+    }
     if (scenario === 'Play cancel') {
       await tap(cta());
       assert.equal(paid, 1); assert.equal(done, 1); assert.equal(el.firstChild, null); assert.ok(storeProSignal.active());

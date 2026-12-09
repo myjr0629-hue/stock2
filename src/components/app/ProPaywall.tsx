@@ -485,10 +485,11 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
 
   const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus();
   const priceAnswer = context?.priceAnswer;
-  const exitOffer = gateExit?.offer;
+  const available = offersProp && offersProp.length ? offersProp : hookOffers;
+  // 관문 할인은 정가 월간 카드가 «지금» 있을 때만 그린다 — 연 뒤 상품 목록이 바뀌어 월간이 사라지면 할인도 내린다.
+  const exitOffer = gateExit?.offer && available.some(p => p.plan === 'monthly') ? gateExit.offer : null;
   const preparedOffer = exitOffer ? { offer: exitOffer } : priceAnswer;
   const offerSrc = exitOffer ? 'gate_exit_offer' : 'trial_expired_offer';
-  const available = offersProp && offersProp.length ? offersProp : hookOffers;
   // 목표 할인과 함께 읽은 실제 월간 패키지는 훅의 별도 오퍼링 요청이 늦어도 표시할 수 있다.
   // 관문 할인은 정가 월간 카드가 원래 있을 때만 연다(tryOpen 의 canShow) — 관문 상품 목록에 월간을 덧붙이지 않는다.
   const offers: PlanOffer[] = priceAnswer && !available.some(p => p.plan === 'monthly')
@@ -637,8 +638,12 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   }, [onClose, dismissAsk, busy, purchasePending, onAskAction, firstAction]);
   // ★11/12 할인 카드가 있으면 그것이 기본 선택 — 갱신을 끈 체험자에게 첫 결제 장벽(₩89,000 일시불)보다 낮은 입구가 실결제자 수에 맞다. 연간 카드는 그대로 고를 수 있다
   const [offerOn, setOfferOn] = useState(true);
+  // 새 관문 할인이 처음 열릴 때만 기본 선택·노출 기록을 초기화한다. 약관 화면을 다녀와 같은 할인이 다시 보이면
+  //   사용자가 고른 플랜(연간 체험 등)과 노출 기록을 그대로 둔다(관문 12100137 ①④).
+  const presentedExit = useRef<unknown>(null);
   useLayoutEffect(() => {
-    if (exitOffer) {
+    if (exitOffer && exitOffer !== presentedExit.current) {
+      presentedExit.current = exitOffer;
       offerSeen.current = false;
       setOfferOn(true);
     }
