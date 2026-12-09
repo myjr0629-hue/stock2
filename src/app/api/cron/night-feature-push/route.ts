@@ -13,8 +13,9 @@ export const maxDuration = 300;
 const locales: NightLocale[] = ['ko', 'ja'];
 const BATCH_SIZE = 20;
 const SEND_ALLOWANCE_MS = 55_000;
-// Manual one-time campaign (no Vercel cron). Stop well before 04:00 ET so no batch reaches the PRE session.
-const NIGHT_END_MARGIN_MS = 15 * 60_000;
+// Manual one-time campaign (no Vercel cron). Sends only 21:00–01:00 ET, so even a slow batch ends
+// hours before 04:00 ET and the copy («trading now») stays true.
+const NIGHT_END_MARGIN_MS = 3 * 3600_000;
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -81,19 +82,16 @@ export async function GET(request: Request) {
         }));
         counters.unattempted -= items.length;
         const outcomes = await sendSignalPushes(items).catch(() => null);
-        const failed: string[] = [];
         for (const item of items) {
           if (outcomes?.get(item.id) === 'ok') {
             counters.sent++;
             counters[item.platform === 'ios' ? 'iosSent' : 'androidSent']++;
           } else {
             counters.fail++;
-            if (outcomes) failed.push(item.token);
           }
         }
-        // A known failure releases its lifetime mark so a later manual call can retry it;
-        // an unknown result (outcomes lost) keeps the marks to avoid a duplicate.
-        if (failed.length) await redis.del(...failed.map(nightMark)).catch(() => warnings.push('night-unmark-failed'));
+        // Marks are kept even on failure: a lost provider response also reads as 'fail', and a
+        // retry could then deliver twice. One-time campaign — a failed device is simply not retried.
         if (!outcomes) { warnings.push('send-result-unavailable'); break; }
       } catch { warnings.push('night-claim-failed'); break; }
     }
