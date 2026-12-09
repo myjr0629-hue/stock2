@@ -19,6 +19,9 @@ const calc = display.calcPriceDisplay;
 const source = (path: string) => fs.readFileSync(path, 'utf8');
 const transpile = (s: string) => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
 
+// activeExtNightLive (12/9, style only) is false without a NIGHT quote; the rest must match the baseline.
+const noNight = (r: any) => { const { activeExtNightLive, ...rest } = r; assert.equal(activeExtNightLive ?? false, false); return rest; };
+
 // 1. Without a NIGHT quote the shared display function is byte-identical to origin/main.
 function compareBaseline() {
     const old = execFileSync('git', ['show', 'origin/main:src/utils/calcPriceDisplay.ts'], { encoding: 'utf8' });
@@ -31,7 +34,7 @@ function compareBaseline() {
             for (const price of [null, 0, 100, 102]) {
                 for (const extended of [null, { prePrice: 85 }, { postPrice: 101 }, { prevPostPrice: 93 }]) {
                     const row = { ...base, session, liveExtLabel, liveExtPrice: price, extended };
-                    assert.equal(JSON.stringify(calc(row)), JSON.stringify(baseline(row)));
+                    assert.equal(JSON.stringify(noNight(calc(row))), JSON.stringify(noNight(baseline(row))));
                     count++;
                 }
             }
@@ -64,6 +67,7 @@ function displayRules(baseline: any) {
     assert.deepEqual([b.activeExtLabel, b.activeExtPrice, b.activeExtPctKnown, b.activeExtPct], ['NIGHT', 102, true, 2]);
     assert.equal(b.displayPrice, 100, 'main price untouched');
     assert.equal(b.activeExtCarry, true, 'NIGHT card uses the closed style');
+    assert.equal(b.activeExtNightLive, true, '12/9: night session trading → colored label');
     // Reference comes only from the vendor record's dated close, not from the page's own fields.
     assert.equal(calc({ ...base, regularCloseToday: 0, livePrice: 0, prevRegularClose: 0 }, night).activeExtPct, 2);
     for (const ref of [null, undefined, { price: 100, date: '2026-12-03' }, { price: 0, date: '2026-12-04' }]) {
@@ -74,11 +78,12 @@ function displayRules(baseline: any) {
     now = at('2026-12-07T04:01:00-05:00');
     const pre = { ...base, session: 'PRE', prevRegularClose: 100, regularCloseToday: 0 };
     assert.deepEqual([calc(pre, night).activeExtLabel, calc(pre, night).activeExtPct], ['NIGHT', 2], '04:00 hold until first PRE trade');
+    assert.equal(calc(pre, night).activeExtNightLive, false, '12/9: held value after 04:00 stays gray');
     // A PRE price in the input (quote mid-point, fair value) does not end the hold: only the caller's
     // trade-confirmed PRE does, by not passing the night quote — then the output is the baseline.
     const midPre = { ...pre, liveExtPrice: 103, liveExtLabel: 'PRE', liveExtTime: '2026-12-07T04:00:31-05:00' };
     assert.deepEqual([calc(midPre, night).activeExtLabel, calc(midPre, night).activeExtPrice], ['NIGHT', 102], 'quote_mid PRE keeps NIGHT');
-    assert.equal(JSON.stringify(calc(midPre)), JSON.stringify(baseline(midPre)), 'confirmed PRE → caller drops NIGHT → baseline');
+    assert.equal(JSON.stringify(noNight(calc(midPre))), JSON.stringify(noNight(baseline(midPre))), 'confirmed PRE → caller drops NIGHT → baseline');
     assert.equal(calc({ ...pre, extended: { prePrice: 108, preTime: '2026-12-04T08:00:00-05:00' } }, night).activeExtLabel, 'NIGHT', 'old PRE is not today');
     now = at('2026-12-12T20:30:00-05:00');
     assert.equal(calc(base, night).activeExtLabel, baseline(base).activeExtLabel, 'Saturday: no night session');

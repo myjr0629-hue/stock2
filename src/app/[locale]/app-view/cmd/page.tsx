@@ -3265,6 +3265,8 @@ function CmdDetail({ ticker }: { ticker: string }) {
     s.heroExtCard,
     extIsLive ? s.extLive : s.extClosed,
     extIsLive && extFlash ? s[extFlash === 'up' ? 'extUp' : 'extDown'] : '',
+    // 12/9 대표 «NIGHT 가 회색이라 작동하는지 알 수 없다» — 야간 세션 거래 중에만 색으로 구분(배치 변화 0)
+    badge.activeExtNightLive ? s.extNight : '',
   ].filter(Boolean).join(' ');
   // 잠정값의 기준 시각(ET) — 확정값이면 그리지 않는다
   const extAsOfText = badge.activeExtAsOf

@@ -1003,7 +1003,7 @@ export default function AppFlowPage() {
   // [2026-10-04] 감마 판정 유형(API flow.gammaFlipType: EXACT·ALL_LONG·ALL_SHORT·NO_DATA) — 플립이 없을 때 롱/숏을 이것으로 가른다
   const liveGammaFlipType: unknown = tickerData?.flow?.gammaFlipType ?? tickerData?.rawTickerData?.flow?.gammaFlipType ?? null;
 
-  const { displayPrice, displayChangePct, activeExtPrice, activeExtLabel, activeExtPct, activeExtPctKnown, activeExtAsOf, activeExtCarry } = calcPriceDisplay({
+  const { displayPrice, displayChangePct, activeExtPrice, activeExtLabel, activeExtPct, activeExtPctKnown, activeExtAsOf, activeExtCarry, activeExtNightLive } = calcPriceDisplay({
     livePrice: wsPrice?.price || livePrice?.price,
     liveChangePct: wsPrice?.changePct ?? livePrice?.changePercent,
     liveExtPrice: livePrice?.extendedPrice,
@@ -2553,6 +2553,7 @@ export default function AppFlowPage() {
           s.heroExtCard,
           extIsLive ? s.extLive : s.extClosed,
           extIsLive && extFlash ? s[extFlash === 'up' ? 'extUp' : 'extDown'] : '',
+          activeExtNightLive ? s.extNight : '',   // 12/9 야간 거래 중 색 구분 — 커맨드와 같다
         ].filter(Boolean).join(' ');
         // 잠정값의 기준 시각(ET) — 확정값이면 그리지 않는다
         const extAsOfText = activeExtAsOf

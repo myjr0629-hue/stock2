@@ -92,6 +92,8 @@ export interface PriceDisplayResult {
      *   이 값은 그 세션의 «현재가»가 아니다 → 차트 마지막 점 등 «지금 가격» 자리에 쓰지 않는다.
      */
     activeExtCarry: boolean;
+    /** NIGHT only: the night session is trading now (21:00–04:00 ET), not the held value after 04:00. Style only (12/9 CEO). */
+    activeExtNightLive: boolean;
 }
 
 /** ISO·epoch ms → ET 'HH:MM' (못 읽으면 null) */
@@ -231,6 +233,7 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
     // ★ [2026-10-05] 잠정값의 기준 시각 · 지난 세션 값을 잇는가 (결과 타입 주석 참조)
     let activeExtAsOf: string | null = null;
     let activeExtCarry = false;
+    let activeExtNightLive = false;
     const isRegSession = s === 'REG' || s === 'RTH' || s === 'MARKET';
 
     // [V5.5 FAST FETCH] Provide 0ms latency for POST/PRE badges by hijacking the liveExt polling data
@@ -348,6 +351,7 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
             // A night print is shown in the closed style throughout (before 04:00 the session is
             // closed; after 04:00 it is the held last night value until the first PRE trade).
             activeExtCarry = true;
+            activeExtNightLive = now >= w.start && now < w.pre;
         }
     }
 
@@ -361,6 +365,7 @@ export function calcPriceDisplay(input: PriceDisplayInput, night?: NightQuote): 
         activeExtPctKnown,
         activeExtAsOf,
         activeExtCarry,
+        activeExtNightLive,
     };
 }
 
