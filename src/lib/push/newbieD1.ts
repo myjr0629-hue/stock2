@@ -1,5 +1,4 @@
 import { impliedForRow, type ImpliedPack } from '@/lib/earnings/earningsImplied';
-import { etWallToMs } from '@/lib/earningsWeek';
 import { etDateOf, shiftCalendarDay } from '@/lib/signals/calendar';
 import { tapPathOf } from '@/lib/signals/copy';
 import { devKey, inQuietHours, sanitizeTickers } from '@/lib/signals/plan';
@@ -24,23 +23,26 @@ export function newbieDevice(token: string, raw: unknown, now: number): SignalDe
 }
 
 type CalendarRow = Pick<EarningsRow, 'ticker' | 'date' | 'hour' | 'confirmedEtTime' | 'etTime' | 'epsActual' | 'revenueActual'>;
-type EarningsEvent = { ticker: string; date: string; pct: number };
+type EarningsEvent = { ticker: string; date: string; time: string; pct: number };
+
+// 같은 날 발표는 시각 순(장전 < 장중 < 장후). 확정 시각이 없으면 bmo 08:00 · amc 16:30 · 모름 12:00.
+function releaseTime(row: CalendarRow): string {
+  const t = (row.confirmedEtTime || row.etTime || '').slice(0, 5);
+  if (/^\d{2}:\d{2}$/.test(t)) return t;
+  return row.hour === 'bmo' ? '08:00' : row.hour === 'amc' ? '16:30' : '12:00';
+}
 
 export function upcomingEvents(rows: CalendarRow[], pack: ImpliedPack | null, now: number): EarningsEvent[] {
   const today = etDateOf(now);
   const end = shiftCalendarDay(today, 14);
   const events: EarningsEvent[] = [];
   for (const row of rows) {
-    if (row.date < today || row.date > end || Number.isFinite(row.epsActual) || Number.isFinite(row.revenueActual)) continue;
-    if (row.date === today) {
-      const time = row.confirmedEtTime || row.etTime;
-      const release = time ? etWallToMs(today, time.slice(0, 5)) : null;
-      if (release !== null && release <= now) continue;
-    }
+    // 오늘(ET) 발표는 빼고 내일부터 — 발표가 이미 끝났는데 저장본에 실적값이 아직 없을 때 «발표 예정»으로 알리지 않는다(관문 12100216 ②).
+    if (row.date <= today || row.date > end || Number.isFinite(row.epsActual) || Number.isFinite(row.revenueActual)) continue;
     const implied = impliedForRow(row, pack, now);
-    if (implied) events.push({ ticker: row.ticker, date: row.date, pct: implied.pct });
+    if (implied) events.push({ ticker: row.ticker, date: row.date, time: releaseTime(row), pct: implied.pct });
   }
-  return events.sort((a, b) => a.date.localeCompare(b.date) || a.ticker.localeCompare(b.ticker));
+  return events.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.ticker.localeCompare(b.ticker));
 }
 
 export function newbieItem(device: SignalDevice, events: EarningsEvent[]) {

@@ -46,12 +46,19 @@ test('이미 발표한 실적, 예상폭 누락·유효하지 않은 만기, 저
   const row = { date: '2026-12-10', hour: 'amc', ticker: 'MU' };
   const key = impliedRowKey(row.ticker, row.date);
   const today = { ...pack, cells: { [key]: cell } };
-  assert.equal(upcomingEvents([row], today, now).length, 1);
-  for (const patch of [{ epsActual: 0 }, { revenueActual: 0 }, { confirmedEtTime: '10:30' }, { etTime: '10:59:59' }]) {
+  // 12/10 관문 ②: 오늘(ET) 발표는 저장본에 실적값이 없어도 «예정»으로 알리지 않는다 — 내일부터만.
+  for (const patch of [{}, { hour: 'bmo' }, { hour: '' }, { epsActual: 0 }, { confirmedEtTime: '10:30' }]) {
     assert.deepEqual(upcomingEvents([{ ...row, ...patch }], today, now), []);
   }
-  for (const patch of [{ p: null }, { p: 0 }, { f: null }, { e: row.date, f: row.date }]) {
-    assert.deepEqual(upcomingEvents([row], { ...today, cells: { [key]: { ...cell, ...patch } } }, now), []);
+  const tomorrow = { ...row, date: '2026-12-11' };
+  const tKey = impliedRowKey(tomorrow.ticker, tomorrow.date);
+  const tPack = { ...pack, cells: { [tKey]: cell } };
+  assert.equal(upcomingEvents([tomorrow], tPack, now).length, 1);
+  for (const patch of [{ epsActual: 0 }, { revenueActual: 0 }]) {
+    assert.deepEqual(upcomingEvents([{ ...tomorrow, ...patch }], tPack, now), []);
+  }
+  for (const patch of [{ p: null }, { p: 0 }, { f: null }, { e: tomorrow.date, f: tomorrow.date }]) {
+    assert.deepEqual(upcomingEvents([tomorrow], { ...tPack, cells: { [tKey]: { ...cell, ...patch } } }, now), []);
   }
   assert.deepEqual(upcomingEvents(rows, null, now), []);
 });
@@ -79,4 +86,12 @@ test('퍼널 한 줄은 같은 ET 날짜의 서버 성공 수·앱 탭 합계, �
     delete process.env.KV_REST_API_URL;
     assert.match(await newbiePushRow('fx', dates, 'fixture', { n: 0 }), /발송 성공 미조회 · 탭 6/);
   } finally { process.env = original; }
+});
+
+test('같은 날 발표는 시각 순 — 장전 MU 가 장후 AAPL 보다 먼저(관문 12100216 ⑤)', () => {
+  const same = [{ ticker: 'AAPL', date: '2026-12-12', hour: 'amc', confirmedEtTime: '16:10' }, { ticker: 'MU', date: '2026-12-12', hour: 'bmo', confirmedEtTime: '08:00' }];
+  const p: ImpliedPack = { ...pack, cells: Object.fromEntries(same.map(r => [impliedRowKey(r.ticker, r.date), cell])) };
+  assert.deepEqual(upcomingEvents(same, p, now).map(e => e.ticker), ['MU', 'AAPL']);
+  const noTime = [{ ticker: 'AAPL', date: '2026-12-12', hour: 'amc' }, { ticker: 'MU', date: '2026-12-12', hour: 'bmo' }];
+  assert.deepEqual(upcomingEvents(noTime, p, now).map(e => e.ticker), ['MU', 'AAPL']);
 });

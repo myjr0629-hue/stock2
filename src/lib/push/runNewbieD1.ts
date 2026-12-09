@@ -10,7 +10,8 @@ import { TRIAL_PUSH_OWNER_KEY } from './trialVerify';
 const SWITCH = 'newbie-d1-push:on';
 const RUN_CAP = 10;
 const DAY_CAP = 30;
-const WEEK = 7 * 86400;
+// 기기당 평생 1회 — 등록 해제·재등록으로 firstSeenAt 이 새로 생겨도 다시 보내지 않게 표식을 길게 둔다(관문 12100216 ①).
+const LIFETIME = 400 * 86400;
 
 // KEYS 1–5 belong to existing state and are only read. Only this campaign's
 // marker and attempts counter (6–7) are written, atomically, before delivery.
@@ -80,7 +81,7 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps = runtime) {
       const registration = typeof raw === 'string' ? raw : JSON.stringify(raw);
       const reason = dry
         ? await redis.evalRo<(string | number)[], string>(CHECK + "return 'ready'", guardKeys, ['dry', registration, result.wouldSend, DAY_CAP])
-        : await redis.eval<(string | number)[], string>(CLAIM, guardKeys, ['live', registration, 0, DAY_CAP, WEEK]);
+        : await redis.eval<(string | number)[], string>(CLAIM, guardKeys, ['live', registration, 0, DAY_CAP, LIFETIME]);
       if (reason !== 'ready') { skip(reason); continue; }
       result.wouldSend++;
       if (dry) {
@@ -89,7 +90,8 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps = runtime) {
       }
       const outcome = await deps.send(item).catch(() => 'fail');
       const field = outcome === 'ok' ? 'sent' : outcome === 'dead' ? 'dead' : 'fail';
-      await redis.multi().hincrby(statsKey, field, 1).expire(statsKey, 60 * 86400).exec();
+      // 통계 쓰기 실패가 회차를 멈추지 않게(관문 12100216 ⑥).
+      await redis.multi().hincrby(statsKey, field, 1).expire(statsKey, 60 * 86400).exec().catch(() => { skip('stats_write_failed'); });
     }
   }
   return result;

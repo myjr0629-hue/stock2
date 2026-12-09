@@ -60,7 +60,7 @@ function fixture(count = 1) {
   };
   const deps = {
     now: () => now,
-    events: async () => [{ ticker: 'MU', date: '2026-12-14', pct: 3.5 }],
+    events: async () => [{ ticker: 'MU', date: '2026-12-14', time: '08:00', pct: 3.5 }],
     send: async (item: SignalPushItem): Promise<SendOutcome> => { sent.push(item); return 'ok'; },
   };
   const run = (dry = false) => runNewbieD1(redis as unknown as Redis, dry, deps);
@@ -119,7 +119,7 @@ test('성공·일시 실패·응답 유실·죽은 기기 모두 한 번 시도�
     f.redis.get = async () => 1 as never; // Upstash deserializes "1".
     const marker = 'push:newbie:d1:sent:' + devKey(f.tokens[0]);
     f.deps.send = async item => {
-      assert.equal(f.ttl.get(marker), 7 * 86400); assert.equal(f.kv.get(counter), '1');
+      assert.equal(f.ttl.get(marker), 400 * 86400); assert.equal(f.kv.get(counter), '1');
       f.sent.push(item);
       if (outcome === 'lost') throw Error();
       return outcome;
@@ -190,4 +190,14 @@ test('크론 GET은 인증 후 dry=1을 실행기에 전달하고 집계를 최�
     assert.deepEqual(await res.json(), plan);
     assert.equal(run.mock.callCount(), 1);
   } finally { process.env = original; }
+});
+
+test('발송 뒤 통계 쓰기 실패는 회차를 멈추지 않는다(관문 12100216 ⑥)', async () => {
+  const f = fixture();
+  f.redis.get = async () => 1 as never;
+  (f.redis as any).multi = () => ({ hincrby() { return this; }, expire() { return this; }, async exec() { throw Error('stats down'); } });
+  const r = await f.run();
+  assert.equal(r.wouldSend, 1);
+  assert.equal(r.skipped.stats_write_failed, 1);
+  assert.equal(f.sent.length, 1);
 });
