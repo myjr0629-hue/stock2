@@ -122,7 +122,9 @@ export function trialValueDecision(
   // 마지막으로 앱을 연 시각 = 체험 보고(rec.at)와 앱 실행 때 푸시 등록(lastSeenAt) 중 늦은 쪽(관문 11192141 ③ — 보고는 같은 날 한 번이라 홀로는 늦다)
   const seen = Math.max(typeof rec.at === 'number' ? rec.at : 0, Date.parse(tokenRec.lastSeenAt ?? '') || 0);
   if (step !== 'd5' && now - seen < TRIAL_PUSH_RECENT_OPEN_MS) return skip('recent_open');
-  const hour = localHourIn(now, tokenRec.tz || fallbackTimeZone(rec.locale)) ?? localHourIn(now, fallbackTimeZone(rec.locale));
+  // d1/d5 (new stages) follow the device's current language for the fallback zone, like their copy; d3/d6 keep main.
+  const zoneLocale = (step === 'd1' || step === 'd5') && tokenRec.locale ? tokenRec.locale : rec.locale;
+  const hour = localHourIn(now, tokenRec.tz || fallbackTimeZone(zoneLocale)) ?? localHourIn(now, fallbackTimeZone(zoneLocale));
   if (hour == null || hour < TRIAL_PUSH_HOURS[0] || hour >= TRIAL_PUSH_HOURS[1]) return skip('quiet_hours');
   return { kind: 'send', step };
 }
@@ -189,6 +191,7 @@ export function trialValueContent(step: Exclude<TrialValueStep, 'd5'>, locale: s
 }
 
 export function trialStageContent(step: TrialValueStep, rec: TrialPushRecord, device: TrialValueTokenRec | null) {
+  if (step === 'd1') return trialValueContent(step, device?.locale || rec.locale, device);
   if (step !== 'd5') return trialValueContent(step, rec.locale, device);
   // The device's current push language wins over the language recorded at trial start.
   const locale = device?.locale || rec.locale;

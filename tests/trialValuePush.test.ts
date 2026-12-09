@@ -186,6 +186,22 @@ assert.deepEqual(decide('d5', { ...atAge(120), willRenew: false }), { kind: 'sen
   const kept = trialStageContent('d5', { ...atAge(120), locale: 'ko' }, tok({ tz: 'Asia/Seoul' }));
   assert.match(kept.body, /24시간/);
 }
+// No tz on the device: the quiet-hours zone follows the same (device) language as the copy.
+{
+  const r = { ...atAge(120), locale: 'en' };
+  const ja = tok({ tz: undefined, locale: 'ja' } as any);
+  let sends = 0;
+  for (let k = 0; k <= 24; k++) {
+    const now = r.expiresAt - 60 * H + k * H;
+    const d = trialValueDecision(r, ja, now, { pass: 'd5', sent: () => false, recentPush: false });
+    if (d.kind !== 'send') continue;
+    sends++;
+    const tokyo = (new Date(now).getUTCHours() + 9) % 24;
+    assert.ok(tokyo >= 9 && tokyo < 21, `sent at Tokyo ${tokyo}:00`);
+  }
+  assert.ok(sends > 0, 'd5 has at least one daytime slot');
+  assert.match(trialStageContent('d1', { ...atAge(20), locale: 'ko' }, tok({ locale: 'ja' } as any)).body, /[ぁ-んァ-ン]/);
+}
 
 assert.equal(TRIAL_PUSH_GAP_S, 20 * 3600);
 for (const [input, expected] of [[true, false], ['true', false], [null, false], [0, false], ['0', false], [1, true], ['1', true]] as const) {

@@ -178,7 +178,7 @@ export async function GET(request: Request) {
       const v = results.value;
       const cb = comebackOn ? await runComeback(now, true, cbCode!) : null;
       const cbSim = searchParams.get('cbSim') === '1' ? await simComebackGate() : undefined;
-      return NextResponse.json({ ok: true, dry: true, ...(cbSim ? { comebackSim: cbSim } : {}), candidates, attemptsToday: Number(await redis.get(dayKey)) || 0, send: picked.length, skipped,
+      return NextResponse.json({ ok: true, dry: true, ...(switchReadFailed ? { stageFailed: ['switches'] } : {}), ...(cbSim ? { comebackSim: cbSim } : {}), candidates, attemptsToday: Number(await redis.get(dayKey)) || 0, send: picked.length, skipped,
         preview: picked.map(({ rec, tokenRec }) => ({ platform: rec.platform, locale: rec.locale, title: trialPushContent(rec, tokenRec?.tz).title, hoursLeft: Math.round((rec.expiresAt - now) / 3600_000) })),
         value: v ? { on: true, candidates: v.candidates, send: v.preview.length, skipped: v.skipped } : { on: false },
         valuePreview: v?.preview ?? [],
@@ -294,6 +294,8 @@ export async function GET(request: Request) {
  *   자리 잡기(CLAIM_GAP_LUA: 묶음 확인 + 토큰·고객 보냄 표식 + 최근 표식을 한 번에) → 기록 재확인 → 하루 상한 예약(INCR) → 보내기.
  *   실패(응답 유실 포함)도 표식을 놓지 않는다(D-2 와 같은 원칙 — 중복보다 한 통 누락). dry 면 표식·통계 없이 미리보기만.
  */
+const GUARD_FAILED = Symbol('guard_failed');
+
 async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pass: TrialPass, reminderOn: boolean) {
   const skipped: Record<string, number> = {};
   const skip = (k: string) => { skipped[k] = (skipped[k] || 0) + 1; };
@@ -371,7 +373,7 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
   }
   const preview = picked.map(({ rec, tokenRec, step }) => {
     const c = trialStageContent(step, rec, tokenRec);
-    return { step, variant: c.variant, platform: rec.platform, locale: rec.locale, title: c.title, ...(pass !== 'value' && { body: c.body }), dayOfTrial: Math.floor((now - (rec.startedAt as number)) / 86400_000) + 1 };
+    return { step, variant: c.variant, platform: rec.platform, locale: pass === 'value' ? rec.locale : (tokenRec?.locale || rec.locale), title: c.title, ...(pass !== 'value' && { body: c.body }), dayOfTrial: Math.floor((now - (rec.startedAt as number)) / 86400_000) + 1 };
   });
   const sentByStep: Partial<Record<TrialValueStep, number>> = pass === 'value' ? { d3: 0, d6: 0 } : { [pass]: 0 };
   if (dry) for (const { owner } of picked) priorOwners.add(owner);
@@ -391,16 +393,18 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
     if (c === -3) { skip('switch_off'); break; }
     if (c !== 1) { skip('sent'); continue; }
     const release = () => redis.del(keys[0], keys[1], keys[4]);
-    let fresh: TrialPushRecord | null, device: TokenRec | null;
-    try {
-      fresh = parseRecord<TrialPushRecord>(await redis.get(TRIAL_PUSH_KEY(token)));
-      device = pass === 'value' ? tokenRec : parseRecord<TokenRec>(await redis.get(`push:tokens:${token}`));
-    } catch {
-      // Nothing was handed to the provider: free the claim so the next run can try again.
-      await release().catch(() => {});
-      skip('reread_failed');
-      continue;
-    }
+    // d1/d5 only (the existing d3/d6 pass keeps main's behavior): if a read or the quota reservation fails before
+    // anything is handed to the provider, free the claim so the next run can try again.
+    const guarded = async <T,>(work: () => Promise<T>): Promise<T | typeof GUARD_FAILED> => {
+      if (pass === 'value') return work();
+      try { return await work(); } catch { await release().catch(() => {}); skip('reread_failed'); return GUARD_FAILED; }
+    };
+    const reread = await guarded(async () => [
+      parseRecord<TrialPushRecord>(await redis.get(TRIAL_PUSH_KEY(token))),
+      pass === 'value' ? tokenRec : parseRecord<TokenRec>(await redis.get(`push:tokens:${token}`)),
+    ] as const);
+    if (reread === GUARD_FAILED) continue;
+    const [fresh, device] = reread;
     // A d6 overlapping a renewing trial's d5 window was picked only after the reminder's claim.
     const again = trialValueDecision(fresh, device, now, { pass, sent: () => false, recentPush: false });
     if (again.kind !== 'send' || again.step !== step || fresh!.expiresAt !== rec.expiresAt) {
@@ -408,7 +412,8 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
       skip('changed');
       continue;
     }
-    const n = await redis.incr(dayKey);
+    const n = await guarded(() => redis.incr(dayKey));
+    if (n === GUARD_FAILED) continue;
     if (n === 1) await redis.expire(dayKey, 3 * 86400).catch(() => {});
     if (n > TRIAL_VALUE_MAX_PER_DAY) {
       await release();
