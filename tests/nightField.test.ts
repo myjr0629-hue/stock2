@@ -206,6 +206,13 @@ async function server() {
     official = () => ({ close: 777, prevClose: 1 });
     assert.deepEqual((await readNight(['A'], w, now)).A.ref, fri);
     assert.equal(officialCalls.length, 0);
+    // EOD fallback stored first, the vendor's own matching close arrives 31s later for the same print → vendor's wins.
+    reset(); vendor = () => raw(105, '2026-12-06T22:09:59-05:00', { eodClose: 98, eodDate: '2026-12-03' });
+    official = () => ({ close: 100, prevClose: 98 });
+    assert.deepEqual((await readNight(['A'], w, now)).A.ref, fri);
+    now += 31_000; vendor = () => raw(105, '2026-12-06T22:09:59-05:00', { eodClose: 101, eodDate: '2026-12-04' });
+    assert.deepEqual((await readNight(['A'], w, now)).A.ref, { price: 101, date: '2026-12-04' });
+    now -= 31_000;
     // Store read failure → no reference, the print is still served.
     reset(); vendor = () => raw(105, '2026-12-06T22:09:59-05:00', { eodClose: 98, eodDate: '2026-12-03' });
     official = () => { throw Error('down'); };
