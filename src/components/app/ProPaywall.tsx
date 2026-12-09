@@ -31,6 +31,7 @@ import { TrialReminderLine } from './TrialReminderLine';
 import { IndiaPrepaidCard } from './IndiaPrepaidCard';
 import redeemStyles from './RedeemCodeLink.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
+import type { useGateExitOffer } from './useGateExitOffer';
 import type { useHardGateReward } from './useHardGateReward';
 import { observePaywallCta, type CtaObservation } from '@/lib/app/paywallCtaVisibility';
 import { beginPaymentSheetRequest } from '@/lib/app/paymentSheetActivity';
@@ -417,7 +418,8 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+  gateExit?: ReturnType<typeof useGateExitOffer>;
   dashboardAsk?: boolean;
   locale: string;
   /** 퍼널 측정 — 이 페이월을 연 화면. 없으면 lead 로 짐작한다(«내 종목» 호스트 = wl_paywall · 프리뷰 가격 = preview) */
@@ -483,15 +485,18 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
 
   const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus();
   const priceAnswer = context?.priceAnswer;
+  const exitOffer = gateExit?.offer;
+  const preparedOffer = exitOffer ? { offer: exitOffer } : priceAnswer;
+  const offerSrc = exitOffer ? 'gate_exit_offer' : 'trial_expired_offer';
   const available = offersProp && offersProp.length ? offersProp : hookOffers;
   // 목표 할인과 함께 읽은 실제 월간 패키지는 훅의 별도 오퍼링 요청이 늦어도 표시할 수 있다.
-  const offers: PlanOffer[] = priceAnswer && !available.some(p => p.plan === 'monthly')
-    ? [...available, { plan: 'monthly', pkg: priceAnswer.offer.pkg, priceString: priceAnswer.offer.regularPriceString,
-        price: priceAnswer.offer.pkg.product.price, currencyCode: priceAnswer.offer.pkg.product.currencyCode }]
+  const offers: PlanOffer[] = preparedOffer && !available.some(p => p.plan === 'monthly')
+    ? [...available, { plan: 'monthly', pkg: preparedOffer.offer.pkg, priceString: preparedOffer.offer.regularPriceString,
+        price: preparedOffer.offer.pkg.product.price, currencyCode: preparedOffer.offer.pkg.product.currencyCode }]
     : available;
-  // ★11/12 할인 카드는 만료 페이월(context)에서만 — 다른 화면에 실수로 넘어와도 그리지 않는다.
+  // 일반 할인 입력은 만료 페이월(context)에서만, 관문 입력은 Android 거절 시 자격을 확인한 뒤에만 그린다.
   //   정가 월간 카드(스토어 오퍼링)가 있을 때만 — 할인 결제가 안 되면 같은 화면에서 정가를 고를 수 있어야 한다(관문 11121047)
-  const offer = context && discountOffer && (previewPlans ?? offers).some((p) => p.plan === 'monthly') ? discountOffer : null;
+  const offer = exitOffer ?? (context && discountOffer && (previewPlans ?? offers).some((p) => p.plan === 'monthly') ? discountOffer : null);
   const offerReal = offer && 'platform' in offer ? (offer as ExpiredOffer) : null;
   const oc = expiredOfferCopy(loc);
   // 퍼널: 연 화면 — 열릴 때 한 번 «open», 구매 버튼에 «cta», 결과는 useProStatus 가 이 출처로 센다
@@ -585,23 +590,23 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
       if (priceAnswer && !claimPriceOffer(priceAnswer.key)) { onClose(); return; }
       offerSeen.current = true;
       void funnel().then(m => {
-        m.trackFunnel('open', { src: 'trial_expired_offer' });
-        if (priceAnswer) m.trackFunnel('price_offer_shown', { src: 'trial_expired_offer' });
+        m.trackFunnel('open', { src: offerSrc });
+        if (priceAnswer || exitOffer) m.trackFunnel('price_offer_shown', { src: offerSrc });
       }).catch(() => {});
     };
-    if (!priceAnswer) { mark(); return; }
+    if (!priceAnswer && !exitOffer) { mark(); return; }
     const card = priceCard.current;
     if (!card) return;
     // 사유 응답자의 첫 복귀에는 선택된 기존 카드를 스크롤 영역 안에 둔다.
     const present = () => {
       if (document.visibilityState !== 'visible') return;
-      card.scrollIntoView({ block: 'nearest' });
+      card.scrollIntoView?.({ block: 'nearest' });
       mark();
     };
     present();
     document.addEventListener('visibilitychange', present);
     return () => document.removeEventListener('visibilitychange', present);
-  }, [offerReal, priceAnswer, onClose]);
+  }, [offerReal, priceAnswer, exitOffer, offerSrc, onClose]);
   const priceBuying = useRef(false);
   const [regularBusy, setBusy] = useState(false);
   const busy = regularBusy || storeFlowActive;
@@ -620,7 +625,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   const showPrepaid = useCallback(() => {
     if (!prepaidShown.current && alive.current && !closedByUser.current && shellPlatform() === 'android') setPrepaid(true);
   }, []);
-  const closeByUser = useCallback(() => {
+  const closeNormally = useCallback(() => {
     if (dismissAsk && (busy || purchasePending)) return;
     firstAction('close');
     closedByUser.current = true;
@@ -629,7 +634,20 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   }, [onClose, dismissAsk, busy, purchasePending, onAskAction, firstAction]);
   // ★11/12 할인 카드가 있으면 그것이 기본 선택 — 갱신을 끈 체험자에게 첫 결제 장벽(₩89,000 일시불)보다 낮은 입구가 실결제자 수에 맞다. 연간 카드는 그대로 고를 수 있다
   const [offerOn, setOfferOn] = useState(true);
+  useLayoutEffect(() => {
+    if (exitOffer) {
+      offerSeen.current = false;
+      setOfferOn(true);
+    }
+  }, [exitOffer]);
   const offerSelected = !!offer && offerOn;
+  const closeByUser = useCallback(() => {
+    if (hardGate && gateExit) {
+      if (busy || purchasePending || adPass?.busy) return;
+      if (exitOffer) { gateExit.dismiss(); setOfferOn(true); setNote(null); return; }
+      gateExit.tryOpen(() => { if (dismissAsk && alive.current) closeNormally(); });
+    } else if (!hardGate || dismissAsk) closeNormally();
+  }, [hardGate, gateExit, exitOffer, busy, purchasePending, adPass, dismissAsk, closeNormally]);
 
   // 스토어가 준 월간 오퍼. 없으면 «가격을 지어내지 않고» 버튼을 잠근다.
   const monthly = offers.find((o) => o.plan === 'monthly') ?? null;
@@ -691,6 +709,12 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
   const inlineMissRef = useRef(false);
   inlineMissRef.current = inlineMiss;
   const overlayRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const overlay = overlayRef.current;
+    if (!hardGate || !gateExit || !overlay?.addEventListener) return;
+    overlay.addEventListener('app:gate-back', closeByUser);
+    return () => overlay.removeEventListener('app:gate-back', closeByUser);
+  }, [hardGate, gateExit, closeByUser, waitingForC]);
   const codeOpenedAt = useRef(0);   // 이 화면에서 마지막으로 «코드 입력»을 누른 시각 — 그 전에 시작한 조회의 안내는 받지 않는다
   // 이 화면에서 «코드 입력»을 정확히 한 번 연 경우에만 받는다 — 두 번째 시도부터는 어느 시도의 결과인지 가를 수 없으니 받지 않고,
   //   코드를 연 적 없는 화면도 받지 않는다(관문 12090749 ①②)
@@ -736,13 +760,13 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     if (offerSelected) {
       // 할인 결제 — 스토어 오퍼가 아니면(미리보기) 아무것도 하지 않는다. 실패해도 정가 결제로 넘기지 않는다
       if (!offerReal) return;
-      if (priceAnswer && (!offerSeen.current || priceBuying.current)) return;
-      if (priceAnswer) priceBuying.current = true;
-      void funnel().then((m) => { m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) }); m.trackFunnel('cta', { src: 'trial_expired_offer' }); }).catch(() => {});
+      if (preparedOffer && (!offerSeen.current || priceBuying.current)) return;
+      if (preparedOffer) priceBuying.current = true;
+      void funnel().then((m) => { m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) }); m.trackFunnel('cta', { src: offerSrc }); }).catch(() => {});
       setBusy(true);
       setNote(null);
-      const r = priceAnswer
-        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(priceAnswer, 'trial_expired_offer', purchaseOffer, () => alive.current && !closedByUser.current))
+      const r = preparedOffer
+        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(preparedOffer, offerSrc, purchaseOffer, () => alive.current && !closedByUser.current && (!exitOffer || gateExit?.stillShowing(exitOffer) === true)))
         : await purchaseOffer(offerReal, 'trial_expired_offer');
       priceBuying.current = false;
       if (alive.current) setBusy(false);
@@ -793,9 +817,12 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
     if (res.busy) return;
     if (res.ok && res.isPro) { if (onProConfirmed) onProConfirmed(); else if (keepOpenWhilePro) onClose(); return; } // 평소엔 위 effect 가 닫는다
     // 사용자가 스토어 시트를 직접 닫은 경우는 «실패»가 아니다 — 조용히 둔다.
-    if (res.cancelled) showPrepaid();
+    if (res.cancelled) {
+      showPrepaid();
+      if (hardGate && alive.current && !closedByUser.current && !exitOffer && shellPlatform() === 'android') gateExit?.tryOpen();
+    }
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
-  }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, priceAnswer, bfSelected, trialScreen, trialDays, hardGate, variant, onAskAction, showPrepaid, firstAction]);
+  }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, variant, onAskAction, showPrepaid, firstAction]);
 
   const handleRestore = useCallback(async () => {
     if (busy) return;
@@ -876,7 +903,7 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
 
   // ── Tab 을 페이월 안에서만 돈다(마지막 → 처음, 처음 → 마지막) ──
   const trapTab = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (hardGate && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (dismissAsk) closeByUser(); return; }
+    if (hardGate && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeByUser(); return; }
     if (e.key !== 'Tab') return;
     const f = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
       'button:not([disabled]), [href], input, [tabindex]:not([tabindex="-1"])',
@@ -922,12 +949,13 @@ export function ProPaywall({ dashboardAsk = false, locale, onClose, hardGate = f
 
   if (waitingForC) return <></>;
   return (
-    <div ref={overlayRef} className={s.overlay} data-pro-paywall data-paywall-src={context ? funnelSrc : undefined} onClickCapture={prepaid ? e => {
-      if (e.target instanceof Element && e.target.closest('button') && !e.target.closest('[data-india-prepaid]')) setPrepaid(false);
+    <div ref={overlayRef} className={s.overlay} data-pro-paywall data-paywall-src={context ? funnelSrc : undefined} onClickCapture={prepaid || gateExit ? e => {
+      if (gateExit && e.target instanceof Element && e.target.closest('button') !== closeBtnRef.current) gateExit.invalidate();
+      if (prepaid && e.target instanceof Element && e.target.closest('button') && !e.target.closest('[data-india-prepaid]')) setPrepaid(false);
     } : undefined} role="dialog" aria-modal="true" aria-label={head.title} onKeyDown={trapTab}>
       <div className={s.sheet} inert={adPass?.busy || undefined} ref={sheetRef} tabIndex={hardGate ? -1 : undefined} style={hardGate ? { outline: 'none' } : undefined}>
         {/* 닫기 — 첫 페인트에 보이고 44×44 이상 (Play 요건) */}
-        {(!hardGate || dismissAsk) && <button ref={closeBtnRef} type="button" className={s.close} onClick={closeByUser} disabled={dismissAsk ? busy || purchasePending : undefined} data-ask-dismiss={dismissAsk ? '' : undefined} aria-label={t.close}>
+        {(!hardGate || dismissAsk || exitOffer) && <button ref={closeBtnRef} type="button" className={s.close} onClick={closeByUser} disabled={dismissAsk || exitOffer ? busy || purchasePending : undefined} data-ask-dismiss={dismissAsk ? '' : undefined} aria-label={t.close}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
           </svg>

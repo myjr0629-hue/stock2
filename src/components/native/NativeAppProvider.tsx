@@ -61,6 +61,9 @@ export function handleGateBack() {
   const dismiss = gate.querySelector<HTMLButtonElement>('[data-ask-dismiss]');
   if (dismiss && !dismiss.disabled) {
     if (dismiss.closest('[data-pro-paywall]')?.contains(top) && !dismiss.closest('[inert]')) dismiss.click();
+  } else if (!dismiss) {
+    const paywall = top?.closest('[data-pro-paywall]');
+    if (paywall && gate.contains(paywall) && !top?.closest('[inert]')) paywall.dispatchEvent(new Event('app:gate-back'));
   }
   return true;
 }

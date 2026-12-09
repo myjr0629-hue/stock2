@@ -1,0 +1,53 @@
+import { adPassDay } from '@/lib/app/hardGateAdPass';
+import { shellPlatform } from '@/lib/app/legalOneTap';
+import { gateOfferEligible } from '@/lib/app/expiredOffer';
+import { proPurchaseState } from '@/lib/app/proPurchaseState';
+import { fetchResponseWithDeadline, withinDeadline } from '@/lib/app/requestDeadline';
+import { isAppInForeground } from '@/lib/native/appActivity';
+import { loadIndiaPrepaid } from './indiaPrepaid';
+import { isStoreFlowActive, loadExpiredOffer } from './revenueCat';
+import { readTrialRenewalOff } from './trialRenewalOff';
+
+const impressions = 'signumhq.app.gateExitOffer.days';
+
+function availableDays() {
+  const raw = window.localStorage.getItem(impressions);
+  const days: unknown = raw === null ? [] : JSON.parse(raw);
+  if (!Array.isArray(days) || days.length >= 3 || !days.every(day => typeof day === 'string') || days.includes(adPassDay())) return null;
+  return days;
+}
+
+export function claimGateExitOffer(): boolean {
+  try {
+    const days = availableDays();
+    if (!days) return false;
+    const next = JSON.stringify([...days, adPassDay()]);
+    window.localStorage.setItem(impressions, next);
+    return window.localStorage.getItem(impressions) === next;
+  } catch { return false; }
+}
+
+function canPresent(stillEligible: () => boolean) {
+  return shellPlatform() === 'android' && stillEligible() && isAppInForeground() && !isStoreFlowActive() && !proPurchaseState.getSnapshot();
+}
+
+// 표시와 탭 모두 현재 고객과 Play 옵션을 확인한다. 노출 횟수와 원격 스위치는 진입 때만 읽는다.
+export async function readGateExitOffer(stillEligible: () => boolean) {
+  if (!canPresent(stillEligible)) return null;
+  return withinDeadline(async () => {
+    const [customer, prepaid] = await Promise.all([readTrialRenewalOff(true), loadIndiaPrepaid()]);
+    if (typeof prepaid !== 'string' || prepaid === 'error' || customer?.platform !== 'android' ||
+        !gateOfferEligible(customer.customerInfo) || !canPresent(stillEligible)) return null;
+    const offer = await loadExpiredOffer();
+    return offer?.platform === 'android' && canPresent(stillEligible) ? offer : null;
+  }, 2500);
+}
+
+export async function prepareGateExitOffer(stillEligible: () => boolean) {
+  try {
+    if (!canPresent(stillEligible) || !availableDays()) return null;
+    const response = await fetchResponseWithDeadline('/api/app/exit-offer', 1500, { cache: 'no-store' });
+    if (!response.ok || (await response.json()).on !== true) return null;
+    return await readGateExitOffer(stillEligible);
+  } catch { return null; }
+}

@@ -1,7 +1,7 @@
 import { fetchResponseWithDeadline } from './requestDeadline';
 
 const STATE = 'signumhq.priceOffer.v1';
-export type PriceOfferSrc = 'trial_off' | 'trial_expired_offer';
+export type PriceOfferSrc = 'trial_off' | 'trial_expired_offer' | 'gate_exit_offer';
 
 export function priceOfferState(): string | null {
   try { return localStorage.getItem(STATE); } catch { return null; }

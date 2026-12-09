@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { act, createElement as h, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { fromMain } from './helpers/fromMain';
+
+function stub(path: string, exports: object) {
+  const id = require.resolve(path);
+  require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
+}
+
+require.extensions['.css'] = mod => { mod.exports = {}; };
+const cap = { platform: 'android', isNativePlatform: () => cap.platform !== 'web', getPlatform: () => cap.platform };
+const clean = { entitlements: { active: {}, all: {} }, activeSubscriptions: [], allPurchasedProductIdentifiers: [], nonSubscriptionTransactions: [] };
+const monthly = { plan: 'monthly', pkg: { product: { identifier: 'monthly', currencyCode: 'USD' } }, priceString: 'STORE-R' };
+const offer = { platform: 'android', pkg: monthly.pkg, priceString: 'STORE-D', regularPriceString: 'STORE-R', pct: 50 };
+const hits: string[] = [];
+const trackFunnel = (stage: string, p: { src: string }) => hits.push(stage + '/' + p.src);
+let paid = 0;
+stub('next/navigation', { useRouter: () => ({}) });
+stub('@capacitor/core', { Capacitor: cap });
+stub('@revenuecat/purchases-capacitor', { Purchases: { getCustomerInfo: async () => ({ customerInfo: clean }), addCustomerInfoUpdateListener: async () => null } });
+stub('../src/hooks/useBannerSuppression', { useBannerSuppression() {} });
+stub('../src/contexts/TierContext', { useTier: () => ({ confirmedFree: true, loading: false }) });
+stub('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
+stub('../src/components/app/TrialReminderLine', { TrialReminderLine: () => null });
+stub('../src/components/app/RedeemCodeLink', { RedeemCodeLink: () => null });
+stub('../src/services/indiaPrepaid', { loadIndiaPrepaid: async () => 'not_in' });
+stub('../src/services/trialRenewalOff', { readTrialRenewalOff: async () => ({ platform: cap.platform, customerInfo: clean }) });
+stub('../src/services/revenueCat', { ...require('../src/services/revenueCat'), initRevenueCat: async () => true,
+  rawProOffers: async () => [monthly], withTrials: async () => [monthly], loadExpiredOffer: async () => offer,
+  purchasePro: async () => ({ ok: false, isPro: false, cancelled: true }),
+  purchaseExpiredOffer: async (o: unknown) => { assert.equal(o, offer); paid++; return { ok: true, isPro: true }; },
+});
+stub('../src/lib/app/funnelBeacon', { ...require('../src/lib/app/funnelBeacon'), trackFunnel });
+stub('../src/lib/app/funnel', { ...require('../src/lib/app/funnel'), trackFunnel, noteFunnelSrc() {} });
+stub('../src/lib/app/proEntitlement', { previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
+
+for (const scenario of ['off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'Play cancel'] as const) {
+  test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
+    cap.platform = ['ios', 'web'].includes(scenario) ? scenario : 'android';
+    const doc = new (require('@xmldom/xmldom').DOMImplementation)().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
+    const target = new EventTarget();
+    doc.visibilityState = 'visible';
+    doc.addEventListener = target.addEventListener.bind(target);
+    doc.removeEventListener = target.removeEventListener.bind(target);
+    doc.dispatchEvent = target.dispatchEvent.bind(target);
+    const proto = Object.getPrototypeOf(doc.documentElement);
+    const events = new WeakMap<object, EventTarget>();
+    const listeners = (el: object) => { if (!events.has(el)) events.set(el, new EventTarget()); return events.get(el)!; };
+    proto.addEventListener = function(...args: [string, EventListener]) { listeners(this).addEventListener(...args); };
+    proto.removeEventListener = function(...args: [string, EventListener]) { listeners(this).removeEventListener(...args); };
+    proto.dispatchEvent = function(e: Event) { return listeners(this).dispatchEvent(e); };
+    proto.dataset = {}; proto.style = {}; proto.focus = () => {};
+    const values = new Map();
+    const store = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v) };
+    doc.defaultView = { document: doc, localStorage: store, sessionStorage: store, Capacitor: cap, HTMLIFrameElement: class {},
+      location: { pathname: '', hostname: 'app.test' }, setTimeout, clearTimeout };
+    Object.assign(globalThis, { document: doc, window: doc.defaultView, HTMLElement: proto.constructor, IS_REACT_ACT_ENVIRONMENT: true });
+    const { storeProSignal } = require('../src/lib/app/gatePaywall');
+    storeProSignal.revoke();
+    const { HardGatePaywall } = require('../src/components/app/HardGatePaywall');
+    let requests = 0, done = 0, dismiss = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      assert.equal(url, '/api/app/exit-offer'); requests++;
+      if (scenario === 'timeout') return new Promise(() => {});
+      if (scenario === 'offline') throw Error('offline');
+      return Response.json({ on: scenario !== 'off' });
+    });
+    const ask = ['ask X', 'ios', 'web'].includes(scenario);
+    function Gate() {
+      const [closed, setClosed] = useState(false);
+      return closed ? null : h(HardGatePaywall, { locale: 'ko', offers: [monthly], annualOn: false,
+        src: ask ? 'hard_gate_onestock' : 'hard_gate_all', ask: ask ? 'a' : undefined,
+        askSession: { claimAskEvent() {}, dismissAsk() { dismiss++; setClosed(true); } },
+        onDone() { done++; setClosed(true); } });
+    }
+    const el = doc.createElement('main'); doc.documentElement.appendChild(el);
+    const root = createRoot(el);
+    t.after(async () => { await act(async () => root.unmount()); });
+    await act(async () => root.render(h(Gate)));
+    const original = el.toString();
+    if (['off', 'offline', 'timeout'].includes(scenario)) {
+      const baseline = doc.createElement('main');
+      const baseRoot = createRoot(baseline);
+      const { ProPaywall } = fromMain('src/components/app/ProPaywall.tsx', 'd63aefd1d');
+      await act(async () => baseRoot.render(h(ProPaywall, { locale: 'ko', offers: [monthly], src: 'hard_gate_all',
+        hardGate: true, trialHead: true, onClose() {} })));
+      assert.equal(original, baseline.toString());
+      await act(async () => baseRoot.unmount());
+    }
+    const button = (attr: string, value: string) => Array.from(el.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.getAttribute(attr) === value);
+    const tap = async (b?: Element) => {
+      assert.ok(b);
+      const key = Object.keys(b).find(k => k.startsWith('__reactProps$'))!;
+      await act(async () => { await (b as any)[key].onClick(); });
+    };
+    const back = () => act(async () => {
+      const { handleGateBack } = require('../src/components/native/NativeAppProvider');
+      const overlay = el.firstChild;
+      doc.querySelector = (selector: string) => selector === '[data-hard-gate]' ? {
+        querySelector: () => null, contains: (target: Element) => target === overlay,
+      } : null;
+      doc.elementFromPoint = () => ({ closest: (selector: string) => selector === '[data-pro-paywall]' ? overlay : null });
+      assert.equal(handleGateBack(), true);
+    });
+    const cta = () => Array.from(el.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.textContent === 'PRO로 바로 열기');
+    assert.equal(requests, 0);
+    hits.length = 0;
+    if (ask) await tap(button('aria-label', '닫기'));
+    else if (scenario === 'Play cancel') await tap(cta());
+    else await back();
+    if (scenario === 'timeout') await act(async () => { await new Promise(r => setTimeout(r, 1550)); });
+    assert.equal(requests, Number(cap.platform === 'android'));
+    if (scenario === 'ios' || scenario === 'web') {
+      assert.equal(dismiss, 1); assert.ok(!hits.some(s => s.includes('gate_exit_offer'))); return;
+    }
+    if (['off', 'offline', 'timeout'].includes(scenario)) {
+      assert.equal(el.toString(), original); assert.ok(!hits.some(s => s.includes('gate_exit_offer'))); return;
+    }
+    assert.equal(button('data-plan', 'monthly-offer')?.getAttribute('aria-checked'), 'true');
+    for (const text of ['STORE-D', 'STORE-R', '50% 할인', '자동 갱신']) assert.ok(el.toString().includes(text), text);
+    assert.equal(dismiss + done, 0);
+    if (scenario === 'Play cancel') {
+      await tap(cta());
+      assert.equal(paid, 1); assert.equal(done, 1); assert.equal(el.firstChild, null); assert.ok(storeProSignal.active());
+      for (const stage of ['open', 'price_offer_shown', 'cta', 'price_offer_tap', 'buy_ok', 'price_offer_success']) {
+        assert.equal(hits.filter(s => s === stage + '/gate_exit_offer').length, 1, stage);
+      }
+    } else {
+      if (ask) await tap(button('aria-label', '닫기')); else await back();
+      assert.equal(el.toString(), original); assert.equal(done + dismiss, 0);
+      if (ask) { await tap(button('aria-label', '닫기')); assert.equal(dismiss, 1); }
+    }
+    assert.equal(requests, 1);
+  });
+}

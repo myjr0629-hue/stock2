@@ -165,12 +165,12 @@ test('할인 SDK 호출은 RevenueCat 서비스만 · Play 옵션 구매는 선�
   assert.match(load, /matchPlanPackage\(offerings\.current\?\.availablePackages \?\? \[\], 'monthly'\)/);
 });
 
-test('만료 페이월·가격 답변·안드 블프 이외에 할인 구매가 새지 않는다', () => {
+test('만료 페이월·가격 답변·관문 거절·안드 블프 이외에 할인 구매가 새지 않는다', () => {
   assert.deepEqual(usersOf(/<ProPaywall\b[^>]*\bdiscountOffer=/), ['src/components/app/TrialSavePaywall.tsx']);
   assert.deepEqual(usersOf(/<TrialSavePaywall\b[^>]*\bdiscountOffer=/), ['src/components/app/TrialRenewalOffNotice.tsx']);
   // ★11/24 오후 안드로이드 블프 카드(AndroidBfSheet — Play 개발자 결정 오퍼 bf-annual-50·expired-50-1m, lib/app/androidBf)가 같은 할인 결제 경로를 쓴다(tests/androidBf1124)
   assert.deepEqual(usersOf(/\bpurchaseOffer\(/), ['src/components/app/AndroidBfSheet.tsx', 'src/components/app/ProPaywall.tsx']);
-  assert.deepEqual(usersOf(/\bloadExpiredOffer\(/), ['src/components/app/TrialRenewalOffNotice.tsx', 'src/services/revenueCat.ts']);
+  assert.deepEqual(usersOf(/\bloadExpiredOffer\(/), ['src/components/app/TrialRenewalOffNotice.tsx', 'src/services/gateExitOffer.ts', 'src/services/revenueCat.ts']);
   assert.deepEqual(usersOf(/withinDeadline\(loadExpiredOffer,/), ['src/services/priceOffer.ts']);
   assert.deepEqual(usersOf(/\bbuyPriceOffer\(/), ['src/components/app/CancelReasonFlow.tsx', 'src/components/app/ProPaywall.tsx', 'src/services/priceOffer.ts']);
   const notice = read('src/components/app/TrialRenewalOffNotice.tsx');
@@ -185,7 +185,7 @@ test('만료 페이월·가격 답변·안드 블프 이외에 할인 구매가 
   assert.match(sheet, /discountOffer=\{src === 'trial_expired' \? discountOffer : null\}/);
   assert.equal((sheet.match(/discountOffer=/g) || []).length, 1, '체험 중 시트 경로(keepOpenWhilePro)에는 없다');
   const pw = read('src/components/app/ProPaywall.tsx');
-  assert.match(pw, /const offer = context && discountOffer && \(previewPlans \?\? offers\)\.some\(\(p\) => p\.plan === 'monthly'\) \? discountOffer : null;/, 'context 없는 화면에선 넘어와도 안 그린다 · 정가 월간 카드가 있을 때만(관문 11121047)');
+  assert.match(pw, /const offer = exitOffer \?\? \(context && discountOffer && \(previewPlans \?\? offers\)\.some\(\(p\) => p\.plan === 'monthly'\) \? discountOffer : null\);/, 'context 없는 화면에선 넘어와도 안 그린다 · 정가 월간 카드가 있을 때만(관문 11121047)');
   assert.match(pw, /if \(!offerReal\) return;/, '미리보기 값으로는 결제하지 않는다');
 });
 

@@ -50,25 +50,29 @@ export async function preparePriceAnswer(expectedPeriod?: string): Promise<Prepa
 
 /** 탭 시점의 고객·스위치·표시 가격을 재검증한다. 결제는 같은 할인 옵션으로만 시작한다. */
 export async function buyPriceOffer(
-  prepared: PreparedPriceOffer, src: PriceOfferSrc,
+  prepared: { offer: ExpiredOffer; key?: string }, src: PriceOfferSrc,
   purchase: (offer: ExpiredOffer, src: PriceOfferSrc) => Promise<PurchaseOutcome>,
   stillOpen: () => boolean,
 ): Promise<PurchaseOutcome> {
   trackFunnel('price_offer_tap', { src });
   let result: PurchaseOutcome = { ok: false, isPro: false, error: 'offer_unavailable' };
   try {
-    if (await priceOfferOn()) {
+    let offer: ExpiredOffer | null = null;
+    if (src === 'gate_exit_offer') {
+      const { readGateExitOffer } = await import('./gateExitOffer');
+      offer = await readGateExitOffer(stillOpen);
+    } else if (await priceOfferOn()) {
       const snap = await readTrialRenewalOff(true);
       const trial = snap && priceTrial(snap.customerInfo, snap.platform, Date.now());
       if (trial?.canBuy && trial.key === prepared.key && trial.phase === (src === 'trial_off' ? 'active' : 'expired')) {
-        const offer = await withinDeadline(loadExpiredOffer, 2500);
-        if (offer && offer.platform === prepared.offer.platform && offer.pkg.product.currencyCode === prepared.offer.pkg.product.currencyCode &&
-            offer.priceString === prepared.offer.priceString && offer.regularPriceString === prepared.offer.regularPriceString &&
-            stillOpen() && document.visibilityState === 'visible') {
-          if (proPurchaseState.getSnapshot()) return { ok: false, isPro: false, busy: true };
-          result = await purchase(offer, src);
-        }
+        offer = await withinDeadline(loadExpiredOffer, 2500);
       }
+    }
+    if (offer && offer.platform === prepared.offer.platform && offer.pkg.product.currencyCode === prepared.offer.pkg.product.currencyCode &&
+        offer.priceString === prepared.offer.priceString && offer.regularPriceString === prepared.offer.regularPriceString &&
+        stillOpen() && document.visibilityState === 'visible') {
+      if (proPurchaseState.getSnapshot()) return { ok: false, isPro: false, busy: true };
+      result = await purchase(offer, src);
     }
   } catch { /* 할인 실패. 정가 구매로 이어가지 않는다. */ }
   if (result.busy) return result;

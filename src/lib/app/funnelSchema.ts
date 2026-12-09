@@ -100,6 +100,7 @@ export const FUNNEL_SRCS = [
   'pa_ko', 'pa_en', 'pa_ja', 'pa2_ko', 'pa2_en', 'pa2_ja', // ★11/27 혜택 알림 동의 한 번 묻기의 언어·회차(promo_ask_* 전용 — 구매 출처로 쓰지 않는다)
   'trial_expired',                  // ★11/11 체험 만료 뒤 첫 실행 1회 페이월(open = 보였다 · cta · buy_* · restore_*)
   'trial_expired_offer',            // ★11/12 그 페이월 안의 «월간 첫 달 할인» 카드(open = 카드가 보였다 · cta = 할인 카드로 결제 단추 · buy_* = 할인 결제 결과)
+  'gate_exit_offer',
   'gate_first',                     // ★11/16 하루 첫 게이트 탭(«광고 보고 잠금해제»)이 광고 전에 연 페이월(lib/app/gatePaywall ①) — 닫으면 광고가 이어진다
   'ad_nofill',                      // ★11/16 네이티브 보상형 광고가 안 나왔을 때 대체 30초 창 전에 연 페이월(lib/app/gatePaywall ②)
   'os_ask_a_show', 'os_ask_a_cta', 'os_ask_a_buy', 'os_ask_a_close', 'os_ask_a_ad', 'os_ask_a_code', 'os_ask_a_restore', 'os_ask_a_terms', 'os_ask_a_privacy', 'os_ask_a_monthly', 'os_ask_a_annual', 'os_ask_a_lifetime',

@@ -167,7 +167,8 @@ if(!baseline) {
             if (n.tagName.getText(root) === 'RedeemCodeLink' && name === 'onPurchased' &&
                 p.initializer?.getText(root).startsWith('{onAskAction &&')) return false;
             return !(n.tagName.getText(root) === 'button' && ['disabled','data-ask-dismiss'].includes(name) &&
-              p.initializer?.getText(root).startsWith('{dismissAsk ?'));
+              (p.initializer?.getText(root).startsWith('{dismissAsk ?') ||
+               (name === 'disabled' && p.initializer?.getText(root) === '{dismissAsk || exitOffer ? busy || purchasePending : undefined}')));
           });
           out.push([n.tagName.getText(root),attrs.map(p=>p.name?.getText(root))]);
         }ts.forEachChild(n,visit);}visit(root);return out;};
@@ -179,6 +180,10 @@ if(!baseline) {
         expected.splice(eyebrow, 0, ['p', ['className']]);
         const dialog = expected.find(([, attrs]) => attrs.includes('data-pro-paywall'))[1];
         dialog.splice(dialog.indexOf('role'), 0, 'onClickCapture');
+        // 12/9 main에 추가된 기존 체험 알림 행도 속성까지 대조한다.
+        const notice = expected.findIndex(([, attrs]) => attrs.includes('data-hard-gate-notice'));
+        assert.ok(notice >= 0);
+        expected.splice(notice, 0, ['TrialReminderLine', ['eligible', 'locale', 'src']]);
         const note = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('role'));
         assert.ok(note >= 0);
         expected.splice(note, 0, ['IndiaPrepaidCard', ['locale', 'dismiss', 'shown', 'paywallOpen', 'busy', 'onStart', 'onError']]);

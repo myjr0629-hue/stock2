@@ -16,6 +16,8 @@ import type { AdPassOffer, HardGateSource } from '@/lib/app/hardGateAdPass';
 import { useHardGateReward } from './useHardGateReward';
 import type { AskAction, AskMoment, OneStockSession } from '@/lib/app/oneStock';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
+import { useTier } from '@/contexts/TierContext';
+import { useGateExitOffer } from './useGateExitOffer';
 import { ProPaywall } from './ProPaywall';
 
 const sharedProNow = () => storeProSignal.active() || getProSnapshot().isPro;
@@ -63,6 +65,8 @@ export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, o
   const shared = useSyncExternalStore(storeProSignal.subscribe, storeProSignal.active, () => false);
   const { isPro } = useWatchlistPro();
   const adPass = useHardGateReward(adPassOffer, visible && !shared && !isPro, src, locale);
+  const { confirmedFree, loading } = useTier();
+  const gateExit = useGateExitOffer(visible && !shared && !isPro && !adPass?.busy && !loading && confirmedFree);
   useBannerSuppression(true);
   useEffect(() => { if (shared || isPro) onDone(); }, [shared, isPro, onDone]);
   if (shared || isPro) return null;
@@ -72,5 +76,5 @@ export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, o
     const src = ask && askSession?.claimAskEvent(ask, action);
     if (src) trackFunnel('onestock_why', { src });
   }
-  return <ProPaywall dashboardAsk={ask === 'c'} onAskAction={ask ? recordAsk : undefined} dismissAsk={ask === 'a' || ask === 'c' ? askSession?.dismissAsk : undefined} {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
+  return <ProPaywall gateExit={shellPlatform() === 'android' ? gateExit : undefined} dashboardAsk={ask === 'c'} onAskAction={ask ? recordAsk : undefined} dismissAsk={ask === 'a' || ask === 'c' ? askSession?.dismissAsk : undefined} {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
 }

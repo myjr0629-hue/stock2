@@ -46,6 +46,19 @@ export function expiredOfferEligible(info: Info | null | undefined): boolean {
   return hasOnlyTrialPurchases(info, pro);
 }
 
+/** 관문은 구매 이력이 완전히 비었거나 기존 만료 할인과 같은 무료 체험 이력만 허용한다. */
+export function gateOfferEligible(info: Info | null | undefined): boolean {
+  const active = info?.entitlements?.active;
+  const all = info?.entitlements?.all;
+  if (!info || !active || typeof active !== 'object' || Array.isArray(active) || Object.keys(active).length ||
+      !all || typeof all !== 'object' || Array.isArray(all)) return false;
+  if (!Array.isArray(info.activeSubscriptions) || info.activeSubscriptions.length) return false;
+  const pro = all[PRO_ENTITLEMENT_ID];
+  if (pro) return pro.isActive === false && pro.periodType === 'TRIAL' && hasOnlyTrialPurchases(info, pro);
+  return Object.keys(all).length === 0 && [info.allPurchasedProductIdentifiers, info.nonSubscriptionTransactions]
+    .every(list => Array.isArray(list) && list.length === 0);
+}
+
 export function hasOnlyTrialPurchases(info: Info, pro: CustomerInfo['entitlements']['all'][string]): boolean {
   // 평생(1회 결제) 등 구독 아닌 결제가 하나라도 있으면 «결제 이력 있음»
   if (!Array.isArray(info.nonSubscriptionTransactions) || info.nonSubscriptionTransactions.length > 0) return false;
