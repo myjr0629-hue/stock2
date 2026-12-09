@@ -20,7 +20,7 @@ const coin = { type: 'coin', amount: 1 };
 
 async function startShown(t: any, s: FullScreenAdSession, emit: (e: string, v?: any) => void, ad: any) {
   let out: any = null;
-  void s.run({ format: 'rewarded', load: async () => ({ ad }), prepare: async () => {} }).then(r => { out = r; });
+  void s.run({ format: 'rewarded', load: async () => ({ ad }), prepare: async () => {}, answerAfterShowedMs: FULL_SCREEN_AD_VIEW_TIMEOUT_MS }).then(r => { out = r; });
   await flush();
   emit('onRewardedVideoAdShowed');
   await flush();
@@ -87,4 +87,17 @@ test('old ad sends only a late Reward after the caller deadline → session free
   t.mock.timers.tick(120_000); await flush();
   assert.equal(s.isBusy(), false);
   assert.deepEqual(a(), { reward: null, shown: true });
+});
+
+test('callers that do not opt in keep waiting for the close (ValueWall, interstitials)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = new FullScreenAdSession();
+  const { ad, emit } = fakeAd();
+  let out: any = null;
+  void s.run({ format: 'rewarded', load: async () => ({ ad }), prepare: async () => {} }).then(r => { out = r; });
+  await flush(); emit('onRewardedVideoAdShowed'); await flush();
+  t.mock.timers.tick(10 * 60_000); await flush();
+  assert.equal(out, null);
+  emit('onRewardedVideoAdDismissed'); await flush();
+  assert.deepEqual(out, { reward: null, shown: true });
 });

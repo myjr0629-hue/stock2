@@ -7,7 +7,7 @@
 'use client';
 
 import { unitsFor, hasRealUnits, adsAllowed, testUnits } from '@/config/admob';
-import { fullScreenAds, FULL_SCREEN_AD_TIMEOUT_MS } from './fullScreenAdSession';
+import { fullScreenAds, FULL_SCREEN_AD_TIMEOUT_MS, FULL_SCREEN_AD_VIEW_TIMEOUT_MS } from './fullScreenAdSession';
 import { isFirstRunGraceActive } from './interstitialFirstRun';
 
 // ---------------------------------------------------------------------------
@@ -892,13 +892,14 @@ class AdManagerService {
 
   async showGateRewarded(stillActive: () => boolean = () => true): Promise<'earned' | 'dismissed' | 'unavailable' | 'busy'> {
     if (!stillActive() || this.proActive || fullScreenAds.isBusy()) return 'busy';
-    const result = await this.presentRewarded(stillActive);
+    // 12/9: only the gate day pass answers early (its sheet must unlock so trial/restore stay usable).
+    const result = await this.presentRewarded(stillActive, FULL_SCREEN_AD_VIEW_TIMEOUT_MS);
     if (result.reward) return 'earned';
     if (this.proActive) return 'busy';
     return result.shown ? 'dismissed' : 'unavailable';
   }
 
-  private async presentRewarded(stillActive?: () => boolean) {
+  private async presentRewarded(stillActive?: () => boolean, answerAfterShowedMs?: number) {
     if (!this.proKnown || this.proActive || !this.initialized || fullScreenAds.isBusy()) {
       return { reward: null, shown: false };
     }
@@ -928,6 +929,7 @@ class AdManagerService {
         return showAttempted;
       },
       onShowStarted: invalidate,
+      answerAfterShowedMs,
     });
     cancelPrepare();
     if (showAttempted) invalidate();

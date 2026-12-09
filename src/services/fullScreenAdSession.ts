@@ -13,7 +13,7 @@ export interface FullScreenAdPlugin {
 
 export type FullScreenAdFormat = 'rewarded' | 'interstitial';
 export const FULL_SCREEN_AD_TIMEOUT_MS = 120_000;
-/** Caller deadline from Showed: a rewarded ad is ~30s plus an end card; this only answers a caller whose ad never reports. */
+/** Gate day-pass caller deadline from Showed: a rewarded ad is ~30s plus an end card; this only answers a caller whose ad never reports. Other callers keep waiting for the close. */
 export const FULL_SCREEN_AD_VIEW_TIMEOUT_MS = 180_000;
 export const FULL_SCREEN_AD_SHOW_START_TIMEOUT_MS = 120_000;
 export const FULL_SCREEN_AD_REWARD_CLOSE_TIMEOUT_MS = 120_000;
@@ -67,6 +67,8 @@ export class FullScreenAdSession {
     canShow?: () => boolean;
     /** Native presentation acknowledgement; called once, never by a stale run. */
     onShowStarted?: () => void;
+    /** Opt-in (gate day pass only): answer the caller this long after Showed if no reward came. */
+    answerAfterShowedMs?: number;
   }): Promise<{ reward: AdReward | null; shown: boolean }> {
     // Do not share a successful result with a second caller: it could grant twice.
     if (this.busy) return Promise.resolve({ reward: null, shown: false });
@@ -137,8 +139,8 @@ export class FullScreenAdSession {
             // caller gets 'shown, no reward'; the session stays busy until this ad's own
             // Dismissed/FailedToShow (or Reward + close deadline), so no later ad can start while
             // this one may still deliver events (native events carry no ad id).
-            if (!reward && viewTimer === undefined) {
-              viewTimer = setTimeout(() => answer({ reward: null, shown: true }), FULL_SCREEN_AD_VIEW_TIMEOUT_MS);
+            if (!reward && viewTimer === undefined && options.answerAfterShowedMs) {
+              viewTimer = setTimeout(() => answer({ reward: null, shown: true }), options.answerAfterShowedMs);
             }
           }),
           listen(events.dismissed, () => {
