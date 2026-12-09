@@ -32,7 +32,7 @@ export type NightRow = NightQuote | { pre: true } | { status: 'unknown' };
 const UNKNOWN: NightRow = { status: 'unknown' };
 const PRE: NightRow = { pre: true };
 
-const k = (w: NightWindow, s: string) => `app:night:v4:${w.date}:${s}`;
+const k = (w: NightWindow, s: string) => `app:night:v5:${w.date}:${s}`; // v5 (12/9): reference from the EOD store only — v4 entries are not read
 const minuteOf = (ms: number) => Math.floor(ms / 60_000);
 const budgetKey = (minute: number) => `app:night:budget:v4:${minute}`;
 // Store TTLs get up to −10% jitter: size them so they still outlive the window.

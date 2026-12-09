@@ -317,7 +317,7 @@ async function server() {
         let go2!: () => void; vendorHold = new Promise(r => { go2 = r; });
         const firstReq = readNight(['M', 'M2'], w2, now);
         vendorEntered = 0; for (let i = 0; i < 100 && vendorEntered < 2; i++) await new Promise(r => setImmediate(r));
-        store.set(`app:night:v4:${w2.date}:M:pre`, true);
+        store.set(`app:night:v5:${w2.date}:M:pre`, true);
         assert.deepEqual((await readNight(['M'], w2, now)).M, { pre: true });
         go2(); vendorHold = null;
         assert.deepEqual((await firstReq).M, { pre: true }, 'first request also PRE');
@@ -333,12 +333,12 @@ async function server() {
     // A shared check stamp from the future (skew) with a failing shared write: this instance's own
     // send still spaces its calls.
     reset(); failSuffix = ':c'; vendor = () => raw(null, null);
-    store.set(`app:night:v4:${w.date}:V:c`, { at: now + 7100, empty: false });
+    store.set(`app:night:v5:${w.date}:V:c`, { at: now + 7100, empty: false });
     await readNight(['V'], w, now); now += 100; await readNight(['V'], w, now);
     assert.equal(vendorCalls, 1, 'local send respected despite a future shared stamp');
     // A batch that read an older print answers with the newer print this instance got meanwhile.
     reset();
-    { const b0 = now; const kA = `app:night:v4:${w.date}:A`;
+    { const b0 = now; const kA = `app:night:v5:${w.date}:A`;
         store.set(kA + ':q', { price: 100, time: '2026-12-06T22:00:00-05:00', ref: fri });
         store.set(kA + ':c', { at: b0 - 25_000, empty: false });
         let goB!: () => void; holdFor.set('B', new Promise(r => { goB = r; }));
@@ -435,7 +435,7 @@ async function server() {
             const polled = readNight(['EDGE'], w, now);
             mgetHold = null; now += 750; rel();
             assert.equal(((await polled).EDGE as any)?.price, 103, 'edge poll ' + i);
-            store.delete(`app:night:v4:${w.date}:EDGE:c`);
+            store.delete(`app:night:v5:${w.date}:EDGE:c`);
         }
         assert.equal(vendorCalls, 3, 'one call per minute at the edge');
         // Clock stepped back across the minute between the read and the decision: the earlier minute
@@ -502,7 +502,7 @@ async function server() {
     reset(); official = () => null; vendor = () => raw(106, '2026-12-06T22:30:00-05:00', { eodDate: '2026-12-03' });
     assert.equal((await readNight(['J'], w, now)).J.ref, null);
     // Stored keys outlive the window despite −10% TTL jitter.
-    const life = ttls.get(`app:night:v4:${w.date}:J:c`)!;
+    const life = ttls.get(`app:night:v5:${w.date}:J:c`)!;
     assert.ok(life * 0.9 * 1000 > w.end - now, 'ttl ' + life);
 
     // PRE: a real 04:00+ trade from the vendor flips to pre and is remembered for the session.
@@ -512,7 +512,7 @@ async function server() {
     vendorCalls = 0; now += 60_000;
     assert.deepEqual((await readNight(['A'], w, now)).A, { pre: true });
     assert.equal(vendorCalls, 0);
-    assert.ok(ttls.get(`app:night:v4:${w.date}:A:pre`)! * 0.9 * 1000 > w.end - now, 'PRE marker ttl');
+    assert.ok(ttls.get(`app:night:v5:${w.date}:A:pre`)! * 0.9 * 1000 > w.end - now, 'PRE marker ttl');
     // PRE detected but the store write failed: this instance still remembers it, even with the store down.
     reset(); failSuffix = ':pre'; vendor = () => raw(103, '2026-12-07T04:01:00-05:00');
     assert.deepEqual((await readNight(['K'], w, now)).K, { pre: true });
