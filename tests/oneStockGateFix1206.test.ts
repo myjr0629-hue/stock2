@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { fromMain } from './helpers/fromMain';
+import { assertGateHtml, beforeGateTrialNotice, gateNotices } from './helpers/hardGateNotice';
 import { test } from 'node:test';
 import { act, createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -1389,13 +1390,15 @@ test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청�
     assert.equal(renderToStaticMarkup(h(nav)), renderToStaticMarkup(h(mainNav)));
   }
   const paywall = 'src/components/app/ProPaywall.tsx';
-  const originalSheet = fromMain(paywall).ProPaywall;
+  const originalSheet = fromMain(paywall, beforeGateTrialNotice).ProPaywall;
   const sheet = require('../' + paywall).ProPaywall;
-  for (const locale of ['ko','ja','en']) for (const trialDays of [null, 7]) {
+  for (const locale of ['ko','ja','en'] as const) for (const trialDays of [null, 7]) {
+    const notice = gateNotices[locale];
+    const expected = trialDays === 7 ? notice.trial : notice.paid;
     const props = { locale, src:'hard_gate', hardGate:true, offers:[{ plan:'monthly', priceString:'$9', trialDays }], onClose() {} };
-    assert.equal(renderToStaticMarkup(h(sheet, props)), renderToStaticMarkup(h(originalSheet, props)));
+    assertGateHtml(renderToStaticMarkup(h(sheet, props)), renderToStaticMarkup(h(originalSheet, props)), notice.trial, expected);
     const stock = { ...props, src:'hard_gate_onestock', oneStockTicker:'MSFT', trialHead:true };
-    assert.equal(renderToStaticMarkup(h(sheet, stock)), renderToStaticMarkup(h(originalSheet, stock)));
+    assertGateHtml(renderToStaticMarkup(h(sheet, stock)), renderToStaticMarkup(h(originalSheet, stock)), expected, expected);
   }
   const { OneStockCard } = require('../src/components/app/OneStockCard');
   await act(async () => root.render(h(OneStockCard, { locale: 'ko' })));

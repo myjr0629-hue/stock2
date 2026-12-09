@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+
+// 고지 변경 직전 main. 병합 뒤에도 같은 HTML에 대해 허용한 차이를 검증한다.
+export const beforeGateTrialNotice = '5b57c740c';
+
+export const gateNotices = {
+  ko: {
+    paid: 'SIGNUM 앱은 PRO 구독 또는 쿠폰 코드로 이용할 수 있습니다.',
+    trial: 'SIGNUM 앱은 PRO 구독(무료 체험 포함) 또는 쿠폰 코드로 이용할 수 있습니다.',
+  },
+  en: {
+    paid: 'SIGNUM requires a PRO subscription or a coupon code to use.',
+    trial: 'SIGNUM requires a PRO subscription (free trial included) or a coupon code to use.',
+  },
+  ja: {
+    paid: 'SIGNUMアプリはPRO定期購読またはクーポンコードでご利用いただけます。',
+    trial: 'SIGNUMアプリはPRO定期購読（無料体験を含む）またはクーポンコードでご利用いただけます。',
+  },
+};
+
+function noticeParagraph(html: string) {
+  const notices = [...html.matchAll(/(<p\b[^>]*\sdata-hard-gate-notice(?:="[^"]*")?[^>]*>)([^<]*)<\/p>/g)];
+  assert.equal(notices.length, 1, '하단 관문 고지는 한 곳');
+  return notices[0];
+}
+
+export function assertGateNotice(html: string, expected: string) {
+  assert.equal(noticeParagraph(html)[2], expected);
+}
+
+export function assertGateHtml(actual: string, baseline: string, previousNotice: string, expectedNotice: string) {
+  const [paragraph, opening, originalText] = noticeParagraph(baseline);
+  assert.equal(originalText, previousNotice);
+  assertGateNotice(actual, expectedNotice);
+  assert.equal(actual, baseline.replace(paragraph, opening + expectedNotice + '</p>'));
+}

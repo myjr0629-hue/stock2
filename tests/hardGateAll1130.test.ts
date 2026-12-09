@@ -6,6 +6,7 @@ import { act, createElement as h, Fragment, useState, type ReactNode } from 'rea
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fromMain } from './helpers/fromMain';
+import { assertGateHtml, beforeGateTrialNotice, gateNotices } from './helpers/hardGateNotice';
 import { HARD_GATE_KEY, hardGateCohort, hardGateDecision } from '../src/lib/app/hardGate';
 import { ONBOARDED_KEY } from '../src/lib/app/trialAnnounce';
 
@@ -76,16 +77,24 @@ mockModule('../src/hooks/useProStatus', { useProStatus: () => ({ isPro: false, r
 mockModule('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
 mockModule('../src/components/app/BlackFridayLine', { BlackFridayLine: () => null });
 const { HardGatePaywall, prepareHardGate } = require('../src/components/app/HardGatePaywall') as typeof import('../src/components/app/HardGatePaywall');
+const mainPaywall = fromMain('src/components/app/ProPaywall.tsx', beforeGateTrialNotice).ProPaywall;
 
 test('양쪽 실제 관문 HTML 일치 · 체험 자격 및 정가 · 쿠폰/복원/법적 문서', () => {
-  const main = fromMain('src/components/app/ProPaywall.tsx').ProPaywall;
   const { ProPaywall } = require('../src/components/app/ProPaywall');
-  for (const locale of ['ko', 'en', 'ja']) for (const trialDays of [7, null]) {
+  for (const locale of ['ko', 'en', 'ja'] as const) for (const trialDays of [7, null]) {
     const offers = [{ ...priced, trialDays }] as unknown as Parameters<typeof HardGatePaywall>[0]['offers'];
     const props = { locale, offers, annualOn: true, onDone() {} };
     for (const src of ['settings', 'hard_gate', 'hard_gate_all', 'hard_gate_onestock']) {
       const same = { ...props, src, hardGate: src !== 'settings', trialHead: src !== 'settings' };
-      assert.equal(renderToStaticMarkup(h(ProPaywall, same)), renderToStaticMarkup(h(main, same)));
+      const html = renderToStaticMarkup(h(ProPaywall, same));
+      const baseline = renderToStaticMarkup(h(mainPaywall, same));
+      if (src === 'settings') {
+        assert.equal(html, baseline);
+      } else {
+        const notice = gateNotices[locale];
+        const expected = trialDays === 7 ? notice.trial : notice.paid;
+        assertGateHtml(html, baseline, src === 'hard_gate_onestock' ? expected : notice.trial, expected);
+      }
     }
     const original = renderToStaticMarkup(h(HardGatePaywall, props));
     assert.equal(renderToStaticMarkup(h(HardGatePaywall, { ...props, src: 'hard_gate_all' })), original);
@@ -95,6 +104,33 @@ test('양쪽 실제 관문 HTML 일치 · 체험 자격 및 정가 · 쿠폰/복
     }
   }
 });
+
+for (const os of ['ios', 'android']) for (const locale of ['ko', 'en', 'ja'] as const) {
+  for (const [scenario, monthlyDays, annualDays, notice] of [
+    ['모두 체험', 7, 7, 'trial'],
+    ['모두 정가', null, 0, 'paid'],
+    ['연간만 체험', null, 7, 'trial'],
+  ] as const) {
+    test(`${os} · ${locale} · ${scenario} 관문 하단 고지`, t => {
+      const Capacitor = { isNativePlatform: () => true, getPlatform: () => os };
+      Object.assign(globalThis, { window: { Capacitor, location: { hostname: 'app.test' } } });
+      t.after(() => { Reflect.deleteProperty(globalThis, 'window'); });
+      const offers = [
+        { ...priced, trialDays: monthlyDays },
+        { plan: 'annual', priceString: '₩89,000', pkg: { product: { identifier: 'annual' } }, trialDays: annualDays },
+      ] as unknown as Parameters<typeof HardGatePaywall>[0]['offers'];
+      const html = renderToStaticMarkup(h(HardGatePaywall, { locale, offers, annualOn: false, onDone() {} }));
+      if (scenario === '연간만 체험') {
+        assert.match(html, /aria-checked="true" data-plan="monthly"/);
+        assert.match(html, /aria-checked="false" data-plan="annual"/);
+      }
+      if (monthlyDays === 7) assert.ok(html.includes(os === 'ios' ? 'App Store' : 'Google Play'));
+      const baseline = renderToStaticMarkup(h(mainPaywall, { locale, offers, hardGate: true, src: 'hard_gate',
+        trialHead: true, annualTrialDefault: false, onClose() {} }));
+      assertGateHtml(html, baseline, gateNotices[locale].trial, gateNotices[locale][notice]);
+    });
+  }
+}
 
 test('기존 관문 퍼널 키 · 구매/복원 결과 · 안드 쿠폰 흐름 출처 전달', async () => {
   const { isFunnelSrc, funnelKeys, FUNNEL_STAGES } = require('../src/lib/app/funnelSchema') as typeof import('../src/lib/app/funnelSchema');

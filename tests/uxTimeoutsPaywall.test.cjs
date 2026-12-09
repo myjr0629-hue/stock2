@@ -10,6 +10,8 @@ const baselineRef = cp.execFileSync('git', ['rev-parse', '--verify', 'd6c6481941
 // 12/4 실험 직전 승인된 화면. UX_BASELINE의 10월 재현 기준은 별도로 유지한다.
 const beforeGateValue = '185630195';
 const beforeOneStock = '578a74ae098e';
+// 12/10 main에 병합된 첫 실행 알림 행의 JSX·CSS·사전만 이 버전과 대조한다.
+const stockNotificationRow = '5b57c740c';
 const baseline = process.env.UX_BASELINE === '1';
 const read = f => baseline ? cp.execFileSync('git', ['show', `${baselineRef}:${f}`], { encoding: 'utf8' }) : fs.readFileSync(f, 'utf8');
 const compile = s => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React } }).outputText;
@@ -152,7 +154,8 @@ if(!baseline) {
   });
   test('화면 JSX 태그·속성 이름·문구 사전·CSS 원본 유지',()=>{
     for(const file of [paywall,upsell,first,ranks]){
-      const before=cp.execFileSync('git',['show',`${beforeOneStock}:${file}`],{encoding:'utf8'});
+      const ref = file === first ? stockNotificationRow : beforeOneStock;
+      const before=cp.execFileSync('git',['show',`${ref}:${file}`],{encoding:'utf8'});
       const signatures=source=>{const root=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);const out=[];function visit(n){
         // 새 표본 한 장만 별도 렌더 시험에서 검사한다. 기존의 모든 JSX는 이름·속성까지 비교한다.
         if (file === paywall && ts.isJsxElement(n) && n.openingElement.attributes.properties.some(p => p.name?.getText(root) === 'data-one-stock-gate')) return;
@@ -298,7 +301,9 @@ if(!baseline) {
       'src/components/app/watchlist/copy.ts',
       'src/lib/app/firstRunCopy.ts',
     ]) {
-      const before = cp.execFileSync('git', ['show', `${beforeGateValue}:${file}`], { encoding: 'utf8' });
+      const ref = ['src/components/app/FirstRunValueStep.module.css', 'src/lib/app/firstRunCopy.ts'].includes(file)
+        ? stockNotificationRow : beforeGateValue;
+      const before = cp.execFileSync('git', ['show', `${ref}:${file}`], { encoding: 'utf8' });
       const current = fs.readFileSync(file, 'utf8');
       if (file === 'src/components/app/ProPaywall.module.css') {
         assert.ok(current.startsWith(before), '기존 페이월 CSS 바이트 보존');

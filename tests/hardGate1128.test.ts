@@ -3,6 +3,7 @@ import type Module from 'node:module';
 import { test } from 'node:test';
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { assertGateNotice, gateNotices } from './helpers/hardGateNotice';
 import { HARD_GATE_KEY, hardGateCohort, hardGateDecision, hardGateDecisionWithReason, hardGateSwitch, type HardGateFacts } from '../src/lib/app/hardGate';
 import { FIRST_RUN_PAYWALL_KEY } from '../src/lib/app/firstRunPaywall';
 import { LEGAL_SEEN_KEY } from '../src/lib/app/legalDiag';
@@ -112,6 +113,7 @@ test('실제 관문 HTML · 연간 체험/정가 · 복원/쿠폰/약관/개인�
     for (const label of ['쿠폰 코드 입력', '구매 복원', '이용약관', '개인정보처리방침', '₩89,000', '자동 갱신', '해지']) assert.ok(html.includes(label), label);
     assert.match(html, /aria-checked="true" data-plan="annual"/);
     assert.equal(html.includes('7일 무료로 시작'), trialDays === 7);
+    assertGateNotice(html, trialDays === 7 ? gateNotices.ko.trial : gateNotices.ko.paid);
     const normal = renderToStaticMarkup(createElement(ProPaywall, { ...props, src: 'first_run' }));
     assert.match(normal, /aria-label="닫기"/);
     assert.equal(normal, renderToStaticMarkup(createElement(ProPaywall, { ...props, src: 'first_run', hardGate: false })));
@@ -174,8 +176,11 @@ test('정가만 표시하는 종목 관문은 3개 언어에서 체험을 안내
     const paid = render('hard_gate_onestock', [regular]);
     assert.match(paid, /MSFT[^<]+ — PRO<\/p>/);
     assert.ok(!paid.includes(trial));
-    assert.ok(render('hard_gate', [regular]).includes(trial));
+    const notice = gateNotices[locale as keyof typeof gateNotices];
+    assertGateNotice(paid, notice.paid);
+    assertGateNotice(render('hard_gate', [regular]), notice.paid);
     const mixed = render('hard_gate_onestock', [regular, { plan: 'annual', priceString: '$80', trialDays: 7 }]);
+    assertGateNotice(mixed, notice.trial);
     assert.ok(mixed.match(/data-one-stock-gate[^>]*>([^<]+)/)?.[1].includes(trial));
   }
 });

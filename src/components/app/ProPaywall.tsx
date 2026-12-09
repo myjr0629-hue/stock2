@@ -1167,7 +1167,8 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
         <p className={s.fine} data-bf-pw-fine={bfSelected ? '' : undefined}>{bfSelected && bfCard ? bfc.fine(bfCard.offer, bfCard.regular) : offerSelected && offer ? oc.fine(offer.priceString, offer.regularPriceString) : trialDays && trialPlan ? t.trialFine(trialDays, trialPlan.priceString, trialPlan.plan) : multi ? planFineLine(loc, t, selected) : fineLine(loc, t)}</p>
         {gateVisible && !previewPlans && <TrialReminderLine eligible={trialDays === 7 && selectedOffer?.trialDays === 7} locale={loc} src={funnelSrc} />}
         {/* 관문(신규 설치 체험 필수) — Google Play 구독 정책: 앱 이용에 구독이 필요함을 분명히 고지 */}
-        {hardGate && !dismissAsk && <p className={s.fine} data-hard-gate-notice>{samplePaidOnly
+        {/* ★12/10 «무료 체험 포함»은 표시된 플랜에 실제 체험이 있을 때만(자격 없는 계정에 체험 고지 금지 · 관문 12100647 ①) */}
+        {hardGate && !dismissAsk && <p className={s.fine} data-hard-gate-notice>{samplePaidOnly || !plans.some((p) => (p.trialDays ?? 0) > 0)
           ? (loc === 'ko' ? 'SIGNUM 앱은 PRO 구독 또는 쿠폰 코드로 이용할 수 있습니다.' : loc === 'ja' ? 'SIGNUMアプリはPRO定期購読またはクーポンコードでご利用いただけます。' : 'SIGNUM requires a PRO subscription or a coupon code to use.')
           : loc === 'ko' ? 'SIGNUM 앱은 PRO 구독(무료 체험 포함) 또는 쿠폰 코드로 이용할 수 있습니다.' : loc === 'ja' ? 'SIGNUMアプリはPRO定期購読（無料体験を含む）またはクーポンコードでご利用いただけます。' : 'SIGNUM requires a PRO subscription (free trial included) or a coupon code to use.'}</p>}
 

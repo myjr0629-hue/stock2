@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { act, createElement as h, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { fromMain } from './helpers/fromMain';
+import { assertGateHtml, gateNotices } from './helpers/hardGateNotice';
 
 function stub(path: string, exports: object) {
   const id = require.resolve(path);
@@ -97,7 +98,7 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
       const { ProPaywall } = fromMain('src/components/app/ProPaywall.tsx', 'd63aefd1d');
       await act(async () => baseRoot.render(h(ProPaywall, { locale: 'ko', offers: [monthly], src: 'hard_gate_all',
         hardGate: true, trialHead: true, onClose() {} })));
-      assert.equal(original, baseline.toString());
+      assertGateHtml(original, baseline.toString(), gateNotices.ko.trial, gateNotices.ko.paid);
       await act(async () => baseRoot.unmount());
     }
     const button = (attr: string, value: string) => Array.from(el.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.getAttribute(attr) === value);
