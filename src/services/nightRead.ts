@@ -74,17 +74,13 @@ function keepLocal(key: string, q: NightQuote | null, w: NightWindow, now: numbe
     return merged;
 }
 
-/** The previous regular session's official close from this record, only with a matching date; otherwise none («—»). */
-function reference(raw: NonNullable<Awaited<ReturnType<typeof getNightLastTrade>>>, w: NightWindow) {
-    return raw.eodClose && raw.eodClose > 0 && raw.eodDate === w.previousSession ? { price: raw.eodClose, date: raw.eodDate } : null;
-}
-
-// The vendor's eod_close does not roll during the night (12/9: still the session before
-// previousSession), so the record above stays null all night. Fall back to the official close of
-// previousSession from the EOD store we already load (date-keyed, official rows only, vendor calls 0).
-// Missing, provisional or slow → none («—»).
+// NIGHT change reference = the official close of the previous regular session, from one source only:
+// the EOD store we already load (date-keyed, official rows only, vendor calls 0). The vendor record's
+// eod_close does not roll during the night (12/9: still the session before previousSession), and two
+// sources could disagree and flip the shown change for one print — so it is not used.
+// Missing, provisional, failed or slow → none («—»).
 const OFFICIAL_BUDGET_MS = 800;
-async function officialReference(symbol: string, w: NightWindow): Promise<{ price: number; date: string } | null> {
+async function reference(symbol: string, w: NightWindow): Promise<{ price: number; date: string } | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = peekOfficialSessionClose(symbol, w.previousSession, prevTradingDate(w.previousSession)).catch(() => null);
     const r = await Promise.race([read, new Promise<null>((res) => { timer = setTimeout(() => res(null), OFFICIAL_BUDGET_MS); })]);
@@ -114,7 +110,7 @@ async function check(symbol: string, w: NightWindow, known: NightQuote | null, s
     }
     const print = { price: raw.price, time: raw.time } as NightQuote;
     if (isNightPrint(print, w, at)) {
-        const fresh: NightQuote = { ...print, ref: reference(raw, w) ?? await officialReference(symbol, w) };
+        const fresh: NightQuote = { ...print, ref: await reference(symbol, w) };
         // Read-merge-write the confirmed print; only night prints are ever written to this key.
         const stored = await mgetFromCacheStrict<NightQuote>([key + ':q']).then(r => r[0]).catch(() => null);
         const next = keepLocal(key, best(w, at, stored, known, fresh), w, at)!;
