@@ -199,6 +199,13 @@ export const isGateValueSurface = (src: unknown) => src === 'hard_gate' || src =
 export type GateVariant = 'value' | 'base';
 export type GateLocale = 'ko' | 'en' | 'ja';
 
+export function notifMystockDetail(stage: FunnelStage, src: FunnelSrc, value: unknown): 0 | 1 | null {
+  if (src !== 'onb_notif' || (stage !== 'onb_show' && stage !== 'onb_done')) return null;
+  if (value === 1 || value === '1') return 1;
+  if (value === 0 || value === '0') return 0;
+  return null;
+}
+
 export function gateFunnelDetail(stage: FunnelStage, src: FunnelSrc, locale: unknown, variant: unknown) {
   if (locale !== 'ko' && locale !== 'en' && locale !== 'ja') return null;
   if (!isGateValueSurface(src) && !(src === 'hard_gate_onestock' && stage === 'gate_value_shown')) return null;

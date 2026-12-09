@@ -218,7 +218,17 @@ t('동의 전 [계속]은 진짜 disabled 가 아니다(눌림을 받아야 데�
 });
 t('설정 읽기를 기다리는 동안 동의를 풀면 진행하지 않는다(기다린 뒤 지금 값으로 재확인 · 마침 계측도 그 뒤)', () => {
   assert.ok(/acceptedRef\.current = accepted;/.test(onbSrc));
-  assert.ok(/const m = cfgMode \?\? \(await loadOnbMode\(\)\);\s*setAdvancing\(false\);[\s\S]{0,160}if \(!acceptedRef\.current\) return;[\s\S]{0,120}trackFunnel\('onb_done', \{ src: 'onb_legal' \}\);[\s\S]{0,40}setStep\(stepAfterLegal\(m\)\);/.test(onbSrc));
+  const handler = onbSrc.slice(onbSrc.indexOf('const onLegalNext ='), onbSrc.indexOf('const onValueFinish ='));
+  const lines = handler.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('//'));
+  const config = lines.indexOf('const m = cfgMode ?? (await loadOnbMode());');
+  assert.notEqual(config, -1);
+  assert.deepEqual(lines.slice(config + 1, config + 6), [
+    'if (!alive.current) return;',
+    'setAdvancing(false);',
+    'if (!acceptedRef.current) return;',
+    "if (!legalDoneCounted.current) { legalDoneCounted.current = true; trackFunnel('onb_done', { src: 'onb_legal' }); }",
+    'setStep(stepAfterLegal(m));',
+  ]);
 });
 t('회색 모양은 disabled 와 같은 규칙(배치·색 불변)', () => {
   assert.ok(/\.primaryButton:disabled,\s*\.primaryButton\[aria-disabled='true'\]\s*\{\s*color: rgba\(148, 163, 184, 0\.82\);\s*background: rgba\(30, 41, 59, 0\.9\);\s*box-shadow: none;/.test(css));

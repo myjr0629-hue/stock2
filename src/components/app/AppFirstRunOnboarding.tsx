@@ -14,7 +14,7 @@ import {
   readOnbDraftForLocaleSwitch, stepAfterLegal, stepAfterValue, stepSrc, writeOnbDraft,
   type OnbMode, type OnbStep, type PushResult,
 } from '@/lib/app/onboardingConfig';
-import { firstRunCopy } from '@/lib/app/firstRunCopy';
+import { firstRunCopy, type NotifStock } from '@/lib/app/firstRunCopy';
 import { legalContinueBlocked, legalPinNext, measureLegalAckCovered, nudgeLegalAck } from '@/lib/app/legalNudge';
 import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenBefore, rememberLegalShownLocale } from '@/lib/app/legalDiag';
 import { loadOnbMode, useOnbMode } from './onboardingMode';
@@ -282,6 +282,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const copy = COPY[locale] ?? COPY.en;
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [notifStock, setNotifStock] = useState<NotifStock | null>(null);
+  const mystock = notifStock ? 1 : 0;
   const [step, setStep] = useState<OnbStep>('legal');
   const [accepted, setAccepted] = useState(false);
   // ★11/26 안드 앱만 — 체크 상자 없이 «동의하고 계속» 한 번 누름(lib/app/legalOneTap · 끄기 ANDROID_ONE_TAP_LEGAL). 마운트 때 정해 첫 그림부터 반영.
@@ -391,6 +393,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       const draft = readOnbDraftForLocaleSwitch(sessionStore(), locale);
       if (draft) {
         setAccepted(draft.accepted);
+        setNotifStock(draft.stock ?? null);
         setStep(draft.step);
         if (draft.step !== 'legal') legalDoneCounted.current = true;
       }
@@ -425,8 +428,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 진행 상태를 적어 둔다 — 언어가 바뀌는 재마운트 뒤 되살린다(같은 언어에서는 되살리지 않는다)
   useEffect(() => {
     if (!mounted || !visible || isDocumentRoute) return;
-    writeOnbDraft(sessionStore(), { accepted, step, loc: locale });
-  }, [mounted, visible, isDocumentRoute, accepted, step, locale]);
+    writeOnbDraft(sessionStore(), { accepted, step, loc: locale, stock: step === 'notif' ? notifStock ?? undefined : undefined });
+  }, [mounted, visible, isDocumentRoute, accepted, step, locale, notifStock]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -553,7 +556,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     let ss: Storage | null = null;
     try { ss = window.sessionStorage; } catch { /* 저장소 차단 */ }
     if (!claimOnbShow(src, ss)) return;
-    trackFunnel('onb_show', { src });
+    trackFunnel('onb_show', src === 'onb_notif' ? { src, detail: { mystock } } : { src });
     // ★11/20 법적 고지 노출의 언어별 몫 · 이 기기가 전에도 본 노출(재실행)인지 — 같은 가드 안에서 함께 센다
     if (src === 'onb_legal') {
       const ls = legalLocaleSrc(locale);
@@ -561,7 +564,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       trackFunnel('onb_show', { src: ls });
       if (legalSeenBefore(localStore())) trackFunnel('onb_show', { src: 'onb_lrep' });
     }
-  }, [mounted, visible, isDocumentRoute, localePending, step, mode, locale]);
+  }, [mounted, visible, isDocumentRoute, localePending, step, mode, locale, mystock]);
 
   // ★11/20 법적 고지 진단 — 떠 있는 동안 화면을 한 번이라도 만졌나 · 마치기 전에 앱이 뒤로 갔나(실행당 한 번 · 하루 합계 · 식별자 없음)
   //   화면·동작에는 아무 영향이 없다(수동 관찰만 — 캡처 단계 passive 리스너, 기본 동작을 막지 않는다)
@@ -877,9 +880,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     setStep(stepAfterLegal(m));
   };
   // 가치 단계가 끝났다(담았거나 건너뛰었다) — 푸시 권한이 있는 네이티브는 알림 단계로, 아니면 끝
-  const onValueFinish = () => {
+  const onValueFinish = (stock: NotifStock | null) => {
     const next = stepAfterValue(isNativeShell());
     if (next === 'done') { markDone(); setVisible(false); openTrialPaywall(); return; }
+    setNotifStock(stock);
     setStep(next);
   };
   // 알림 단계 [알림 받기] — 이때 OS 권한 창이 뜬다. 거절해도 그대로 앱으로 들어간다
@@ -887,7 +891,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (advancing) return;
     setAdvancing(true);
     markDone();
-    trackFunnel('onb_done', { src: 'onb_notif' });
+    trackFunnel('onb_done', { src: 'onb_notif', detail: { mystock } });
     const r = await requestPushAndRegister();
     const ps = permSrc(r);
     if (ps) trackFunnel('onb_perm', { src: ps });
@@ -940,6 +944,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
               />
             ) : (
               <FirstRunNotifStep
+                stock={notifStock}
                 loc={wl}
                 stepLabel={firstRunCopy(wl).notif.stepLabel()}
                 busy={advancing}

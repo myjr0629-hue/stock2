@@ -136,6 +136,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     assert.ok(beacons[0].startsWith('/api/funnel-hit?'));
     assert.deepEqual(q(beacons[0]), { st: 'open', s: 'preview', p: 'web', v: 'na' });
   });
+  await ta('종목 표시 여부는 알림 노출·받기의 기존 비콘 한 건에만 붙는다', async () => {
+    beacons.length = 0;
+    for (const st of ['onb_show', 'onb_done']) {
+      for (const mystock of [0, 1]) f.trackFunnel(st, { src: 'onb_notif', detail: { mystock } });
+    }
+    f.trackFunnel('onb_skip', { src: 'onb_notif', detail: { mystock: 1 } });
+    f.trackFunnel('onb_show', { src: 'onb_value', detail: { mystock: 0 } });
+    f.trackFunnel('onb_show', { src: 'onb_notif' });
+    await sleep(30);
+    assert.deepEqual(beacons.map(u => q(u).mystock), ['0', '1', '0', '1', undefined, undefined, undefined]);
+  });
   await ta('첫 동작 비콘은 기존 출처와 허용 동작 하나만 보낸다', async () => {
     beacons.length = 0;
     f.trackFunnel('first_act', { src: 'hard_gate_all', action: 'plan_change' });

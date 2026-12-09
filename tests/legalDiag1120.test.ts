@@ -126,7 +126,7 @@ t('세션 가드: 만짐·체크·떠남·언어 마침 모두 claimOnbShow 로 
   assert.equal(claimOnbShow('onb_legal', ss), false, '기존 노출 가드와 서로 간섭 없음');
 });
 t('언어 몫·재노출은 onb_show/onb_legal 와 같은 가드 안 · onb_done/onb_legal 은 onLegalNext 그대로', () => {
-  assert.ok(/if \(!claimOnbShow\(src, ss\)\) return;\s*trackFunnel\('onb_show', \{ src \}\);\s*\/\/[^\n]*\n\s*if \(src === 'onb_legal'\) \{\s*const ls = legalLocaleSrc\(locale\);\s*rememberLegalShownLocale\(ss, ls\);[^\n]*\n\s*trackFunnel\('onb_show', \{ src: ls \}\);\s*if \(legalSeenBefore\(localStore\(\)\)\) trackFunnel\('onb_show', \{ src: 'onb_lrep' \}\);\s*\}/.test(onbSrc));
+  assert.ok(/if \(!claimOnbShow\(src, ss\)\) return;\s*trackFunnel\('onb_show', src === 'onb_notif' \? \{ src, detail: \{ mystock \} \} : \{ src \}\);\s*\/\/[^\n]*\n\s*if \(src === 'onb_legal'\) \{\s*const ls = legalLocaleSrc\(locale\);\s*rememberLegalShownLocale\(ss, ls\);[^\n]*\n\s*trackFunnel\('onb_show', \{ src: ls \}\);\s*if \(legalSeenBefore\(localStore\(\)\)\) trackFunnel\('onb_show', \{ src: 'onb_lrep' \}\);\s*\}/.test(onbSrc));
   assert.ok(/if \(!legalDoneCounted\.current\) \{ legalDoneCounted\.current = true; trackFunnel\('onb_done', \{ src: 'onb_legal' \}\); \}/.test(onbSrc));
   assert.equal((onbSrc.match(/trackFunnel\('onb_done', \{ src: 'onb_legal' \}\)/g) || []).length, 1);
 });

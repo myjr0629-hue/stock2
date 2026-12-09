@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { claimLegalTiming } from './legalTiming';
-import { cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -65,7 +65,7 @@ async function androidCancelCountry() {
 }
 
 /** 퍼널 이벤트 하나. 화면·결제 흐름을 절대 막지 않는다(비동기·예외 삼킴). */
-export function trackFunnel(stage: FunnelStage, opts: { remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
+export function trackFunnel(stage: FunnelStage, opts: { detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
   if (typeof window === 'undefined') return;
   try {
     const plat = nativePlatform ?? observeFunnelPlatform();
@@ -76,6 +76,8 @@ export function trackFunnel(stage: FunnelStage, opts: { remind_line?: 1; action?
     if (stage === 'gate_value_shown' && !gate) return;
     if (stage === 'first_act' && !isFirstAction(opts.action)) return;
     const reminder = stage === 'open' && opts.remind_line === 1 && plat !== 'web' ? '&remind_line=1' : '';
+    const mystock = notifMystockDetail(stage, src, opts.detail?.mystock);
+    const stockParam = mystock === null ? '' : `&mystock=${mystock}`;
     const action = stage === 'first_act' ? `&act=${opts.action}` : '';
     const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}` : '';
     if ((stage === 'prepaid_skip' || stage === 'cancel_country') && plat !== 'android') return;
@@ -90,7 +92,7 @@ export function trackFunnel(stage: FunnelStage, opts: { remind_line?: 1; action?
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
     };
     void appVersion(plat).then((v) => {
-      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}`);
+      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}`);
     }).catch(() => {});
     // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country
     // travels separately (≤1.5s later) so a slow storefront lookup never delays or drops it.

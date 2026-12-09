@@ -6,6 +6,7 @@
 //   (firstRunValue.ts 는 내 종목 저장소(React 훅)를 가져오므로 서버 라우트에서 import 하면 빌드가 «클라이언트 훅» 오류로 멈춘다 — 10/12 로컬 실측)
 // ============================================================================
 
+import type { NotifStock } from './firstRunCopy';
 import type { FunnelSrc } from '@/lib/app/funnelSchema';
 
 export type OnbMode = 'v2' | 'legacy';
@@ -98,7 +99,7 @@ export function onbLocalePending(input: { native: boolean; urlLocale: string; de
  * 첫 안내를 마치면(markDone) 지운다.
  */
 export const ONB_DRAFT_SESSION_KEY = 'signumhq.onb.draft.v1';
-export type OnbDraft = { accepted: boolean; step: OnbStep; loc: string };
+export type OnbDraft = { accepted: boolean; step: OnbStep; loc: string; stock?: NotifStock };
 type SessionLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const ONB_STEPS: readonly OnbStep[] = ['legal', 'value', 'notif', 'alert'];
 
@@ -124,7 +125,13 @@ export function readOnbDraftForLocaleSwitch(storage: SessionLike | null | undefi
     const accepted = j.accepted === true;
     // 법적 고지를 넘긴 단계는 동의가 있었을 때만 되살린다(동의 없이 다음 단계로 가는 길을 만들지 않는다)
     if (j.step !== 'legal' && !accepted) return null;
-    return { accepted, step: j.step as OnbStep, loc: j.loc };
+    const draft: OnbDraft = { accepted, step: j.step as OnbStep, loc: j.loc };
+    const stock = j.stock;
+    if (draft.step === 'notif' && stock && typeof stock.ticker === 'string' && /^[A-Z][A-Z0-9.-]{0,9}$/.test(stock.ticker)
+      && typeof stock.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stock.date)) {
+      draft.stock = { ticker: stock.ticker, date: stock.date };
+    }
+    return draft;
   } catch {
     return null;
   }

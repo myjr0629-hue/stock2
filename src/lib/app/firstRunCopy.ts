@@ -7,10 +7,12 @@
 //   · 투자 권유·예측·수익 약속 문구 없음(매수·매도·추천·목표가·예측·전망 / buy·sell·recommend·forecast·will / 買い·売り·推奨·予測·見通し).
 //   · 면책·출처 표기를 새로 덧붙이지 않는다(약관으로 처리) — 알림 단계의 안내문은 «옛 2/2 단계의 글 그대로»(AppFirstRunOnboarding COPY.alertBody).
 //   · 실적 줄·옵션 반영 변동폭 줄의 글은 앱 실적 화면·내 종목 칩과 같은 말(lib/app/firstRunValue · lib/earnings/earningsImplied).
-//   · 알림 설명은 «실제로 오는 알림»만: 모닝 브리프·장마감 리포트(시장 전체 요약) — 종목별 알림이 아니다(내 종목 알림은 미출시).
+//   · 알림 설명은 «실제로 오는 알림»만: 내 종목 실적·이상 신호, 모닝 브리프·장마감 리포트.
 // ============================================================================
 
 import type { WlLocale } from '@/lib/app/watchlistInsights';
+
+export type NotifStock = { ticker: string; date: string };
 
 export interface FirstRunCopy {
   value: {
@@ -44,6 +46,7 @@ export interface FirstRunCopy {
     subtitle: string;
     /** «예시 · 10/13 모닝 브리핑» — 미리보기 본문이 어느 날 것인지(날짜는 M/D) */
     example: (md: string) => string;
+    stockText: (ticker: string, md: string) => string;
     rows: Array<{ icon: string; title: string; text: string }>;
     /** 옛 2/2 알림 단계의 안내문 — 글자 그대로 */
     notice: string;
@@ -81,7 +84,9 @@ const KO: FirstRunCopy = {
     title: '이런 알림을 보내 드립니다',
     subtitle: '장마감 리포트와 주요 시장 브리핑이 생성되면 알림을 받을 수 있습니다.',
     example: (md) => `예시 · ${md} 모닝 브리프 기준`,
+    stockText: (ticker, md) => `${ticker} 실적 ${md} · 이상 신호`,
     rows: [
+      { icon: '🔔', title: '내 종목 알림', text: '고른 종목의 실적·이상 신호' },
       { icon: '🌅', title: '모닝 브리프', text: '리스크와 매크로 요약' },
       { icon: '📊', title: '장마감 리포트', text: '섹터 및 핵심 종목 브리핑' },
     ],
@@ -120,7 +125,9 @@ const EN: FirstRunCopy = {
     title: 'Here’s what we’ll send you',
     subtitle: 'Get notified when closing reports and major market briefings are generated.',
     example: (md) => `Example · based on the ${md} morning brief`,
+    stockText: (ticker, md) => `${ticker} earnings ${md} · unusual activity`,
     rows: [
+      { icon: '🔔', title: 'Your stocks', text: 'Earnings and unusual activity for your picks' },
       { icon: '🌅', title: 'Morning Brief', text: 'Risk and macro summaries' },
       { icon: '📊', title: 'Closing Report', text: 'Sector and key ticker briefings' },
     ],
@@ -159,7 +166,9 @@ const JA: FirstRunCopy = {
     title: 'こんな通知をお届けします',
     subtitle: '引け後レポートや主要な市場ブリーフィングが生成されたときに通知を受け取れます。',
     example: (md) => `例 · ${md}のモーニングブリーフより`,
+    stockText: (ticker, md) => `${ticker} 決算 ${md} · 異常シグナル`,
     rows: [
+      { icon: '🔔', title: 'マイ銘柄', text: '選んだ銘柄の決算・異常シグナル' },
       { icon: '🌅', title: 'モーニングブリーフ', text: 'リスクとマクロの要約' },
       { icon: '📊', title: 'クロージングレポート', text: 'セクターと主要銘柄のブリーフィング' },
     ],

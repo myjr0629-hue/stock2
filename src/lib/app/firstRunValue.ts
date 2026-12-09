@@ -16,6 +16,7 @@ import {
   checkLevels, displayBasis, earningsPending, stockCardEtTime, stockReleasePending, fmtMD, priceBasisLabel, type LevelsVerdict, type WlLocale,
 } from '@/lib/app/watchlistInsights';
 import type { LevelFields } from '@/components/app/watchlist/useWatchlistData';
+import type { NotifStock } from './firstRunCopy';
 import { pickNextEarnings } from '@/lib/earningsDate';
 import { daysBetweenYmd, etDateOf } from '@/lib/marketCalendar';
 import type { FunnelSrc } from '@/lib/app/funnelSchema';
@@ -131,6 +132,12 @@ export interface OnbEarnings {
   days: number;
   /** 옵션 반영 변동폭 — 값이 없으면 null(날짜 줄만 그린다) */
   implied: OnbImplied | null;
+}
+
+export function firstNotifStock(picks: readonly string[], earnings: (ticker: string) => OnbEarnings | null): NotifStock | null {
+  const ticker = picks[0];
+  const next = ticker && earnings(ticker);
+  return next ? { ticker, date: next.date } : null;
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;

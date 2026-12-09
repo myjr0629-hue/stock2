@@ -16,9 +16,9 @@ import { wlCopy } from '@/components/app/watchlist/copy';
 import { WlIcon, SignumMark } from '@/components/app/watchlist/icons';
 import { cancelAiFollowUps, usePushPreview, useTickerSearch, useValueData } from '@/components/app/firstRunValueData';
 import { FREE_LIMIT, getWatchlistStore } from '@/lib/app/watchlist';
-import { firstRunCopy } from '@/lib/app/firstRunCopy';
+import { firstRunCopy, type NotifStock } from '@/lib/app/firstRunCopy';
 import {
-  ONB_PICK_MAX, ONB_POPULAR, commitPicks, defaultPickSrc, earningsText, impliedBasisLine, impliedPctLabel, pickSrc, togglePick,
+  ONB_PICK_MAX, ONB_POPULAR, commitPicks, defaultPickSrc, earningsText, firstNotifStock, impliedBasisLine, impliedPctLabel, pickSrc, togglePick,
   type ValueCard, type OnbEarnings,
 } from '@/lib/app/firstRunValue';
 import { fmtMD, fmtPrice, fmtSignedPct, type WlLocale } from '@/lib/app/watchlistInsights';
@@ -133,7 +133,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
   /** 이 단계가 화면에 있다 — 켜지면 인기 12종목의 시세·레벨·AI 한 줄을 미리 받는다 */
   active: boolean;
   stepLabel: string;
-  onFinish: (how: 'done' | 'skip') => void;
+  onFinish: (stock: NotifStock | null) => void;
 }) {
   const t = firstRunCopy(loc).value;
   const [picks, setPicks] = useState<string[]>([]);
@@ -215,12 +215,12 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
     trackCards();
     trackFunnel('onb_done', { src: 'onb_value' });
     void hapticNotification('success');
-    onFinish('done');
+    onFinish(firstNotifStock(picks, data.earnings));
   };
   const finishSkip = () => {
     trackCards();
     trackFunnel('onb_skip', { src: 'onb_value' });
-    onFinish('skip');
+    onFinish(null);
   };
 
   return (
@@ -340,19 +340,25 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
  * 알림 단계 — «이런 알림이 옵니다»: 실제 최신 모닝 푸시 본문(AI 한 줄)을 미리 보여 주고, 큰 주 버튼 [알림 받기]가 바로 OS 권한 창을 부른다.
  * [나중에]는 작은 글자 링크(권한 창을 열지 않는다). 거절·나중에여도 앱 사용에 지장이 없다.
  */
-export function FirstRunNotifStep({ loc, stepLabel, busy, onAllow, onLater, copy }: {
+export function FirstRunNotifStep({ loc, stepLabel, busy, onAllow, onLater, copy, stock }: {
   loc: WlLocale;
   stepLabel: string;
   busy: boolean;
   onAllow: () => void;
   onLater: () => void;
+  /** 첫 실행만 전달한다. null이면 일반 문구, 생략하면 체험자 재동의의 두 줄. */
+  stock?: NotifStock | null;
   /** ★11/18 체험자 알림 다시 묻기(TrialPushOptInSheet)만 — 제목·한 줄·버튼 둘을 바꾼다. 없으면 첫 실행 문구 그대로 */
   copy?: { title: string; subtitle: string; allow: string; later: string };
 }) {
   const t = copy ? { ...firstRunCopy(loc).notif, ...copy } : firstRunCopy(loc).notif;
   const preview = usePushPreview(loc, true);
-  const morning = t.rows[0];
-  const closing = t.rows[1];
+  const [myStocks, morning, closing] = t.rows;
+  const rows = [
+    ...(stock === undefined ? [] : [{ ...myStocks, text: stock ? t.stockText(stock.ticker, fmtMD(stock.date)) : myStocks.text }]),
+    { ...morning, text: preview?.body ?? morning.text },
+    closing,
+  ];
   return (
     <>
       <div className={st.hero}>
@@ -363,22 +369,16 @@ export function FirstRunNotifStep({ loc, stepLabel, busy, onAllow, onLater, copy
       <div className={st.bodyV}>
         <p className={st.lead}>{stepLabel}</p>
         <div className={st.notifList}>
-          <div className={st.banner}>
-            <span className={st.bannerIcon}><SignumMark /></span>
-            <div>
-              <div className={st.bannerApp}>SIGNUM HQ</div>
-              <div className={st.bannerTitle}>{morning.icon} {morning.title}</div>
-              <div className={st.bannerText}>{preview?.body ?? morning.text}</div>
+          {rows.map((row) => (
+            <div className={st.banner} key={row.title}>
+              <span className={st.bannerIcon}><SignumMark /></span>
+              <div>
+                <div className={st.bannerApp}>SIGNUM HQ</div>
+                <div className={st.bannerTitle}>{row.icon} {row.title}</div>
+                <div className={row.title === myStocks.title ? `${st.bannerText} ${st.stockText}` : st.bannerText}>{row.text}</div>
+              </div>
             </div>
-          </div>
-          <div className={st.banner}>
-            <span className={st.bannerIcon}><SignumMark /></span>
-            <div>
-              <div className={st.bannerApp}>SIGNUM HQ</div>
-              <div className={st.bannerTitle}>{closing.icon} {closing.title}</div>
-              <div className={st.bannerText}>{closing.text}</div>
-            </div>
-          </div>
+          ))}
           {preview?.body && preview.date && <p className={st.example}>{t.example(fmtMD(preview.date))}</p>}
         </div>
         <div className={base.notice}>

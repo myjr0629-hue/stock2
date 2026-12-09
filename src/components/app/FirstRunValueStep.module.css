@@ -252,6 +252,10 @@
 .bannerTitle { margin-top: 3px; color: #f8fafc; font: 800 14px/1.3 var(--f-sans, system-ui); }
 .bannerText { margin-top: 2px; color: #cbd5e1; font: 500 12px/1.4 var(--f-sans, system-ui); }
 
+@media (max-height: 667px) {
+  .stockText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
 /* 알림 단계 — 주 버튼은 크게, [나중에]는 작은 글자 링크 */
 .barNotif { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .barNotif .bigPrimary { height: 58px !important; min-height: 58px !important; border-radius: 18px; font-size: 17px; letter-spacing: -0.01em; }

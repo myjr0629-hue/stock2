@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, funnelNs, funnelKeys, etDay,
+  cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -74,7 +74,9 @@ export async function POST(req: NextRequest) {
     const reason = q.get('reason');
     if (st === 'prepaid_skip' && (p !== 'android' || !isPrepaidSkipReason(reason))) return new NextResponse(null, { status: 204 });
     if (st === 'cancel_country' && p !== 'android') return new NextResponse(null, { status: 204 });
+    const mystock = notifMystockDetail(st, s, q.get('mystock'));
     let breakdown: string | undefined;
+    if (mystock !== null) breakdown = `${k.main}:mystock:${mystock}`;
     // The country arrives as its own event so the existing buy_cancel beacon is never delayed.
     if (st === 'cancel_country') breakdown = `${ns}:buy_cancel:android:${day}:country:${cancelCountry(q.get('country'))}`;
     if (st === 'prepaid_skip' || (p === 'android' && st === 'prepaid_hidden_mismatch' && isPrepaidHiddenReason(reason))) {

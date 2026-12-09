@@ -33,7 +33,7 @@ require.cache[rcPath] = {
 } as unknown as Module;
 
 import {
-  ONB2_OFF_KEY, ONB_EARNINGS_WINDOW_DAYS, ONB_NUMBERED_STEPS, ONB_PICK_MAX, ONB_POPULAR, buildValueCard, commitPicks, defaultEarningsPicks, defaultPickSrc, earningsText, imminentEarnings, nextWeekEndEt,
+  ONB2_OFF_KEY, ONB_EARNINGS_WINDOW_DAYS, ONB_NUMBERED_STEPS, ONB_PICK_MAX, ONB_POPULAR, buildValueCard, commitPicks, defaultEarningsPicks, defaultPickSrc, earningsText, firstNotifStock, imminentEarnings, nextWeekEndEt,
   impliedBasisLine, impliedPctLabel, onb2Enabled, onbStepNo, parseOnbConfig, permSrc, pickSrc, stepAfterLegal, stepAfterValue,
   stepSrc, togglePick, isNativeShell,
 } from '../src/lib/app/firstRunValue';
@@ -320,6 +320,25 @@ class MemStorage implements StorageLike {
       assert.deepEqual(keys(firstRunCopy(loc).notif), keys(firstRunCopy('ko').notif));
     }
   });
+  t('알림 첫 줄은 첫 선택의 카드 실적만 사용한다 · 3개 언어의 날짜·빈 선택·날짜 없음', () => {
+    const earnings = (ticker: string) => imminentEarnings([{ ticker: 'MU', date: '2026-12-17', hour: 'amc' }], ticker, Date.parse('2026-12-10T17:00:00Z'));
+    const dated = firstNotifStock(['MU', 'AAPL'], earnings);
+    assert.deepEqual(dated, { ticker: 'MU', date: '2026-12-17' });
+    assert.equal(firstNotifStock([], earnings), null);
+    assert.equal(firstNotifStock(['AAPL', 'MU'], earnings), null);
+    const expected = {
+      ko: ['내 종목 알림', 'MU 실적 12/17 · 이상 신호', '고른 종목의 실적·이상 신호'],
+      en: ['Your stocks', 'MU earnings 12/17 · unusual activity', 'Earnings and unusual activity for your picks'],
+      ja: ['マイ銘柄', 'MU 決算 12/17 · 異常シグナル', '選んだ銘柄の決算・異常シグナル'],
+    };
+    for (const loc of ['ko', 'en', 'ja'] as const) {
+      const { rows: [stock], stockText } = firstRunCopy(loc).notif;
+      const labels = [stock.title, stockText('MU', '12/17'), stock.text];
+      assert.equal(stock.icon, '🔔');
+      assert.deepEqual(labels, expected[loc]);
+      assert.ok(labels.every(s => !FORBIDDEN.test(s)));
+    }
+  });
   t('금융 공통어(Put Floor · Max Pain · Call Wall)는 한·일 화면에서도 번역하지 않는다', () => {
     for (const loc of ['ko', 'en', 'ja'] as const) {
       const e = firstRunCopy(loc).value.empty;
@@ -333,7 +352,8 @@ class MemStorage implements StorageLike {
     for (const loc of ['ko', 'en', 'ja'] as const) {
       const c = firstRunCopy(loc).notif;
       assert.ok(onbSrc.includes(`'${c.notice}'`) || onbSrc.includes(`"${c.notice}"`), `${loc}: alertBody 와 다르다`);
-      for (const r of c.rows) assert.ok(onbSrc.includes(r.text), `${loc}: 옛 알림 알약에 없는 설명 «${r.text}»`);
+      assert.equal(c.rows.length, 3);
+      for (const r of c.rows.slice(1)) assert.ok(onbSrc.includes(r.text), `${loc}: 옛 알림 알약에 없는 설명 «${r.text}»`);
       assert.ok(onbSrc.includes(c.subtitle), `${loc}: alertSubtitle 과 다르다`);
     }
   });
@@ -483,7 +503,7 @@ class MemStorage implements StorageLike {
     for (const loc of ['ko', 'en', 'ja'] as const) assert.ok(!/내일|아침|tomorrow|morning|明日|朝/i.test(firstRunCopy(loc).notif.title), firstRunCopy(loc).notif.title);
     // 푸시 제목은 실제 푸시(send.ts PUSH_CONTENT)와 같은 글
     const send = read('src/lib/push/send.ts');
-    for (const loc of ['ko', 'en', 'ja'] as const) for (const r of firstRunCopy(loc).notif.rows) assert.ok(send.includes(`'${r.icon} ${r.title}'`), `${loc}: ${r.icon} ${r.title}`);
+    for (const loc of ['ko', 'en', 'ja'] as const) for (const r of firstRunCopy(loc).notif.rows.slice(1)) assert.ok(send.includes(`'${r.icon} ${r.title}'`), `${loc}: ${r.icon} ${r.title}`);
   });
   t('계측: 카드 상태는 «떠날 때까지 한 번이라도» 떴는가(스냅숏 아님) — 담고 계속·건너뛰기 둘 다에서, 종목 이름 없이', () => {
     const v = read('src/components/app/FirstRunValueStep.tsx');
@@ -646,6 +666,11 @@ class MemStorage implements StorageLike {
     assert.equal(readOnbDraftForLocaleSwitch(ss, 'ko'), null, '동의 없이 다음 단계로 가는 길은 없다');
     mem.set(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'bogus', loc: 'en' }));
     assert.equal(readOnbDraftForLocaleSwitch(ss, 'ko'), null);
+    const stock = { ticker: 'MU', date: '2026-12-17' };
+    writeOnbDraft(ss, { accepted: true, step: 'notif', loc: 'ko', stock });
+    assert.deepEqual(readOnbDraftForLocaleSwitch(ss, 'ja')?.stock, stock);
+    writeOnbDraft(ss, { accepted: true, step: 'notif', loc: 'ko', stock: { ...stock, date: '?' } });
+    assert.equal(readOnbDraftForLocaleSwitch(ss, 'ja')?.stock, undefined);
     mem.set(ONB_DRAFT_SESSION_KEY, '{not json');
     assert.equal(readOnbDraftForLocaleSwitch(ss, 'ko'), null);
     writeOnbDraft(ss, { accepted: true, step: 'legal', loc: 'en' });
@@ -658,7 +683,7 @@ class MemStorage implements StorageLike {
     assert.equal(readOnbDraftForLocaleSwitch(null, 'ko'), null);
     // 소스: 마운트 때 되살리고 · 바뀔 때마다 적고 · 마치면 지운다
     assert.ok(/readOnbDraftForLocaleSwitch\(sessionStore\(\), locale\)/.test(onbSrc));
-    assert.ok(/writeOnbDraft\(sessionStore\(\), \{ accepted, step, loc: locale \}\)/.test(onbSrc));
+    assert.ok(/writeOnbDraft\(sessionStore\(\), \{ accepted, step, loc: locale, stock:/.test(onbSrc));
     assert.ok(/const markDone = \(\) => \{[\s\S]{0,240}clearOnbDraft\(sessionStore\(\)\);/.test(onbSrc));
   });
   t('법적 고지 머리(키커·제목·부제)는 <header> 가 아니다 — 앱 화면의 header 숨김 규칙에 걸리지 않게', () => {
