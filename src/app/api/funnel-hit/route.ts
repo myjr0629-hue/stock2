@@ -117,7 +117,8 @@ export async function POST(req: NextRequest) {
           if (c) await bumpField(k.code, `${st}|${p}|${c}`);
         }
         if (arm) await bump(`${ns}:playnotice:${st}:${arm}:${day}`);
-        if (buy) await bumpField(`${ns}:${st}:${p}:${day}:purchase`, `${buy.plan}|${buy.trial}|${buy.currency}|${buy.locale}`);
+        // 플랜별 키 — 동시에 다른 플랜 결과가 와도 서로 덮지 않게(관문 12102003 ③)
+        if (buy) await bumpField(`${ns}:${st}:${p}:${day}:purchase:${buy.plan}`, `${buy.trial}|${buy.currency}|${buy.locale}`);
       } catch { /* 집계 실패는 삼킨다 */ }
     });
   }

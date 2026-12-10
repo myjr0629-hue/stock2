@@ -195,14 +195,18 @@ async function playNoticeRows(ns, dates, readKeys, miss) {
   const armTitle = '결제 수단 예고 실험 (노출/CTA/성공/취소/오류)';
   const beforeDetail = miss.n;
   const results = ['buy_cancel', 'buy_ok'];
-  const detailKeys = results.flatMap(stage => dates.map(day => `${ns}:${stage}:android:${day}:purchase`));
+  const plans = ['monthly', 'annual', 'lifetime'];
+  const detailKeys = results.flatMap(stage => plans.flatMap(plan => dates.map(day => `${ns}:${stage}:android:${day}:purchase:${plan}`)));
   const detailValues = await readKeys(detailKeys, miss);
   const totals = new Map();
   for (const [i, values] of detailValues.entries()) {
+    const stageIndex = Math.floor(i / (dates.length * plans.length));
+    const plan = plans[Math.floor(i / dates.length) % plans.length];
     for (const [field, value] of Object.entries(values || {})) {
-      const pair = totals.get(field) || [0, 0];
-      pair[Math.floor(i / dates.length)] += Number(value) || 0;
-      totals.set(field, pair);
+      const key = plan + '|' + field;
+      const pair = totals.get(key) || [0, 0];
+      pair[stageIndex] += Number(value) || 0;
+      totals.set(key, pair);
     }
   }
   const detail = [...totals.keys()].sort().map(field => field.replaceAll('|', '/') + ' ' + totals.get(field).join('/'));

@@ -186,6 +186,7 @@ test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매�
   });
   for (const scenario of ['off', 'control', 'android', 'ios', 'web', 'paid', 'code', 'noFreePhase', 'shortTrial', 'gateTerms', 'offline', 'ko', 'ja']) {
     slots = []; trace.length = 0;
+    require('../src/lib/app/playNotice').resetPlayNoticeSwitchForTest();   // 스위치는 페이지당 한 번 읽는다 — 시나리오마다 새 페이지
     platform = ['ios', 'web'].includes(scenario) ? scenario : 'android';
     offline = scenario === 'offline';
     on = scenario !== 'off'; arm = scenario === 'control' ? 'c' : 't';
@@ -220,6 +221,7 @@ test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매�
 
   // 같은 마운트에서 7일 월간 → 정가 연간 → 월간. 정가 탭은 arm 없이, 노출은 한 번.
   platform = 'android'; on = true; arm = 't'; offline = false;
+  require('../src/lib/app/playNotice').resetPlayNoticeSwitchForTest();
   slots = []; trace.length = 0;
   const trial = { ...monthly, pkg: { product: { defaultOption: { freePhase: { billingPeriod: { iso8601: 'P7D' } } } } } };
   const paid = { ...annual, trialDays: null };

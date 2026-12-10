@@ -75,7 +75,7 @@ test('기존 결과 비콘 → 라우트 → 일별 보고 · 노출 이중 집�
     await POST(new server.NextRequest('https://local.test/?st=buy_ok&s=' + source + '&p=' + plat + '&plan=monthly&trial=0&currency=USD&locale=en&arm=t'));
     await Promise.all(pending.splice(0));
   }
-  assert.ok([...data.keys()].some(k => k.includes('buy_ok:ios:') && k.endsWith(':purchase')));
+  assert.ok([...data.keys()].some(k => k.includes('buy_ok:ios:') && /:purchase:(monthly|annual|lifetime)$/.test(k)));
   const { playNoticeRows } = require('../scripts/mkt-funnel.js');
   const rows = await playNoticeRows(ns, [day, 'prior'], async (keys: string[]) => keys.map(k => data.get(k) ?? null), { n: 0 });
   assert.match(rows[0], /안드 결제창 취소 세부.*annual.*1.*INR.*ja.*1\/1/);
@@ -120,4 +120,43 @@ test('iOS 표시에 확인된 체험 자격, SDK에 넘어간 상품 통화, 할
     await new Promise(r => setImmediate(r));
     assert.deepEqual(results.pop(), ['buy', outcome, 'trial_expired_offer', { plan: 'monthly', trial: 0, currency: 'JPY', locale: 'ja' }]);
   }
+});
+
+// ── 관문 12102003 수리 시험 ──
+test('예고 문구는 해지 기한을 말하지 않는다(기존 «종료 24시간 전» 안내와 충돌 금지)', () => {
+  const { PLAY_NOTICE_COPY } = require('../src/lib/app/playNotice');
+  for (const text of Object.values(PLAY_NOTICE_COPY) as string[]) {
+    assert.doesNotMatch(text, /7|해지|cancel|解約|charge|청구|請求/i);
+    assert.match(text, /Google Play/);
+  }
+});
+
+test('스위치는 한 페이지에서 한 번만 읽는다(플랜 왕복에도 GET 1회)', async t => {
+  const mod = require('../src/lib/app/playNotice');
+  mod.resetPlayNoticeSwitchForTest();
+  const data = new Map<string, string>();
+  Object.assign(globalThis, { window: { localStorage: { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v) } } });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return new Response(JSON.stringify({ on: false })); });
+  for (let i = 0; i < 4; i++) assert.equal(await mod.readPlayNoticeArm(), undefined);
+  assert.equal(calls, 1);
+  mod.resetPlayNoticeSwitchForTest();
+});
+
+test('다른 플랜 구매 결과가 동시에 와도 상세가 서로 덮이지 않는다', async () => {
+  const data = new Map<string, any>();
+  stub('../src/services/redisClient', { getFromCache: async (k: string) => { await new Promise(r => setTimeout(r, 1)); return data.get(k); }, setInCache: async (k: string, v: unknown) => data.set(k, v) });
+  const pending: Promise<void>[] = [];
+  const server = require('next/server');
+  stub('next/server', { ...server, after: (fn: () => Promise<void>) => pending.push(fn()) });
+  delete require.cache[require.resolve('../src/app/api/funnel-hit/route')];
+  const { POST } = require('../src/app/api/funnel-hit/route');
+  await Promise.all([
+    POST(new server.NextRequest('https://local.test/?st=buy_ok&s=hard_gate&p=android&plan=monthly&trial=1&currency=INR&locale=en')),
+    POST(new server.NextRequest('https://local.test/?st=buy_ok&s=hard_gate&p=android&plan=annual&trial=1&currency=INR&locale=en')),
+  ]);
+  await Promise.all(pending.splice(0));
+  const keys = [...data.keys()].filter(k => /:buy_ok:android:[0-9-]+:purchase:/.test(k));
+  assert.deepEqual(keys.map(k => k.split(':').pop()).sort(), ['annual', 'monthly']);
+  for (const k of keys) assert.deepEqual(data.get(k), { '1|INR|en': 1 });
 });

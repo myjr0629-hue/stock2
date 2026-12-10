@@ -4,9 +4,9 @@ import { FIRST_RUN_KEY } from '@/services/interstitialFirstRun';
 import { fetchResponseWithDeadline } from './requestDeadline';
 
 export const PLAY_NOTICE_COPY = {
-  ko: '무료 체험을 시작할 때 Google Play가 결제 수단을 확인합니다. 7일 안에 해지하면 청구되지 않습니다.',
-  en: "Google Play checks your payment method when the free trial starts. Cancel within 7 days and you won't be charged.",
-  ja: '無料体験の開始時にGoogle Playがお支払い方法を確認します。7日以内に解約すれば請求されません。',
+  ko: '무료 체험을 시작할 때 Google Play가 결제 수단을 확인합니다.',
+  en: 'Google Play checks your payment method when the free trial starts.',
+  ja: '無料体験の開始時にGoogle Playがお支払い方法を確認します。',
 };
 
 const armKey = 'signumhq.playNotice.arm.v1';
@@ -29,11 +29,23 @@ export function assignPlayNotice(store: Pick<Storage, 'getItem' | 'setItem'>): P
   } catch { return 'c'; }
 }
 
-export async function readPlayNoticeArm(): Promise<PlayNoticeArm | undefined> {
+// 한 페이지에서 스위치는 한 번만 읽는다 — 플랜을 오가도 서버를 다시 부르지 않는다(관문 12102003 ⑤).
+let switchRead: Promise<boolean> | null = null;
+export function resetPlayNoticeSwitchForTest() { switchRead = null; }
+
+async function readSwitch(): Promise<boolean> {
   try {
     const res = await fetchResponseWithDeadline('/api/app/play-notice', 2000, { cache: 'no-store' });
-    if (res.ok && (await res.json())?.on === true) {
-      try { return assignPlayNotice(window.localStorage); } catch { return 'c'; }
-    }
-  } catch { /* 조회 실패는 꺼짐 */ }
+    return res.ok && (await res.json())?.on === true;
+  } catch { return false; }
 }
+
+export async function readPlayNoticeArm(): Promise<PlayNoticeArm | undefined> {
+  switchRead ??= readSwitch();
+  if (await switchRead) {
+    try { return assignPlayNotice(window.localStorage); } catch { return 'c'; }
+  }
+}
+
+/** 하드 게이트 같은 회차에서 재마운트돼도 실험 노출은 한 번만(관문 12102003 ②). 회차가 없는 출처는 마운트마다(기존 open 과 같음). */
+export const playNoticeSeenRuns = new Set<string>();

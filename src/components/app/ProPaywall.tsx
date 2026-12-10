@@ -43,7 +43,7 @@ import { isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstA
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
 import { couponGuide } from '@/lib/app/couponGuide';
-import { PLAY_NOTICE_COPY, readPlayNoticeArm } from '@/lib/app/playNotice';
+import { PLAY_NOTICE_COPY, playNoticeSeenRuns, readPlayNoticeArm } from '@/lib/app/playNotice';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { trialDefaultPlan } from '@/lib/app/annualTrialDefault';
 import { annualSavePct, paywallSelection, planFineLine, type PaywallPlan } from '@/lib/app/proPlans';
@@ -747,20 +747,31 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     return () => { live = false; };
   }, [noticeEligible, funnelSrc, assignment, busy, purchasePending, storeFlowActive]);
   const noticeArm = noticeEligible && assignment?.src === funnelSrc ? assignment.arm : undefined;
+  // 실험 노출 = 군이 정해진 뒤 «구매 버튼이 실제로 화면에 보인 때»(양 군 같은 기준, 관문 12102003 ④).
+  //   IntersectionObserver 가 없으면 바로 센다. 하드 게이트는 회차당 한 번(재마운트 중복 방지, ②).
+  const noticeArmRef = useRef<PlayNoticeArm | undefined>(undefined);
+  noticeArmRef.current = noticeArm;
+  const ctaInView = useRef(false);
+  const recordNotice = useCallback(() => {
+    const arm = noticeArmRef.current;
+    if (!arm || noticeSeen.current || !ctaInView.current) return;
+    if (document.visibilityState === 'hidden' || couponGuide.getSnapshot()) return;
+    const run = funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock' ? hardGateRuns.current : null;
+    const key = run ? `${funnelSrc}:${run}` : null;
+    noticeSeen.current = true;
+    if (key) { if (playNoticeSeenRuns.has(key)) return; playNoticeSeenRuns.add(key); }
+    void funnel().then(m => m.trackFunnel('open', { src: funnelSrc, arm })).catch(() => {});
+  }, [funnelSrc]);
   useLayoutEffect(() => {
     if (!noticeArm || noticeSeen.current) return;
-    const record = () => {
-      if (document.visibilityState === 'hidden' || couponGuide.getSnapshot() || noticeSeen.current) return;
-      noticeSeen.current = true;
-      void funnel().then(m => m.trackFunnel('open', { src: funnelSrc, arm: noticeArm })).catch(() => {});
-    };
-    record();
+    if (typeof window !== 'undefined' && !window.IntersectionObserver) ctaInView.current = true;
+    recordNotice();
     if (!noticeSeen.current) {
-      const unsubscribe = couponGuide.subscribe(record);
-      document.addEventListener('visibilitychange', record);
-      return () => { unsubscribe(); document.removeEventListener('visibilitychange', record); };
+      const unsubscribe = couponGuide.subscribe(recordNotice);
+      document.addEventListener('visibilitychange', recordNotice);
+      return () => { unsubscribe(); document.removeEventListener('visibilitychange', recordNotice); };
     }
-  }, [noticeArm, funnelSrc]);
+  }, [noticeArm, recordNotice]);
   const inlineMissRef = useRef(false);
   inlineMissRef.current = inlineMiss;
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -914,9 +925,10 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   useLayoutEffect(() => {
     if (waitingForC || !gateVisible || !sheetRef.current || !ctaRef.current) return;
     return observePaywallCta(sheetRef.current, ctaRef.current, observation.current, stage => {
+      if (stage === 'cta_seen' || stage === 'cta_scrolled') { ctaInView.current = true; recordNotice(); }
       void funnel().then(m => m.trackFunnel(stage, { src: funnelSrc })).catch(() => {});
     });
-  }, [waitingForC, gateVisible, funnelSrc]);
+  }, [waitingForC, gateVisible, funnelSrc, recordNotice]);
   useEffect(() => {
     if (!trialScreen || src === 'code_miss' || typeof document.addEventListener !== 'function') return;
     const take = (ev: Event) => {
