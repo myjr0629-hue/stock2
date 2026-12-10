@@ -511,7 +511,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     assert.equal(events.filter(e => e === 'open/hard_gate_onestock').length, 1);
     assert.equal(events.filter(e => e === 'open/hard_gate' || e.startsWith('fr_judge/hg_run')).length, 0);
     // ★12/6 진단: 대상 → 무료 종목 준비 → 화면에 걸림. 카드 후보가 있었으니 os_nocard 없음.
-    assert.deepEqual([...why].sort(), ['os_card_tap', 'os_pub', 'os_session', 'os_target']);
+    // 자동 열기 스위치가 꺼진 시나리오 — 시도·꺼짐 진단이 함께 찍힌다(12/10)
+    assert.deepEqual([...why].sort(), ['os_ao_off', 'os_ao_try', 'os_card_tap', 'os_pub', 'os_session', 'os_target']);
     assert.ok(!events.includes('open/first_run'));
     let respond!: () => void;
     configDelay = new Promise<void>(resolve => { respond = resolve; });
@@ -590,6 +591,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       const opened = outcome === 'os_autoopen';
       assert.deepEqual(pushes, opened ? ['/ko/app-view/cmd?t=MSFT'] : []);
       assert.deepEqual(why.filter(src => src.startsWith('os_auto')), outcome ? [outcome] : []);
+      // ★12/10 조용히 끝나던 경로 진단 — 시도 시작은 첫 회차 대상마다, 꺼짐은 os_ao_off
+      if (scenario === '꺼짐') assert.deepEqual(why.filter(src => src.startsWith('os_ao_')), ['os_ao_try', 'os_ao_off']);
+      if (outcome) assert.deepEqual(why.filter(src => src.startsWith('os_ao_')), ['os_ao_try']);
       if (outcome) assert.ok(require('../src/lib/app/funnelSchema').isFunnelSrc(outcome));
       assert.equal(storage.getItem(mark), opened || scenario === '기기 표식' ? '1' : null);
       if (opened) {

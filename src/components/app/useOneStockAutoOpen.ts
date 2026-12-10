@@ -12,7 +12,8 @@ import { isAppInForeground } from '@/lib/native/appActivity';
 import { fullScreenAds } from '@/services/fullScreenAdSession';
 
 const isDashboard = (path: string | null) => /\/app-view\/dash\/?$/.test(path ?? '');
-type Outcome = 'os_autoopen' | 'os_auto_route' | 'os_auto_used' | 'os_auto_blocked' | 'os_auto_timeout' | 'os_auto_nocard' | 'os_auto_storage';
+// ★12/10 os_ao_* = 조용히 끝나던 경로의 진단(시도 시작·스위치 꺼짐/읽기 실패·스위치 응답 전 1.5초 경과)
+type Outcome = 'os_autoopen' | 'os_auto_route' | 'os_auto_used' | 'os_auto_blocked' | 'os_auto_timeout' | 'os_auto_nocard' | 'os_auto_storage' | 'os_ao_off' | 'os_ao_wait';
 type Attempt = { run: HardGateRun; path: string; route: string | null; until: number; moved: boolean };
 type Candidate = AutoOpenCard & { session: OneStockSession };
 
@@ -52,7 +53,7 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
     input.forEach(event => document.addEventListener(event, moved, true));
     window.addEventListener('popstate', moved);
     window.addEventListener('hashchange', moved);
-    const timer = setTimeout(() => finish(enabled ? 'os_auto_timeout' : undefined),
+    const timer = setTimeout(() => finish(enabled ? 'os_auto_timeout' : 'os_ao_wait'),
       Math.max(0, attempt.until - performance.now()));
     return () => {
       clearTimeout(timer);
@@ -70,7 +71,7 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
       .catch(() => false).then(on => {
         if (controller.signal.aborted) return;
         if (on) setEnabled(true);
-        else finish();
+        else finish('os_ao_off');
       });
     return () => controller.abort();
   }, [attempt, eligible, run, finish]);
@@ -107,6 +108,7 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
     if (!started.current && run?.count === 1) {
       started.current = true;
       setAttempt({ run, path: window.location?.pathname ?? '', route: pathname, until: performance.now() + 1500, moved: false });
+      if (eligible) trackFunnel('onestock_why', { src: 'os_ao_try' });
     }
   };
 }

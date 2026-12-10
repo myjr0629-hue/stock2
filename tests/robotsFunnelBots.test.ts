@@ -75,7 +75,7 @@ async function main() {
     assert.deepEqual([...writes.values()].find((v) => typeof v === 'object'), { [`onb_show|${platform}|1.0`]: 1 });
   }
   for (const platform of ['ios', 'android']) {
-    for (const src of ['os_autoopen', 'os_auto_route', 'os_auto_used', 'os_auto_blocked', 'os_auto_timeout', 'os_auto_nocard', 'os_auto_storage']) {
+    for (const src of ['os_autoopen', 'os_auto_route', 'os_auto_used', 'os_auto_blocked', 'os_auto_timeout', 'os_auto_nocard', 'os_auto_storage', 'os_ao_try', 'os_ao_off', 'os_ao_wait']) {
       const { etDay } = require('../src/lib/app/funnelSchema');
       await POST(new server.NextRequest(`https://local.test/api/funnel-hit?st=onestock_why&s=${src}&p=${platform}`));
       await Promise.all(pending.splice(0));
