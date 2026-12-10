@@ -48,4 +48,4 @@ export async function readPlayNoticeArm(): Promise<PlayNoticeArm | undefined> {
 }
 
 /** 하드 게이트 같은 회차에서 재마운트돼도 실험 노출은 한 번만(관문 12102003 ②). 회차가 없는 출처는 마운트마다(기존 open 과 같음). */
-export const playNoticeSeenRuns = new Set<string>();
+export const playNoticeSeenRuns = new WeakSet<object>();

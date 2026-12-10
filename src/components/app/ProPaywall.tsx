@@ -747,24 +747,21 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     return () => { live = false; };
   }, [noticeEligible, funnelSrc, assignment, busy, purchasePending, storeFlowActive]);
   const noticeArm = noticeEligible && assignment?.src === funnelSrc ? assignment.arm : undefined;
-  // 실험 노출 = 군이 정해진 뒤 «구매 버튼이 실제로 화면에 보인 때»(양 군 같은 기준, 관문 12102003 ④).
-  //   IntersectionObserver 가 없으면 바로 센다. 하드 게이트는 회차당 한 번(재마운트 중복 방지, ②).
+  // 실험 노출 = 군이 정해진 뒤 시트가 보이는 순간 한 번(기존 open 과 같은 기준·양 군 동일). 관문 2회 보류 뒤 단순화(12102010):
+  //   «버튼이 화면 안에 들어왔나»는 세지 않는다 — 기존 열림 합계와 같은 분모로 읽는다. 하드 게이트는 회차 객체당 한 번.
   const noticeArmRef = useRef<PlayNoticeArm | undefined>(undefined);
   noticeArmRef.current = noticeArm;
-  const ctaInView = useRef(false);
   const recordNotice = useCallback(() => {
     const arm = noticeArmRef.current;
-    if (!arm || noticeSeen.current || !ctaInView.current) return;
+    if (!arm || noticeSeen.current) return;
     if (document.visibilityState === 'hidden' || couponGuide.getSnapshot()) return;
-    const run = funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock' ? hardGateRuns.current : null;
-    const key = run ? `${funnelSrc}:${run}` : null;
     noticeSeen.current = true;
-    if (key) { if (playNoticeSeenRuns.has(key)) return; playNoticeSeenRuns.add(key); }
+    const run = funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock' ? hardGateRuns.current : null;
+    if (run) { if (playNoticeSeenRuns.has(run)) return; playNoticeSeenRuns.add(run); }
     void funnel().then(m => m.trackFunnel('open', { src: funnelSrc, arm })).catch(() => {});
   }, [funnelSrc]);
   useLayoutEffect(() => {
     if (!noticeArm || noticeSeen.current) return;
-    if (typeof window !== 'undefined' && !window.IntersectionObserver) ctaInView.current = true;
     recordNotice();
     if (!noticeSeen.current) {
       const unsubscribe = couponGuide.subscribe(recordNotice);
@@ -925,10 +922,9 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   useLayoutEffect(() => {
     if (waitingForC || !gateVisible || !sheetRef.current || !ctaRef.current) return;
     return observePaywallCta(sheetRef.current, ctaRef.current, observation.current, stage => {
-      if (stage === 'cta_seen' || stage === 'cta_scrolled') { ctaInView.current = true; recordNotice(); }
       void funnel().then(m => m.trackFunnel(stage, { src: funnelSrc })).catch(() => {});
     });
-  }, [waitingForC, gateVisible, funnelSrc, recordNotice]);
+  }, [waitingForC, gateVisible, funnelSrc]);
   useEffect(() => {
     if (!trialScreen || src === 'code_miss' || typeof document.addEventListener !== 'function') return;
     const take = (ev: Event) => {
