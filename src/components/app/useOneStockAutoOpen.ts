@@ -14,7 +14,7 @@ import { fullScreenAds } from '@/services/fullScreenAdSession';
 const isDashboard = (path: string | null) => /\/app-view\/dash\/?$/.test(path ?? '');
 // ★12/10 os_ao_* = 조용히 끝나던 경로의 진단(시도 시작·스위치 꺼짐/읽기 실패·스위치 응답 전 1.5초 경과)
 type Outcome = 'os_autoopen' | 'os_auto_route' | 'os_auto_used' | 'os_auto_blocked' | 'os_auto_timeout' | 'os_auto_nocard' | 'os_auto_storage' | 'os_ao_off' | 'os_ao_wait';
-type Attempt = { run: HardGateRun; path: string; route: string | null; until: number; moved: boolean };
+type Attempt = { run: HardGateRun; path: string; route: string | null; until: number; moved: boolean; asked?: boolean; ended?: boolean };
 type Candidate = AutoOpenCard & { session: OneStockSession };
 
 function plainDashboard() {
@@ -32,9 +32,15 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
   const [candidate, setCandidate] = useState<Candidate | null>(null);
   const firstPath = useRef(true);
   const started = useRef(false);
+  const current = useRef<Attempt | null>(null);
+  // 시도 하나에 종료 기록은 한 번만(타이머와 스위치 응답이 같은 틱에 겹쳐도) — 검토 12100947
   const finish = useCallback((src?: Outcome) => {
+    const ending = current.current;
+    current.current = null;
     setAttempt(null);
     setCandidate(null);
+    if (!ending || ending.ended) return;
+    ending.ended = true;
     if (src) trackFunnel('onestock_why', { src });
   }, []);
 
@@ -53,7 +59,8 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
     input.forEach(event => document.addEventListener(event, moved, true));
     window.addEventListener('popstate', moved);
     window.addEventListener('hashchange', moved);
-    const timer = setTimeout(() => finish(enabled ? 'os_auto_timeout' : 'os_ao_wait'),
+    // 스위치를 묻기 시작한 시도(=대상 확정)만 «응답 전 1.5초»로 센다
+    const timer = setTimeout(() => finish(enabled ? 'os_auto_timeout' : attempt.asked ? 'os_ao_wait' : undefined),
       Math.max(0, attempt.until - performance.now()));
     return () => {
       clearTimeout(timer);
@@ -65,6 +72,7 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
 
   useLayoutEffect(() => {
     if (!attempt || !eligible || attempt.run !== run) return;
+    if (!attempt.asked) { attempt.asked = true; trackFunnel('onestock_why', { src: 'os_ao_try' }); }
     const controller = new AbortController();
     void fetch('/api/app/one-stock-autoopen', { cache: 'no-store', signal: controller.signal })
       .then(async response => response.ok && (await response.json()).autoOpen === true)
@@ -107,8 +115,9 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
   return () => {
     if (!started.current && run?.count === 1) {
       started.current = true;
-      setAttempt({ run, path: window.location?.pathname ?? '', route: pathname, until: performance.now() + 1500, moved: false });
-      if (eligible) trackFunnel('onestock_why', { src: 'os_ao_try' });
+      const next: Attempt = { run, path: window.location?.pathname ?? '', route: pathname, until: performance.now() + 1500, moved: false };
+      current.current = next;
+      setAttempt(next);
     }
   };
 }

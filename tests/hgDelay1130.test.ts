@@ -594,6 +594,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       // ★12/10 조용히 끝나던 경로 진단 — 시도 시작은 첫 회차 대상마다, 꺼짐은 os_ao_off
       if (scenario === '꺼짐') assert.deepEqual(why.filter(src => src.startsWith('os_ao_')), ['os_ao_try', 'os_ao_off']);
       if (outcome) assert.deepEqual(why.filter(src => src.startsWith('os_ao_')), ['os_ao_try']);
+      if (scenario === '2회차' || scenario === '기존 완료') assert.deepEqual(why.filter(src => src.startsWith('os_ao_')), [], '비대상은 진단 0');
+      assert.ok(why.filter(src => src.startsWith('os_auto') || src === 'os_ao_off' || src === 'os_ao_wait').length <= 1, '시도당 종료 기록 1회 이하');
       if (outcome) assert.ok(require('../src/lib/app/funnelSchema').isFunnelSrc(outcome));
       assert.equal(storage.getItem(mark), opened || scenario === '기기 표식' ? '1' : null);
       if (opened) {

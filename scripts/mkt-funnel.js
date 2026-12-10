@@ -561,7 +561,7 @@ async function main() {
       console.log(`     첫 실행 제안(노출/구독 버튼/결제/닫기/광고/코드/복원/약관/개인정보/월간/연간/평생)  A ${askCounts('a')} · B ${askCounts('b')} · C ${askCounts('c')}`);
       printAdPass(p, 'hard_gate_onestock');
       console.log(`     진단(12/6~)  대상 ${c.os_target} · 스위치 꺼짐(구버전은 저장소 실패 포함)/읽기 실패 ${c.os_switch_off}/${c.os_switch_fail} · 웹 권한·판정 불가 ${c.os_tier} → 준비됨 ${c.os_session} · 준비 실패·시간 초과 ${c.os_fallback} · PRO·결제 중 ${c.os_skip} · 광고 하루 이용 ${c.os_adpass} → 세션 연결(카드 표시 전·재마운트 시 중복 가능) ${c.os_pub} · 카드 후보 없음(원천 실패 포함) ${c.os_nocard} · 자동 열기 ${c.os_autoopen} · 실제 카드 표시는 위 «카드 노출»`);
-      console.log(`     자동 열기(12/10~)  시도 ${c.os_ao_try || 0} → 열림 ${c.os_autoopen || 0} · 건너뜀: 스위치 꺼짐·읽기 실패 ${c.os_ao_off || 0} · 스위치 응답 전 1.5초 ${c.os_ao_wait || 0} · 준비 시간 초과 ${c.os_auto_timeout || 0} · 다른 화면·딥링크 ${c.os_auto_route || 0} · 이미 열람 ${c.os_auto_used || 0} · 다른 시트·PRO·광고 ${c.os_auto_blocked || 0} · 카드 없음 ${c.os_auto_nocard || 0} · 저장 실패 ${c.os_auto_storage || 0}`);
+      console.log(`     자동 열기(12/10~ 진단, 기간 합계 — 12/10 이전 열림 포함)  시도 ${c.os_ao_try || 0} → 열림 ${c.os_autoopen || 0} · 건너뜀: 스위치 꺼짐·읽기 실패 ${c.os_ao_off || 0} · 스위치 응답 전 1.5초 ${c.os_ao_wait || 0} · 준비 시간 초과 ${c.os_auto_timeout || 0} · 다른 화면·딥링크 ${c.os_auto_route || 0} · 이미 열람 ${c.os_auto_used || 0} · 다른 시트·PRO·광고 ${c.os_auto_blocked || 0} · 카드 없음 ${c.os_auto_nocard || 0} · 저장 실패 ${c.os_auto_storage || 0}`);
     }
     const oneStockRows = rows.filter(([src]) => src === 'hard_gate_onestock');
     if (oneStockRows.length) {
