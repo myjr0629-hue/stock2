@@ -46,13 +46,24 @@ export function expiredOfferEligible(info: Info | null | undefined): boolean {
   return hasOnlyTrialPurchases(info, pro);
 }
 
-/** 관문은 구매 이력이 완전히 비었거나 기존 만료 할인과 같은 무료 체험 이력만 허용한다. */
-export function gateOfferEligible(info: Info | null | undefined): boolean {
+/** iOS 관문 — 애플 프로모션 오퍼는 «구독한 적 있는» 사람만 받을 수 있다. 무료 코드(1개월)·스토어 체험이 끝났고
+ *  결제 이력이 없는 사람만(만료 할인과 같은 이력 판정). 코드 무료 기간은 RevenueCat 이 TRIAL 또는 INTRO 로 준다. */
+function iosLapsedEligible(info: Info): boolean {
+  const pro = info.entitlements?.all?.[PRO_ENTITLEMENT_ID];
+  if (!pro || pro.store !== 'APP_STORE' || pro.isActive !== false || pro.willRenew !== false || pro.isSandbox === true) return false;
+  if (pro.periodType !== 'TRIAL' && pro.periodType !== 'INTRO') return false;
+  if (pro.billingIssueDetectedAt || pro.ownershipType === 'FAMILY_SHARED') return false;
+  return hasOnlyTrialPurchases(info, pro);
+}
+
+/** 관문은 구매 이력이 완전히 비었거나 기존 만료 할인과 같은 무료 체험 이력만 허용한다(iOS 는 끝난 무료 이력만, 12/10). */
+export function gateOfferEligible(info: Info | null | undefined, platform: 'android' | 'ios' = 'android'): boolean {
   const active = info?.entitlements?.active;
   const all = info?.entitlements?.all;
   if (!info || !active || typeof active !== 'object' || Array.isArray(active) || Object.keys(active).length ||
       !all || typeof all !== 'object' || Array.isArray(all)) return false;
   if (!Array.isArray(info.activeSubscriptions) || info.activeSubscriptions.length) return false;
+  if (platform === 'ios') return iosLapsedEligible(info);
   const pro = all[PRO_ENTITLEMENT_ID];
   // 체험 이력이 있으면 기존 만료 할인 자격 판정을 그대로 쓴다(결제 문제 기록 제외 등 동일).
   // 기존 만료 화면(trialExpiredNotice)이 따로 빼는 결제 문제·가족 공유·다른 스토어 체험도 똑같이 뺀다.

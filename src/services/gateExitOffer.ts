@@ -27,19 +27,24 @@ export function claimGateExitOffer(): boolean {
   } catch { return false; }
 }
 
+// ★12/10 iOS 추가 — 끝난 무료 코드·체험 이력자만(애플 프로모션 오퍼 expired_50_1m, 기존 만료 할인과 같은 서명·결제 경로)
+const gatePlatform = () => { const p = shellPlatform(); return p === 'android' || p === 'ios' ? p : null; };
+
 function canPresent(stillEligible: () => boolean) {
-  return shellPlatform() === 'android' && stillEligible() && isAppInForeground() && !isStoreFlowActive() && !proPurchaseState.getSnapshot();
+  return gatePlatform() !== null && stillEligible() && isAppInForeground() && !isStoreFlowActive() && !proPurchaseState.getSnapshot();
 }
 
 // 표시와 탭 모두 현재 고객과 Play 옵션을 확인한다. 노출 횟수와 원격 스위치는 진입 때만 읽는다.
 export async function readGateExitOffer(stillEligible: () => boolean) {
   if (!canPresent(stillEligible)) return null;
   return withinDeadline(async () => {
-    const [customer, prepaid] = await Promise.all([readTrialRenewalOff(true), loadIndiaPrepaid()]);
-    if (typeof prepaid !== 'string' || prepaid === 'error' || customer?.platform !== 'android' ||
-        !gateOfferEligible(customer.customerInfo) || !canPresent(stillEligible)) return null;
+    const platform = gatePlatform();
+    if (!platform) return null;
+    const [customer, prepaid] = await Promise.all([readTrialRenewalOff(true), platform === 'android' ? loadIndiaPrepaid() : Promise.resolve('ios')]);
+    if (typeof prepaid !== 'string' || prepaid === 'error' || customer?.platform !== platform ||
+        !gateOfferEligible(customer.customerInfo, platform) || !canPresent(stillEligible)) return null;
     const offer = await loadExpiredOffer();
-    return offer?.platform === 'android' && canPresent(stillEligible) ? offer : null;
+    return offer?.platform === platform && canPresent(stillEligible) ? offer : null;
   }, 2500);
 }
 

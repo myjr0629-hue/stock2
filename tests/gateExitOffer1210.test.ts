@@ -28,7 +28,10 @@ test('Android 거절 순간 1 GET, 확정 무료·이력·선불·Play 옵션, o
   });
   const { prepareGateExitOffer } = api();
   const prepare = (free = true) => prepareGateExitOffer(() => free);
-  for (cap.platform of ['ios', 'web']) assert.equal(await prepare(), null);
+  cap.platform = 'web'; assert.equal(await prepare(), null);
+  // iOS 새 설치(이력 없음)는 스위치만 1회 읽고 애플 오퍼 대상 아님 → null, 오퍼 읽기 0(12/10)
+  cap.platform = 'ios'; assert.equal(await prepare(), null); assert.equal(requests, 1); assert.equal(reads, 0);
+  requests = 0; values.clear();
   cap.platform = 'android';
   assert.equal(await prepare(false), null);
   pending = true; assert.equal(await prepare(), null); pending = false;
@@ -127,4 +130,27 @@ test('가격 응답 보고서와 구독 본표가 기존 만료 할인과 같은
     assert.ok(rows.includes('android ' + src + ' shown 2 · tap 3 · success 1 · cancel 1 · error 1'));
   }
   assert.match(rows.find(line => line.startsWith('합계'))!, /합계\s+4\s+6\s+2\s+2\s+2\s/);
+});
+
+test('iOS 관문 — 끝난 무료 코드·체험 이력(결제 0)만 애플 프로모션 오퍼, 선불 판정 안 부름(12/10)', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ on: true }));
+  const { readGateExitOffer } = api();
+  cap.platform = 'ios';
+  const day = 864e5, at = new Date(Date.now() - 40 * day).toISOString();
+  const pro = (o: object) => ({ isActive: false, willRenew: false, periodType: 'INTRO', store: 'APP_STORE', productIdentifier: PRO_MONTHLY_PRODUCT_ID,
+    originalPurchaseDate: at, latestPurchaseDate: at, ...o });
+  const lapsed = (o: object = {}, bought = [PRO_MONTHLY_PRODUCT_ID]) => ({ entitlements: { active: {}, all: { pro: pro(o) } }, activeSubscriptions: [],
+    allPurchasedProductIdentifiers: bought, nonSubscriptionTransactions: [] });
+  const iosOffer = { ...plan, platform: 'ios' };
+  option = iosOffer; prepaid = 'error';   // iOS 는 선불 판정을 쓰지 않는다 — 'error' 여도 영향 없음
+  info = lapsed(); assert.equal(await readGateExitOffer(() => true), iosOffer);
+  info = lapsed({ periodType: 'TRIAL' }); assert.equal(await readGateExitOffer(() => true), iosOffer);
+  for (const bad of [lapsed({ periodType: 'NORMAL' }), lapsed({ store: 'PLAY_STORE' }), lapsed({ isActive: true }), lapsed({ willRenew: true }),
+    lapsed({ ownershipType: 'FAMILY_SHARED' }), lapsed({ billingIssueDetectedAt: at }), lapsed({ isSandbox: true }),
+    lapsed({ latestPurchaseDate: new Date().toISOString() }), lapsed({}, [PRO_MONTHLY_PRODUCT_ID, 'com.signumhq.app.pro.annual']), clean]) {
+    info = bad; assert.equal(await readGateExitOffer(() => true), null);
+  }
+  info = lapsed(); option = plan; assert.equal(await readGateExitOffer(() => true), null, 'Play 옵션은 iOS 에 안 씀');
+  option = null; assert.equal(await readGateExitOffer(() => true), null, '애플 서명 없음 → 카드 없음');
+  info = clean; option = plan; prepaid = 'not_in'; cap.platform = 'android';
 });

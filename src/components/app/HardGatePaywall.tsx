@@ -76,5 +76,5 @@ export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, o
     const src = ask && askSession?.claimAskEvent(ask, action);
     if (src) trackFunnel('onestock_why', { src });
   }
-  return <ProPaywall gateExit={shellPlatform() === 'android' ? gateExit : undefined} dashboardAsk={ask === 'c'} onAskAction={ask ? recordAsk : undefined} dismissAsk={ask === 'a' || ask === 'c' ? askSession?.dismissAsk : undefined} {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
+  return <ProPaywall gateExit={shellPlatform() === 'android' || shellPlatform() === 'ios' ? gateExit : undefined} dashboardAsk={ask === 'c'} onAskAction={ask ? recordAsk : undefined} dismissAsk={ask === 'a' || ask === 'c' ? askSession?.dismissAsk : undefined} {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
 }

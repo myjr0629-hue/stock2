@@ -847,7 +847,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     // 사용자가 스토어 시트를 직접 닫은 경우는 «실패»가 아니다 — 조용히 둔다.
     if (res.cancelled) {
       showPrepaid();
-      if (hardGate && alive.current && !closedByUser.current && !exitOffer && shellPlatform() === 'android') gateExit?.tryOpen(undefined, () => hasRegularMonthly.current);
+      if (hardGate && alive.current && !closedByUser.current && !exitOffer && (shellPlatform() === 'android' || shellPlatform() === 'ios')) gateExit?.tryOpen(undefined, () => hasRegularMonthly.current);
     }
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
   }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, variant, onAskAction, showPrepaid, firstAction]);
