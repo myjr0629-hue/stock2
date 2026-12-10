@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { claimLegalTiming } from './legalTiming';
-import { cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { playNoticeArm, purchaseDetail, type PurchaseDetail, type PlayNoticeArm, cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -68,7 +68,7 @@ async function androidCancelCountry() {
 }
 
 /** 퍼널 이벤트 하나. 화면·결제 흐름을 절대 막지 않는다(비동기·예외 삼킴). */
-export function trackFunnel(stage: FunnelStage, opts: { detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
+export function trackFunnel(stage: FunnelStage, opts: Partial<PurchaseDetail> & { arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
   if (typeof window === 'undefined') return;
   try {
     const plat = nativePlatform ?? observeFunnelPlatform();
@@ -78,6 +78,10 @@ export function trackFunnel(stage: FunnelStage, opts: { detail?: { mystock: 0 | 
     const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant);
     if (stage === 'gate_value_shown' && !gate) return;
     if (stage === 'first_act' && !isFirstAction(opts.action)) return;
+    const arm = playNoticeArm(stage, src, plat, opts.arm);
+    const buy = purchaseDetail(stage, plat, opts.plan, opts.trial, opts.currency, opts.locale);
+    const buyParams = buy ? `&plan=${buy.plan}&trial=${buy.trial}&currency=${buy.currency}&locale=${buy.locale}` : '';
+    const armParam = arm ? `&arm=${arm}` : '';
     const reminder = stage === 'open' && opts.remind_line === 1 && plat !== 'web' ? '&remind_line=1' : '';
     const mystock = notifMystockDetail(stage, src, opts.detail?.mystock);
     const stockParam = mystock === null ? '' : `&mystock=${mystock}`;
@@ -95,11 +99,11 @@ export function trackFunnel(stage: FunnelStage, opts: { detail?: { mystock: 0 | 
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
     };
     void appVersion(plat).then((v) => {
-      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}`);
+      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}`);
     }).catch(() => {});
     // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country
     // travels separately (≤1.5s later) so a slow storefront lookup never delays or drops it.
-    if (reminder) return; // Dimension-only impression, after the original paywall open.
+    if (reminder || (arm && stage === 'open')) return; // Dimension-only impression, after the original paywall open.
     if (stage === 'buy_cancel' && plat === 'android') {
       const cancelledAt = performance.now();
       void Promise.all([appVersion(plat), androidCancelCountry()]).then(([v, cc]) => {

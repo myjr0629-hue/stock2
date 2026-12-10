@@ -39,9 +39,11 @@ import { getProSnapshot } from '@/lib/app/proEntitlement';
 import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT, type CodeMissInlineDetail } from '@/lib/app/codeMissInline';
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
-import { isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
+import { isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
+import { couponGuide } from '@/lib/app/couponGuide';
+import { PLAY_NOTICE_COPY, readPlayNoticeArm } from '@/lib/app/playNotice';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { trialDefaultPlan } from '@/lib/app/annualTrialDefault';
 import { annualSavePct, paywallSelection, planFineLine, type PaywallPlan } from '@/lib/app/proPlans';
@@ -483,7 +485,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const loc: PaywallLocale = locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en';
   const t = SHOWN[loc];
 
-  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus();
+  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus(loc, offersProp);
   const priceAnswer = context?.priceAnswer;
   const available = offersProp && offersProp.length ? offersProp : hookOffers;
   // 관문 할인은 정가 월간 카드가 «지금» 있을 때만 그린다 — 연 뒤 상품 목록이 바뀌어 월간이 사라지면 할인도 내린다.
@@ -729,6 +731,36 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const [inlineTrials, setInlineTrials] = useState<CodeMissInlineDetail['trials'] | null>(null);
   // 구매 진행·승인 대기 중이거나 앱 공유 PRO 가 참이면 숨긴다(관문 12090755 ①②)
   const inlineMiss = !isPro && !busy && !purchasePending && !getProSnapshot().isPro && !!inlineTrials && !!trialDays && inlineTrials.find(x => x.plan === trialPlan?.plan && x.product === productIdOf(trialPlan))?.trialDays === trialDays;
+  const noticeEligible = isPlayNoticeSource(funnelSrc) && gateVisible && !waitingForC && !inlineMiss &&
+    !previewPrice && !previewPlans && trialDays === 7 && !!selectedOffer?.pkg?.product?.defaultOption?.freePhase &&
+    shellPlatform() === 'android';
+  const [assignment, setAssignment] = useState<{ src: FunnelSrc; arm?: PlayNoticeArm } | null>(null);
+  const noticeSeen = useRef(false);
+  // 구매 중에 늦은 응답이 도착하면 현재 탭의 군을 바꾸지 않는다.
+  useEffect(() => {
+    if (!noticeEligible) { setAssignment(null); return; }
+    if (assignment?.src === funnelSrc || busy || purchasePending || storeFlowActive) return;
+    let live = true;
+    void readPlayNoticeArm().then(arm => {
+      if (live) setAssignment({ src: funnelSrc, arm });
+    });
+    return () => { live = false; };
+  }, [noticeEligible, funnelSrc, assignment, busy, purchasePending, storeFlowActive]);
+  const noticeArm = noticeEligible && assignment?.src === funnelSrc ? assignment.arm : undefined;
+  useLayoutEffect(() => {
+    if (!noticeArm || noticeSeen.current) return;
+    const record = () => {
+      if (document.visibilityState === 'hidden' || couponGuide.getSnapshot() || noticeSeen.current) return;
+      noticeSeen.current = true;
+      void funnel().then(m => m.trackFunnel('open', { src: funnelSrc, arm: noticeArm })).catch(() => {});
+    };
+    record();
+    if (!noticeSeen.current) {
+      const unsubscribe = couponGuide.subscribe(record);
+      document.addEventListener('visibilitychange', record);
+      return () => { unsubscribe(); document.removeEventListener('visibilitychange', record); };
+    }
+  }, [noticeArm, funnelSrc]);
   const inlineMissRef = useRef(false);
   inlineMissRef.current = inlineMiss;
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -807,7 +839,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     onAskAction?.('cta');
     const inlineAtTap = trialScreen && inlineMissRef.current;   // 누른 순간 값 — 비동기 계측 전에 구매 진행으로 숨겨질 수 있다
     void funnel().then((m) => {
-      m.trackFunnel('cta', { src: funnelSrc, ...(variant ? { locale: loc, variant } : {}) });
+      m.trackFunnel('cta', { src: funnelSrc, ...(noticeArm && { arm: noticeArm }), ...(variant ? { locale: loc, variant } : {}) });
       if (hardGate && funnelSrc === 'hard_gate') {
         const event = hardGateOfferEvent(selectedOffer.plan, !!trialDays, shellPlatform(), selectedOffer.pkg.product);
         if (event) m.trackFunnel(event.stage, { src: event.src });
@@ -825,7 +857,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       // ★11/16 체험을 보여 준 화면이면 «그 화면에 그린 패키지»로 산다(그 사이 오퍼링이 바뀌어 다른 조건이 열리지 않게, 관문 11161253 ①)
       // ★12/8 체험 화면에서 체험 없는 플랜을 골라도 마찬가지 — 화면에 그린 가격의 패키지를 산다(관문 12080941: 표시 $50·요청 $90).
       //   purchasePro 가 «같은 플랜일 때만» 받으므로 항상 넘겨도 안전하다.
-      purchase: () => purchase(selectedOffer.plan, funnelSrc, selectedOffer.pkg ?? undefined),
+      purchase: () => purchase(selectedOffer.plan, funnelSrc, selectedOffer.pkg ?? undefined, noticeArm),
       stillOpen: () => alive.current && !closedByUser.current,
     });
     if (!out) { if (alive.current) setBusy(false); return; }
@@ -850,7 +882,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       if (hardGate && alive.current && !closedByUser.current && !exitOffer && (shellPlatform() === 'android' || shellPlatform() === 'ios')) gateExit?.tryOpen(undefined, () => hasRegularMonthly.current);
     }
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
-  }, [busy, purchasePending, selectedOffer, purchase, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, variant, onAskAction, showPrepaid, firstAction]);
+  }, [busy, purchasePending, selectedOffer, purchase, noticeArm, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, variant, onAskAction, showPrepaid, firstAction]);
 
   const handleRestore = useCallback(async () => {
     if (busy) return;
@@ -1150,6 +1182,8 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
         ) : trialDays && trialPlan ? (
           <p className={s.trialTerms} data-trial-days={trialDays}>{t.trialTerms(trialDays, trialPlan.priceString, trialPlan.plan)}</p>
         ) : null}
+
+        {noticeArm === 't' && <p className={s.playNotice} data-play-notice="">{PLAY_NOTICE_COPY[loc]}</p>}
 
         <button
           type="button"

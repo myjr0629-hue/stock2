@@ -11,16 +11,16 @@
 // ============================================================================
 
 import { setWatchlistAnalyticsTransport, type WatchlistEventName, type WatchlistEventProps } from '@/lib/app/watchlistAnalytics';
-import { outcomeStage, type FunnelSrc, type OutcomeLike } from '@/lib/app/funnelSchema';
+import { outcomeStage, type FunnelSrc, type PurchaseDetail, type PlayNoticeArm, type OutcomeLike } from '@/lib/app/funnelSchema';
 
 export { FUNNEL_SEND_ANDROID, noteFunnelSrc, currentFunnelSrc, trackFunnel, beaconPlatform } from '@/lib/app/funnelBeacon';
 import { noteFunnelSrc, trackFunnel } from '@/lib/app/funnelBeacon';
 import { announceAiLineOpened } from '@/lib/app/reviewMoments';
 
 /** 구매·복원 결과 → 단계(오류면 코드까지). useProStatus 가 부른다. */
-export function trackFunnelOutcome(kind: 'buy' | 'restore', outcome: OutcomeLike, src?: FunnelSrc) {
+export function trackFunnelOutcome(kind: 'buy' | 'restore', outcome: OutcomeLike, src?: FunnelSrc, detail?: PurchaseDetail & { arm?: PlayNoticeArm }) {
   const result = outcomeStage(kind, outcome);
-  if (result) trackFunnel(result.stage, { src, code: result.code });
+  if (result) trackFunnel(result.stage, { src, code: result.code, ...detail });
 }
 
 // ── «내 종목» 시트 → 퍼널 ─────────────────────────────────────────────────────

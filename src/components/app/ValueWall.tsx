@@ -216,7 +216,7 @@ export function useAdUnlockGate(locale?: string, onUnlock?: () => void, unlockSc
   const [proNothing, setProNothing] = useState(false); // successful restore that found no entitlement
   const { unlocked, unlock } = useUnlockState(scopeName);
   // Pro (paid, ad-free) is inert while IAP_LIVE=false: isPro stays false, no SDK.
-  const { isPro, ready, offers, purchase, restore, iapAvailable } = useProStatus();
+  const { isPro, ready, offers, purchase, restore, iapAvailable } = useProStatus(locale);
   // ★11/16 게이트 흐름의 스토어 재조회(proCheck)가 PRO 를 확인했는데 이 훅의 isPro 가 아직 무료면(초기 조회 실패·갱신 지연) 그 값으로 연다 — 잠금에 가두지 않는다
   //   광고 잠금해제와 같은 1시간만 유효(그 사이 만료·회수돼도 영구히 열린 채 남지 않게) — 그 뒤는 훅의 isPro(스토어 갱신)를 따른다.
   //   ★11/16 밤 — 확인된 PRO 는 모듈 신호(storeProSignal)로 «모든 게이트»가 같이 본다: 다른 탭에서 새로 마운트된 게이트도

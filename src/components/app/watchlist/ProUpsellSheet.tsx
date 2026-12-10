@@ -77,7 +77,7 @@ export function ProUpsellSheet({ mode, loc, ticker, levels, alertsOn, titleId, o
   const c = wlCopy(loc);
   const legal = paywallLegalCopy(loc);
   const wl = useAppWatchlist();
-  const { isPro, ready, offers, purchase, purchasePending, restore, iapAvailable, refreshOffers } = useProStatus();
+  const { isPro, ready, offers, purchase, purchasePending, restore, iapAvailable, refreshOffers } = useProStatus(loc);
   const preview = isPreviewHost();
   // 첫 그림부터 구매 줄을 그린다(iapAvailable 은 한 박자 늦게 온다) — 이 시트는 클라이언트 전용이라 바로 물을 수 있다
   const showBuy = iapAvailable || preview || (IAP_LIVE && isNativeNow());

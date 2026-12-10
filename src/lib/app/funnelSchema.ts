@@ -200,6 +200,46 @@ export const isGateValueSurface = (src: unknown) => src === 'hard_gate' || src =
 export type GateVariant = 'value' | 'base' | 'mine';   // mine = ★12/10 «내 종목 다음 사건» 카드
 export type GateLocale = 'ko' | 'en' | 'ja';
 
+export type PlayNoticeArm = 'c' | 't';
+export type PurchaseDetail = {
+  plan: 'monthly' | 'annual' | 'lifetime';
+  trial: 0 | 1;
+  currency: string;
+  locale: GateLocale;
+};
+
+export function isPlayNoticeSource(src: FunnelSrc) {
+  return src === 'hard_gate' || src === 'hard_gate_all' || src === 'hard_gate_onestock' ||
+    src === 'first_run' || src === 'gate_first' || src === 'ad_nofill' || src === 'dash_gate' || src === 'value_wall';
+}
+
+export function isBuyResult(stage: FunnelStage) {
+  return stage === 'buy_cancel' || stage === 'buy_ok' || stage === 'buy_err';
+}
+
+export function playNoticeArm(stage: FunnelStage, src: FunnelSrc, platform: FunnelPlatform, arm: unknown) {
+  if (platform === 'android' && isPlayNoticeSource(src) && (arm === 'c' || arm === 't') &&
+      (stage === 'open' || stage === 'cta' || isBuyResult(stage))) return arm;
+}
+
+let currencies: Set<string> | undefined;
+function purchaseCurrency(value: unknown): string {
+  if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value)) return 'xx';
+  // 구형 WebView도 스토어 통화를 전달한다. 서버에서 같은 ISO 목록을 다시 검사한다.
+  if (typeof Intl.supportedValuesOf === 'function') {
+    currencies ??= new Set(Intl.supportedValuesOf('currency'));
+    if (!currencies.has(value)) return 'xx';
+  }
+  return value;
+}
+
+export function purchaseDetail(stage: FunnelStage, platform: FunnelPlatform, plan: unknown, trial: unknown, currency: unknown, locale: unknown): PurchaseDetail | undefined {
+  if (platform === 'web' || !isBuyResult(stage) || (plan !== 'monthly' && plan !== 'annual' && plan !== 'lifetime') ||
+      (locale !== 'en' && locale !== 'ko' && locale !== 'ja') || (trial !== 0 && trial !== 1 && trial !== '0' && trial !== '1')) return;
+  return { plan, locale, trial: Number(trial) === 1 ? 1 : 0,
+    currency: purchaseCurrency(currency) };
+}
+
 export function notifMystockDetail(stage: FunnelStage, src: FunnelSrc, value: unknown): 0 | 1 | null {
   if (src !== 'onb_notif' || (stage !== 'onb_show' && stage !== 'onb_done')) return null;
   if (value === 1 || value === '1') return 1;

@@ -54,7 +54,7 @@ export function AndroidBfSheet({ view, onClose, onFallback, confirm }: {
   const titleId = useId();
   const sheetRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
-  const { purchaseOffer } = useProStatus();
+  const { purchaseOffer } = useProStatus(lang);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const busyRef = useRef(false);

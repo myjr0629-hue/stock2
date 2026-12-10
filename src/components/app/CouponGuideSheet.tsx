@@ -32,7 +32,7 @@ const funnel = () => import('@/lib/app/funnel');
 
 export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; onClose: () => void }) {
   const titleId = useId();
-  const { isPro, ready, offers, purchase, iapAvailable, refreshOffers } = useProStatus();
+  const { isPro, ready, offers, purchase, iapAvailable, refreshOffers } = useProStatus(req.locale);
   // 브라우저(프리뷰 ?sgandroid=1)에선 결제 플러그인이 없다 — 가격 자리만 표시하고 [② 구독 시작]은 «실패» 안내로 끝난다
   const preview = !iapAvailable && isPreviewHost();
   const monthly = offers.find((o) => o.plan === 'monthly') ?? null;

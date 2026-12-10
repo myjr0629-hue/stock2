@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -90,10 +90,17 @@ export async function POST(req: NextRequest) {
       const elapsed = q.get('elapsed');
       if (st !== 'onb_show' && isLegalTimeBucket(elapsed)) legalTime = `${k.main}:elapsed:${elapsed}`;
     }
+    const arm = playNoticeArm(st, s, p, q.get('arm'));
+    const buy = purchaseDetail(st, p, q.get('plan'), q.get('trial'), q.get('currency'), q.get('locale'));
     after(async () => {
       try {
         if (st === 'open' && p !== 'web' && q.get('remind_line') === '1') {
           await bump(`${k.main}:remind_line:1`);
+          return;
+        }
+        // 실험 노출은 비동기 스위치 확인 뒤 도착한다. 기존 open·버전 합계는 원래 비콘만 센다.
+        if (st === 'open' && q.has('arm')) {
+          if (arm) await bump(`${ns}:playnotice:${st}:${arm}:${day}`);
           return;
         }
         await bump(k.main);
@@ -109,6 +116,8 @@ export async function POST(req: NextRequest) {
           await bumpField(k.ver, `${st}|${p}|${v}`);
           if (c) await bumpField(k.code, `${st}|${p}|${c}`);
         }
+        if (arm) await bump(`${ns}:playnotice:${st}:${arm}:${day}`);
+        if (buy) await bumpField(`${ns}:${st}:${p}:${day}:purchase`, `${buy.plan}|${buy.trial}|${buy.currency}|${buy.locale}`);
       } catch { /* 집계 실패는 삼킨다 */ }
     });
   }

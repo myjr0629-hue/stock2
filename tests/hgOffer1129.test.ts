@@ -42,11 +42,12 @@ function findCta(node: ReactNode): Control | undefined {
 
 test('실제 관문 CTA → 표시 패키지 → SDK 응답. 구매 전 조회를 빼고 취소 구간만 한 번 센다', async t => {
   const events: string[] = [];
+  const details: unknown[] = [];
   const track = (stage: string, { src }: { src: string }) => events.push(`${stage}/${src}`);
   mockModule('../src/lib/app/funnelBeacon', { trackFunnel: track });
   mockModule('../src/lib/app/funnel', {
     trackFunnel: track,
-    trackFunnelOutcome: (kind: 'buy', result: Parameters<typeof outcomeStage>[1], src: string) => track(outcomeStage(kind, result).stage, { src }),
+    trackFunnelOutcome: (kind: 'buy', result: Parameters<typeof outcomeStage>[1], src: string, detail: unknown) => { details.push(detail); track(outcomeStage(kind, result)!.stage, { src }); },
   });
   mockModule('../src/config/iap', { ...require('../src/config/iap'), IAP_LIVE: true, RC_API_KEY_ANDROID: 'unused' });
   const cap = { isNativePlatform: () => true, getPlatform: () => 'android' };
@@ -65,7 +66,7 @@ test('실제 관문 CTA → 표시 패키지 → SDK 응답. 구매 전 조회�
   let purchases = 0;
   function makePackage(plan: 'annual' | 'monthly', option: typeof free | typeof base) {
     return { packageType: plan.toUpperCase(), product: {
-      identifier: plan, priceString: 'mock-price', defaultOption: option, subscriptionOptions: [option],
+      identifier: plan, currencyCode: 'INR', priceString: 'mock-price', defaultOption: option, subscriptionOptions: [option],
     } };
   }
   let pkg = makePackage('annual', free);
@@ -109,6 +110,7 @@ test('실제 관문 CTA → 표시 패키지 → SDK 응답. 구매 전 조회�
     await cta.props.onClick();
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(purchases, previous + 1);
+    assert.deepEqual(details.pop(), { plan, trial: option === free ? 1 : 0, locale: 'ko', currency: 'INR', arm: undefined });
     assert.deepEqual(events.filter(e => e.startsWith('hg_')).sort(), [shown, bucket && `${bucket}/hard_gate`].filter(Boolean).sort());
     assert.deepEqual(events.filter(e => e.startsWith('buy_')), [`${isCancel ? 'buy_cancel' : 'buy_err'}/${src}`]);
   }

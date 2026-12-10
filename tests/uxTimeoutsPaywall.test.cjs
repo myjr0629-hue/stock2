@@ -36,7 +36,7 @@ const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve()
 // 현재 구매 함수는 체험 구매 래퍼를 거친다. 실제 구매 대신 호출해 SDK 결과를 그대로 돌려준다.
 const purchaseContext = {
   firstAction() {}, onAskAction: undefined, mode: 'limit', bfSelected: false, offerSelected: false, selectedOffer: { plan: 'monthly' },
-  hardGate: false, trialScreen: false, trialDays: null, variant: undefined,
+  noticeArm: undefined, hardGate: false, trialScreen: false, trialDays: null, variant: undefined,
   onProConfirmed: undefined, keepOpenWhilePro: false, alive: { current: true }, closedByUser: { current: false },
   purchaseWithTrialStart: async ({ purchase, stillOpen }) => stillOpen() ? { res: await purchase(), claimed: false } : null,
   markSessionError() {},
@@ -187,6 +187,9 @@ if(!baseline) {
         const notice = expected.findIndex(([, attrs]) => attrs.includes('data-hard-gate-notice'));
         assert.ok(notice >= 0);
         expected.splice(notice, 0, ['TrialReminderLine', ['eligible', 'locale', 'src']]);
+        const terms = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('data-trial-days'));
+        assert.equal(expected[terms + 1][0], 'button');
+        expected.splice(terms + 1, 0, ['p', ['className', 'data-play-notice']]);
         const note = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('role'));
         assert.ok(note >= 0);
         expected.splice(note, 0, ['IndiaPrepaidCard', ['locale', 'dismiss', 'shown', 'paywallOpen', 'busy', 'onStart', 'onError']]);
@@ -309,7 +312,7 @@ if(!baseline) {
         assert.ok(current.startsWith(before), '기존 페이월 CSS 바이트 보존');
         const added = require('postcss').parse(current.slice(before.length));
         assert.deepEqual(added.nodes.map(n => [n.type, n.selector]), [
-          ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'], ['rule', '.codeMiss'],
+          ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'], ['rule', '.codeMiss'], ['rule', '.playNotice'],
         ]);
       } else assert.equal(current, before, `원본 보존: ${file}`);
     }
@@ -332,7 +335,7 @@ if(!baseline) {
     const decl=find(root,n=>ts.isVariableDeclaration(n)&&n.name.getText(root)==='purchase');
     let plan,src,checked=0,pro=false,confirmed=0,announced=0;
     const purchase=run(`(${decl.initializer.arguments[0].getText(root)})`,{
-      isHardGateSource: load('src/lib/app/hardGateAdPass.ts').isHardGateSource,
+      locale:'ko', shellPlatform:()=>'android', isHardGateSource: load('src/lib/app/hardGateAdPass.ts').isHardGateSource,
       purchasePro:async p=>{plan=p;return {ok:true,isPro:false};},require:id=>{assert.equal(id,'@/lib/app/redeem');return {refreshProAfterRedeem:async path=>{assert.equal(path,'sheet');checked++;return true;}};},
       proPurchaseState:{run:async(buy,check)=>{await buy();return {ok:true,isPro:await check()};},confirm(){confirmed++;}},
       setIsPro:v=>{pro=v;},funnel:async()=>({trackFunnelOutcome:(kind,result,s)=>{src=s;}}),

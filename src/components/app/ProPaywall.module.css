@@ -409,3 +409,10 @@
   line-height: 1.5;
   color: #cbd5e1;
 }
+
+.playNotice {
+  margin: 0 0 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #cbd5e1;
+}

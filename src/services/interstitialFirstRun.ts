@@ -1,4 +1,4 @@
-const FIRST_RUN_KEY = 'signum_app_first_run_at';
+export const FIRST_RUN_KEY = 'signum_app_first_run_at';
 const FIRST_RUN_GRACE_MS = 10 * 60_000;
 let firstRunAt: number | null | undefined;
 

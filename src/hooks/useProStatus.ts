@@ -13,7 +13,8 @@ import { isHardGateSource } from '@/lib/app/hardGateAdPass';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { IAP_LIVE, type PlanId } from '@/config/iap';
-import type { FunnelSrc } from '@/lib/app/funnelSchema';
+import { shellPlatform } from '@/lib/app/legalOneTap';
+import type { FunnelSrc, PlayNoticeArm, PurchaseDetail } from '@/lib/app/funnelSchema';
 import { announceProActivated } from '@/lib/app/ratingMoments';
 // ★11/16 밤 — 결제 SDK 가 PRO 를 알리는 «그 순간» 모든 게이트에 공유(게이트의 진행 중 스토어 조회가 옛 무료 결과를 돌려줘도 페이월 금지)
 import { storeProSignal } from '@/lib/app/gatePaywall';
@@ -36,7 +37,8 @@ import {
   type PlanOffer,
 } from '@/services/revenueCat';
 
-export function useProStatus() {
+export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanOffer[]) {
+  const locale = screenLocale === 'ko' || screenLocale === 'ja' ? screenLocale : 'en';
   const [isPro, setIsPro] = useState(false);
   const storeFlowActive = useSyncExternalStore(subscribeStoreFlow, isStoreFlowActive, () => false);
   const purchasePending = useSyncExternalStore(proPurchaseState.subscribe, proPurchaseState.getSnapshot, () => false);
@@ -130,10 +132,19 @@ export function useProStatus() {
   // 퍼널 모듈을 첫 화면 뒤에 미리 받아 둔다 — 평가되는 순간 «내 종목» 시트 이벤트 전송기가 꽂힌다(시트는 사용자가 연다)
   useEffect(() => { void funnel().catch(() => {}); }, []);
 
-  const purchase = useCallback(async (plan: PlanId = 'monthly', src?: FunnelSrc, pkg?: PlanOffer['pkg']): Promise<PurchaseOutcome> => {
+  const purchase = useCallback(async (plan: PlanId = 'monthly', src?: FunnelSrc, pkg?: PlanOffer['pkg'], arm?: PlayNoticeArm): Promise<PurchaseOutcome> => {
     // ★11/16 pkg = 페이월이 체험을 그린 그 패키지(있을 때만 — 없으면 예전처럼 플랜으로 다시 찾는다)
     // 관문 쿠폰 시트도 같은 src를 쓰지만 표시 패키지를 넘기는 관문 구매 버튼만 시간을 잰다.
-    const result = await proPurchaseState.run(() => purchasePro(plan, pkg, isHardGateSource(src) ? src : undefined), async () => {
+    const detail: PurchaseDetail & { arm?: PlayNoticeArm } = { plan, locale, arm, trial: 0, currency: 'xx' };
+    const platform = shellPlatform();
+    const recordPackage = (actual: PlanOffer['pkg']) => {
+      const offer = (shownOffers?.length ? shownOffers : offers).find(o => o.plan === plan &&
+        (o.pkg === actual || o.pkg?.product?.identifier === actual.product?.identifier));
+      detail.currency = actual.product?.currencyCode || 'xx';
+      detail.trial = (platform === 'android' ? !!actual.product?.defaultOption?.freePhase : !!offer?.trialDays) ? 1 : 0;
+    };
+    if (pkg) recordPackage(pkg); // 스토어 초기화 전 오류도 버튼에 표시한 패키지 기준으로 센다.
+    const result = await proPurchaseState.run(() => purchasePro(plan, pkg, isHardGateSource(src) ? src : undefined, recordPackage), async () => {
       // 권한 지연 때만 기존 재조회 경로를 읽는다. 정상 구매·초기 화면에는 추가 조회가 없다.
       const { refreshProAfterRedeem } = await import('@/lib/app/redeem');
       return refreshProAfterRedeem('sheet');
@@ -141,9 +152,9 @@ export function useProStatus() {
     // 결제·체험 시작 성공 = 평점 «좋은 순간»(11/11) — 표식만 남기고, 요청은 페이월이 닫힌 뒤 앱 레이아웃이 한다(복원은 제외)
     if (result.ok && result.isPro) { proPurchaseState.confirm(); setIsPro(true); announceProActivated(); }
     if (result.ok && result.isPro) storeProSignal.mark(); // 구매 성공 = 스토어 동기화가 끝난 지금의 PRO 응답 — 모든 화면에 공유
-    void funnel().then((m) => m.trackFunnelOutcome('buy', result, src)).catch(() => {});
+    void funnel().then((m) => m.trackFunnelOutcome('buy', result, src, detail)).catch(() => {});
     return result;
-  }, []);
+  }, [offers, shownOffers, locale]);
 
   /** ★11/12 체험 만료자 첫 달 할인 — 만료 1회 페이월만 부른다(ProPaywall discountOffer). 결과·권한 지연 처리는 purchase 와 같다 */
   const purchaseOffer = useCallback(async (offer: ExpiredOffer, src?: FunnelSrc): Promise<PurchaseOutcome> => {
@@ -153,9 +164,11 @@ export function useProStatus() {
     });
     if (result.ok && result.isPro) { proPurchaseState.confirm(); setIsPro(true); announceProActivated(); }
     if (result.ok && result.isPro) storeProSignal.mark(); // 구매 성공 = 지금의 PRO 응답 — 모든 게이트에 공유
-    void funnel().then((m) => m.trackFunnelOutcome('buy', result, src)).catch(() => {});
+    const detail: PurchaseDetail = { plan: 'plan' in offer && offer.plan === 'annual' ? 'annual' : 'monthly',
+      trial: 0, currency: offer.pkg?.product?.currencyCode || 'xx', locale };
+    void funnel().then((m) => m.trackFunnelOutcome('buy', result, src, detail)).catch(() => {});
     return result;
-  }, []);
+  }, [locale]);
 
   const restore = useCallback(async (src?: FunnelSrc): Promise<PurchaseOutcome> => {
     const result = await restorePro();

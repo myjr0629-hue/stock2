@@ -136,7 +136,7 @@ test('체험 기본과 바꿔 누른 상품의 일정·고지·패키지·퍼널
       assert.ok(fine.includes(p === annual ? '1년마다' : '매월'));
       assert.ok(fine.includes('7일 무료 체험') && fine.includes('24시간 전까지 해지') && fine.includes('구독 관리'));
       await buttons(tree).find(el => el.props.className === 'cta')!.props.onClick!();
-      assert.deepEqual(purchases.at(-1), [p.plan, 'daily_open', p.pkg]);
+      assert.deepEqual(purchases.at(-1), [p.plan, 'daily_open', p.pkg, undefined]);
     }
     const first = annualOn ? 'annual' : 'monthly';
     const second = annualOn ? 'monthly' : 'annual';
@@ -167,4 +167,81 @@ test('연간 자격 모름은 월간, 체험 없는 정가 페이월은 스위�
     assert.match(on, /aria-checked="true" data-plan="annual"/);
     assert.ok(!on.includes('data-trial-steps'));
   }
+});
+
+test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매군', async t => {
+  const Main = require('./helpers/fromMain').fromMain('src/components/app/ProPaywall.tsx', 'a47fef6a7').ProPaywall;
+  const trace: any[] = [];
+  const module = require('../src/lib/app/funnel');
+  t.mock.method(module, 'trackFunnel', (stage, opts) => trace.push([stage, opts]));
+  let platform = 'android', on = true, arm = 't';
+  const win = { localStorage: { getItem: () => arm }, Capacitor: { isNativePlatform: () => platform !== 'web', getPlatform: () => platform }, setTimeout: () => 0, clearTimeout() {} };
+  Object.assign(globalThis, { window: win, document: { activeElement: null, body: {}, visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }, HTMLElement: class {} });
+  t.after(() => { for (const k of ['window', 'document', 'HTMLElement']) Reflect.deleteProperty(globalThis, k); });
+  let offline = false;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, '/api/app/play-notice');
+    if (offline) throw Error('offline');
+    return Response.json({ on });
+  });
+  for (const scenario of ['off', 'control', 'android', 'ios', 'web', 'paid', 'code', 'noFreePhase', 'shortTrial', 'gateTerms', 'offline', 'ko', 'ja']) {
+    slots = []; trace.length = 0;
+    platform = ['ios', 'web'].includes(scenario) ? scenario : 'android';
+    offline = scenario === 'offline';
+    on = scenario !== 'off'; arm = scenario === 'control' ? 'c' : 't';
+    const offer = { ...monthly, trialDays: scenario === 'paid' ? 0 : scenario === 'shortTrial' ? 3 : 7,
+      pkg: { product: { currencyCode: 'INR', defaultOption: { freePhase: scenario === 'noFreePhase' ? null : { billingPeriod: { iso8601: 'P7D' } } } } } };
+    const props = { locale: scenario === 'ko' || scenario === 'ja' ? scenario : 'en', src: scenario === 'code' ? 'code_miss' : scenario === 'gateTerms' ? 'gate_first' : 'first_run',
+      trialHead: scenario !== 'gateTerms', offers: [offer], onClose() {} };
+    cursor = 0; effects.length = 0;
+    const baseline = renderToStaticMarkup(Main(props));
+    slots = [];
+    let tree = draw(props);
+    for (let i = 0; i < 3; i++) {
+      for (const effect of effects) effect();
+      await new Promise(r => setImmediate(r));
+      tree = draw(props);
+    }
+    const html = renderToStaticMarkup(tree);
+    const treated = ['android', 'gateTerms', 'ko', 'ja'].includes(scenario);
+    if (treated) {
+      assert.match(html, scenario === 'ko' ? /무료 체험을 시작할 때 Google Play가 결제 수단을 확인합니다./ :
+        scenario === 'ja' ? /無料体験の開始時にGoogle Playがお支払い方法を確認します。/ : /Google Play checks your payment method/);
+      assert.equal(html.replace(/<p class="playNotice" data-play-notice="">[^<]+<\/p>/, ''), baseline);
+    }
+    else assert.equal(html, baseline, scenario);
+    assert.equal(trace.filter(([st, o]) => st === 'open' && o.arm === arm).length, treated || scenario === 'control' ? 1 : 0, scenario);
+    if (treated || scenario === 'control') {
+      await buttons(tree).find(b => b.props.className === 'cta')!.props.onClick!();
+      assert.equal(trace.filter(([st, o]) => st === 'cta' && o.arm === arm).length, 1);
+      assert.equal(purchases.at(-1)?.at(-1), arm);
+    }
+  }
+
+  // 같은 마운트에서 7일 월간 → 정가 연간 → 월간. 정가 탭은 arm 없이, 노출은 한 번.
+  platform = 'android'; on = true; arm = 't'; offline = false;
+  slots = []; trace.length = 0;
+  const trial = { ...monthly, pkg: { product: { defaultOption: { freePhase: { billingPeriod: { iso8601: 'P7D' } } } } } };
+  const paid = { ...annual, trialDays: null };
+  const props = { src: 'hard_gate_all', trialHead: true, offers: [trial, paid] };
+  async function settle() {
+    let tree = draw(props);
+    for (let i = 0; i < 3; i++) {
+      for (const effect of effects) effect();
+      await new Promise(r => setImmediate(r));
+      tree = draw(props);
+    }
+    return tree;
+  }
+  let tree = await settle();
+  assert.match(renderToStaticMarkup(tree), /data-play-notice/);
+  buttons(tree).find(b => b.props['data-plan'] === 'annual')!.props.onClick!();
+  tree = await settle();
+  assert.doesNotMatch(renderToStaticMarkup(tree), /data-play-notice/);
+  await buttons(tree).find(b => b.props.className === 'cta')!.props.onClick!();
+  assert.equal(purchases.at(-1)?.at(-1), undefined);
+  buttons(tree).find(b => b.props['data-plan'] === 'monthly')!.props.onClick!();
+  tree = await settle();
+  assert.match(renderToStaticMarkup(tree), /data-play-notice/);
+  assert.equal(trace.filter(([st, opts]) => st === 'open' && opts.arm).length, 1);
 });

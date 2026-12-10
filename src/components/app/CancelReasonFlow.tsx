@@ -33,7 +33,7 @@ export function CancelReasonFlow({ locale, preview, expectedPeriod, onDone }: Pr
 }
 
 export function ActivePriceCard({ locale, prepared, onClose }: { locale: string; prepared: PreparedPriceOffer; onClose: () => void }) {
-  const { purchaseOffer, purchasePending } = useProStatus();
+  const { purchaseOffer, purchasePending } = useProStatus(locale);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const tapped = useRef(false);

@@ -190,6 +190,35 @@ async function androidCancelRows(ns, dates, readKeys, miss) {
   ];
 }
 
+async function playNoticeRows(ns, dates, readKeys, miss) {
+  const detailTitle = '안드 결제창 취소 세부 (플랜/체험/통화/언어 · 취소/성공)';
+  const armTitle = '결제 수단 예고 실험 (노출/CTA/성공/취소/오류)';
+  const beforeDetail = miss.n;
+  const results = ['buy_cancel', 'buy_ok'];
+  const detailKeys = results.flatMap(stage => dates.map(day => `${ns}:${stage}:android:${day}:purchase`));
+  const detailValues = await readKeys(detailKeys, miss);
+  const totals = new Map();
+  for (const [i, values] of detailValues.entries()) {
+    for (const [field, value] of Object.entries(values || {})) {
+      const pair = totals.get(field) || [0, 0];
+      pair[Math.floor(i / dates.length)] += Number(value) || 0;
+      totals.set(field, pair);
+    }
+  }
+  const detail = [...totals.keys()].sort().map(field => field.replaceAll('|', '/') + ' ' + totals.get(field).join('/'));
+  const detailRow = detailTitle + '  ' + (miss.n > beforeDetail ? '미조회' : detail.join(' · ') || '기록 없음');
+  const arms = ['c', 't'];
+  const stages = ['open', 'cta', 'buy_ok', 'buy_cancel', 'buy_err'];
+  const beforeArm = miss.n;
+  const armKeys = arms.flatMap(arm => stages.flatMap(stage => dates.map(day => `${ns}:playnotice:${stage}:${arm}:${day}`)));
+  const armValues = await readKeys(armKeys, miss);
+  const groups = arms.map((arm, i) => arm + ' ' + stages.map((_, j) => {
+    const start = (i * stages.length + j) * dates.length;
+    return armValues.slice(start, start + dates.length).reduce((sum, n) => sum + Number(n || 0), 0);
+  }).join('/'));
+  return [detailRow, armTitle + '  ' + (miss.n > beforeArm ? '미조회' : armValues.every(v => v == null) ? '기록 없음' : groups.join(' · '))];
+}
+
 // 기존 법적 고지 비콘의 ET 날짜와 출처를 그대로 쓴다. 떠남·마침은 각각 첫 발생 시점이다.
 async function androidLegalRows(ns, dates, readKeys, miss) {
   async function pairs(title, buckets, dimension, stages, separator) {
@@ -313,6 +342,7 @@ async function main() {
     return `${labels[i] ?? stage} ${count}`;
   }).join(' · ')));
 
+  for (const line of await playNoticeRows(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss)) console.log(line);
   for (const line of await androidCancelRows(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss)) console.log(line);
 
   for (const [source, label] of [['push_weekly', '주간 미리보기 푸시 탭'], ['push_night', '야간 기능 푸시 탭']]) {
@@ -797,5 +827,5 @@ async function main() {
   if (miss.n) console.log(`⚠ 못 읽은 키 ${miss.n}개 — 위 숫자는 «최소값»이다(프록시 응답 실패).`);
 }
 
-module.exports = { newbiePushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
+module.exports = { playNoticeRows, newbiePushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
