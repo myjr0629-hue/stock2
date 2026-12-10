@@ -23,8 +23,9 @@ test('관문 카드 GET — 내 종목은 저장본만(만들기 0) · 끄기·�
   const get = async (t?: string) => (await (await GET(new Request(`https://x.test/api/today-picks?loc=ko&gateValue=1${t ? `&t=${t}` : ''}`))).json()).card;
 
   assert.equal((await get('MU')).ticker, 'BBB', '캘린더 저장본 없음 → 기존 카드');
-  // 2~6일 뒤 첫 평일(화~목) — 휴장일 표기는 카드에서 빠지므로
-  let d = 2; while (![2, 3, 4].includes(new Date(ymd(d) + 'T12:00:00Z').getUTCDay())) d++;
+  // 2일 뒤부터 첫 평일(화~목)이면서 휴장일이 아닌 날 — 휴장일 표기는 카드에서 빠지므로(검토 12100849 ④)
+  const { freezeMsOf } = require('../src/lib/earnings/frozenExpected');
+  let d = 2; while (![2, 3, 4].includes(new Date(ymd(d) + 'T12:00:00Z').getUTCDay()) || freezeMsOf(ymd(d), 'bmo') == null) d++;
   calRows = [{ ticker: 'MU', date: ymd(d), hour: 'amc' }];
   const c = await get('mu');
   assert.equal(c.ticker, 'MU'); assert.equal(c.kind, 'mine'); assert.match(c.why, /^실적 발표 /);

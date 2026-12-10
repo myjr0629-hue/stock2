@@ -515,8 +515,10 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const [initialCard] = useState(gateValue);
   // A·B 시트는 먼저 열릴 수 있다. 부모가 받은 최신 응답을 같은 시트에 표시한다.
   const value = onAskAction ? gateValue : initialCard;
-  // ★12/10 만료가 지난 카드(장후 발표 카드를 받은 뒤 고정 시각이 지난 복귀 등)는 그리지 않는다
-  const card = (onAskAction || isGateValueSurface(funnelSrc)) && value?.locale === loc && !(value.expiresAt != null && value.expiresAt <= Date.now()) ? value : null;
+  // ★12/10 만료가 지난 카드(장후 발표 카드를 받은 뒤 고정 시각이 지난 복귀 등)는 그리지 않는다.
+  //   판정 시각은 화면이 열린 순간 하나로 고정 — 같은 방문의 열림·버튼이 같은 변형으로 집계되게(검토 12100849 ②)
+  const [openedAt] = useState(() => Date.now());
+  const card = (onAskAction || isGateValueSurface(funnelSrc)) && value?.locale === loc && !(value.expiresAt != null && value.expiresAt <= openedAt) ? value : null;
   const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? (card.kind === 'mine' ? 'mine' : 'value') : 'base') : undefined;
   const scheduledRun = funnelSrc === 'hard_gate' ? hardGateRuns.current : null;
   const opened = useRef<{ run: typeof scheduledRun } | null>(null);

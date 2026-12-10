@@ -33,7 +33,7 @@ const COPY: Record<LocaleKey, LegalCopy> = {
   ko: {
     back: '뒤로',
     badge: 'SIGNUM HQ APP',
-    updated: '최종 업데이트: 2026년 6월',
+    updated: '최종 업데이트: 2026년 12월',
     termsTitle: '앱 이용약관',
     privacyTitle: '앱 개인정보처리방침',
     terms: [
@@ -226,7 +226,7 @@ const COPY: Record<LocaleKey, LegalCopy> = {
   en: {
     back: 'Back',
     badge: 'SIGNUM HQ APP',
-    updated: 'Last updated: June 2026',
+    updated: 'Last updated: December 2026',
     termsTitle: 'App Terms of Service',
     privacyTitle: 'App Privacy Policy',
     terms: [
@@ -416,7 +416,7 @@ const COPY: Record<LocaleKey, LegalCopy> = {
   ja: {
     back: '戻る',
     badge: 'SIGNUM HQ APP',
-    updated: '最終更新: 2026年6月',
+    updated: '最終更新: 2026年12月',
     termsTitle: 'アプリ利用規約',
     privacyTitle: 'アプリ・プライバシーポリシー',
     terms: [
