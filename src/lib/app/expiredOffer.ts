@@ -46,12 +46,13 @@ export function expiredOfferEligible(info: Info | null | undefined): boolean {
   return hasOnlyTrialPurchases(info, pro);
 }
 
-/** iOS 관문 — 애플 프로모션 오퍼는 «구독한 적 있는» 사람만 받을 수 있다. 무료 코드(1개월)·스토어 체험이 끝났고
- *  결제 이력이 없는 사람만(만료 할인과 같은 이력 판정). 코드 무료 기간은 RevenueCat 이 TRIAL 또는 INTRO 로 준다. */
+/** iOS 관문 — 애플 프로모션 오퍼는 «구독한 적 있는» 사람만 받을 수 있다. 무료 코드·스토어 체험이 끝났고
+ *  결제 이력이 없는 사람만(만료 할인과 같은 이력 판정). 무료 코드는 REPLACE_INTRO_OFFERS 무료 체험이라 TRIAL 로 온다.
+ *  INTRO 는 받지 않는다 — 월간에 유료 PAY_AS_YOU_GO 오퍼 코드가 있어 «첫 달 할인을 이미 낸 사람»일 수 있다(검토 12101018). */
 function iosLapsedEligible(info: Info): boolean {
   const pro = info.entitlements?.all?.[PRO_ENTITLEMENT_ID];
   if (!pro || pro.store !== 'APP_STORE' || pro.isActive !== false || pro.willRenew !== false || pro.isSandbox === true) return false;
-  if (pro.periodType !== 'TRIAL' && pro.periodType !== 'INTRO') return false;
+  if (pro.periodType !== 'TRIAL') return false;
   if (pro.billingIssueDetectedAt || pro.ownershipType === 'FAMILY_SHARED') return false;
   return hasOnlyTrialPurchases(info, pro);
 }

@@ -137,15 +137,14 @@ test('iOS 관문 — 끝난 무료 코드·체험 이력(결제 0)만 애플 프
   const { readGateExitOffer } = api();
   cap.platform = 'ios';
   const day = 864e5, at = new Date(Date.now() - 40 * day).toISOString();
-  const pro = (o: object) => ({ isActive: false, willRenew: false, periodType: 'INTRO', store: 'APP_STORE', productIdentifier: PRO_MONTHLY_PRODUCT_ID,
+  const pro = (o: object) => ({ isActive: false, willRenew: false, periodType: 'TRIAL', store: 'APP_STORE', productIdentifier: PRO_MONTHLY_PRODUCT_ID,
     originalPurchaseDate: at, latestPurchaseDate: at, ...o });
   const lapsed = (o: object = {}, bought = [PRO_MONTHLY_PRODUCT_ID]) => ({ entitlements: { active: {}, all: { pro: pro(o) } }, activeSubscriptions: [],
     allPurchasedProductIdentifiers: bought, nonSubscriptionTransactions: [] });
   const iosOffer = { ...plan, platform: 'ios' };
   option = iosOffer; prepaid = 'error';   // iOS 는 선불 판정을 쓰지 않는다 — 'error' 여도 영향 없음
   info = lapsed(); assert.equal(await readGateExitOffer(() => true), iosOffer);
-  info = lapsed({ periodType: 'TRIAL' }); assert.equal(await readGateExitOffer(() => true), iosOffer);
-  for (const bad of [lapsed({ periodType: 'NORMAL' }), lapsed({ store: 'PLAY_STORE' }), lapsed({ isActive: true }), lapsed({ willRenew: true }),
+  for (const bad of [lapsed({ periodType: 'NORMAL' }), lapsed({ periodType: 'INTRO' }), lapsed({ store: 'PLAY_STORE' }), lapsed({ isActive: true }), lapsed({ willRenew: true }),
     lapsed({ ownershipType: 'FAMILY_SHARED' }), lapsed({ billingIssueDetectedAt: at }), lapsed({ isSandbox: true }),
     lapsed({ latestPurchaseDate: new Date().toISOString() }), lapsed({}, [PRO_MONTHLY_PRODUCT_ID, 'com.signumhq.app.pro.annual']), clean]) {
     info = bad; assert.equal(await readGateExitOffer(() => true), null);

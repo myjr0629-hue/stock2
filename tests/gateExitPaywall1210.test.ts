@@ -52,8 +52,8 @@ stub('../src/lib/app/proEntitlement', { previewFlag: () => false, getProSnapshot
 for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'legal roundtrip', 'Play cancel', 'switch during recheck', 'ios lapsed code', 'ios lapsed paid', 'ios lapsed cancel'] as const) {
   test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
     cap.platform = ['ios', 'web'].includes(scenario) ? scenario : scenario.startsWith('ios ') ? 'ios' : 'android';
-    customer = scenario === 'ios lapsed code' || scenario === 'ios lapsed cancel' ? lapsed('INTRO')
-      : scenario === 'ios lapsed paid' ? { ...lapsed('NORMAL') } : clean;
+    customer = scenario === 'ios lapsed code' || scenario === 'ios lapsed cancel' ? lapsed('TRIAL')
+      : scenario === 'ios lapsed paid' ? lapsed('INTRO') : clean;   // INTRO = 유료 첫 달 오퍼 코드일 수 있음 → 제외
     offer.platform = cap.platform === 'ios' ? 'ios' : 'android';
     t.after(() => { customer = clean; offer.platform = 'android'; });
     offerResult = scenario === 'approved, PRO late' ? { ok: true, isPro: false } : { ok: true, isPro: true };
@@ -135,7 +135,7 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
     assert.equal(el.toString(), original, 'prefetch does not change the gate');
     hits.length = 0;
     if (ask) await tap(button('aria-label', '닫기'));
-    else if (scenario === 'Play cancel' || scenario === 'approved, PRO late' || scenario === 'switch during recheck') await tap(cta());
+    else if (scenario === 'Play cancel' || scenario === 'ios lapsed cancel' || scenario === 'approved, PRO late' || scenario === 'switch during recheck') await tap(cta());
     else await back();
     assert.equal(requests, Number(cap.platform !== 'web'), 'requests after action');
     if (scenario === 'ask X off') {

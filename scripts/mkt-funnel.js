@@ -752,7 +752,7 @@ async function main() {
   console.log('\n── 가격 응답 첫 달 할인 (노출 · 구매 버튼 · 결과) ──');
   const priceKeys = [];
   for (const platform of PLATS) for (const src of ['trial_off', 'trial_expired_offer', 'gate_exit_offer']) {
-    if (src === 'gate_exit_offer' && platform !== 'android') continue;
+    if (src === 'gate_exit_offer' && platform !== 'android' && platform !== 'ios') continue;   // 12/10 iOS 추가
     for (const stage of PRICE_OFFER_STAGES) for (const day of dates) priceKeys.push([`${ns}:${stage}:${src}:${platform}:${day}`, platform, src, stage]);
   }
   const priceVals = await mget(priceKeys.map(k => k[0]), KEY, miss);
