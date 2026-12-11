@@ -24,7 +24,7 @@ const VIEW_SCREENS = ['dash', 'earnings', 'flow', 'intel', 'guardian', 'heatmap'
 const PRICE_OFFER_STAGES = ['price_offer_shown', 'price_offer_tap', 'price_offer_success', 'price_offer_cancel', 'price_offer_error'];
 const ONE_STOCK_STAGES = ['onestock_card_shown', 'onestock_open', 'onestock_gate', 'onestock_why'];
 const ASK_ACTIONS = ['show', 'cta', 'buy', 'close', 'ad', 'code', 'restore', 'terms', 'privacy', 'monthly', 'annual', 'lifetime'];
-const ONE_STOCK_WHY = [...['a', 'b', 'c'].flatMap(moment => ASK_ACTIONS.map(action => `os_ask_${moment}_${action}`)), 'os_autoopen', 'os_auto_route', 'os_auto_used', 'os_auto_blocked', 'os_auto_timeout', 'os_auto_nocard', 'os_auto_storage', 'os_ao_try', 'os_ao_off', 'os_ao_wait', 'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard', 'os_card_seen', 'os_card_tap', 'follow_save', 'follow_card_shown', 'follow_card_tap'];
+const ONE_STOCK_WHY = [...['a', 'b', 'c'].flatMap(moment => ASK_ACTIONS.map(action => `os_ask_${moment}_${action}`)), 'os_autoopen', 'os_auto_route', 'os_auto_used', 'os_auto_blocked', 'os_auto_timeout', 'os_auto_nocard', 'os_auto_storage', 'os_ao_try', 'os_ao_off', 'os_ao_wait', 'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard', 'os_card_seen', 'os_card_tap', 'follow_save', 'follow_card_shown', 'follow_card_tap', 'follow_card_close'];
 const PREPAID_STAGES = ['prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prepaid_cancel', 'prepaid_pending', 'prepaid_error', 'prepaid_pending_ent', 'prepaid_hidden_mismatch'];
 const SHOCK_STAGES = ['shock_card_shown', 'shock_card_expand', 'shock_card_paywall'];
 const CTA_VISIBILITY = ['cta_seen', 'cta_below', 'cta_scrolled'];
@@ -599,7 +599,7 @@ async function main() {
     for (const p of ['ios', 'android']) {
       const c = counts[p];
       console.log(`${p}  카드 노출 ${c.onestock_card_shown_card} · 실제 보임/누름(12/8~) ${c.os_card_seen}/${c.os_card_tap} · 첫 열람 카드/직접 ${c.onestock_open_card}/${c.onestock_open_self} · 관문 열림 ${c.onestock_gate_hard_gate_onestock}`);
-      console.log(`     이번 발표 저장/결과 노출/누름  ${c.follow_save || 0}/${c.follow_card_shown || 0}/${c.follow_card_tap || 0}`);
+      console.log(`     이번 발표 저장/결과 노출/누름/닫기  ${c.follow_save || 0}/${c.follow_card_shown || 0}/${c.follow_card_tap || 0}/${c.follow_card_close || 0}`);
       const askCounts = moment => ASK_ACTIONS.map(action => c[`os_ask_${moment}_${action}`] || 0).join('/');
       console.log(`     첫 실행 제안(노출/구독 버튼/결제/닫기/광고/코드/복원/약관/개인정보/월간/연간/평생)  A ${askCounts('a')} · B ${askCounts('b')} · C ${askCounts('c')}`);
       printAdPass(p, 'hard_gate_onestock');

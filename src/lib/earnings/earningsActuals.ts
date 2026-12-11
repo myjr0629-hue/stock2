@@ -19,7 +19,6 @@
 
 import { isNonTradingDay, prevTradingDate, sessionCloseMinutes } from '../marketCalendar';
 import { addDaysYmd, etWallToMs } from '../earningsWeek';
-import type { ConfirmedEarnings } from '../earningsConfirmed';
 import type { EarningsMoveMethod } from './eventMove';
 
 export const ACTUALS_KEY_PREFIX = 'earnings:actuals:v1';
@@ -96,8 +95,6 @@ export interface ActualsRecord {
   ticker: string;
   date: string;
   hour: ReportHour;
-  /** 이 키를 수집할 때 회사가 공지한 일정. 기존 키에는 없을 수 있다. */
-  notice?: Pick<ConfirmedEarnings, 'ticker' | 'date' | 'hour'>;
   expected: ExpectedSnap | null;
   actual: ActualMove | null;
   /** 마지막 변경 시각(ms) */
@@ -136,10 +133,7 @@ export function parseRecord(raw: unknown): ActualsRecord | null {
       src: 'intrinio-daily', check: a.check === 'fmp' ? 'fmp' : null, at: finite(a.at) ? a.at : 0,
     };
   }
-  const n = r.notice;
-  const notice = n?.ticker === r.ticker.toUpperCase() && n.date === r.date && (n.hour === 'bmo' || n.hour === 'amc')
-    ? { ticker: n.ticker, date: n.date, hour: n.hour } : undefined;
-  return { v: 1, ticker: r.ticker.toUpperCase(), date: r.date, hour: r.hour, ...(notice && { notice }), expected, actual, at: finite(r.at) ? r.at : 0 };
+  return { v: 1, ticker: r.ticker.toUpperCase(), date: r.date, hour: r.hour, expected, actual, at: finite(r.at) ? r.at : 0 };
 }
 
 // ── 날짜 규칙 ────────────────────────────────────────────────────────────────

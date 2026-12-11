@@ -1,42 +1,41 @@
+import { Redis } from '@upstash/redis';
 import { isFollowDate } from '@/lib/app/followEarning';
+import { withinDeadline } from '@/lib/app/requestDeadline';
 import { CONFIRMED_EARNINGS, SAME_EVENT_WINDOW_DAYS } from '@/lib/earningsConfirmed';
-import { actualsKey, type ActualsRecord } from '@/lib/earnings/earningsActuals';
-import { addDaysYmd } from '@/lib/earningsWeek';
-import { resultEligibility, resultNumbers } from '@/lib/signals/earningsResult';
+import { actualsKey } from '@/lib/earnings/earningsActuals';
+import { daysBetweenYmd } from '@/lib/marketCalendar';
+import { RESULT_KEYS, resultCandidate, resultWindow } from '@/lib/signals/earningsResult';
 import { TICKER_RE } from '@/lib/signals/types';
 import { readGateKey } from '@/services/gateConfigRead';
-import { mgetAuthoritativeCache } from '@/services/redisClient';
+import { getAuthoritativeCache } from '@/services/redisClient';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const json = (body: object, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
   const value = await readGateKey('follow-earning:on');
   const on = value === 1 || value === '1';
-  if (!on) return json({ on });
+  const reply = (ready = false, status = 200) => Response.json({ on, ready }, { status, headers: { 'Cache-Control': 'no-store' } });
+  if (!on) return reply();
   const params = new URL(request.url).searchParams;
   const ticker = params.get('t')?.toUpperCase();
-  const original = params.get('date');
-  if (!ticker || !TICKER_RE.test(ticker) || !isFollowDate(original)) return json({ on });
-
-  // 저장일 우선, 같은 거리면 앞 날짜 우선. 다음 분기 공지로 교체돼도 원본 결과를 한 번에 읽는다.
-  const dates = [original];
-  for (let i = 1; i <= SAME_EVENT_WINDOW_DAYS; i++) dates.push(addDaysYmd(original, -i), addDaysYmd(original, i));
-  const current = CONFIRMED_EARNINGS.find(e => e.ticker === ticker && dates.includes(e.date));
-  const candidates = current ? [current.date] : dates;
+  const date = params.get('date');
+  if (!ticker || !TICKER_RE.test(ticker) || !isFollowDate(date)) return reply();
+  const notice = CONFIRMED_EARNINGS.find(c => c.ticker === ticker && Math.abs(daysBetweenYmd(date, c.date) ?? Infinity) <= SAME_EVENT_WINDOW_DAYS);
+  const saving = params.get('save') === '1';
+  if (!notice) return reply();
+  if (notice.date !== date || !notice.hour) return reply(false, saving ? 409 : 200);
+  const now = Date.now();
+  if (!resultWindow([notice], now).length) return reply();
   try {
-    const records = await mgetAuthoritativeCache<ActualsRecord>(candidates.map(date => actualsKey(ticker, date)));
-    const now = Date.now();
-    for (const [i, raw] of records.entries()) {
-      const date = candidates[i];
-      const notice = current ?? raw?.notice;
-      if (!notice || notice.ticker !== ticker || notice.date !== date) continue;
-      const result = resultEligibility(notice, raw, now);
-      if (result.ok) return json({ on, ticker, date, result: resultNumbers(result.alert) });
-    }
-    return json({ on, ticker, date: current?.date ?? original, result: null,
-      ...(current?.hour === '' && { hour: '' }) });
+    const [record, ledger] = await withinDeadline(() => Promise.all([
+      getAuthoritativeCache<unknown>(actualsKey(ticker, date)),
+      Redis.fromEnv().mget(RESULT_KEYS.fp(ticker, date), RESULT_KEYS.corrected(ticker, date)),
+    ]), 2500);
+    if (!record.ok || !Array.isArray(ledger) || ledger.length !== 2) return reply(false, 503);
+    const decision = resultCandidate(notice, record, ledger[0], ledger[1], now);
+    if (saving && decision.kind === 'corrected') return reply(false, 409);
+    return reply(decision.kind === 'candidate');
   } catch {
-    return json({ on }, 503);
+    return reply(false, 503);
   }
 }

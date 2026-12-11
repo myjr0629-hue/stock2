@@ -121,7 +121,7 @@ export function resultValueFingerprint(raw: unknown): string | null {
  * 저장본 하나가 지금 «보내도 되는 끝난 결과»인가 — 이유와 함께.
  * 고르는 기준은 채점표의 scorecardPairOf 하나(같은 기록 = 같은 판정). 그 위에 행의 check=fmp 와 «보내는 때»(정착·안정·4일)를 본다.
  */
-export function resultEligibility(c: Pick<ConfirmedEarnings, 'ticker' | 'date' | 'hour'>, raw: unknown, now: number): ResultEligibility {
+export function resultEligibility(c: ConfirmedEarnings, raw: unknown, now: number): ResultEligibility {
   const no = (reason: string): ResultEligibility => ({ ok: false, reason });
   if (c.hour !== 'bmo' && c.hour !== 'amc') return no('no_hour');
   const pair = scorecardPairOf(raw, now);
@@ -142,6 +142,30 @@ export function resultEligibility(c: Pick<ConfirmedEarnings, 'ticker' | 'date' |
   if (!(pair.dataAt > 0) || now - pair.dataAt < RESULT_STABLE_MS) return no('unstable');
   if (now - finalAt > RESULT_MAX_AGE_MS) return no('too_old');
   return { ok: true, alert: { ticker: row.ticker, date: row.date, expected: row.expectedPct, actual: row.actualPct, beyond: row.beyond } };
+}
+
+/** 푸시 회차가 살펴보는 공지와 발표별 판정. 장부 쓰기는 크론만 한다. */
+export function resultWindow(list: readonly ConfirmedEarnings[], now: number) {
+  const today = etDateOf(now);
+  return list.filter(c => (c.hour === 'bmo' || c.hour === 'amc') && c.date >= addDaysYmd(today, -WINDOW_DAYS) && c.date <= today);
+}
+
+type CandidateDecision =
+  | { kind: 'corrected'; mark: boolean }
+  | { kind: 'empty' }
+  | { kind: 'skip'; reason: string }
+  | { kind: 'candidate'; fp: string; first: boolean; alert: ResultAlert };
+
+export function resultCandidate(c: ConfirmedEarnings, read: StrictRead | undefined, fingerprint: unknown, correction: unknown, now: number): CandidateDecision {
+  if (!read?.ok) return { kind: 'skip', reason: 'read_failed' };
+  const fp = resultValueFingerprint(read.value);
+  const seen = ledgerFp(fingerprint);
+  if (correction != null) return { kind: 'corrected', mark: false };
+  if (seen != null && fp !== seen) return { kind: 'corrected', mark: true };
+  if (fp == null) return { kind: 'empty' };
+  const el = resultEligibility(c, read.value, now);
+  if (!el.ok) return { kind: 'skip', reason: el.reason };
+  return { kind: 'candidate', fp, first: seen == null, alert: el.alert };
 }
 
 /**
@@ -290,8 +314,7 @@ export async function runEarningsResultStep(deps: ResultStepDeps, opts: ResultSt
   /** 저장소 호출 하나 — 시간 상한(tmo)을 씌워서 */
   const laterOp = (p: Promise<unknown>) => later(withTimeout(p, tmo));
   try {
-    const today = etDateOf(now);
-    const entries = opts.list.filter((c) => (c.hour === 'bmo' || c.hour === 'amc') && c.date >= addDaysYmd(today, -WINDOW_DAYS) && c.date <= today);
+    const entries = resultWindow(opts.list, now);
     if (!entries.length) { report.status = 'observed'; return report; }
     const tk = (c: ConfirmedEarnings) => c.ticker.toUpperCase();
     const recKeys = entries.map((c) => actualsKey(c.ticker, c.date));
@@ -309,28 +332,20 @@ export async function runEarningsResultStep(deps: ResultStepDeps, opts: ResultSt
       for (let i = 0; i < n; i++) {
         const c = entries[i], id = `${tk(c)}|${c.date}`;
         const r = reads[i];
-        if (!r?.ok) { report.skipped.push({ key: id, reason: 'read_failed' }); continue; }
-        const fpNow = r.value == null ? null : resultValueFingerprint(r.value);
-        const seen = ledgerFp(ledger[i]);
-        let corrected = ledger[n + i] != null;
-        // ④ 처음 본 값에서 바뀌었거나(값·관측 변경) 지워졌으면(actual 삭제 · 기록 통째 삭제 — 관문 11041448 #2) 정정 — 영구 표시, 로그만.
-        //    지문이 없는 발표의 «기록 없음»은 아직 안 생긴 것일 뿐 — 아래 fpNow == null 에서 건너뛴다.
-        if (!corrected && seen != null && fpNow !== seen) {
-          if (await st(deps.store.setNx(RESULT_KEYS.corrected(tk(c), c.date), String(now), LEDGER_TTL_SEC))) {
+        const decision = resultCandidate(c, r, ledger[i], ledger[n + i], now);
+        if (decision.kind === 'corrected') {
+          if (decision.mark && await st(deps.store.setNx(RESULT_KEYS.corrected(tk(c), c.date), String(now), LEDGER_TTL_SEC))) {
             log(`[Cron/EarningsResult] 정정됨 ${tk(c)} ${c.date} — 이 발표는 보내지 않는다(정정 푸시 없음)`);
           }
-          corrected = true;
+          report.corrected.push(id);
+          continue;
         }
-        if (corrected) { report.corrected.push(id); continue; }
-        if (fpNow == null) continue;
-        // 지문은 «보낼 수 있는 상태(채점표 쌍 + 정착·안정)가 된 값»에만 남긴다 — 그 전의 정상 처리(임시 종가 → 확정 뒤 재확인 갱신 ·
-        // 대조 보강)는 정정이 아니다(관문 11041428 #2). 지문을 남긴 뒤에 값이 바뀌거나 지워지면 그때부터가 정정이다.
-        const el = resultEligibility(c, r.value, now);
-        if (!el.ok) { report.skipped.push({ key: id, reason: el.reason }); continue; }
-        if (seen == null && !(await st(deps.store.setNx(RESULT_KEYS.fp(tk(c), c.date), fpNow, LEDGER_TTL_SEC)))) {
-          report.skipped.push({ key: id, reason: 'fp_race' }); continue;   // 다른 회차가 먼저 적었다 — 다음 회차가 대조한다
+        if (decision.kind === 'empty') continue;
+        if (decision.kind === 'skip') { report.skipped.push({ key: id, reason: decision.reason }); continue; }
+        if (decision.first && !(await st(deps.store.setNx(RESULT_KEYS.fp(tk(c), c.date), decision.fp, LEDGER_TTL_SEC)))) {
+          report.skipped.push({ key: id, reason: 'fp_race' }); continue;
         }
-        cands.push({ c, key: recKeys[i], snapshot: stableStringify(r.value), fp: fpNow, alert: el.alert });
+        cands.push({ c, key: recKeys[i], snapshot: stableStringify(r.value), fp: decision.fp, alert: decision.alert });
       }
     } catch { report.status = 'store_unavailable'; return report; }
     report.candidates = cands.map((x) => `${x.alert.ticker}|${x.alert.date}`);

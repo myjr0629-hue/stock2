@@ -848,21 +848,15 @@ export async function getFromCache<T>(key: string): Promise<T | null> {
  * [PERF] Reduces N Redis round-trips to 1 for batch reads.
  */
 export async function mgetFromCache<T>(keys: string[]): Promise<(T | null)[]> {
-    return mgetFromCacheInternal<T>(keys, 'default');
+    return mgetFromCacheInternal<T>(keys, false);
 }
 
 /** 실패와 정상적인 전체 미스를 구별해야 하는 호출자 전용. */
 export async function mgetFromCacheStrict<T>(keys: string[]): Promise<(T | null)[]> {
-    return mgetFromCacheInternal<T>(keys, 'strict');
+    return mgetFromCacheInternal<T>(keys, true);
 }
 
-/** Read the primary only. A withdrawn earnings record must stay absent. */
-export async function mgetAuthoritativeCache<T>(keys: string[]): Promise<(T | null)[]> {
-    return mgetFromCacheInternal<T>(keys, 'primary');
-}
-
-async function mgetFromCacheInternal<T>(keys: string[], mode: 'default' | 'strict' | 'primary'): Promise<(T | null)[]> {
-    const strict = mode !== 'default';
+async function mgetFromCacheInternal<T>(keys: string[], strict: boolean): Promise<(T | null)[]> {
     if (keys.length === 0) return [];
 
     // Try EC2 Proxy /mget first (ElastiCache, ~15ms single round-trip)
@@ -890,7 +884,6 @@ async function mgetFromCacheInternal<T>(keys: string[], mode: 'default' | 'stric
             // Upstash's clean copy rather than returning mojibake.
             if ((!strict || (Array.isArray(r.body?.results) && results.length === keys.length)) && !results.some(isMojibake)) {
                 obsRecord('mget', results.some((x) => x != null) ? 'hit' : 'miss', t0);
-                if (mode === 'primary') return results;
                 // Upstash 에만 있을 수 있는 키(cache:13f 등)의 미스만 골라 채운다.
                 const need = keys.map((k, i) => (results[i] === null && shouldFallbackToUpstash(k, true) ? i : -1)).filter((i) => i >= 0);
                 if (need.length) {
@@ -911,8 +904,6 @@ async function mgetFromCacheInternal<T>(keys: string[], mode: 'default' | 'stric
             upReason = 'moji';
         }
     }
-
-    if (mode === 'primary') throw new Error('primary_mget_unavailable');
 
     // Fallback to Upstash mget (SDK native support)
     const upstash = getUpstashClient();

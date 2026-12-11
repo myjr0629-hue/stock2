@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement as h, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
-import { readFollow, saveFollow, updateFollowDate, claimFollow, finishFollow, FOLLOW_KEY, followCopy } from '../src/lib/app/followEarning';
+import { readFollow, saveFollow, markCardRendered, canRenderCard, FOLLOW_KEY } from '../src/lib/app/followEarning';
+import { APP_SESSION_REVIEW } from '../src/lib/app/reviewMoments';
 import { record } from './earningsScorecardFixture';
 
 function storage() {
@@ -11,38 +12,26 @@ function storage() {
 }
 const before = Date.parse('2026-10-10T12:00:00Z');
 const original = '2026-10-15', corrected = '2026-10-13';
-const numbers = { expected: '±3.0%', actual: '−2.0%' };
+const runsKey = APP_SESSION_REVIEW.storageKey;
 
-test('한 발표만 저장하고 이전 날짜 응답과 이미 소진한 카드의 갱신을 거른다', () => {
-  const store = storage();
+test('한 발표만 저장하고 이전 소진 기록을 되살리지 않는다', () => {
+  const store = storage(), session = storage();
   assert.equal(saveFollow(store, 'JPM', '2026-02-30'), false);
-  assert.equal(saveFollow(store, 'JPM', original), true);
+  assert.equal(saveFollow(store, 'JPM', corrected), true);
+  assert.equal(saveFollow(store, 'IBM', corrected), false);
+  for (const shown of [true, { expected: '±3.0%', actual: '−2.0%' }]) {
+    store.setItem(FOLLOW_KEY, JSON.stringify({ ticker: 'JPM', originalDate: original, date: corrected, shown }));
+    assert.equal(readFollow(store)?.done, true);
+  }
+  store.setItem(FOLLOW_KEY, JSON.stringify({ ticker: 'JPM', originalDate: original, date: corrected, shown: null }));
   const saved = readFollow(store)!;
-  assert.equal(saveFollow(store, 'IBM', original), false);
-  assert.equal(updateFollowDate(store, saved, corrected), true);
-  assert.equal(updateFollowDate(store, saved, original), false);
-  const pending = readFollow(store)!;
-  assert.equal(claimFollow(store, pending, 'a'), true);
-  assert.equal(claimFollow(store, pending, 'b'), false);
-  assert.equal(finishFollow(store, pending, 'b', true), false);
-  assert.equal(finishFollow(store, pending, 'a', true), true);
-  assert.equal(updateFollowDate(store, pending, corrected), false);
-  assert.deepEqual(readFollow(store), { ticker: 'JPM', originalDate: original, date: corrected, shown: true });
-});
-
-test('Web Locks 없는 두 문서의 쓰기와 되읽기 사이에 소유자가 바뀌면 패자가 표시하지 않는다', () => {
-  const store = storage();
-  saveFollow(store, 'JPM', original);
-  const saved = readFollow(store)!;
-  const racingStore = { ...store, setItem(key: string, raw: string) {
-    const other = JSON.parse(raw);
-    other.claim.owner = 'second';
-    store.setItem(key, JSON.stringify(other));
-  } };
-  assert.equal(claimFollow(racingStore, saved, 'first'), false);
-  assert.equal(finishFollow(store, saved, 'first', false), false);
-  assert.equal(finishFollow(store, saved, 'second', false), true);
-  assert.equal(claimFollow(store, saved, 'next'), true);
+  assert.equal(canRenderCard(store, session, saved), false);
+  store.setItem(runsKey, '7');
+  assert.equal(markCardRendered(store, session, saved), true);
+  assert.equal(markCardRendered(store, session, saved), false);
+  store.setItem(runsKey, '10'); // 대시보드를 건너뛴 실행도 포함
+  assert.equal(canRenderCard(store, session, readFollow(store)!), false);
+  assert.equal(markCardRendered(store, session, saved), false);
 });
 
 function mock(path: string, exports: object) {
@@ -50,76 +39,81 @@ function mock(path: string, exports: object) {
   require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
 }
 
-test('GET 공지 행 교체 뒤 저장일·근접일 조회, 철회·다른 종목·다음 분기 제외', async t => {
-  let flag: unknown;
-  let badStore = false, batches = 0;
-  const row = record();
+test('GET은 저장한 발표의 푸시 후보만 ready로 돌려주고 기록·장부를 쓰지 않는다', async t => {
+  let flag: unknown, badStore = false;
+  let row: ReturnType<typeof record> | null = record();
   row.actual!.at = row.at = Date.parse('2026-10-13T23:00:00Z');
   const notices = [{ ticker: 'JPM', date: corrected, hour: 'bmo' }];
   const calendar = require('../src/lib/earningsConfirmed');
   mock('../src/lib/earningsConfirmed', { ...calendar, CONFIRMED_EARNINGS: notices });
-  const batchKeys: string[][] = [];
-  t.mock.method(globalThis, 'fetch', async (input: string) => {
-    const url = new URL(input);
-    if (url.pathname === '/get') {
-      assert.equal(url.searchParams.get('key'), 'follow-earning:on');
-      return Response.json({ result: flag });
-    }
-    assert.equal(url.pathname, '/mget');
-    const keys = url.searchParams.get('keys')!.split(',');
+  const { RESULT_KEYS, resultValueFingerprint } = require('../src/lib/signals/earningsResult');
+  const { Redis } = require('@upstash/redis');
+  let ledger: unknown[] = [null, null], batches = 0;
+  t.mock.method(Redis, 'fromEnv', () => ({ mget: async (...keys: string[]) => {
+    assert.deepEqual(keys, [RESULT_KEYS.fp('JPM', corrected), RESULT_KEYS.corrected('JPM', corrected)]);
     batches++;
-    batchKeys.push(keys);
-    if (badStore) return Response.json({});
-    return Response.json({ results: keys.map(key => key === 'earnings:actuals:v1:JPM:' + corrected ? row : null) });
+    return ledger;
+  } }));
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    assert.equal(init?.method ?? 'GET', 'GET');
+    assert.equal(url.pathname, '/get');
+    const key = url.searchParams.get('key');
+    if (key === 'follow-earning:on') return Response.json({ result: flag });
+    assert.equal(key, 'earnings:actuals:v1:JPM:' + corrected);
+    return Response.json(badStore ? {} : { result: row });
   });
   const { GET } = require('../src/app/api/app/follow-earning/route');
-  const get = async (query = '', status = 200) => {
-    const res = await GET(new Request('https://local.invalid/api/app/follow-earning' + query));
+  const query = '?t=JPM&date=' + corrected;
+  const get = async (suffix = query, status = 200) => {
+    const res = await GET(new Request('https://local.invalid/api/app/follow-earning' + suffix));
     assert.equal(res.headers.get('cache-control'), 'no-store');
     assert.equal(res.status, status);
     return res.json();
   };
   let now = before;
   t.mock.method(Date, 'now', () => now);
-  const query = '?t=JPM&date=' + original;
-  for (flag of [null, 0, '0']) assert.deepEqual(await get(query), { on: false });
-  assert.equal(batches, 0);
+  for (flag of [null, 0, '0']) assert.deepEqual(await get(), { on: false, ready: false });
+  const no = { on: true, ready: false }, yes = { on: true, ready: true };
   flag = '1';
-  assert.deepEqual(await get(), { on: true });
-  const identity = { on: true, ticker: 'JPM', date: corrected };
-  assert.deepEqual(await get(query), { ...identity, result: null });
+  for (const q of ['', '?t=JPM&date=invalid', query]) assert.deepEqual(await get(q), no);
+  assert.equal(batches, 0);
   now = Date.parse('2026-10-14T15:00:00Z');
-  assert.deepEqual(await get(query), { ...identity, result: numbers }); // 스냅샷 없는 구버전 기록
-  await t.test('현재 공지의 장·날짜 정정이 지난 스냅샷보다 우선한다', async () => {
-    row.notice = { ticker: 'JPM', date: corrected, hour: 'bmo' };
-    notices[0].hour = 'amc';
-    const { resultEligibility } = require('../src/lib/signals/earningsResult');
-    assert.deepEqual(resultEligibility(notices[0], row, now), { ok: false, reason: 'record_mismatch' });
-    assert.deepEqual(await get(query), { ...identity, result: null }); // 정정 공지가 스냅샷보다 우선
-    notices[0].date = original;
-    assert.deepEqual(await get(query), { ...identity, date: original, result: null });
-  });
+  assert.deepEqual(await get(), yes); // 첫 지문을 쓰기 전에도 푸시 후보
+  ledger = [resultValueFingerprint(row), null];
+  assert.deepEqual(await get(), yes);
+  ledger[1] = 'corrected';
+  assert.deepEqual(await get(), no);
+  assert.deepEqual(await get(query + '&save=1', 409), no);
+  ledger[1] = null;
+  row.actual!.pct = 1;
+  assert.deepEqual(await get(), no); // 정정 표식을 쓰기 전 지문 불일치
+  ledger = [null, null];
+  row.actual!.pct = -2;
+  notices[0].hour = 'amc';
+  assert.deepEqual(await get(), no);
+  notices[0].hour = '';
+  assert.deepEqual(await get(query + '&save=1', 409), no);
+  notices[0].hour = 'bmo';
+  notices[0].date = original;
+  assert.deepEqual(await get(), no);
   notices[0].date = '2027-01-15';
-  assert.deepEqual(await get('?t=JPM&date=' + corrected), { ...identity, result: numbers });
-  assert.equal(batchKeys.at(-1)![0], 'earnings:actuals:v1:JPM:' + corrected);
-  assert.deepEqual(await get(query), { ...identity, result: numbers });
-  assert.equal(batchKeys.at(-1)!.length, 61);
-  assert.equal((await get('?t=JPM&date=2027-01-15')).result, null);
-  now = Date.parse('2026-11-02T15:00:00Z');
-  assert.equal((await get(query)).result, null); // 푸시의 4일 기한
-  now = Date.parse('2026-10-14T15:00:00Z');
-  delete row.notice;
-  assert.equal((await get(query + '&hour=bmo')).result, null);
-  row.notice = { ticker: 'JPM', date: corrected, hour: 'amc' };
-  assert.equal((await get(query)).result, null);
-  row.notice.hour = 'bmo';
-  row.ticker = 'IBM';
-  assert.equal((await get(query)).result, null);
-  row.ticker = 'JPM';
+  assert.deepEqual(await get(), no);
+  notices[0].date = corrected;
   row.actual!.check = null;
-  assert.equal((await get(query)).result, null);
+  assert.deepEqual(await get(), no);
+  row.actual!.check = 'fmp';
+  now = Date.parse('2026-10-19T15:00:00Z');
+  assert.deepEqual(await get(), no);
+  now = Date.parse('2026-10-14T15:00:00Z');
+  ledger = [];
+  assert.deepEqual(await get(query, 503), no);
+  ledger = [null, null];
   badStore = true;
-  assert.deepEqual(await get(query, 503), { on: true });
+  assert.deepEqual(await get(query, 503), no);
+  badStore = false;
+  row = null;
+  assert.deepEqual(await get(), no);
 });
 
 test('스위치 통신 실패 때 공용 읽기 종료 후 SDK 추가 시도가 없다', async t => {
@@ -132,28 +126,23 @@ test('스위치 통신 실패 때 공용 읽기 종료 후 SDK 추가 시도가 
   });
   const { GET } = require('../src/app/api/app/follow-earning/route');
   const res = await GET(new Request('https://local.invalid/api/app/follow-earning?t=JPM&date=' + corrected));
-  assert.deepEqual(await res.json(), { on: false });
+  assert.deepEqual(await res.json(), { on: false, ready: false });
   const attempts = paths.length;
   assert.ok(attempts >= 1 && attempts <= 2);
   await new Promise(resolve => setTimeout(resolve, 1600));
   assert.deepEqual(paths, Array(attempts).fill('/get'));
 });
 
-test('375폭 DOM · 세 언어 off HTML 동일 · 저장·복귀·한 번 노출·탭·지정 발표 상세', async t => {
+test('앱 DOM · 꺼짐 HTML · 미확정 재검사 · 실행당 렌더 · 상세 이동과 닫기', async t => {
   const doc = new (require('@xmldom/xmldom').DOMImplementation)().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
   const events = new EventTarget(), store = storage();
   doc.addEventListener = events.addEventListener.bind(events);
   doc.removeEventListener = events.removeEventListener.bind(events);
   doc.visibilityState = 'visible';
-  let covered = false, scrolled = 0;
-  let barTop: number | null = null, cssHeight = '', bodyTop = 66;
-  doc.querySelector = (selector: string) => selector === '.app-tabbar'
-    ? barTop === null ? null : { getBoundingClientRect: () => ({ top: barTop, height: 60 }) }
-    : covered ? {} : null;
   const elem = Object.getPrototypeOf(doc.documentElement);
-  Object.assign(elem, { addEventListener() {}, removeEventListener() {}, style: {},
-    getBoundingClientRect: () => ({ top: bodyTop, bottom: bodyTop + 40, height: 40, left: 10, right: 320, width: 310 }), scrollIntoView: () => scrolled++ });
-  doc.defaultView = { document: doc, localStorage: store, innerWidth: 375, innerHeight: 812, getComputedStyle: () => ({ getPropertyValue: (key: string) => key === '--app-tabbar-height' ? cssHeight : '' }), HTMLIFrameElement: class {} };
+  Object.assign(elem, { addEventListener() {}, removeEventListener() {}, style: {} });
+  doc.defaultView = { document: doc, localStorage: store, sessionStorage: storage(), HTMLIFrameElement: class {},
+    addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events) };
   if (!globalThis.navigator) {
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
     t.after(() => { Reflect.deleteProperty(globalThis, 'navigator'); });
@@ -171,51 +160,31 @@ test('375폭 DOM · 세 언어 off HTML 동일 · 저장·복귀·한 번 노출
   mock('../src/lib/app/funnelBeacon', { trackFunnel: (stage: string, { src }: { src: string }) => {
     assert.equal(stage, 'onestock_why'); hits.push(src);
   } });
-  mock('../src/lib/app/coveringSheet', { coveringSheet: () => false });
   require.extensions['.css'] = mod => { mod.exports = { strip: 'strip', card: 'card' }; };
-  let enabled = false, ready = false, actual = numbers.actual, now = before;
+  let enabled = false, ready = false, now = before;
   const queries: string[] = [];
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     queries.push(url);
-    const params = new URL(url, 'https://local.invalid').searchParams;
-    const ticker = params.get('t');
-    const date = ticker === 'JPM' ? corrected : params.get('date');
-    return Response.json(enabled ? { on: true, ticker, date, result: ready ? { ...numbers, actual } : null } : { on: false });
+    return Response.json({ on: enabled, ready: enabled && ready });
   });
-  let mono = 0;
-  t.mock.method(performance, 'now', () => mono);
-  const observers = new Map<Element, (entries: object[]) => void>();
-  class Observer {
-    el?: Element;
-    constructor(private callback: (entries: object[]) => void) {}
-    observe(el: Element) { this.el = el; observers.set(el, this.callback); }
-    disconnect() { if (this.el) observers.delete(this.el); }
-  }
-  Object.assign(globalThis, { IntersectionObserver: Observer });
-  t.after(() => Reflect.deleteProperty(globalThis, 'IntersectionObserver'));
-  const observe = async (ratio: number, height = 40) => act(async () => {
-    for (const [el, callback] of observers) {
-      assert.match(el.textContent!, /저장한 발표 결과/);
-      callback([{ isIntersecting: ratio > 0, intersectionRatio: ratio, boundingClientRect: { height, width: 310 } }]);
-    }
-  });
-  const { FollowEarningButton: Button, FollowEarningCard: Card, FollowEarningDetail: Detail } = require('../src/components/app/FollowEarning');
+  const { FollowEarningButton: Button, FollowEarningCard: Card } = require('../src/components/app/FollowEarning');
   const draw = async (...children: any[]) => act(async () => root.render(h(Fragment, null, h('p', null, '기존 화면'), ...children)));
-  const click = async () => {
-    const el = container.getElementsByTagName('button')[0];
+  const click = async (index = 0) => {
+    const el = container.getElementsByTagName('button')[index];
     await act(async () => el[Object.keys(el).find(k => k.startsWith('__reactProps$'))!].onClick());
   };
   const resume = async () => act(async () => { events.dispatchEvent(new Event('app:resume')); });
   await draw();
   const base = container.toString();
   store.setItem(FOLLOW_KEY, JSON.stringify({ ticker: 'JPM', originalDate: original, date: corrected, shown: null }));
+  store.setItem(runsKey, '5');
   ready = true;
   for (const locale of ['ko','en','ja'] as const) {
     await draw();
-    await draw(h(Button, { locale, hour: 'bmo', date: original, ticker: 'JPM' }), h(Card, { locale }), h(Detail, { locale, date: corrected, ticker: 'JPM' }));
+    await draw(h(Button, { locale, hour: 'bmo', date: original, ticker: 'JPM' }), h(Card, { locale }));
     assert.equal(container.toString(), base);
-    assert.ok(followCopy[locale].save);
+
   }
   store.removeItem(FOLLOW_KEY);
   enabled = true;
@@ -262,106 +231,61 @@ test('375폭 DOM · 세 언어 off HTML 동일 · 저장·복귀·한 번 노출
     now = before;
   });
   ready = false;
-  await draw(h(Button, { locale: 'ko', hour: 'bmo', date: original, ticker: 'JPM' }));
+  await draw(h(Button, { locale: 'ko', hour: 'bmo', date: corrected, ticker: 'JPM' }));
+  const savesBefore = queries.length;
   await click(); await click();
+  assert.equal(queries.length, savesBefore + 1);
+  assert.match(queries.at(-1)!, /save=1/);
   assert.match(container.textContent, /발표 저장됨/);
-  await draw(h(Card, { locale: 'ko' }));
-  assert.equal(container.toString(), base);
   assert.equal(readFollow(store)?.date, corrected);
-  ready = true; enabled = false;
-  await resume();
+  const card = (locale: string) => h(Card, { locale });
+  await draw(card('ko'));
   assert.equal(container.toString(), base);
-  ready = enabled = covered = true;
+  ready = true;
   await resume();
-  await observe(1);
-  assert.equal(readFollow(store)?.claim, undefined);
-  covered = false;
-  ready = false;
-  await observe(1);
-  assert.equal(container.toString(), base); // 시트 뒤에서 철회
-  ready = true;
-  await draw();
-  await draw(h(Card, { locale: 'ko' }), h(Card, { locale: 'ko' }));
-  assert.doesNotMatch(container.textContent, /−2.0%/);
-  await observe(1, 0); // 812px 화면 맨 아래에 닿는 높이 0 표식
-  assert.equal(readFollow(store)?.claim, undefined);
-  await observe(0.49);
-  assert.equal(container.getElementsByTagName('button').length, 1);
-  assert.ok(readFollow(store)?.claim);
-  mono += 2000;
-  await observe(0.49);
-  assert.equal(readFollow(store)?.shown, null);
-  await observe(0.5);
-  mono += 999;
-  await observe(0.5);
-  assert.equal(readFollow(store)?.shown, null);
-  await draw();
-  assert.equal(readFollow(store)?.claim, undefined);
-  await draw(h(Card, { locale: 'ko' }));
-  actual = '+1.0%';
-  await observe(0.5);
-  assert.match(container.textContent, /실제 \+1\.0%/);
-  await t.test('철회 후 탭은 이동 없이 제거하고 확정 탭만 새 GET 후 이동한다', async () => {
-    // 이미 그린 수치를 철회한 뒤 탭하면 GET 한 번 후 이동 없이 제거한다.
-    const beforeWithdraw = queries.length;
-    ready = false;
-    await click();
-    assert.equal(queries.length, beforeWithdraw + 1);
-    assert.deepEqual(paths, []);
-    assert.equal(container.toString(), base);
-    assert.equal(readFollow(store)?.claim, undefined);
-    ready = true;
-    await resume();
-    await observe(1);
-    const beforeNavigate = queries.length;
-    await click();
-    assert.equal(queries.length, beforeNavigate + 1);
-    assert.deepEqual(paths, ['/ko/app-view/cmd?t=JPM&earning=2026-10-13']);
-  });
-  await t.test('본문 교차율 100%여도 탭바 요소·CSS·기본 높이 아래에서 소진되지 않는다', async () => {
-    // 뷰포트 교차율이 100%여도 실제 탭바·CSS 높이·기본 60px 경계 아래면 미소진.
-    for (const [bar, css, top] of [[700, '', 700], [null, '92px', 701], [null, '', 733]] as const) {
-      barTop = bar; cssHeight = css; bodyTop = top;
-      await observe(1);
-      mono += 1100;
-      await observe(1);
-      assert.equal(readFollow(store)?.shown, null);
-    }
-  });
-  await t.test('본문 절반이 1초 연속 보이면 즉시 제거되고 같은 화면과 복귀에서 수치가 사라진다', async () => {
-    bodyTop = 732; // 기본 경계 752px 안에 정확히 20/40px
-    await observe(0.5); // 렌더 후 연속 노출 시작
-    mono += 900;
-    await observe(0.49);
-    mono += 200;
-    await observe(0.5);
-    mono += 999;
-    await observe(0.5);
-    assert.equal(readFollow(store)?.shown, null);
-    mono++;
-    await observe(0.5);
-    assert.equal(readFollow(store)?.shown, true);
-    assert.equal(store.getItem(FOLLOW_KEY)!.includes('%'), false);
-    assert.equal(container.toString(), base);
-    covered = true;
-    await draw(h(Card, { locale: 'ko' }));
-    covered = ready = false;
-    await resume();
-    assert.equal(container.toString(), base);
-  });
-  store.setItem(FOLLOW_KEY, JSON.stringify({ ...readFollow(store), shown: numbers })); // v1 기기
-  ready = false;
-  await draw(h(Detail, { locale: 'ko', date: corrected, ticker: 'JPM' }));
-  assert.equal(container.toString(), base);
-  assert.match(queries.at(-1)!, /t=JPM&date=2026-10-13$/);
-  ready = true;
-  for (const date of [original, corrected]) {
-    await draw(h(Detail, { locale: 'ko', date, ticker: 'JPM' }));
-    assert.equal(container.getElementsByTagName('section').length, Number(date === corrected));
+  const copy = [
+    ['ko', '저장한 발표 결과가 나왔습니다 · JPM', corrected + ' 실적 · 예상과 실제를 확인하세요'],
+    ['en', 'Your saved earnings result is out · JPM', corrected + ' earnings · See expected vs actual'],
+    ['ja', '保存した決算の結果が出ました · JPM', corrected + ' 決算 · 予想と実際を確認'],
+  ];
+  for (const [locale, title, body] of copy) {
+    await draw();
+    await draw(card(locale));
+    assert.equal(container.getElementsByTagName('strong')[0].textContent, title);
+    assert.equal(container.getElementsByTagName('span')[0].textContent, body);
+    assert.equal(container.getElementsByTagName('button')[1].textContent, '×');
   }
-  assert.match(container.textContent, /실제 \+1\.0%/);
-  assert.equal(scrolled, 1);
-  await draw(h(Card, { locale: 'en' }));
+  assert.deepEqual(hits, ['follow_save', 'follow_card_shown']);
+  ready = false;
+  await resume();
   assert.equal(container.toString(), base);
-  assert.deepEqual(hits, ['follow_save','follow_card_tap','follow_card_shown']);
+  ready = true;
+  for (const run of [6, 7, 8]) {
+    store.setItem(runsKey, String(run));
+    doc.defaultView.sessionStorage = storage();
+    const beforeRun = queries.length;
+    await draw();
+    await draw(card('ko'));
+    await resume();
+    assert.equal(container.toString() === base, run === 8);
+    if (run === 8) assert.equal(queries.length, beforeRun);
+  }
+  assert.deepEqual(hits, ['follow_save', ...Array(3).fill('follow_card_shown')]);
+  store.setItem(runsKey, '1'); // 설정에서 앱 실행 카운터를 초기화한 경우
+  await resume();
+  assert.equal(container.toString(), base);
+  for (const [index, metric] of ['follow_card_tap', 'follow_card_close'].entries()) {
+    store.removeItem(FOLLOW_KEY);
+    doc.defaultView.sessionStorage = storage();
+    saveFollow(store, 'JPM', corrected);
+    await draw();
+    await draw(card('en'));
+    await click(index);
+    assert.equal(readFollow(store)?.done, true);
+    assert.equal(container.toString(), base);
+    await draw(); await draw(card('en')); await resume();
+    assert.equal(container.toString(), base);
+    assert.deepEqual(hits.slice(-2), ['follow_card_shown', metric]);
+  }
+  assert.deepEqual(paths, ['/en/app-view/cmd?t=JPM']);
 });

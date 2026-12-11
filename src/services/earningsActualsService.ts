@@ -202,11 +202,8 @@ export async function runActualsCycle(opts: { nowMs?: number; list?: readonly Co
   if (lock === 'busy') { report.skipped.push({ key: '*', reason: 'run_locked' }); return report; }
   const recs = await readActualRecords(cands);
   const dirty = new Map<string, ActualsRecord>();
-  const recOf = (c: ConfirmedEarnings): ActualsRecord => {
-    const rec = dirty.get(recordMapKey(c.ticker, c.date)) ?? recs.get(recordMapKey(c.ticker, c.date))
-      ?? { v: 1, ticker: c.ticker.toUpperCase(), date: c.date, hour: hourOf(c)!, expected: null, actual: null, at: now };
-    return { ...rec, notice: { ticker: c.ticker.toUpperCase(), date: c.date, hour: c.hour } };
-  };
+  const recOf = (c: ConfirmedEarnings): ActualsRecord => dirty.get(recordMapKey(c.ticker, c.date)) ?? recs.get(recordMapKey(c.ticker, c.date))
+    ?? { v: 1, ticker: c.ticker.toUpperCase(), date: c.date, hour: hourOf(c)!, expected: null, actual: null, at: now };
   const skip = (c: ConfirmedEarnings, reason: string) => report.skipped.push({ key: recordMapKey(c.ticker, c.date), reason });
 
   // ② 실제 반응 — 반응일 일봉이 확정된 종목
