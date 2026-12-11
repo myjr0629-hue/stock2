@@ -3,24 +3,25 @@ import { isFunnelSrc, type FunnelSrc, type GateLocale, type GateVariant } from '
 import { hardGateRuns, type HardGateRun } from './hardGateDelay';
 
 // ★12/11 안드 신규 관문 «8초 초과» 원인 계측 — 판정 단계별 소요를 회차당 단계마다 1번 버킷으로 남긴다(동작 무변경).
-export type GatePhase = 'cfg' | 'chunk' | 'rc' | 'offer' | 'elig';
+// 완료 순간에는 시각만 적고, 비콘은 단계 시작 9초 뒤(=8초 판정이 끝난 뒤) 따로 보낸다 — 판정 시간에 계측 비용이 섞이지 않게.
+export type GatePhase = 'chunk' | 'rc' | 'offer' | 'elig';
 const measured = new WeakMap<HardGateRun, Set<GatePhase>>();
-export function recordGatePhase(run: HardGateRun | null, phase: GatePhase, elapsed: number) {
-  if (!run || run !== hardGateRuns.current) return;
+const REPORT_AFTER_MS = 9000;
+export function timeGatePhase<T>(run: HardGateRun | null, phase: GatePhase, work: Promise<T>): Promise<T> {
+  if (!run || run !== hardGateRuns.current) return work;
   const seen = measured.get(run) ?? new Set<GatePhase>();
-  if (seen.has(phase)) return;
+  if (seen.has(phase)) return work;
   seen.add(phase);
   measured.set(run, seen);
-  const bucket = elapsed < 2000 ? 'lt2' : elapsed < 5000 ? '2to5' : elapsed < 8000 ? '5to8' : '8p';
-  trackFunnel('fr_judge', { src: `hg_ms_${phase}_${bucket}` as FunnelSrc });
-}
-/** 결과는 그대로 돌려주고 소요만 잰다. 8초 안에 안 끝나면 그 시점에 8+ 로 기록한다. */
-export function timeGatePhase<T>(run: HardGateRun | null, phase: GatePhase, work: Promise<T>): Promise<T> {
-  if (!run) return work;
   const start = performance.now();
-  const timer = setTimeout(() => recordGatePhase(run, phase, 8000), 8000);
-  const done = () => { clearTimeout(timer); recordGatePhase(run, phase, performance.now() - start); };
+  let elapsed: number | null = null;
+  const done = () => { elapsed = performance.now() - start; };
   work.then(done, done);
+  setTimeout(() => {
+    const ms = elapsed ?? 8000;
+    const bucket = ms < 2000 ? 'lt2' : ms < 5000 ? '2to5' : ms < 8000 ? '5to8' : '8p';
+    trackFunnel('fr_judge', { src: `hg_ms_${phase}_${bucket}` as FunnelSrc });
+  }, REPORT_AFTER_MS);
   return work;
 }
 

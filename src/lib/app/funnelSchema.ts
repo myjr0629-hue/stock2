@@ -114,7 +114,6 @@ export const FUNNEL_SRCS = [
   'hg_nr_existing', 'hg_nr_onb', 'hg_nr_switch', 'hg_nr_tier', 'hg_nr_adpass', 'hg_nr_granted', 'hg_nr_stale',
   'hg_nr_stock', 'hg_nr_doc', 'hg_nr_hidden', 'hg_nr_unmount', 'hg_nr_held', 'hg_nr_closed', 'hg_nr_beacon', 'hg_nr_other',
   'hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached',
-  'hg_ms_cfg_lt2', 'hg_ms_cfg_2to5', 'hg_ms_cfg_5to8', 'hg_ms_cfg_8p',
   'hg_ms_chunk_lt2', 'hg_ms_chunk_2to5', 'hg_ms_chunk_5to8', 'hg_ms_chunk_8p',
   'hg_ms_rc_lt2', 'hg_ms_rc_2to5', 'hg_ms_rc_5to8', 'hg_ms_rc_8p',
   'hg_ms_offer_lt2', 'hg_ms_offer_2to5', 'hg_ms_offer_5to8', 'hg_ms_offer_8p',

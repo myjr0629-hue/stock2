@@ -411,7 +411,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (!run) return;
     let alive = true;
     gateStarted.current = null;
-    void timeGatePhase(shellPlatform() === 'android' ? run : null, 'cfg', hardGateConfig()).then(config => {
+    void hardGateConfig().then(config => {
       if (alive && run === hardGateRuns.current) setSettings({ run, config });
     });
     return () => { alive = false; };

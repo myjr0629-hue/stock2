@@ -37,7 +37,7 @@ const HG_UNOPENED = {
   hg_nr_doc: '약관·개인정보', hg_nr_hidden: '백그라운드·종료', hg_nr_unmount: '화면 해제', hg_nr_held: '이전 시트 유지',
   hg_nr_closed: '열림 전 닫힘', hg_nr_beacon: '열림 계측 로드 실패', hg_nr_other: '기타 15초',
 };
-const HG_PHASES = { cfg: '스위치', chunk: '청크', rc: 'RC 초기화', offer: '오퍼링', elig: '자격' };
+const HG_PHASES = { chunk: '청크', rc: 'RC 초기화', offer: '오퍼링', elig: '자격' };
 const HG_BUCKETS = ['lt2', '2to5', '5to8', '8p'];
 const HG_TIMINGS = Object.keys(HG_PHASES).flatMap(phase => HG_BUCKETS.map(b => `hg_ms_${phase}_${b}`));
 const HG_CONFIG_SRCS = ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached'];
