@@ -4,6 +4,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { PRO_ENTITLEMENT_ID } from '@/config/iap';
 import { hardGateDecisionWithReason } from '@/lib/app/hardGate';
+import { timeGatePhase } from '@/lib/app/hardGateReach';
+import type { HardGateRun } from '@/lib/app/hardGateDelay';
 import { readAnnualTrialSwitch } from '@/lib/app/annualTrialDefault';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { wlUI } from '@/lib/app/watchlistUI';
@@ -41,13 +43,15 @@ async function currentPro(refresh = false) {
 }
 
 // 호출부가 모듈 적재부터 8초를 잰다. SDK 초기화는 IAP_LIVE·네이티브·스토어 연결 구성까지 검사한다.
-export async function prepareHardGate(started: number, refresh = false) {
+export async function prepareHardGate(started: number, refresh = false, timing: HardGateRun | null = null) {
   const platform = shellPlatform();
-  const iapAvailable = platform !== 'web' && await initRevenueCat();
+  // ★12/11 timing(신규 관문 안드 회차)이면 단계별 소요만 잰다 — 값·순서·기다림은 그대로.
+  const t = platform === 'android' ? timing : null;
+  const iapAvailable = platform !== 'web' && await timeGatePhase(t, 'rc', initRevenueCat());
   const freshPro = refresh && iapAvailable && !purchasePending() ? await currentPro(true).catch(() => null) : null;
   const eligible = iapAvailable && !sharedProNow() && !purchasePending() && (!refresh || freshPro === false);
   const [pro, plans, annualOn] = eligible ? await Promise.all([
-    refresh ? freshPro : currentPro().catch(() => null), getProOffers().catch(() => []), readAnnualTrialSwitch(),
+    refresh ? freshPro : timeGatePhase(t, 'elig', currentPro()).catch(() => null), timeGatePhase(t, 'offer', getProOffers()).catch(() => []), readAnnualTrialSwitch(),
   ]) : [freshPro, [], false] as const;
   const offers = plans.filter(p => p.priceString.trim() && p.pkg?.product?.identifier);
   const pending = purchasePending();

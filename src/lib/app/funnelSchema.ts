@@ -114,6 +114,11 @@ export const FUNNEL_SRCS = [
   'hg_nr_existing', 'hg_nr_onb', 'hg_nr_switch', 'hg_nr_tier', 'hg_nr_adpass', 'hg_nr_granted', 'hg_nr_stale',
   'hg_nr_stock', 'hg_nr_doc', 'hg_nr_hidden', 'hg_nr_unmount', 'hg_nr_held', 'hg_nr_closed', 'hg_nr_beacon', 'hg_nr_other',
   'hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached',
+  'hg_ms_cfg_lt2', 'hg_ms_cfg_2to5', 'hg_ms_cfg_5to8', 'hg_ms_cfg_8p',
+  'hg_ms_chunk_lt2', 'hg_ms_chunk_2to5', 'hg_ms_chunk_5to8', 'hg_ms_chunk_8p',
+  'hg_ms_rc_lt2', 'hg_ms_rc_2to5', 'hg_ms_rc_5to8', 'hg_ms_rc_8p',
+  'hg_ms_offer_lt2', 'hg_ms_offer_2to5', 'hg_ms_offer_5to8', 'hg_ms_offer_8p',
+  'hg_ms_elig_lt2', 'hg_ms_elig_2to5', 'hg_ms_elig_5to8', 'hg_ms_elig_8p',
   'hg_ent_pro', 'hg_ent_shared', 'hg_ent_pending', 'hg_off_mark', 'hg_off_switch', 'hg_off_plat',
   'hg_pass12', 'hg_reach3', 'hg_age72', 'hg_trial12', 'hg_run1', 'hg_run2', 'hg_run3', 'hg_run4p', 'hg_run_unknown',
   'first_run',                      // ★11/16 첫 실행이 끝난 직후 1회 «7일 무료 체험» 페이월(lib/app/firstRunPaywall — 체험 자격 확인된 무료 사용자만)

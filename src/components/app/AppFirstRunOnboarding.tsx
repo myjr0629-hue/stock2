@@ -20,7 +20,7 @@ import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenB
 import { loadOnbMode, useOnbMode } from './onboardingMode';
 import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
-import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, watchGateReach } from '@/lib/app/hardGateReach';
+import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, timeGatePhase, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { myGateTickers } from '@/lib/app/watchlist';
 import { withinDeadline } from '@/lib/app/requestDeadline';
@@ -411,7 +411,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (!run) return;
     let alive = true;
     gateStarted.current = null;
-    void hardGateConfig().then(config => {
+    void timeGatePhase(shellPlatform() === 'android' ? run : null, 'cfg', hardGateConfig()).then(config => {
       if (alive && run === hardGateRuns.current) setSettings({ run, config });
     });
     return () => { alive = false; };
@@ -758,9 +758,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     const remaining = Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started));
     const value = readGateValue(locale, false, myGateTickers());
     void withinDeadline(async () => {
-      const { HardGatePaywall: Sheet, prepareHardGate } = await import('./HardGatePaywall');
+      const androidRun = shellPlatform() === 'android' ? run : null;   // ★12/11 단계별 소요 계측만(동작 무변경)
+      const { HardGatePaywall: Sheet, prepareHardGate } = await timeGatePhase(androidRun, 'chunk', import('./HardGatePaywall'));
       if (!alive) return null;
-      return { Sheet, ...await prepareHardGate(started) };
+      return { Sheet, ...await prepareHardGate(started, false, androidRun) };
     }, remaining).then(async result => {
       if (!alive || !result || run !== hardGateRuns.current) return;
       if (result.decision === 'gate') {
