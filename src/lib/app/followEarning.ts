@@ -95,7 +95,7 @@ export function dismissFollow(store: Store, saved: Follow) {
 }
 
 export const followCopy = {
-  ko: { save: '이번 발표 결과 알림 받기', saved: '발표 저장됨', title: '저장한 발표 결과가 나왔습니다', body: '실적 · 예상과 실제를 확인하세요', close: '닫기' },
-  en: { save: 'Notify me of this earnings result', saved: 'Earnings saved', title: 'Your saved earnings result is out', body: 'earnings · See expected vs actual', close: 'Close' },
-  ja: { save: '今回の決算結果を受け取る', saved: '決算を保存済み', title: '保存した決算の結果が出ました', body: '決算 · 予想と実際を確認', close: '閉じる' },
+  ko: { save: '이번 발표 결과 알림 받기', saved: '발표 저장됨', title: '저장한 발표 결과가 나왔습니다', body: '실적 · 캘린더에서 예상과 실제를 확인하세요', close: '닫기' },
+  en: { save: 'Notify me of this earnings result', saved: 'Earnings saved', title: 'Your saved earnings result is out', body: 'earnings · See expected vs actual in the calendar', close: 'Close' },
+  ja: { save: '今回の決算結果を受け取る', saved: '決算を保存済み', title: '保存した決算の結果が出ました', body: '決算 · 決算カレンダーで予想と実際を確認', close: '閉じる' },
 };

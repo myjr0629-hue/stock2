@@ -324,9 +324,9 @@ test('앱 DOM · 꺼짐 HTML · 미확정 재검사 · 실행당 렌더 · 영�
   ready = true;
   await resume();
   const copy = [
-    ['ko', '저장한 발표 결과가 나왔습니다 · JPM', corrected + ' 실적 · 예상과 실제를 확인하세요'],
-    ['en', 'Your saved earnings result is out · JPM', corrected + ' earnings · See expected vs actual'],
-    ['ja', '保存した決算の結果が出ました · JPM', corrected + ' 決算 · 予想と実際を確認'],
+    ['ko', '저장한 발표 결과가 나왔습니다 · JPM', corrected + ' 실적 · 캘린더에서 예상과 실제를 확인하세요'],
+    ['en', 'Your saved earnings result is out · JPM', corrected + ' earnings · See expected vs actual in the calendar'],
+    ['ja', '保存した決算の結果が出ました · JPM', corrected + ' 決算 · 決算カレンダーで予想と実際を確認'],
   ];
   for (const [locale, title, body] of copy) {
     await draw();
@@ -367,7 +367,7 @@ test('앱 DOM · 꺼짐 HTML · 미확정 재검사 · 실행당 렌더 · 영�
     assert.equal(container.toString(), base);
     assert.deepEqual(hits.slice(-2), ['follow_card_shown', metric]);
   }
-  assert.deepEqual(paths, ['/en/receipts/earnings?week=2026-10-12#receipt-JPM-2026-10-13']);
+  assert.deepEqual(paths, ['/en/app-view/earnings']);
   await t.test('공지 변경은 미확정 때 저장하고 다음 GET·카드·이동도 변경일을 사용한다', async () => {
     await draw();
     store.removeItem(FOLLOW_KEY);
@@ -384,7 +384,7 @@ test('앱 DOM · 꺼짐 HTML · 미확정 재검사 · 실행당 렌더 · 영�
     assert.match(queries.at(-1)!, /date=2026-10-13/);
     assert.match(container.textContent, /2026-10-13/);
     await click();
-    assert.equal(paths.at(-1), '/ko/receipts/earnings?week=2026-10-12#receipt-JPM-2026-10-13');
+    assert.equal(paths.at(-1), '/ko/app-view/earnings');
   });
   await t.test('한 번만 표시 후 3회 실행 경과 또는 결과 유효기간 초과 시 진입·복귀 GET 0회', async () => {
     const { reactionFinalAt, nextTradingDate } = require('../src/lib/earnings/earningsActuals');
@@ -401,26 +401,6 @@ test('앱 DOM · 꺼짐 HTML · 미확정 재검사 · 실행당 렌더 · 영�
       assert.equal(container.toString(), base, limit);
       assert.equal(queries.length, count, limit);
     }
-  });
-  await t.test('영수증 앵커는 좁은 화면의 제목·넓은 화면의 동일 종목과 날짜 행으로 스크롤한다', async () => {
-    const Template = require('../src/app/[locale]/receipts/earnings/template').default;
-    const scrolled: string[] = [];
-    let wide = false;
-    const target = { getClientRects: () => wide ? [] : [{}], scrollIntoView: () => scrolled.push('heading') };
-    const tableRow = (ticker: string, date: string) => ({
-      cells: [{ querySelector: (query: string) => ({ textContent: query === 'span' ? date : ticker }) }],
-      scrollIntoView: () => scrolled.push(ticker + date),
-    });
-    const url = new URL(paths.at(-1)!, 'https://local.invalid');
-    Object.assign(globalThis, { location: url });
-    doc.getElementById = (id: string) => id === 'receipt-JPM-' + corrected ? target : null;
-    doc.querySelectorAll = () => [tableRow('IBM', corrected), tableRow('JPM', original), tableRow('JPM', corrected)];
-    for (wide of [false, true]) {
-      await draw();
-      await draw(h(Template, null, h('p', null, '영수증')));
-    }
-    assert.deepEqual(scrolled, ['heading', 'JPM' + corrected]);
-    Reflect.deleteProperty(globalThis, 'location');
   });
   await t.test('설정의 캐시 초기화 확인을 누르면 저장·실행·세션 기록이 지워지고 재진입 GET은 0회다', async () => {
     mock('next-intl', { useLocale: () => 'ko' });

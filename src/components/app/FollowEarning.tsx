@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FOLLOW_KEY, canRenderCard, dismissFollow, followCopy, isFollowDate, markCardRendered, readFollow, saveFollow, updateFollowNotice, type Follow } from '@/lib/app/followEarning';
-import { calendarScorecardWeek } from '@/lib/earnings/calendarScorecardDisplay';
 import type { ReportHour } from '@/lib/earnings/earningsActuals';
 import { etDateOf } from '@/lib/marketCalendar';
 import { etWallToMs, addDaysYmd } from '@/lib/earningsWeek';
@@ -149,7 +148,7 @@ export function FollowEarningCard({ locale }: { locale: string }) {
     setDismissed(true);
     if (!marked) return;
     trackFunnel('onestock_why', { src: tap ? 'follow_card_tap' : 'follow_card_close' });
-    if (tap) router.push(`/${locale}/receipts/earnings?week=${calendarScorecardWeek(saved.date)}#receipt-${encodeURIComponent(saved.ticker)}-${saved.date}`);
+    if (tap) router.push(`/${locale}/app-view/earnings`);
   };
   return <div className={styles.followCard}>
     <button type="button" className={styles.card} onClick={() => finish(true)}>
