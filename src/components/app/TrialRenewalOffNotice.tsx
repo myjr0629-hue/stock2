@@ -15,7 +15,7 @@ import { gatePaywallSlot, localDay, markGateDay } from '@/lib/app/gatePaywall';
 import { previewFlag } from '@/lib/app/proEntitlement';
 import type { WarmView } from './WarmBfGate';
 import b from './BlackFridaySheet.module.css';
-import { resolveCodeuserWeek } from '@/services/codeuserWeek';
+import { codeuserWeekOn, resolveCodeuserWeek } from '@/services/codeuserWeek';
 import { codeuserWeekNotice, TRIAL_EXPIRED_STORAGE_KEY, TRIAL_USAGE_MIN_DAYS, trialExpiredContext, trialExpiredNotice, trialExpiredScorecard, trialUsageDays, verifiedTrialExpiredNotice, type TrialExpiredNotice, type TrialExpiredScore } from '@/lib/app/trialExpired';
 import { scheduleTrialOffExpiry, waitForOtherModal } from '@/lib/app/trialOffLifecycle';
 import { beginTrialRenewalOffEntry, loadFreshTrialRenewalOff, refreshTrialRenewalOffOnResume, verifyTrialRenewalOff } from '@/services/trialRenewalOff';
@@ -188,8 +188,11 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
         // 가격 응답 전용 호스트는 기존 14일 안에서만 열린다. 확장은 대시보드 전용이다.
         if (weekCandidate && snapshot && (!priceOnly || (matchingPrice && trialExpiredNotice(snapshot.customerInfo, snapshot.platform, now, null)))) {
           const key = weekPriceKey + '|' + weekCandidate.mark;
-          if (weekLookup?.key !== key) weekLookup = { key, result: resolveCodeuserWeek(snapshot.platform) };
-          weekOffer = await weekLookup.result;
+          const reused = weekLookup?.key === key;
+          if (!reused) weekLookup = { key, result: resolveCodeuserWeek(snapshot.platform) };
+          weekOffer = await weekLookup!.result;
+          // 이전 복귀에서 준비해 둔 결과를 다시 쓸 때는 스위치를 지금 한 번 더 확인한다(꺼진 뒤 첫 노출 방지).
+          if (weekOffer && reused && !(await codeuserWeekOn())) weekOffer = null;
           if (disposed || run !== generation || document.visibilityState !== 'visible') return;
         }
         const target = !weekOffer && !preview && snapshot && priceOfferState()
