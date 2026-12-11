@@ -13,6 +13,7 @@ import { AppTickerLogo } from '@/components/app/AppTickerLogo';
 import { AiBadge } from '@/components/app/AiBadge';
 import { GuruLensChip, GuruLensWhy, useTickerLens } from '@/components/app/GuruLens';
 import { SwipeableTabs } from '@/components/app/SwipeableTabs';
+import { FollowEarningButton, FollowEarningDetail } from '@/components/app/FollowEarning';
 import { useOneStockCommand, useOneStockCommandBlocked } from '@/components/app/useOneStock';
 import { gateLockedFeature, currentOneStock, oneStockCopy } from '@/lib/app/oneStock';
 import oneStockStyles from '@/components/app/OneStockCard.module.css';
@@ -2165,10 +2166,10 @@ function CmdPageContent() {
   })() || 'NVDA').toUpperCase();
 
   const blocked = useOneStockCommandBlocked(ticker);
-  return blocked ? null : <CmdDetail ticker={ticker} />;
+  return blocked ? null : <CmdDetail ticker={ticker} earning={searchParams.get('earning')} />;
 }
 
-function CmdDetail({ ticker }: { ticker: string }) {
+function CmdDetail({ ticker, earning }: { ticker: string; earning: string | null }) {
   const router = useRouter();
   const params = useParams();
   const locale = typeof params?.locale === 'string' ? params.locale : 'en';
@@ -3372,6 +3373,10 @@ function CmdDetail({ ticker }: { ticker: string }) {
       </div>
       </div>
       {/* ── /PINNED TOP BAR ── */}
+      {sampleTicker && hasQuote && data.earnRaw?.nextEarningsDate && (
+        <FollowEarningButton key={ticker + data.earnRaw.nextEarningsDate} ticker={ticker} date={data.earnRaw.nextEarningsDate}
+          hour={data.earnRaw.hourLabel} epsActual={data.earnRaw.epsActual} locale={locale} />
+      )}
 
       {/* ★ [2026-10-07 앱 강화] 새 시세를 못 받아 «조금 전 정상값»을 보여 주는 중 — 값은 그대로, 기준 시각을 밝힌다 */}
       {staleSince != null && (
@@ -3946,6 +3951,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
 
           <AnalystConsensus analyst={data.analyst} price={displayPrice} locale={locale} />
           <FundamentalsCard raw={data.fundRaw || null} locale={locale} ticker={data.ticker} />
+          {earning && data.ticker === ticker && <FollowEarningDetail ticker={ticker} date={earning} locale={locale} />}
           <EarningsCardPremium raw={data.earnRaw || null} locale={locale} />
 
           {/* Company Description */}

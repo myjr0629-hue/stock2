@@ -12,6 +12,7 @@ import { yieldChangeBp, fmtBp } from '@/lib/yieldChange';
 import { marketDownsideRisk, fearGreedScore } from '@/lib/marketIndicators';
 import { useGuardian } from '@/components/guardian/GuardianProvider';
 import n9 from './dash9.module.css';   // 시안(e9) <style> 원본
+import { FollowEarningCard } from '@/components/app/FollowEarning';
 import { OneStockCard } from '@/components/app/OneStockCard';
 import { FuturesShockCard, useFuturesShock } from './FuturesShockCard';
 import { CashMarketStatusLabel } from './CashMarketStatusLabel';
@@ -2068,6 +2069,7 @@ export default function AppDashPage() {
               선물 카드는 늘 같은 자리(급락 브리핑 다음)에 둔다 — 브리핑이 늦게 와도 다시 마운트되지 않아 노출이 두 번 세지지 않는다. */}
           {shownSelloff && <SelloffCard brief={shownSelloff} locale={locale} />}
           <FuturesShockCard data={shock} locale={shockLoc} isPro={adGate.isPro} expanded={shockOpen} setExpanded={setShockOpen} onPaywall={() => { if (!gateLockedFeature()) adGate.openPaywall('dash_gate'); }} compact={!!shownSelloff} />
+          <FollowEarningCard locale={locale} />
           <OneStockCard locale={locale} />
 
           {/* TOP SIGNAL — 실제 뉴스 티커. 뉴스가 없으면 줄 자체를 안 그린다. */}

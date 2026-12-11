@@ -121,7 +121,7 @@ export function resultValueFingerprint(raw: unknown): string | null {
  * 저장본 하나가 지금 «보내도 되는 끝난 결과»인가 — 이유와 함께.
  * 고르는 기준은 채점표의 scorecardPairOf 하나(같은 기록 = 같은 판정). 그 위에 행의 check=fmp 와 «보내는 때»(정착·안정·4일)를 본다.
  */
-export function resultEligibility(c: ConfirmedEarnings, raw: unknown, now: number): ResultEligibility {
+export function resultEligibility(c: ConfirmedEarnings, raw: unknown, now: number, maxAgeMs = RESULT_MAX_AGE_MS): ResultEligibility {
   const no = (reason: string): ResultEligibility => ({ ok: false, reason });
   if (c.hour !== 'bmo' && c.hour !== 'amc') return no('no_hour');
   const pair = scorecardPairOf(raw, now);
@@ -140,7 +140,7 @@ export function resultEligibility(c: ConfirmedEarnings, raw: unknown, now: numbe
   const recAt = parseRecord(raw)!.at;
   if (recAt > now) return no('unstable');
   if (!(pair.dataAt > 0) || now - pair.dataAt < RESULT_STABLE_MS) return no('unstable');
-  if (now - finalAt > RESULT_MAX_AGE_MS) return no('too_old');
+  if (now - finalAt > maxAgeMs) return no('too_old');
   return { ok: true, alert: { ticker: row.ticker, date: row.date, expected: row.expectedPct, actual: row.actualPct, beyond: row.beyond } };
 }
 

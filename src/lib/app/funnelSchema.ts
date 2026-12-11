@@ -110,6 +110,7 @@ export const FUNNEL_SRCS = [
   'os_ask_c_show', 'os_ask_c_cta', 'os_ask_c_buy', 'os_ask_c_close', 'os_ask_c_ad', 'os_ask_c_code', 'os_ask_c_restore', 'os_ask_c_terms', 'os_ask_c_privacy', 'os_ask_c_monthly', 'os_ask_c_annual', 'os_ask_c_lifetime',
   'os_autoopen', 'os_auto_route', 'os_auto_used', 'os_auto_blocked', 'os_auto_timeout', 'os_auto_nocard', 'os_auto_storage', 'os_ao_try', 'os_ao_off', 'os_ao_wait',
   'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard', 'os_card_seen', 'os_card_tap', // onestock_why 전용
+  'follow_save', 'follow_card_shown', 'follow_card_tap',
   'hard_gate_onestock', 'card', 'self', 'hard_gate', 'hard_gate_all', 'hg_entitled', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error',
   'hg_nr_existing', 'hg_nr_onb', 'hg_nr_switch', 'hg_nr_tier', 'hg_nr_adpass', 'hg_nr_granted', 'hg_nr_stale',
   'hg_nr_stock', 'hg_nr_doc', 'hg_nr_hidden', 'hg_nr_unmount', 'hg_nr_held', 'hg_nr_closed', 'hg_nr_beacon', 'hg_nr_other',
