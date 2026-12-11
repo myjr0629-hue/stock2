@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FOLLOW_KEY, followCopy, followHref, isFollowDate, isFollowNumbers, readFollow, saveFollow, updateFollow, type Follow, type FollowNumbers } from '@/lib/app/followEarning';
-import { stockReleasePending } from '@/lib/app/watchlistInsights';
+import { FOLLOW_KEY, claimFollow, finishFollow, followCopy, followHref, isFollowDate, isFollowNumbers, readFollow, saveFollow, updateFollowDate, type Follow, type FollowNumbers } from '@/lib/app/followEarning';
 import { fetchResponseWithDeadline } from '@/lib/app/requestDeadline';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { coveringSheet } from '@/lib/app/coveringSheet';
@@ -16,35 +15,43 @@ async function withFollowLock<T>(work: () => T): Promise<T> {
   return navigator.locks ? navigator.locks.request(FOLLOW_KEY, work) : work();
 }
 
-type Lookup = { saved: Follow | null; result: FollowNumbers | null };
+async function getEvent(ticker: string, date: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ t: ticker, date });
+  const res = await fetchResponseWithDeadline('/api/app/follow-earning?' + query, 6000, { cache: 'no-store', signal });
+  if (!res.ok) return null;
+  const body = await res.json();
+  if (signal.aborted || body?.on !== true || body.ticker !== ticker || !isFollowDate(body.date)) return null;
+  if (body.result !== null && !isFollowNumbers(body.result)) return null;
+  return { date: body.date as string, result: body.result as FollowNumbers | null };
+}
 
-// 꺼짐·읽기 실패·뒤늦은 응답은 모두 렌더 0. 복귀할 때 스위치와 확정 상태를 새로 읽는다.
-function useFollowLookup(home = false) {
+type Lookup = { revision: number; saved: Follow | null; ticker: string; requestedDate: string; date: string; result: FollowNumbers | null };
+
+function useFollowLookup(view: 'card' | 'button' | 'detail', ticker?: string, date?: string) {
   const [lookup, setLookup] = useState<Lookup | null>(null);
+  const revision = useRef(0);
   useEffect(() => {
     let controller: AbortController | undefined;
+    const pause = () => { controller?.abort(); setLookup(null); };
     const refresh = async () => {
-      controller?.abort();
-      const { signal } = controller = new AbortController();
-      setLookup(null);
+      pause();
       if (!isAppInForeground()) return;
+      const { signal } = controller = new AbortController();
       try {
         const saved = readFollow(window.localStorage);
-        if (home && (!saved || saved.shown)) return;
-        const query = home && saved ? `?t=${encodeURIComponent(saved.ticker)}&date=${saved.originalDate}` : '';
-        const res = await fetchResponseWithDeadline('/api/app/follow-earning' + query, 6000, { cache: 'no-store', signal });
-        if (!res.ok) return;
-        const body = await res.json();
-        if (signal.aborted || body?.on !== true) return;
-        if (home && saved) {
-          if (body.ticker !== saved.ticker || !isFollowDate(body.date)) return;
-          const current = await withFollowLock(() => !signal.aborted && updateFollow(window.localStorage, saved, body.date, null));
+        if (view === 'card' && (!saved || saved.shown)) return;
+        if (view === 'detail' && (!saved || saved.ticker !== ticker || saved.date !== date)) return;
+        const symbol = ticker ?? saved?.ticker, requestedDate = date ?? saved?.originalDate;
+        if (!symbol || !isFollowDate(requestedDate)) return;
+        const event = await getEvent(symbol, requestedDate, signal);
+        if (!event || signal.aborted) return;
+        if (view === 'card' && saved) {
+          const current = await withFollowLock(() => !signal.aborted && updateFollowDate(window.localStorage, saved, event.date));
           if (!current || signal.aborted) return;
-          setLookup({ saved: { ...saved, date: body.date }, result: isFollowNumbers(body.result) ? body.result : null });
-        } else setLookup({ saved, result: null });
-      } catch { /* 저장소·네트워크를 확인할 수 없으면 다음 실행에 재시도 */ }
+        }
+        setLookup({ revision: ++revision.current, saved, ticker: symbol, requestedDate, ...event });
+      } catch { /* 다음 진입이나 복귀에서 재조회 */ }
     };
-    const pause = () => { controller?.abort(); setLookup(null); };
     void refresh();
     document.addEventListener('visibilitychange', refresh);
     document.addEventListener('app:resume', refresh);
@@ -55,78 +62,147 @@ function useFollowLookup(home = false) {
       document.removeEventListener('app:resume', refresh);
       document.removeEventListener('app:pause', pause);
     };
-  }, [home]);
+  }, [view, ticker, date]);
+  if ((ticker && lookup?.ticker !== ticker) || (date && lookup?.requestedDate !== date)) return null;
   return lookup;
 }
 
-export function FollowEarningButton({ ticker, date, hour, epsActual, locale }: {
-  ticker: string; date: string; hour?: string | null; epsActual?: number | null; locale: string;
-}) {
-  const lookup = useFollowLookup();
+export function FollowEarningButton({ ticker, date, locale }: { ticker: string; date: string; locale: string }) {
+  const lookup = useFollowLookup('button', ticker, date);
   const [savedHere, setSavedHere] = useState(false);
-  const release = { date, hour, epsActual };
-  if (!lookup || !isFollowDate(date) || !stockReleasePending(release, Date.now())) return null;
-  if (lookup.saved && (lookup.saved.ticker !== ticker || ![lookup.saved.date, lookup.saved.originalDate].includes(date))) return null;
+  if (!lookup || lookup.result) return null;
+  if (lookup.saved && (lookup.saved.ticker !== ticker ||
+    ![date, lookup.date].some(d => d === lookup.saved?.originalDate || d === lookup.saved?.date))) return null;
   const saved = savedHere || !!lookup.saved;
   const copy = copyOf(locale);
   return <button type="button" className={styles.strip} disabled={saved} onClick={async () => {
     try {
-      if (!await withFollowLock(() => saveFollow(window.localStorage, ticker, release, Date.now()))) return;
+      if (!await withFollowLock(() => saveFollow(window.localStorage, ticker, date))) return;
       setSavedHere(true);
       trackFunnel('onestock_why', { src: 'follow_save' });
     } catch { /* 저장되지 않은 발표를 저장됨으로 표시하지 않는다 */ }
   }}>{saved ? copy.saved : copy.save}</button>;
 }
 
-function ResultText({ locale, saved, numbers }: { locale: string; saved: Follow; numbers: FollowNumbers }) {
+function ResultText({ locale, ticker, date, numbers }: { locale: string; ticker: string; date: string; numbers: FollowNumbers }) {
   const copy = copyOf(locale);
   return <>
-    <strong>{copy.title} · {saved.ticker}</strong>
-    <span>{saved.date} · {copy.expected} {numbers.expected} → {copy.actual} {numbers.actual}</span>
+    <strong>{copy.title} · {ticker}</strong>
+    <span>{date} · {copy.expected} {numbers.expected} → {copy.actual} {numbers.actual}</span>
   </>;
 }
 
 export function FollowEarningCard({ locale }: { locale: string }) {
-  const lookup = useFollowLookup(true);
-  const [displayed, setDisplayed] = useState<Lookup | null>(null);
-  const marker = useRef<HTMLSpanElement>(null);
-  const router = useRouter();
-  useEffect(() => {
-    const saved = lookup?.saved, numbers = lookup?.result, el = marker.current;
-    if (!saved || !numbers || !el) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const claim = () => {
-      if (!active || !isAppInForeground() || !el?.isConnected) return;
-      const box = el.getBoundingClientRect();
-      if (box.bottom < 0 || box.top >= window.innerHeight || coveringSheet() || document.querySelector('[aria-modal="true"]')) {
-        timer = setTimeout(attempt, 400);
-        return;
-      }
-      if (updateFollow(window.localStorage, saved, saved.date, numbers)) {
-        setDisplayed(lookup);
-        trackFunnel('onestock_why', { src: 'follow_card_shown' });
-      }
-    };
-    function attempt() { void withFollowLock(claim).catch(() => {}); }
-    attempt();
-    return () => { active = false; clearTimeout(timer); };
-  }, [lookup]);
+  const lookup = useFollowLookup('card');
   if (!lookup?.saved || !lookup.result) return null;
-  if (displayed !== lookup) return <span aria-hidden="true" ref={marker} style={{ display: 'block', height: 0 }} />;
-  const saved = lookup.saved;
-  return <button type="button" className={styles.card} style={{ width: '100%', textAlign: 'start' }} onClick={() => {
-    trackFunnel('onestock_why', { src: 'follow_card_tap' });
-    router.push(followHref(locale, saved));
-  }}><ResultText locale={locale} saved={saved} numbers={lookup.result} /></button>;
+  return <VisibleCard key={lookup.revision} saved={{ ...lookup.saved, date: lookup.date }} locale={locale} />;
 }
 
-// 다음 분기 일정이 표시되는 상세에서도 사용자가 탭한 발표와 수치를 그대로 보여 준다.
+function VisibleCard({ saved, locale }: { saved: Follow; locale: string }) {
+  const router = useRouter();
+  const body = useRef<HTMLSpanElement>(null);
+  const [numbers, setNumbers] = useState<FollowNumbers | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const { ticker, originalDate, date } = saved;
+  useEffect(() => {
+    const el = body.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setDismissed(true); return; }
+    const target = { ticker, originalDate, date, shown: null };
+    const owner = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    let request: AbortController | undefined;
+    let owns = false, done = false, inView = false, halfVisible = false;
+    let renewAt = 0;
+    let visibleSince: number | null = null;
+    const clear = () => {
+      request?.abort();
+      request = undefined;
+      visibleSince = null;
+      if (owns) finishFollow(window.localStorage, target, owner, false);
+      owns = false;
+    };
+    function stop() {
+      done = true;
+      clearInterval(timer);
+      observer.disconnect();
+      clear();
+    }
+    const dismiss = () => { stop(); setDismissed(true); };
+    const eligible = () => inView && isAppInForeground() && !coveringSheet() && !document.querySelector('[aria-modal="true"]');
+    const display = async (signal: AbortSignal) => {
+      try {
+        // 화면 밖이나 시트 뒤에서 기다린 사이 정정·철회됐을 수 있다.
+        const event = await getEvent(ticker, originalDate, signal);
+        if (signal.aborted) return;
+        if (event?.date !== date || !event.result) { dismiss(); return; }
+        const claimed = await withFollowLock(() => {
+          if (signal.aborted || !eligible()) return false;
+          owns = claimFollow(window.localStorage, target, owner);
+          return owns;
+        });
+        if (signal.aborted) return;
+        if (!eligible()) { clear(); return; }
+        if (claimed) { renewAt = Date.now() + 10_000; setNumbers(event.result); }
+        else dismiss();
+      } catch { if (!signal.aborted) dismiss(); }
+    };
+    const sample = () => {
+      if (done) return;
+      if (!eligible()) {
+        clear();
+        setNumbers(null);
+      } else if (!request) {
+        request = new AbortController();
+        void display(request.signal);
+      } else if (owns && el.style.visibility === 'visible') {
+        const now = performance.now();
+        if (Date.now() >= renewAt) {
+          if (!claimFollow(window.localStorage, target, owner)) { dismiss(); return; }
+          renewAt = Date.now() + 10_000;
+        }
+        if (!halfVisible) { visibleSince = null; return; }
+        visibleSince ??= now;
+        if (now - visibleSince >= 1000) {
+          if (finishFollow(window.localStorage, target, owner, true)) trackFunnel('onestock_why', { src: 'follow_card_shown' });
+          else setDismissed(true);
+          owns = false;
+          stop();
+        }
+      }
+    };
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        inView = entry.isIntersecting && entry.intersectionRatio > 0 && entry.boundingClientRect.height > 0 && entry.boundingClientRect.width > 0;
+        halfVisible = inView && entry.intersectionRatio >= 0.5;
+        sample();
+      }
+    }, { threshold: [0, 0.5] });
+    const timer = setInterval(sample, 100);
+    observer.observe(el);
+    // 복귀 GET이 동기적으로 시작돼도 직전 화면의 임시 권한을 보지 않게 한다.
+    document.addEventListener('app:pause', stop);
+    document.addEventListener('app:resume', stop);
+    document.addEventListener('visibilitychange', stop);
+    return () => {
+      stop();
+      document.removeEventListener('app:pause', stop);
+      document.removeEventListener('app:resume', stop);
+      document.removeEventListener('visibilitychange', stop);
+    };
+  }, [ticker, originalDate, date]);
+  if (dismissed) return null;
+  return <button type="button" className={styles.card} style={{ width: '100%', textAlign: 'start', visibility: numbers ? 'visible' : 'hidden' }} onClick={() => {
+    trackFunnel('onestock_why', { src: 'follow_card_tap' });
+    router.push(followHref(locale, saved));
+  }}><span ref={body} style={{ display: 'grid', gap: 'inherit', visibility: numbers ? 'visible' : 'hidden' }}>
+    {numbers ? <ResultText locale={locale} ticker={ticker} date={date} numbers={numbers} />
+      : <><strong>{copyOf(locale).title} · {ticker}</strong><span>{date}</span></>}
+  </span></button>;
+}
+
 export function FollowEarningDetail({ ticker, date, locale }: { ticker: string; date: string; locale: string }) {
-  const saved = useFollowLookup()?.saved;
+  const lookup = useFollowLookup('detail', ticker, date);
   const ref = useRef<HTMLElement>(null);
-  const show = saved?.ticker === ticker && saved.date === date && !!saved.shown;
-  useEffect(() => { if (show) ref.current?.scrollIntoView({ block: 'center' }); }, [show, date, ticker]);
-  if (!show || !saved.shown) return null;
-  return <section className={styles.card} ref={ref}><ResultText locale={locale} saved={saved} numbers={saved.shown} /></section>;
+  const numbers = lookup?.date === date ? lookup.result : null;
+  useEffect(() => { if (numbers) ref.current?.scrollIntoView({ block: 'center' }); }, [numbers]);
+  return numbers && <section className={styles.card} ref={ref}><ResultText locale={locale} ticker={ticker} date={date} numbers={numbers} /></section>;
 }

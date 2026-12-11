@@ -1,10 +1,9 @@
 import { TICKER_RE } from '@/lib/signals/types';
-import { stockReleasePending, type StockRelease } from './watchlistInsights';
 
 export const FOLLOW_KEY = 'signumhq.app.followEarning.v1';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 export type FollowNumbers = { expected: string; actual: string };
-export type Follow = { ticker: string; originalDate: string; date: string; shown: FollowNumbers | null };
+export type Follow = { ticker: string; originalDate: string; date: string; shown: true | null; claim?: { owner: string; until: number } };
 
 export function isFollowDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -22,10 +21,15 @@ export function isFollowNumbers(value: unknown): value is FollowNumbers {
 export function readFollow(store: Store): Follow | null {
   const raw = store.getItem(FOLLOW_KEY);
   if (!raw) return null;
-  let f: Follow | null;
+  let f;
   try { f = JSON.parse(raw); } catch { return null; }
-  return f && typeof f.ticker === 'string' && TICKER_RE.test(f.ticker)
-    && isFollowDate(f.originalDate) && isFollowDate(f.date) && (f.shown === null || isFollowNumbers(f.shown)) ? f : null;
+  if (!f || typeof f.ticker !== 'string' || !TICKER_RE.test(f.ticker) || !isFollowDate(f.originalDate) || !isFollowDate(f.date)) return null;
+  // 이전 버전의 수치는 노출 완료 여부로만 읽는다.
+  const shown = f.shown === true || isFollowNumbers(f.shown);
+  if (!shown && f.shown !== null) return null;
+  const claim = f.claim;
+  return { ticker: f.ticker, originalDate: f.originalDate, date: f.date, shown: shown || null,
+    ...(!shown && typeof claim?.owner === 'string' && Number.isFinite(claim.until) ? { claim } : {}) };
 }
 
 function write(store: Store, f: Follow) {
@@ -34,17 +38,34 @@ function write(store: Store, f: Follow) {
   return store.getItem(FOLLOW_KEY) === bytes;
 }
 
-export function saveFollow(store: Store, ticker: string, release: StockRelease, now: number) {
-  if (readFollow(store) || !TICKER_RE.test(ticker) || !isFollowDate(release.date) || !stockReleasePending(release, now)) return false;
-  return write(store, { ticker, date: release.date, originalDate: release.date, shown: null });
+export function saveFollow(store: Store, ticker: string, date: string) {
+  if (readFollow(store) || !TICKER_RE.test(ticker) || !isFollowDate(date)) return false;
+  return write(store, { ticker, date, originalDate: date, shown: null });
 }
 
-// 요청 중 다른 화면에서 이미 표시했으면 이전 응답이 그 표식을 되돌리지 않는다.
-export function updateFollow(store: Store, previous: Follow, date: string, shown: FollowNumbers | null) {
+function pendingFollow(store: Store, previous: Follow) {
   const current = readFollow(store);
-  if (!current || current.shown || current.ticker !== previous.ticker || current.originalDate !== previous.originalDate
-    || current.date !== previous.date || !isFollowDate(date) || (shown !== null && !isFollowNumbers(shown))) return false;
-  return (current.date === date && !shown) || write(store, { ...current, date, shown });
+  return current && !current.shown && current.ticker === previous.ticker &&
+    current.originalDate === previous.originalDate && current.date === previous.date ? current : null;
+}
+
+export function updateFollowDate(store: Store, previous: Follow, date: string) {
+  const current = pendingFollow(store, previous);
+  if (!current || !isFollowDate(date) || (current.claim && current.claim.until > Date.now())) return false;
+  return current.date === date || write(store, { ...current, date, claim: undefined });
+}
+
+// 웹뷰가 갑자기 종료되어도 미노출 권한은 만료된다. 고유 소유자를 쓴 뒤 되읽어야 표시할 수 있다.
+export function claimFollow(store: Store, saved: Follow, owner: string) {
+  const current = pendingFollow(store, saved);
+  if (!current || (current.claim && current.claim.owner !== owner && current.claim.until > Date.now())) return false;
+  return write(store, { ...current, claim: { owner, until: Date.now() + 15_000 } });
+}
+
+export function finishFollow(store: Store, saved: Follow, owner: string, shown: boolean) {
+  const current = pendingFollow(store, saved);
+  if (current?.claim?.owner !== owner) return false;
+  return write(store, { ...current, claim: undefined, shown: shown || null });
 }
 
 export const followCopy = {
