@@ -1,14 +1,35 @@
+import { CONFIRMED_EARNINGS } from '@/lib/earningsConfirmed';
+import { daysBetweenYmd } from '@/lib/marketCalendar';
+import { nextTradingDate, reactionFinalAt, reactionSessions, type ReportHour } from '@/lib/earnings/earningsActuals';
 import { TICKER_RE } from '@/lib/signals/types';
 import { APP_SESSION_REVIEW } from './reviewMoments';
 
 export const FOLLOW_KEY = 'signumhq.app.followEarning.v1';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
-export type Follow = { ticker: string; date: string; done: boolean; firstRun: number | null; renders: number };
+export type Follow = { ticker: string; date: string; hour?: ReportHour; previousDate?: string; done: boolean; firstRun: number | null; renders: number };
 
 export function isFollowDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const time = Date.parse(value);
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+export function findFollowNotice(ticker: string, date: string) {
+  const notices = CONFIRMED_EARNINGS.filter(row => row.ticker === ticker);
+  return notices.find(row => row.date === date)
+    ?? notices.find(row => Math.abs(daysBetweenYmd(date, row.date) ?? Infinity) <= 10);
+}
+
+// 푸시의 RESULT_MAX_AGE_MS와 같은 경계. 기기 번들에는 서버 발송 모듈(node:crypto)을 넣지 않는다.
+const RESULT_VALID_MS = 4 * 24 * 3600_000;
+function resultExpired(saved: Follow, now: number) {
+  // 앱에 새 공지가 들어온 경우 변경일의 기한으로 검사한다. GET이 이미 교체한 옛 공지는 다시 따르지 않는다.
+  const notice = findFollowNotice(saved.ticker, saved.date);
+  const event = notice && notice.date !== saved.date && notice.date !== saved.previousDate ? notice : saved;
+  const hour = event.hour || (notice?.date === event.date && notice.hour) || 'amc';
+  const react = reactionSessions(event.date, hour)?.react ?? nextTradingDate(event.date);
+  const finalAt = reactionFinalAt(react);
+  return finalAt === null || now - finalAt > RESULT_VALID_MS;
 }
 
 export function readFollow(store: Store): Follow | null {
@@ -19,7 +40,8 @@ export function readFollow(store: Store): Follow | null {
   if (!f || typeof f.ticker !== 'string' || !TICKER_RE.test(f.ticker) || !isFollowDate(f.date)) return null;
   // 이전 버전은 소진을 true 또는 수치 객체로 저장했다. 새 카드로 다시 열지 않는다.
   const done = f.done === true || f.shown != null;
-  return { ticker: f.ticker, date: f.date, done, firstRun: f.firstRun ?? null, renders: f.renders ?? 0 };
+  return { ticker: f.ticker, date: f.date, hour: f.hour === 'bmo' || f.hour === 'amc' ? f.hour : undefined,
+    previousDate: isFollowDate(f.previousDate) ? f.previousDate : undefined, done, firstRun: f.firstRun ?? null, renders: f.renders ?? 0 };
 }
 
 function write(store: Store, f: Follow) {
@@ -28,16 +50,27 @@ function write(store: Store, f: Follow) {
   return store.getItem(FOLLOW_KEY) === bytes;
 }
 
-export function saveFollow(store: Store, ticker: string, date: string) {
-  if (readFollow(store) || !TICKER_RE.test(ticker) || !isFollowDate(date)) return false;
-  return write(store, { ticker, date, done: false, firstRun: null, renders: 0 });
+export function saveFollow(store: Store, ticker: string, date: string, hour: ReportHour) {
+  if ((hour !== 'bmo' && hour !== 'amc') || readFollow(store) || !TICKER_RE.test(ticker) || !isFollowDate(date)) return false;
+  return write(store, { ticker, date, hour, done: false, firstRun: null, renders: 0 });
 }
 
 const sessionKey = FOLLOW_KEY + '.rendered';
 const eventId = (saved: Follow) => saved.ticker + '|' + saved.date;
 
-export function canRenderCard(store: Store, session: Store, saved: Follow) {
-  if (saved.done) return false;
+export function updateFollowNotice(store: Store, session: Store, saved: Follow, date: string, hour: ReportHour | '') {
+  const current = readFollow(store);
+  if (!current || current.done || eventId(current) !== eventId(saved)
+      || !isFollowDate(date) || Math.abs(daysBetweenYmd(current.date, date) ?? Infinity) > 10) return null;
+  if (current.date === date && current.hour === (hour || undefined)) return current;
+  const updated = { ...current, date, hour: hour || undefined, previousDate: current.date === date ? current.previousDate : current.date };
+  if (!write(store, updated)) return null;
+  if (current.date !== date && session.getItem(sessionKey) === eventId(current)) session.setItem(sessionKey, eventId(updated));
+  return updated;
+}
+
+export function canRenderCard(store: Store, session: Store, saved: Follow, now = Date.now()) {
+  if (saved.done || resultExpired(saved, now)) return false;
   const run = Number(store.getItem(APP_SESSION_REVIEW.storageKey));
   if (!Number.isSafeInteger(run) || run < 1) return false;
   if (saved.firstRun !== null && run - saved.firstRun >= 3) return false;

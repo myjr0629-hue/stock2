@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FOLLOW_KEY, canRenderCard, dismissFollow, followCopy, isFollowDate, markCardRendered, readFollow, saveFollow, type Follow } from '@/lib/app/followEarning';
+import { FOLLOW_KEY, canRenderCard, dismissFollow, followCopy, isFollowDate, markCardRendered, readFollow, saveFollow, updateFollowNotice, type Follow } from '@/lib/app/followEarning';
+import { calendarScorecardWeek } from '@/lib/earnings/calendarScorecardDisplay';
+import type { ReportHour } from '@/lib/earnings/earningsActuals';
 import { etDateOf } from '@/lib/marketCalendar';
 import { etWallToMs, addDaysYmd } from '@/lib/earningsWeek';
 import { normalizeEarningsHour } from '@/lib/earningsDate';
@@ -17,18 +19,21 @@ async function withFollowLock<T>(work: () => T | Promise<T>): Promise<T> {
   return navigator.locks ? navigator.locks.request(FOLLOW_KEY, work) : work();
 }
 
-async function getReady(ticker: string, date: string, signal: AbortSignal, saving: boolean) {
+async function getReady(ticker: string, date: string, signal: AbortSignal, hour?: ReportHour) {
   const query = new URLSearchParams({ t: ticker, date });
-  if (saving) query.set('save', '1');
+  if (hour) { query.set('save', '1'); query.set('hour', hour); }
   const res = await fetchResponseWithDeadline('/api/app/follow-earning?' + query, 6000, { cache: 'no-store', signal });
   if (!res.ok) return null;
   const body = await res.json();
-  return !signal.aborted && body?.on === true && typeof body.ready === 'boolean' ? body.ready as boolean : null;
+  if (signal.aborted || body?.on !== true || typeof body.ready !== 'boolean' || !isFollowDate(body.date)
+      || (body.hour !== 'amc' && body.hour !== 'bmo' && body.hour !== '')) return null;
+  if (hour && (body.date !== date || body.hour !== hour)) return null;
+  return { ready: body.ready as boolean, date: body.date, hour: body.hour as ReportHour | '' };
 }
 
 type Lookup = { signal: AbortSignal; saved: Follow | null; ticker: string; date: string; ready: boolean };
 
-function useFollowLookup(ticker?: string, date?: string) {
+function useFollowLookup(ticker?: string, date?: string, hour?: ReportHour) {
   const [lookup, setLookup] = useState<Lookup | null>(null);
   useEffect(() => {
     let controller: AbortController | undefined;
@@ -38,17 +43,24 @@ function useFollowLookup(ticker?: string, date?: string) {
       if (!isAppInForeground()) return;
       const { signal } = controller = new AbortController();
       try {
+        // 같은 마운트의 앱 세션 카운터 갱신까지 끝난 뒤 이번 실행 번호를 읽는다.
+        await Promise.resolve();
+        if (signal.aborted) return;
         const store = window.localStorage;
         const saved = readFollow(store);
         const saving = ticker !== undefined;
-        if (!saving && (!saved || saved.done || (saved.renders >= 3 && !canRenderCard(store, window.sessionStorage, saved)))) return;
+        const session = window.sessionStorage;
+        if (!saving && (!saved || !canRenderCard(store, session, saved))) return;
         const symbol = ticker ?? saved?.ticker, eventDate = date ?? saved?.date;
         if (!symbol || !isFollowDate(eventDate)) return;
-        const ready = await getReady(symbol, eventDate, signal, saving);
-        if (ready === null || signal.aborted) return;
-        const current = readFollow(store);
-        if (!saving && (!current || current.ticker !== symbol || current.date !== eventDate || !canRenderCard(store, window.sessionStorage, current))) return;
-        setLookup({ signal, saved: current, ticker: symbol, date: eventDate, ready });
+        const result = await getReady(symbol, eventDate, signal, hour);
+        if (!result || signal.aborted) return;
+        let current = readFollow(store);
+        if (!saving && saved) {
+          current = await withFollowLock(() => signal.aborted ? null : updateFollowNotice(store, session, saved, result.date, result.hour));
+          if (!current || signal.aborted || !canRenderCard(store, session, current)) return;
+        }
+        setLookup({ signal, saved: current, ticker: symbol, date: result.date, ready: result.ready });
       } catch { /* 다음 진입이나 복귀에서 재조회 */ }
     };
     const storageChanged = (event: StorageEvent) => {
@@ -66,18 +78,18 @@ function useFollowLookup(ticker?: string, date?: string) {
       document.removeEventListener('app:resume', refresh);
       document.removeEventListener('app:pause', pause);
     };
-  }, [ticker, date]);
+  }, [ticker, date, hour]);
   return lookup;
 }
 
 export function FollowEarningButton({ ticker, date, hour, locale }: { ticker: string; date: string; hour?: string | null; locale: string }) {
   const session = normalizeEarningsHour(hour);
   if (!isFollowDate(date) || date < etDateOf(Date.now()) || (session !== 'bmo' && session !== 'amc')) return null;
-  return <SaveButton key={ticker + date} ticker={ticker} date={date} locale={locale} />;
+  return <SaveButton key={ticker + date + session} ticker={ticker} date={date} hour={session} locale={locale} />;
 }
 
-function SaveButton({ ticker, date, locale }: { ticker: string; date: string; locale: string }) {
-  const lookup = useFollowLookup(ticker, date);
+function SaveButton({ ticker, date, hour, locale }: { ticker: string; date: string; hour: ReportHour; locale: string }) {
+  const lookup = useFollowLookup(ticker, date, hour);
   const [savedHere, setSavedHere] = useState(false);
   const [hidden, setHidden] = useState<Lookup | null>(null);
   const pending = useRef(false);
@@ -104,10 +116,10 @@ function SaveButton({ ticker, date, locale }: { ticker: string; date: string; lo
     try {
       const stored = await withFollowLock(async () => {
         if (lookup.signal.aborted) return false;
-        const ready = await getReady(ticker, date, lookup.signal, true);
+        const result = await getReady(ticker, date, lookup.signal, hour);
         if (lookup.signal.aborted) return false;
-        if (ready !== false || date < etDateOf(Date.now())) { setHidden(lookup); return false; }
-        return saveFollow(window.localStorage, ticker, date);
+        if (result?.ready !== false || date < etDateOf(Date.now())) { setHidden(lookup); return false; }
+        return saveFollow(window.localStorage, ticker, date, hour);
       });
       if (!stored) return;
       setSavedHere(true);
@@ -137,7 +149,7 @@ export function FollowEarningCard({ locale }: { locale: string }) {
     setDismissed(true);
     if (!marked) return;
     trackFunnel('onestock_why', { src: tap ? 'follow_card_tap' : 'follow_card_close' });
-    if (tap) router.push(`/${locale}/app-view/cmd?t=${encodeURIComponent(saved.ticker)}`);
+    if (tap) router.push(`/${locale}/receipts/earnings?week=${calendarScorecardWeek(saved.date)}#receipt-${encodeURIComponent(saved.ticker)}-${saved.date}`);
   };
   return <div className={styles.followCard}>
     <button type="button" className={styles.card} onClick={() => finish(true)}>
