@@ -758,15 +758,15 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     const remaining = Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started));
     const value = readGateValue(locale, false, myGateTickers());
     const androidRun = shellPlatform() === 'android' ? run : null;   // ★12/11 단계별 소요 계측만(동작 무변경)
-    const endJudgement = androidRun ? beginGateJudgement(androidRun) : () => {};
+    const { attempt: gateAttempt, end: endJudgement } = beginGateJudgement(androidRun);
     void withinDeadline(async () => {
-      const { HardGatePaywall: Sheet, prepareHardGate } = await timeGatePhase(androidRun, 'chunk', import('./HardGatePaywall'));
+      const { HardGatePaywall: Sheet, prepareHardGate } = await timeGatePhase(gateAttempt, 'chunk', import('./HardGatePaywall'));
       if (!alive) return null;
-      return { Sheet, ...await prepareHardGate(started, false, androidRun) };
+      return { Sheet, ...await prepareHardGate(started, false, gateAttempt) };
     }, remaining).then(async result => {
       endJudgement();
       if (!alive || !result || run !== hardGateRuns.current) return;
-      settleGatePhases(androidRun);   // ★12/11 판정이 끝난 뒤에만 단계별 소요 비콘
+      settleGatePhases(gateAttempt);   // ★12/11 판정이 끝난 뒤에만 단계별 소요 비콘
       if (result.decision === 'gate') {
         const gateValue = await value;
         if (alive && run === hardGateRuns.current) setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
@@ -786,7 +786,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       if (!alive || run !== hardGateRuns.current) return;
       alive = false; // 시간 초과 뒤 도착한 스토어 응답으로 다시 열지 않는다.
       reportGateDecision(run, error?.name === 'AbortError' ? 'hg_timeout' : 'hg_error');
-      settleGatePhases(androidRun);
+      settleGatePhases(gateAttempt);
       finishGate();
     });
     return () => { alive = false; endJudgement(); };
