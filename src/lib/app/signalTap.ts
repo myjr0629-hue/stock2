@@ -2,7 +2,8 @@
  * «내 종목 이상 신호» 푸시 탭 — 목적지·계측 출처 검증 (순수 함수, 2026-10-13). app-view/layout.tsx 가 쓴다.
  * 서버가 준 값을 그대로 믿지 않는다: 모양이 정확히 맞을 때만 쓴다.
  */
-import { isFunnelSrc, type FunnelSrc } from '@/lib/app/funnelSchema';
+import { reportDate, reportPushPath } from './reportLink';
+import { NEWBIE_RANK_SRCS, isFunnelSrc, type FunnelSrc } from '@/lib/app/funnelSchema';
 
 /**
  * 서버가 싣는 탭 목적지 — 닫힌 목록 두 가지뿐:
@@ -20,4 +21,16 @@ export function signalTapPath(raw: unknown): string | null {
 /** 푸시 데이터의 계측 출처 — 닫힌 목록의 push_sig_* 일 때만. 아니면 null(계측 생략) */
 export function signalFunnelSrc(raw: unknown): FunnelSrc | null {
   return typeof raw === 'string' && raw.startsWith('push_sig_') && isFunnelSrc(raw) ? raw : null;
+}
+
+export function newbieTap(data: Record<string, string> | undefined, locale: string) {
+  if (data?.type !== 'newbie_d1') return null;
+  const src = NEWBIE_RANK_SRCS.find(s => s === data.src);
+  if (data.src && !src) return null;
+  if (src === 'push_newbie_d1_d1r4') {
+    const date = reportDate(data.date);
+    return date ? { src, target: reportPushPath('closing', locale, date)!, report: true } : null;
+  }
+  const path = signalTapPath(data.path);
+  return path ? { src: src ?? 'push_newbie_d1' as const, target: `/${locale}${path}`, report: false } : null;
 }

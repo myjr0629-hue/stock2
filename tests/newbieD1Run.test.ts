@@ -116,7 +116,7 @@ test('나이·권한·설정·종목·앱·실데이터·체험·당일 발송�
 test('성공·일시 실패·응답 유실·죽은 기기 모두 한 번 시도하고 서버 통계를 남긴다', async () => {
   for (const outcome of ['ok', 'fail', 'dead', 'lost'] as const) {
     const f = fixture();
-    f.redis.get = async () => 1 as never; // Upstash deserializes "1".
+    f.redis.get = async key => (key === 'newbie-d1-push:on' ? 1 : null) as never; // Upstash deserializes "1".
     const marker = 'push:newbie:d1:sent:' + devKey(f.tokens[0]);
     f.deps.send = async item => {
       assert.equal(f.ttl.get(marker), 400 * 86400); assert.equal(f.kv.get(counter), '1');
@@ -194,10 +194,91 @@ test('크론 GET은 인증 후 dry=1을 실행기에 전달하고 집계를 최�
 
 test('발송 뒤 통계 쓰기 실패는 회차를 멈추지 않는다(관문 12100216 ⑥)', async () => {
   const f = fixture();
-  f.redis.get = async () => 1 as never;
+  f.redis.get = async key => (key === 'newbie-d1-push:on' ? 1 : null) as never;
   (f.redis as any).multi = () => ({ hincrby() { return this; }, expire() { return this; }, async exec() { throw Error('stats down'); } });
   const r = await f.run();
   assert.equal(r.wouldSend, 1);
   assert.equal(r.skipped.stats_write_failed, 1);
   assert.equal(f.sent.length, 1);
+});
+
+test('확장 순위는 기기별로 선택하고 한 건만 예약·전송한다', async () => {
+  const f = fixture(4);
+  const wide = 'newbie-d1-wide:on';
+  f.kv.set(wide, '1');
+  f.register({ watchlist: { t: ['DD', 'MU'] } }, f.tokens[0]);
+  f.register({ watchlist: { t: ['DD'] } }, f.tokens[1]);
+  f.register({ watchlist: { t: ['QQQ'] } }, f.tokens[2]);
+  f.register({ watchlist: undefined }, f.tokens[3]);
+  const deps = {
+    ...f.deps,
+    events: async () => [{ ticker: 'DD', date: '2026-12-11', time: '08:00', pct: null }, ...await f.deps.events()],
+    wideData: () => ({
+      stock: async () => ({ ticker: 'QQQ', body: '전 거래일 종가 대비 +1.2%' }),
+      closing: async () => ({ date: '2026-12-09', lines: {
+        ko: { line: '저장된 리포트 첫 문장', reason: 'ok' },
+        en: { line: null, reason: 'no-text' }, ja: { line: null, reason: 'no-text' },
+      } }),
+    }),
+  };
+  const run = (dry = false) => runNewbieD1(f.redis as unknown as Redis, dry, deps);
+  assert.equal((await run(true)).wouldSend, 4);
+  assert.equal(f.sent.length, 0);
+  assert.equal((await run()).wouldSend, 4);
+  assert.deepEqual(f.sent.map(item => item.data.src), [undefined, 'push_newbie_d1_d1r2', 'push_newbie_d1_d1r3', 'push_newbie_d1_d1r4']);
+  assert.deepEqual(f.stats, { sent: 4, sent_d1r1: 1, sent_d1r2: 1, sent_d1r3: 1, sent_d1r4: 1 });
+  assert.equal((await run()).skipped.already_sent, 4);
+});
+
+test('확장 꺼짐·미설정·읽기 실패는 모두 기존 결과·페이로드·통계와 바이트 동일', async () => {
+  const id = devKey('device-0');
+  const expected = JSON.stringify([
+    { on: true, candidates: 1, wouldSend: 1, skipped: {}, preview: [] },
+    [{ id, token: 'device-0', platform: 'ios', title: 'MU 실적 발표 예정',
+      body: '2026-12-14 발표 예정 · 옵션 예상 변동폭 ±3.5%',
+      data: { type: 'newbie_d1', t: 'MU', path: '/app-view/flow?t=MU&from=sig' },
+      thread: 'sig-MU', quiet: false }],
+    { sent: 1 },
+  ]);
+  for (const mode of ['0', 'missing', 'error']) {
+    const f = fixture(), get = f.redis.get;
+    f.redis.get = async k => {
+      if (k !== 'newbie-d1-wide:on') return get(k);
+      if (mode === 'error') throw Error();
+      return mode === '0' ? '0' : null;
+    };
+    const result = await runNewbieD1(f.redis as unknown as Redis, false, { ...f.deps,
+      wideData: () => { assert.fail('확장 데이터 조회'); },
+    });
+    assert.equal(JSON.stringify([result, f.sent, f.stats]), expected);
+  }
+});
+
+test('확장 60건 상한·동시 예약·스위치 해제·마감 수신 거부·자료 누락', async () => {
+  const f = fixture(12);
+  f.kv.set('newbie-d1-wide:on', '1');
+  assert.equal((await f.run(true)).wouldSend, 10);
+  f.kv.set(counter, '58');
+  await Promise.all([f.run(), f.run()]);
+  assert.equal(f.sent.length, 2);
+  assert.equal(f.kv.get(counter), '60');
+  const g = fixture();
+  g.kv.set('newbie-d1-wide:on', '1');
+  const claim = g.redis.eval;
+  g.redis.eval = (...args) => { g.kv.delete('newbie-d1-wide:on'); return claim(...args); };
+  assert.equal((await g.run()).skipped.wide_off, 1);
+  assert.equal(g.sent.length, 0);
+  g.kv.set('newbie-d1-wide:on', '1');
+  g.register({ watchlist: undefined, preferences: { closing: false } });
+  assert.equal((await g.run()).skipped.muted, 1);
+
+  const h = fixture(2);
+  h.kv.set('newbie-d1-wide:on', '1');
+  h.register({ watchlist: undefined }, h.tokens[1]);
+  const result = await runNewbieD1(h.redis as unknown as Redis, false, { ...h.deps, events: async () => [],
+    wideData: () => ({ stock: async () => null, closing: async () => null }),
+  });
+  assert.equal(result.skipped.no_data, 2);
+  assert.equal(h.ttl.size, 0);
+  assert.deepEqual(h.sent, []);
 });

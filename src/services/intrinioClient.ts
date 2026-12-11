@@ -30,7 +30,7 @@ import { bgStore } from "@/lib/intrinioBackground";
 import { noteCall } from "@/lib/intrinioCallMeter";
 
 /** 마지막으로 성공한 실시간 스냅샷. 벤더 쿼터에 막혔을 때 «보합 거짓말»을 막는다. */
-const SNAP_LAST_GOOD_PREFIX = "intrinio:snap:lastgood:v1:";
+export const SNAP_LAST_GOOD_PREFIX = "intrinio:snap:lastgood:v1:";
 const SNAP_LAST_GOOD_TTL = 12 * 3600;
 /**
  * 마지막 정상 스냅샷(Redis)으로 답할 때, 그 스냅샷의 «시간외 체결»을 «지금 값»으로 믿는 상한.

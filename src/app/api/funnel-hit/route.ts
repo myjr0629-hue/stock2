@@ -1,8 +1,10 @@
+import { readGateKey } from '@/services/gateConfigRead';
+import { reportDate } from '@/lib/app/reportLink';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -68,7 +70,14 @@ export async function POST(req: NextRequest) {
     // cancel_country trails its buy_cancel by ≤1.5s: lag (client-measured, clock-skew free) puts it
     // on the same ET day as the cancel across midnight.
     const lag = st === 'cancel_country' ? Math.min(5000, Math.max(0, Math.round(Number(q.get('lag')) || 0))) : 0;
-    const day = etDay(new Date(Date.now() - lag));
+    const now = Date.now();
+    const today = etDay(new Date(now - lag));
+    const return2 = st === 'return2_enrolled' || st === 'return2_open_72h';
+    const day = return2 ? reportDate(q.get('cohort')) : today;
+    // Bound client-supplied cohort keys. A beacon can arrive just after ET midnight.
+    const maxAge = (st === 'return2_open_72h' ? 72 * 3600_000 : 0) + 5 * 60_000;
+    if (!day || (return2 && (s !== 'app' || p === 'web' || day > today || day < etDay(new Date(now - maxAge)))))
+      return new NextResponse(null, { status: 204 });
     const ns = funnelNs(process.env.VERCEL_ENV);
     const k = funnelKeys(ns, day, st, s, p);
     const reason = q.get('reason');
@@ -103,7 +112,14 @@ export async function POST(req: NextRequest) {
           if (arm) await bump(`${ns}:playnotice:${st}:${arm}:${day}`);
           return;
         }
+        if (return2) {
+          const on = await readGateKey('return-2nd-launch-metrics:on');
+          if (on === 1 || on === '1') await bump(k.main);
+          return;
+        }
         await bump(k.main);
+        if (st === 'push_open' && NEWBIE_RANK_SRCS.some(src => src === s))
+          await bump(funnelKeys(ns, day, st, 'push_newbie_d1', p).main);
         if (breakdown) await bump(breakdown);
         if (legalTime) await bump(legalTime);
         if (action) await bump(`${k.main}:act:${action}`);

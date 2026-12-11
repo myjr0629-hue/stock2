@@ -68,12 +68,15 @@ async function androidCancelCountry() {
 }
 
 /** 퍼널 이벤트 하나. 화면·결제 흐름을 절대 막지 않는다(비동기·예외 삼킴). */
-export function trackFunnel(stage: FunnelStage, opts: Partial<PurchaseDetail> & { arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
+export function trackFunnel(stage: FunnelStage, opts: Partial<PurchaseDetail> & { cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
   if (typeof window === 'undefined') return;
   try {
     const plat = nativePlatform ?? observeFunnelPlatform();
     if (plat === 'android' && !FUNNEL_SEND_ANDROID) return;
     const src = isFunnelSrc(opts.src) ? opts.src : lastSrc; // 핸들러로 잘못 넘어온 클릭 이벤트 등은 버린다
+    const cohort = stage === 'return2_enrolled' || stage === 'return2_open_72h';
+    if (cohort && (plat === 'web' || src !== 'app' || !/^\d{4}-\d{2}-\d{2}$/.test(opts.cohort ?? ''))) return;
+    const cohortParam = cohort ? `&cohort=${opts.cohort}` : '';
     const code = opts.code ? normalizeCode(opts.code, stage) : '';
     const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant);
     if (stage === 'gate_value_shown' && !gate) return;
@@ -99,7 +102,7 @@ export function trackFunnel(stage: FunnelStage, opts: Partial<PurchaseDetail> & 
       void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
     };
     void appVersion(plat).then((v) => {
-      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}`);
+      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}${cohortParam}`);
     }).catch(() => {});
     // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country
     // travels separately (≤1.5s later) so a slow storefront lookup never delays or drops it.

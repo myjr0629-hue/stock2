@@ -8,6 +8,7 @@ import { resolveAppLocale } from '@/lib/appLocale';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
 import { markPushPermOff, markSignalSynced, saveDevicePushToken, signalSyncExtras } from '@/lib/app/signalSync';
 import dynamic from 'next/dynamic';
+import { return2 } from '@/lib/app/return2';
 import { observeFunnelPlatform, trackFunnel } from '@/lib/app/funnelBeacon';
 import {
   ONB_LOCALE_WAIT_MS, ONB_NUMBERED_STEPS, claimOnbShow, clearOnbDraft, isNativeShell, onbLocalePending, onbStepNo, permSrc,
@@ -248,7 +249,10 @@ export async function requestPushAndRegister(): Promise<PushResult> {
           });
       };
 
-      const permResult = await PushNotifications.requestPermissions();
+      return2.permission(true);
+      let permResult;
+      try { permResult = await PushNotifications.requestPermissions(); }
+      finally { return2.permission(false); }
       result = permResult.receive === 'granted' ? 'granted' : 'denied';
       if (permResult.receive === 'granted') {
         // Attach listeners BEFORE register() — register() resolves the token
@@ -351,7 +355,9 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     let marked = false;
     let classified = false;
     const detect = (resume = false) => {
-      if (!classified && observeFunnelPlatform() !== 'web') {
+      const platform = observeFunnelPlatform();
+      if (document.visibilityState !== 'hidden') void return2.enter(localStore(), sessionStore(), platform);
+      if (!classified && platform !== 'web') {
         if (!hardGateRuns.current) flushPreviousGateReach();
         const cohort = hardGateCohort(localStore(), show, () => reportHardGateSkip(hardGateRuns.current, 'hg_off_mark'));
         classified = true;
@@ -379,7 +385,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       show = false;
     }
     const foreground = () => detect(true);
-    const background = () => { if (marked) hardGateRuns.leave(); };
+    const background = () => { return2.leave(); if (marked) hardGateRuns.leave(); };
     const visibility = () => { if (document.visibilityState === 'hidden') background(); else foreground(); };
     if (document.visibilityState === 'hidden') background();
     // 늦게 주입되는 네이티브 브리지와 중복 복귀 이벤트를 모두 처리한다.
@@ -853,12 +859,14 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   /** 첫 안내를 마쳤다고 적고 닫는다 — 옛 흐름의 finish() 첫 줄과 같은 저장 */
   const markDone = () => {
+    clearOnbDraft(sessionStore());
     try {
+      const first = window.localStorage.getItem(STORAGE_KEY) !== 'accepted';
       window.localStorage.setItem(STORAGE_KEY, 'accepted');
+      if (first) void return2.enroll(localStore(), sessionStore(), observeFunnelPlatform());
     } catch {
       // If storage is unavailable, close for the current session.
     }
-    clearOnbDraft(sessionStore());
   };
 
   // ── 옛 흐름(legacy)의 [시작하기] — 저장 → 푸시 권한 요청 → 닫기. 순서·동작은 그대로(계측만 추가) ──

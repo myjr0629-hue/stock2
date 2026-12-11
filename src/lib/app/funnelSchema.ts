@@ -14,6 +14,7 @@ export const VIEW_SCREENS = ['dash', 'earnings', 'flow', 'intel', 'guardian', 'h
 export type ViewScreen = typeof VIEW_SCREENS[number];
 
 export const FUNNEL_STAGES = [
+  'return2_enrolled', 'return2_open_72h',
   'onestock_card_shown', 'onestock_open', 'onestock_gate',
   'onestock_why',  // ★12/6 종목 1개 무료 진단(실행당 한 번씩): os_target 대상 · os_switch_off 스위치 꺼짐(라우트가 저장소 실패도 꺼짐으로 답함) · os_switch_fail 스위치 HTTP 실패·무응답 · os_tier 웹 권한·판정 불가 · os_session 무료 종목 준비됨 · os_fallback 준비 단계 판정 실패·시간 초과(첫 종목 열 때 표식 쓰기 실패는 미포함) · os_skip PRO·결제 중 · os_adpass 광고 하루 이용 중 · os_pub 세션 연결(세션당 1 · 카드 표시 전 단계, 실제 표시는 onestock_card_shown) · os_nocard 카드 후보 없음(콜드 스타트당 1 · HTTP 실패 제외, 원천 실패로 null 인 경우 포함) · os_card_seen 카드 면적 50% 이상 1초 보임(12/8 · 콜드 스타트당 1) · os_card_tap 카드 누름(12/8 · 콜드 스타트당 1)
   'prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prepaid_cancel', 'prepaid_pending', 'prepaid_error', 'prepaid_pending_ent', 'prepaid_hidden_mismatch', 'prepaid_skip', 'cancel_country',
@@ -63,6 +64,7 @@ export const FUNNEL_STAGES = [
 ] as const;
 export type FunnelStage = (typeof FUNNEL_STAGES)[number];
 
+export const NEWBIE_RANK_SRCS = ['push_newbie_d1_d1r2', 'push_newbie_d1_d1r3', 'push_newbie_d1_d1r4'] as const;
 export const FUNNEL_SRCS = [
   'settings',    // 설정 › SIGNUM Pro
   'value_wall',  // 프리미엄 데이터 가치 벽의 «광고 없이 보기»
@@ -73,7 +75,7 @@ export const FUNNEL_SRCS = [
   'wl_paywall',  // «내 종목» 시트가 연 페이월(스토어 가격을 못 받았을 때)
   'preview',     // 프리뷰 배포의 페이월 확인 화면
   'other',
-  'push_newbie_d1',
+  'push_newbie_d1', ...NEWBIE_RANK_SRCS,
   'push_morning', 'push_closing', 'push_weekly', 'push_night',   // 푸시 탭(push_open)의 종류 (2026-10-12)
   'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price',   // push_sig_price = PRO 가격 레벨 알림(2026-11-12) · «내 종목 이상 신호» 푸시 탭(push_open)의 종류 — 콜월·풋플로어·감마플립 / 맥스페인 / 다크풀 / 미결제약정 / 실적 D-1 (2026-10-13). 발송은 서버가 센다(push:stats:signal:{ET날짜})
   ...VIEW_SCREENS,

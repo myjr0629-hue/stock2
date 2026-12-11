@@ -6,8 +6,9 @@ import type { SignalDevice } from '@/lib/signals/types';
 import type { EarningsRow } from '@/services/earningsCalendarService';
 import { parseRecord, wantsPush, type PushTokenRecord } from './prefs';
 import { TRIAL_PUSH_HOURS } from './trialPush';
+import { reportDate } from '@/lib/app/reportLink';
 
-export function newbieDevice(token: string, raw: unknown, now: number): SignalDevice | string {
+export function newbieDevice(token: string, raw: unknown, now: number, wide = false): SignalDevice | string {
   const rec = parseRecord<PushTokenRecord>(raw);
   if (!rec || rec.app !== 'signum' || (rec.platform !== 'ios' && rec.platform !== 'android')) return 'unregistered';
   const age = now - Date.parse(rec.firstSeenAt ?? '');
@@ -15,15 +16,18 @@ export function newbieDevice(token: string, raw: unknown, now: number): SignalDe
   if (rec.notifPerm !== true) return 'no_permission';
   if (!wantsPush(rec, 'signals')) return 'muted';
   const tickers = sanitizeTickers(rec.watchlist?.t);
-  if (!tickers?.length) return 'no_tickers';
+  if (!tickers?.length) {
+    if (!wide || (rec.watchlist && (!tickers || rec.watchlist.t.length !== 0))) return 'no_tickers';
+    if (!wantsPush(rec, 'closing')) return 'muted';
+  }
   const tz = rec.tz || null;
   if (inQuietHours(tz, now, TRIAL_PUSH_HOURS[1] * 60, TRIAL_PUSH_HOURS[0] * 60)) return 'quiet_hours';
   const locale = rec.locale === 'ko' || rec.locale === 'ja' ? rec.locale : 'en';
-  return { token, dev: devKey(token), platform: rec.platform, locale, tz, tickers };
+  return { token, dev: devKey(token), platform: rec.platform, locale, tz, tickers: tickers ?? [] };
 }
 
 type CalendarRow = Pick<EarningsRow, 'ticker' | 'date' | 'hour' | 'confirmedEtTime' | 'etTime' | 'epsActual' | 'revenueActual'>;
-type EarningsEvent = { ticker: string; date: string; time: string; pct: number };
+export type EarningsEvent = { ticker: string; date: string; time: string; pct: number | null };
 
 // 같은 날 발표는 시각 순(장전 < 장중 < 장후). 확정 시각이 없으면 bmo 08:00 · amc 16:30 · 모름 12:00.
 function releaseTime(row: CalendarRow): string {
@@ -32,7 +36,7 @@ function releaseTime(row: CalendarRow): string {
   return row.hour === 'bmo' ? '08:00' : row.hour === 'amc' ? '16:30' : '12:00';
 }
 
-export function upcomingEvents(rows: CalendarRow[], pack: ImpliedPack | null, now: number): EarningsEvent[] {
+export function upcomingEvents(rows: CalendarRow[], pack: ImpliedPack | null, now: number, wide = false): EarningsEvent[] {
   const today = etDateOf(now);
   const end = shiftCalendarDay(today, 14);
   const events: EarningsEvent[] = [];
@@ -40,13 +44,13 @@ export function upcomingEvents(rows: CalendarRow[], pack: ImpliedPack | null, no
     // 오늘(ET) 발표는 빼고 내일부터 — 발표가 이미 끝났는데 저장본에 실적값이 아직 없을 때 «발표 예정»으로 알리지 않는다(관문 12100216 ②).
     if (row.date <= today || row.date > end || Number.isFinite(row.epsActual) || Number.isFinite(row.revenueActual)) continue;
     const implied = impliedForRow(row, pack, now);
-    if (implied) events.push({ ticker: row.ticker, date: row.date, time: releaseTime(row), pct: implied.pct });
+    if (implied || (wide && reportDate(row.date))) events.push({ ticker: row.ticker, date: row.date, time: releaseTime(row), pct: implied?.pct ?? null });
   }
   return events.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.ticker.localeCompare(b.ticker));
 }
 
 export function newbieItem(device: SignalDevice, events: EarningsEvent[]) {
-  const event = events.find(e => device.tickers.includes(e.ticker));
+  const event = events.find(e => e.pct !== null && device.tickers.includes(e.ticker));
   if (!event) return null;
   const { ticker, date, pct } = event;
   const [title, body] = {

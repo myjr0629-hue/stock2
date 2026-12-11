@@ -4,10 +4,12 @@ import { etDateOf } from '@/lib/signals/calendar';
 import { FLASH_KEYS } from '@/lib/signals/earningsFlash';
 import { SIG_KEYS } from '@/lib/signals/plan';
 import { newbieDevice, newbieItem, upcomingEvents } from './newbieD1';
+import { createWideData, wideItem } from './newbieD1Wide';
 import type { SignalPushItem } from './sendSignal';
 import { TRIAL_PUSH_OWNER_KEY } from './trialVerify';
 
 const SWITCH = 'newbie-d1-push:on';
+const WIDE_SWITCH = 'newbie-d1-wide:on';
 const RUN_CAP = 10;
 const DAY_CAP = 30;
 // 기기당 평생 1회 — 등록 해제·재등록으로 firstSeenAt 이 새로 생겨도 다시 보내지 않게 표식을 길게 둔다(관문 12100216 ①).
@@ -25,14 +27,14 @@ if redis.call('EXISTS', KEYS[6]) == 1 then return 'already_sent' end
 local attempts = tonumber(redis.call('GET', KEYS[7]) or '0')
 if attempts + tonumber(ARGV[3]) >= tonumber(ARGV[4]) then return 'day_cap' end
 `;
-const CLAIM = CHECK + `
+const CLAIM = `
 if not redis.call('SET', KEYS[6], '1', 'NX', 'EX', ARGV[5]) then return 'already_sent' end
 redis.call('INCR', KEYS[7])
 redis.call('EXPIRE', KEYS[7], 172800)
 return 'ready'
 `;
 
-async function loadEvents(now: number) {
+async function loadEvents(now: number, wide: boolean) {
   const [calendar, { readImpliedPack }, { getFromCache }] = await Promise.all([
     import('@/services/earningsCalendarService'), import('@/services/earningsImpliedService'), import('@/services/redisClient'),
   ]);
@@ -41,7 +43,8 @@ async function loadEvents(now: number) {
     getFromCache<Calendar>(calendar.EARNINGS_CALENDAR_CACHE_KEY).then(v => v ?? getFromCache<Calendar>(calendar.EARNINGS_CALENDAR_LAST_GOOD_KEY)),
     readImpliedPack(),
   ]);
-  return snapshot?.ok && pack ? upcomingEvents(calendar.withConfirmedDates(snapshot).rows, pack, now) : [];
+  if (wide && !snapshot?.ok) return null;
+  return snapshot?.ok && (pack || wide) ? upcomingEvents(calendar.withConfirmedDates(snapshot).rows, pack, now, wide) : [];
 }
 
 const runtime = {
@@ -50,7 +53,7 @@ const runtime = {
   send: async (item: SignalPushItem) => (await (await import('./sendSignal')).sendSignalPushes([item])).get(item.id),
 };
 
-export async function runNewbieD1(redis: Redis, dry: boolean, deps = runtime) {
+export async function runNewbieD1(redis: Redis, dry: boolean, deps: typeof runtime & { wideData?: typeof createWideData } = runtime) {
   const skipped: Record<string, number> = {};
   const skip = (reason: string) => { skipped[reason] = (skipped[reason] || 0) + 1; };
   const preview: Array<{ locale: string; ticker: string; title: string }> = [];
@@ -60,7 +63,10 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps = runtime) {
 
   const start = deps.now();
   const day = etDateOf(start);
-  const [events, tokens] = await Promise.all([deps.events(start), redis.smembers<string[]>('push:token_list')]);
+  const wide = trialSwitchOn(await redis.get(WIDE_SWITCH).catch(() => null));
+  const data = wide ? (deps.wideData ?? createWideData)(day) : null;
+  const dayCap = wide ? 60 : DAY_CAP;
+  const [events, tokens] = await Promise.all([deps.events(start, wide), redis.smembers<string[]>('push:token_list')]);
   const statsKey = `push:stats:newbie:${day}`;
   for (let i = 0; i < tokens.length; i += 100) {
     const batch = tokens.slice(i, i + 100);
@@ -70,28 +76,45 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps = runtime) {
       const now = deps.now();
       if (etDateOf(now) !== day) { skip('day_changed'); return result; }
       const raw = records[j];
-      const device = newbieDevice(token, raw, now);
+      const device = newbieDevice(token, raw, now, wide);
       if (typeof device === 'string') { skip(device); continue; }
       result.candidates++;
-      const item = newbieItem(device, events);
+      let item: SignalPushItem | null = newbieItem(device, events ?? []);
+      let rank = 1;
+      if (!item && data && (events || !device.tickers.length)) {
+        if (result.wouldSend >= RUN_CAP) { skip('run_cap'); continue; }
+        const fallback = await wideItem(device, events ?? [], data, now).catch(() => null);
+        if (fallback) { item = fallback.item; rank = fallback.rank; }
+        const claimAt = deps.now();
+        if (etDateOf(claimAt) !== day) { skip('day_changed'); return result; }
+        const eligible = newbieDevice(token, raw, claimAt, true);
+        if (typeof eligible === 'string') { skip(eligible); continue; }
+      }
       if (!item) { skip('no_data'); continue; }
       if (result.wouldSend >= RUN_CAP) { skip('run_cap'); continue; }
       const guardKeys = [SWITCH, keys[j], TRIAL_PUSH_OWNER_KEY(token), SIG_KEYS.cap(day, device.dev),
         FLASH_KEYS.cap(day, device.dev), `push:newbie:d1:sent:${device.dev}`, `push:newbie:d1:attempts:${day}`];
+      let check = CHECK;
+      if (wide) {
+        guardKeys.push(WIDE_SWITCH);
+        check = "if redis.call('GET', KEYS[8]) ~= '1' then return 'wide_off' end\n" + check;
+      }
       const registration = typeof raw === 'string' ? raw : JSON.stringify(raw);
       const reason = dry
-        ? await redis.evalRo<(string | number)[], string>(CHECK + "return 'ready'", guardKeys, ['dry', registration, result.wouldSend, DAY_CAP])
-        : await redis.eval<(string | number)[], string>(CLAIM, guardKeys, ['live', registration, 0, DAY_CAP, LIFETIME]);
+        ? await redis.evalRo<(string | number)[], string>(check + "return 'ready'", guardKeys, ['dry', registration, result.wouldSend, dayCap])
+        : await redis.eval<(string | number)[], string>(check + CLAIM, guardKeys, ['live', registration, 0, dayCap, LIFETIME]);
       if (reason !== 'ready') { skip(reason); continue; }
       result.wouldSend++;
       if (dry) {
-        preview.push({ locale: device.locale, ticker: item.data.t, title: item.title });
+        preview.push({ locale: device.locale, ticker: item.data.t ?? '', title: item.title });
         continue;
       }
       const outcome = await deps.send(item).catch(() => 'fail');
       const field = outcome === 'ok' ? 'sent' : outcome === 'dead' ? 'dead' : 'fail';
       // 통계 쓰기 실패가 회차를 멈추지 않게(관문 12100216 ⑥).
-      await redis.multi().hincrby(statsKey, field, 1).expire(statsKey, 60 * 86400).exec().catch(() => { skip('stats_write_failed'); });
+      const stats = redis.multi().hincrby(statsKey, field, 1);
+      if (wide && field === 'sent') stats.hincrby(statsKey, `sent_d1r${rank}`, 1);
+      await stats.expire(statsKey, 60 * 86400).exec().catch(() => { skip('stats_write_failed'); });
     }
   }
   return result;
