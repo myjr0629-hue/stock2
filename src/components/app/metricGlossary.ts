@@ -69,13 +69,14 @@ export type MetricTerm =
 
 export const CLOSE_LABEL: Record<Lang, string> = { ko: '확인', en: 'Got it', ja: '閉じる' };
 
-export const METRIC_GLOSSARY: Record<MetricTerm, GlossaryEntry> = {
-  gexTimeline: {
-    title: { ko: 'GEX 타임라인이란?', en: 'What is the GEX Timeline?', ja: 'GEXタイムラインとは？' },
+// The dashboard uses these four entries. Keep the other screens' definitions out of its bundle.
+export const DASH_METRICS = {
+  newPositioning: {
+    title: { ko: '신규 포지션 구축', en: 'New Positions', ja: '新規建玉' },
     body: {
-      ko: '딜러(옵션 마켓메이커)가 떠안은 감마 포지션의 30일 추이입니다. 음수(숏 감마)면 딜러 헤지가 가격 변동을 키우고, 양수(롱 감마)면 변동을 억제합니다. 이 종목이 구조적으로 "잘 튀는지" "눌리는지"를 보여줍니다.',
-      en: 'The 30-day trend of dealer (option market-maker) gamma positioning. Negative (short gamma) means dealer hedging amplifies price moves; positive (long gamma) dampens them — i.e. whether this name is structurally "jumpy" or "pinned".',
-      ja: 'ディーラー（オプション・マーケットメイカー）が抱えるガンマ・ポジションの30日推移です。マイナス（ショートガンマ）はヘッジが値動きを増幅し、プラス（ロングガンマ）は抑制します。この銘柄が構造的に「動きやすい」か「抑えられている」かを示します。',
+      ko: '한 세션 동안 «새로 깔린» 옵션 포지션의 금액입니다. 거래량은 신규와 청산을 구분하지 못하지만 미결제약정은 구분합니다 — 늘었다면 새 자리가 생긴 것입니다. 미결제약정은 OCC가 다음 날 아침에 한 번 공시하므로, 그 장에 열린 포지션의 확정치는 다음 거래일 아침(미국 동부, 한국은 저녁)에 나옵니다. 그 전에는 «(추정)»으로 표시된 값이 보입니다 — 그 세션 거래량이 직전 미결제약정을 넘은 몫으로 어림한 것이며, 하루 안에 사고판 단기 만기 계약은 뺍니다. 확정치가 들어오면 자동으로 바뀝니다. 콜·풋 비중은 «어디에» 깔렸는지일 뿐, 방향 베팅이 아닙니다.',
+      en: 'The dollar value of options positions opened during a single session. Volume cannot separate opening from closing — open interest can: a rise means new positions now exist. Open interest is published once by the OCC the next morning, so the confirmed figure for positions opened in a session arrives the following trading morning (US Eastern). Until then you see a figure marked (est.) — the part of that session’s volume that exceeded the prior open interest, leaving out very short-dated contracts that mostly trade in and out within a day. It switches to the confirmed figure automatically. The call/put split shows where positions sit, not which way anyone is betting.',
+      ja: '1回のセッションで「新しく建てられた」オプション建玉の金額です。出来高は新規と手仕舞いを区別できませんが、建玉は区別します — 増えていれば新しい建玉が生まれたということです。建玉はOCCが翌朝に一度だけ公表するため、当日のセッションで建った分の確定値は翌営業日の朝（米国東部、日本は夜）に出ます。それまでは（推定）と表示された値です — そのセッションの出来高が直前の建玉を上回った分から見積もったもので、1日のうちに売買が完結しがちな超短期満期は除きます。確定値が入ると自動で切り替わります。コール・プット比率は「どこに」建ったかであり、方向の賭けではありません。',
     },
   },
   gex: {
@@ -84,6 +85,34 @@ export const METRIC_GLOSSARY: Record<MetricTerm, GlossaryEntry> = {
       ko: '딜러가 보유한 옵션 감마의 순합계입니다. 음수면 딜러가 하락엔 더 팔고 상승엔 더 사야 해 변동성이 증폭되는 구조가, 양수면 변동성이 억제되는 구조가 관찰됩니다.',
       en: "The net sum of dealers' option gamma. Negative readings are associated with an amplifying structure (dealers sell into drops, buy into rallies); positive readings with a dampening, range-holding structure.",
       ja: 'ディーラーが保有するオプション・ガンマの純合計です。マイナスは変動が増幅されやすい構造、プラスは変動が抑えられやすい構造として観測されます。',
+    },
+  },
+  sectorRotation: {
+    title: { ko: '섹터 로테이션', en: 'Sector Rotation', ja: 'セクターローテーション' },
+    body: {
+      ko: '자금이 한 업종에서 다른 업종으로 옮겨 다니는 흐름입니다. 개별 기업 뉴스 없이도 "반도체 전체가 빠지고 헬스케어 전체가 오르는" 날은 로테이션이 원인인 경우가 관찰됩니다.',
+      en: 'Money migrating from one sector to another. On days when all of semis fall while all of healthcare rises with no company-specific news, rotation is often the observed driver.',
+      ja: '資金がある業種から別の業種へ移動する流れです。個別ニュースがないのに「半導体全体が下がりヘルスケア全体が上がる」日は、ローテーションが要因として観測されることがあります。',
+    },
+  },
+  marketBreadth: {
+    title: { ko: '시장 폭 (Breadth)', en: 'Market Breadth', ja: '市場の広がり（ブレドス）' },
+    body: {
+      ko: '지수를 «몇 종목이» 실제로 끌고 있는지입니다. 20일 이동평균 위에 있는 종목의 비율로 재며, 지수가 올라도 이 값이 낮으면 소수 대형주만 오른 «좁은 상승»으로 관찰됩니다.',
+      en: 'How many names are actually carrying the index — the share of members trading above their 20-day average. A rising index with a low reading is observed as a narrow advance led by a few megacaps.',
+      ja: '指数を「何銘柄が」実際に牽引しているかです。20日移動平均を上回る銘柄の比率で測り、指数が上がってもこの値が低ければ一部の大型株だけの「狭い上昇」として観測されます。',
+    },
+  },
+} satisfies Partial<Record<MetricTerm, GlossaryEntry>>;
+
+export const METRIC_GLOSSARY: Record<MetricTerm, GlossaryEntry> = {
+  ...DASH_METRICS,
+  gexTimeline: {
+    title: { ko: 'GEX 타임라인이란?', en: 'What is the GEX Timeline?', ja: 'GEXタイムラインとは？' },
+    body: {
+      ko: '딜러(옵션 마켓메이커)가 떠안은 감마 포지션의 30일 추이입니다. 음수(숏 감마)면 딜러 헤지가 가격 변동을 키우고, 양수(롱 감마)면 변동을 억제합니다. 이 종목이 구조적으로 "잘 튀는지" "눌리는지"를 보여줍니다.',
+      en: 'The 30-day trend of dealer (option market-maker) gamma positioning. Negative (short gamma) means dealer hedging amplifies price moves; positive (long gamma) dampens them — i.e. whether this name is structurally "jumpy" or "pinned".',
+      ja: 'ディーラー（オプション・マーケットメイカー）が抱えるガンマ・ポジションの30日推移です。マイナス（ショートガンマ）はヘッジが値動きを増幅し、プラス（ロングガンマ）は抑制します。この銘柄が構造的に「動きやすい」か「抑えられている」かを示します。',
     },
   },
   gammaFlip: {
@@ -407,30 +436,6 @@ export const METRIC_GLOSSARY: Record<MetricTerm, GlossaryEntry> = {
       ko: '애널리스트 전망치의 평균이 컨센서스, 실제 발표가 그보다 좋으면/나쁘면 어닝 서프라이즈/쇼크입니다. 주가는 "절대 성적"이 아니라 "기대 대비 차이"에 반응하는 것이 반복적으로 관찰됩니다.',
       en: "The average analyst estimate is the consensus; beating or missing it is a surprise or shock. Prices are repeatedly observed reacting to the gap versus expectations, not to the absolute result.",
       ja: 'アナリスト予想の平均がコンセンサス、実績がそれを上回れば/下回ればサプライズ/ショックです。株価は「絶対的な成績」ではなく「期待との差」に反応することが繰り返し観測されます。',
-    },
-  },
-  newPositioning: {
-    title: { ko: '신규 포지션 구축', en: 'New Positions', ja: '新規建玉' },
-    body: {
-      ko: '한 세션 동안 «새로 깔린» 옵션 포지션의 금액입니다. 거래량은 신규와 청산을 구분하지 못하지만 미결제약정은 구분합니다 — 늘었다면 새 자리가 생긴 것입니다. 미결제약정은 OCC가 다음 날 아침에 한 번 공시하므로, 그 장에 열린 포지션의 확정치는 다음 거래일 아침(미국 동부, 한국은 저녁)에 나옵니다. 그 전에는 «(추정)»으로 표시된 값이 보입니다 — 그 세션 거래량이 직전 미결제약정을 넘은 몫으로 어림한 것이며, 하루 안에 사고판 단기 만기 계약은 뺍니다. 확정치가 들어오면 자동으로 바뀝니다. 콜·풋 비중은 «어디에» 깔렸는지일 뿐, 방향 베팅이 아닙니다.',
-      en: 'The dollar value of options positions opened during a single session. Volume cannot separate opening from closing — open interest can: a rise means new positions now exist. Open interest is published once by the OCC the next morning, so the confirmed figure for positions opened in a session arrives the following trading morning (US Eastern). Until then you see a figure marked (est.) — the part of that session’s volume that exceeded the prior open interest, leaving out very short-dated contracts that mostly trade in and out within a day. It switches to the confirmed figure automatically. The call/put split shows where positions sit, not which way anyone is betting.',
-      ja: '1回のセッションで「新しく建てられた」オプション建玉の金額です。出来高は新規と手仕舞いを区別できませんが、建玉は区別します — 増えていれば新しい建玉が生まれたということです。建玉はOCCが翌朝に一度だけ公表するため、当日のセッションで建った分の確定値は翌営業日の朝（米国東部、日本は夜）に出ます。それまでは（推定）と表示された値です — そのセッションの出来高が直前の建玉を上回った分から見積もったもので、1日のうちに売買が完結しがちな超短期満期は除きます。確定値が入ると自動で切り替わります。コール・プット比率は「どこに」建ったかであり、方向の賭けではありません。',
-    },
-  },
-  marketBreadth: {
-    title: { ko: '시장 폭 (Breadth)', en: 'Market Breadth', ja: '市場の広がり（ブレドス）' },
-    body: {
-      ko: '지수를 «몇 종목이» 실제로 끌고 있는지입니다. 20일 이동평균 위에 있는 종목의 비율로 재며, 지수가 올라도 이 값이 낮으면 소수 대형주만 오른 «좁은 상승»으로 관찰됩니다.',
-      en: 'How many names are actually carrying the index — the share of members trading above their 20-day average. A rising index with a low reading is observed as a narrow advance led by a few megacaps.',
-      ja: '指数を「何銘柄が」実際に牽引しているかです。20日移動平均を上回る銘柄の比率で測り、指数が上がってもこの値が低ければ一部の大型株だけの「狭い上昇」として観測されます。',
-    },
-  },
-  sectorRotation: {
-    title: { ko: '섹터 로테이션', en: 'Sector Rotation', ja: 'セクターローテーション' },
-    body: {
-      ko: '자금이 한 업종에서 다른 업종으로 옮겨 다니는 흐름입니다. 개별 기업 뉴스 없이도 "반도체 전체가 빠지고 헬스케어 전체가 오르는" 날은 로테이션이 원인인 경우가 관찰됩니다.',
-      en: 'Money migrating from one sector to another. On days when all of semis fall while all of healthcare rises with no company-specific news, rotation is often the observed driver.',
-      ja: '資金がある業種から別の業種へ移動する流れです。個別ニュースがないのに「半導体全体が下がりヘルスケア全体が上がる」日は、ローテーションが要因として観測されることがあります。',
     },
   },
   riskOnOff: {

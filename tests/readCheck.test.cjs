@@ -310,18 +310,64 @@ test('기존 보호 대상 페이지·호출자·API·robots·사이트맵: 로�
   // 아래 보호 대상의 작업 브랜치 변경을 검사하고, 과거 구현과의 HTML 동등성은 다음 시험에서 유지한다.
   const base = 'origin/main';
   for (const f of ['src/app/[locale]/receipts/earnings/page.tsx', 'src/app/[locale]/receipts/earnings/og/route.tsx',
-    'src/app/[locale]/layout.tsx', 'src/components/AuthGuard.tsx', 'src/components/share/ShareLanding.tsx',
+    'src/components/share/ShareLanding.tsx',
     'src/app/api/flow/options-eod/route.ts', 'src/app/api/flow/dark-pool/route.ts', 'src/app/api/command/insider/route.ts',
     'src/lib/guruLens/badges.ts', 'src/services/insiderService.ts', 'src/app/robots.ts', 'src/middleware.ts',
     // src/lib/seo/sitemap.ts 는 뺐다(2026-10-25 T28 flow·실적 주간 hreflang — 의도된 변경, 기존 URL 출력 바이트 동일은 tests/readCheckSeo·earningsScenario 가, 추가 링크는 seoEarningsTicker 가 지킨다).
     // watchlistBatchService 는 뺐다(2026-10-24 감사 M8 매크로 입력 키 수리 — 의도된 변경, tests/alphaCrossScreen 이 그 입력을 지킨다).
     'src/services/todayPicksService.ts', 'src/services/signalAlertsService.ts',
     'src/lib/guruLens/service.ts']) {
-    // [locale]/layout.tsx 는 «자기 메타가 없는 화면»의 기본 제목(HOME_META 블록)만 2026-11-16 «미국 주식 앱» 문구로 바꿨다(의도된 변경) —
-    //   그 블록(주석 머리 ~ generateMetadata 직전)만 양쪽에서 빼고 나머지 레이아웃은 그대로 바이트 비교한다.
-    const norm = (buf) => f !== 'src/app/[locale]/layout.tsx' ? buf
-      : Buffer.from(buf.toString('utf8').replace(/\/\/ ★ 로케일 홈의 메타데이터[\s\S]*?(?=export async function generateMetadata)/, ''), 'utf8');
-    assert.deepEqual(norm(fs.readFileSync(path.join(root, f))), norm(execFileSync('git', ['show', `${base}:${f}`], { cwd: root })));
+    assert.deepEqual(fs.readFileSync(path.join(root, f)), execFileSync('git', ['show', `${base}:${f}`], { cwd: root }));
+  }
+});
+// The locale shell now splits its client code. Compare the actual web layout branches and
+// dictionary sent to Read Check. Module boundaries may differ while these outputs stay identical.
+test('Read Check 웹 셸과 인증 가드가 모바일·데스크톱에서 origin/main과 같은 화면·이동을 준다', async () => {
+  const localeLayout = 'src/app/[locale]/layout.tsx', authGuard = 'src/components/AuthGuard.tsx';
+  let locale, ua, pathname, user, checking, pushes;
+  const messages = { common: { probe: 'test' }, commandGuide: {}, pricing: {}, legal: {}, settings: {} };
+  const components = new Proxy({}, { get: (_, name) => name });
+  const client = { auth: {
+    getUser: async () => ({ data: { user } }),
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+  } };
+  const load = (file, fromMain) => {
+    const source = fromMain ? execFileSync('git', ['show', 'origin/main:' + file], { encoding: 'utf8' }) : fs.readFileSync(file, 'utf8');
+    const exports = {};
+    const lookup = id => {
+      if (id === 'react/jsx-runtime') return require(id);
+      if (id === 'next/headers') return { headers: async () => new Map([['x-pathname', pathname], ['user-agent', ua]]), cookies: async () => new Map() };
+      if (id === 'next-intl/server') return { getMessages: async () => messages };
+      if (id === '@/i18n/routing') return { locales: ['ko', 'en', 'ja'] };
+      if (id === 'next/navigation') return { useRouter: () => ({ push: p => pushes.push(p) }), usePathname: () => pathname };
+      if (id === 'react') return {
+        useState: initial => [initial === true ? checking : user, () => {}],
+        useEffect: effect => { effect()?.(); },
+      };
+      if (id === '@/lib/supabase/client' || id === '@/lib/supabase/useBrowserClient') return { createClient: () => client, useBrowserClient: () => client };
+      return components;
+    };
+    new Function('require', 'exports', compile(source, file))(lookup, exports);
+    return exports;
+  };
+  const current = load(localeLayout, false), original = load(localeLayout, true);
+  const guard = load(authGuard, false).AuthGuard, originalGuard = load(authGuard, true).AuthGuard;
+  for (locale of ['ko', 'en', 'ja']) {
+    for (ua of ['Android Mobile', 'Desktop']) {
+      pathname = '/' + locale + '/tools/read-check';
+      const props = { params: Promise.resolve({ locale }), children: 'read-check' };
+      // Compare the server's element tree including provider props, header/footer choice and order.
+      assert.deepEqual(JSON.stringify(await current.default(props)), JSON.stringify(await original.default(props)));
+    }
+    for (pathname of ['/' + locale + '/tools/read-check', '/' + locale + '/dashboard']) {
+      for (checking of [true, false]) for (user of [null, { id: 'test' }]) {
+        const outcome = component => {
+          pushes = [];
+          return [renderToStaticMarkup(component({ children: 'read-check' })), pushes];
+        };
+        assert.deepEqual(outcome(guard), outcome(originalGuard));
+      }
+    }
   }
 });
 test('기존 영수증 3언어 HTML: 데이터·결측·빈 주가 기준 구현과 바이트 동일', async () => {

@@ -44,9 +44,13 @@ function appVersion(platform: FunnelPlatform): Promise<string> {
   versionP = (async () => {
     if (platform === 'web') return 'na';
     try {
-      const { App } = await import('@capacitor/app');
+      // A registered native plugin needs no chunk round trip. Bound the fallback import as
+      // well as the bridge call so a stalled script cannot hold the first-run beacon.
+      const registered = (window as Window & {
+        Capacitor?: { Plugins?: { App?: { getInfo?: () => Promise<{ version?: string }> } } };
+      }).Capacitor?.Plugins?.App;
       const info = await Promise.race([
-        App.getInfo(),
+        typeof registered?.getInfo === 'function' ? registered.getInfo() : import('@capacitor/app').then(({ App }) => App.getInfo()),
         new Promise<null>((r) => setTimeout(() => r(null), 1500)),
       ]);
       return normalizeVersion(info && (info as { version?: string }).version);

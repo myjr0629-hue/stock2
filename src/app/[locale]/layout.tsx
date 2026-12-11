@@ -10,17 +10,12 @@ import { TierProvider } from '@/contexts/TierContext';
 import { DeviceProvider } from '@/contexts/DeviceContext';
 import { WebSocketProvider } from '@/providers/WebSocketProvider';
 
-// Desktop Components
-import { LandingHeader } from '@/components/landing/LandingHeader';
-import { StickyFoundingBar } from '@/components/landing/StickyFoundingBar';
-import { Footer } from '@/components/Footer';
-import { CustomTickerBar } from '@/components/CustomTickerBar';
-import { AdminVisitorWidget } from '@/components/admin/AdminVisitorWidget';
-
-// Mobile Components
-import { MobileHeader } from '@/components/mobile/MobileHeader';
-import { MobileBottomNav } from '@/components/mobile/MobileBottomNav';
-import { MobileLegalFooter } from '@/components/mobile/MobileLegalFooter';
+import {
+    LandingHeader, StickyFoundingBar, Footer, CustomTickerBar, AdminVisitorWidget,
+    MobileHeader, MobileBottomNav, MobileLegalFooter,
+} from '@/components/LocaleWebChrome';
+import { appGuardMessages } from '@/i18n/AppPageMessages';
+import { AppViewMessages } from '@/i18n/AppViewMessages';
 
 // Native App (Capacitor — no-op on web)
 import { NativeAppProvider } from '@/components/native/NativeAppProvider';
@@ -121,7 +116,9 @@ export default async function LocaleLayout({ children, params }: Props) {
         ...SERVER_ONLY_NAMESPACES,
         ...(isSeoRoute ? APP_ONLY_NAMESPACES : []),
     ]);
-    const messages = Object.fromEntries(
+    // Match the requested route only. Native cookies and referers can also occur on web pages.
+    const appRoute = /^\/(?:en|ko|ja)\/app-view(?:\/|$)/.test(seoPath);
+    const messages = appRoute ? appGuardMessages(allMessages) : Object.fromEntries(
         Object.entries(allMessages as Record<string, unknown>).filter(([k]) => !dropped.has(k)),
     );
 
@@ -155,8 +152,7 @@ export default async function LocaleLayout({ children, params }: Props) {
     const isRadar = nextUrl.includes('/radar') || customPathname.includes('/radar');
     const hideChrome = isAppView || isUndercurrent || isWim || isRadar;
 
-    return (
-        <NextIntlClientProvider messages={messages}>
+    const shell = (
             <div lang={locale} className={`flex flex-col min-h-screen ${locale === 'en' ? 'font-jakarta' : 'font-body'} ${isAppView ? 'is-app-view' : ''}`}>
                 <ChunkErrorRecovery />
                 <ConsentGuard>
@@ -220,6 +216,10 @@ export default async function LocaleLayout({ children, params }: Props) {
                     </TierProvider>
                 </ConsentGuard>
             </div>
+    );
+    return (
+        <NextIntlClientProvider messages={messages}>
+            {appRoute ? <AppViewMessages>{shell}</AppViewMessages> : shell}
         </NextIntlClientProvider>
     );
 }

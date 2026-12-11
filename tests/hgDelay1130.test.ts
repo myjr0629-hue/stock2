@@ -125,7 +125,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   const cap = { isNativePlatform: () => true, getPlatform: () => platform };
   const windowEvents = new EventTarget();
   const win = { addEventListener: windowEvents.addEventListener.bind(windowEvents), removeEventListener: windowEvents.removeEventListener.bind(windowEvents), document: doc, localStorage: storage, sessionStorage: session, Capacitor: cap,
-    HTMLIFrameElement: class {}, location: { hostname: 'app.test', pathname: '/ko/app-view/dash' }, setTimeout, clearTimeout };
+    HTMLIFrameElement: class {}, location: { hostname: 'app.test', pathname: '/ko/app-view/dash', get href() { return 'https://app.test' + this.pathname; } }, setTimeout, clearTimeout };
   doc.defaultView = win;
   Object.assign(globalThis, { window: win, localStorage: storage, document: doc, HTMLElement: element.constructor, Capacitor: cap, IS_REACT_ACT_ENVIRONMENT: true });
   const container = doc.createElement('main');
@@ -545,7 +545,10 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     ['준비 시간 초과', 'os_auto_timeout'], ['카드 시간 초과', 'os_auto_timeout'],
   ] as const) {
     await t.test('온보딩 직후 자동 열기 · ' + scenario, async t => {
-      t.mock.timers.enable({ apis: ['setTimeout'] });
+      // Node MockTimers can fire the cleared switch timer before the replacement card
+      // timer at the same deadline. Exercise real cancellation in this one case.
+      const realDeadline = scenario === '카드 시간 초과';
+      if (!realDeadline) t.mock.timers.enable({ apis: ['setTimeout'] });
       await act(async () => root.render(null));
       storage.clear(); session.clear(); pushes.length = why.length = events.length = 0;
       platform = 'ios'; page = 'dash'; route = '/app-view/dash';
@@ -584,7 +587,10 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         assert.deepEqual(pushes, []);
         const elapsed = scenario === '1499ms 준비' ? 1499 : 1501;
         now += elapsed;
-        await act(async () => t.mock.timers.tick(elapsed));
+        await act(async () => {
+          if (realDeadline) await new Promise(resolve => schedule(resolve, elapsed));
+          else t.mock.timers.tick(elapsed);
+        });
         if (scenario === '준비 시간 초과') assert.match(container.toString(), /aria-busy="true"/);
         await act(async () => release());
       }

@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
-import { User } from '@supabase/supabase-js';
+import { useBrowserClient } from '@/lib/supabase/useBrowserClient';
+import type { User } from '@supabase/supabase-js';
 import { RefreshCw, Clock } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 export function DeactivationGuard({ children }: { children: React.ReactNode }) {
+    const supabase = useBrowserClient();
     const [user, setUser] = useState<User | null>(null);
     const [deactivation, setDeactivation] = useState<{ scheduledDate: string } | null>(null);
     const [checking, setChecking] = useState(true);
@@ -14,7 +15,7 @@ export function DeactivationGuard({ children }: { children: React.ReactNode }) {
     const t = useTranslations('settings');
 
     useEffect(() => {
-        const supabase = createClient();
+        if (!supabase) return;
         supabase.auth.getUser().then(async ({ data: { user } }) => {
             setUser(user);
             if (user) {
@@ -30,12 +31,11 @@ export function DeactivationGuard({ children }: { children: React.ReactNode }) {
             }
             setChecking(false);
         });
-    }, []);
+    }, [supabase]);
 
     const handleReactivate = async () => {
-        if (!user) return;
+        if (!user || !supabase) return;
         setReactivating(true);
-        const supabase = createClient();
         await supabase
             .from('user_deactivation')
             .delete()

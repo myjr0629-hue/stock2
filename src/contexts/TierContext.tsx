@@ -13,7 +13,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { useBrowserClient } from '@/lib/supabase/useBrowserClient';
 
 // ============================================================
 // TYPES
@@ -27,6 +27,7 @@ interface TierContextValue {
     loading: boolean;
     /** 인증·프로필 조회로 무료임을 확인한 경우만 true */
     confirmedFree: boolean;
+    loadingAuthClient: boolean;
     /** 유저가 로그인 상태인지 */
     isLoggedIn: boolean;
     /** 관리자 여부 */
@@ -57,6 +58,7 @@ const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || '')
 const TierContext = createContext<TierContextValue>({
     tier: 'guest',
     confirmedFree: false,
+    loadingAuthClient: false,
     loading: true,
     isLoggedIn: false,
     isAdmin: false,
@@ -68,6 +70,7 @@ const TierContext = createContext<TierContextValue>({
 // PROVIDER
 // ============================================================
 export function TierProvider({ children }: { children: React.ReactNode }) {
+    const supabase = useBrowserClient();
     const [tier, setTier] = useState<UserTier>('guest');
     const [loading, setLoading] = useState(true);
     const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -78,10 +81,10 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
     const profileOwner = useRef<string | null>(null);
 
     const fetchTier = useCallback(async () => {
+        if (!supabase) return;
         const request = ++requestId.current;
         setConfirmedFree(false);
         try {
-            const supabase = createClient();
             const auth = supabase.auth.getUser();
             guestCheck.current = auth.then(({ data, error }) =>
                 !data.user && (!error || error.name === 'AuthSessionMissingError'), () => false);
@@ -149,13 +152,13 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         } finally {
             if (request === requestId.current) setLoading(false);
         }
-    }, []);
+    }, [supabase]);
 
     useEffect(() => {
+        if (!supabase) return;
         fetchTier();
 
         // Auth 상태 변경 감지 (로그인/로그아웃 시 자동 갱신)
-        const supabase = createClient();
         const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
             if (session?.user) {
                 if (profileOwner.current !== session.user.id) {
@@ -184,7 +187,7 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
             requestId.current++;
             subscription.unsubscribe();
         };
-    }, [fetchTier]);
+    }, [fetchTier, supabase]);
 
     const hasAccess = useCallback((requiredTier: UserTier): boolean => {
         return TIER_LEVEL[tier] >= TIER_LEVEL[requiredTier];
@@ -198,12 +201,13 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
     const value = useMemo<TierContextValue>(() => ({
         tier,
         confirmedFree,
+        loadingAuthClient: !supabase,
         loading,
         isLoggedIn,
         isAdmin,
         hasAccess,
         refreshTier,
-    }), [tier, confirmedFree, loading, isLoggedIn, isAdmin, hasAccess, refreshTier]);
+    }), [tier, confirmedFree, supabase, loading, isLoggedIn, isAdmin, hasAccess, refreshTier]);
 
     return (
         <TierContext.Provider value={value}>

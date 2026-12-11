@@ -18,7 +18,7 @@ const root = path.join(__dirname, '..');
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
 
 const layout = read('src/app/[locale]/app-view/layout.tsx');
-const dash = read('src/components/app/watchlist/DashWatchlistSection.tsx');
+const dash = read('src/components/app/watchlist/DashWatchlistRows.tsx');
 const page = read('src/app/[locale]/app-view/watchlist/page.tsx');
 const cssComp = read('src/components/app/watchlist/watchlist.module.css');
 const cssPage = read('src/app/[locale]/app-view/watchlist/watchlist.module.css');
