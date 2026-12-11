@@ -1,5 +1,6 @@
 'use client';
 
+import { markWeekTap } from '@/lib/app/codeuserWeekTap';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppBottomNav } from '@/components/app/AppBottomNav';
@@ -166,12 +167,17 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
               import('@/lib/app/redeem').then((m) => m.openComebackRedeem(action?.notification?.data?.c, 'push_comeback')).catch(() => {});
               return;
             }
+            if (type === 'codeuser_week') {
+              trackFunnel('push_open', { src: 'codeuser_week' });
+              markWeekTap();
+            }
             if (type === 'weekly') trackFunnel('push_open', { src: 'push_weekly' });
             if (type === 'night') trackFunnel('push_open', { src: 'push_night' });
             const target = (type === 'weekly' ? weeklyPushPath(loc) : null)
               || (type === 'night' ? nightPushPath(loc, getWatchlistStore().tickers()) : null)
               || (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
               || reportPushPath(type, loc, action?.notification?.data?.date)
+              || (type === 'codeuser_week' ? `/${loc}/app-view/dash` : null)
               || (newbiePath ? `/${loc}${newbiePath}` : null)
               || (sigPath ? `/${loc}${sigPath}` : wlPath ? `/${loc}${wlPath}` : trialPath ? `/${loc}${trialPath}` : annPath ? `/${loc}${annPath}` : tvPath ? `/${loc}${tvPath}` : null);
             if (!target) return;

@@ -166,6 +166,7 @@ test('만료 첫 복귀 호스트가 같은 Play 체험의 실구매 옵션을 �
       useEffect: (f: () => () => void) => effects.push(f), useCallback: (fn: unknown) => fn };
     if (name === 'next/dynamic') return { default: () => () => null };
     if (name === '@capacitor/app') return { App: { addListener: async () => ({ remove() {} }) } };
+    if (name.includes('services/codeuserWeek')) return { resolveCodeuserWeek: async () => false };
     if (name.includes('services/trialRenewalOff')) return { beginTrialRenewalOffEntry() {}, loadFreshTrialRenewalOff: async () => snap };
     if (name === 'react/jsx-runtime' || name.includes('lib/app/priceOffer') || name.includes('services/priceOffer') ||
         name.includes('lib/app/trialExpired')) return require(name);

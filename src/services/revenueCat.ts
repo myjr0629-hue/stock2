@@ -25,7 +25,7 @@ import {
   type PlanId,
 } from '@/config/iap';
 import { previewFlag } from '@/lib/app/proEntitlement';
-import { pickExpiredOffer, type ExpiredOfferPick } from '@/lib/app/expiredOffer';
+import { pickCodeuserWeek, pickExpiredOffer, type ExpiredOfferPick } from '@/lib/app/expiredOffer';
 import { recordGateCancel, type HardGateSource } from '@/lib/app/hardGateAdPass';
 import { activeHardGateRun } from '@/lib/app/hardGate';
 import { hardGateCancelStage } from '@/lib/app/hardGateOffer';
@@ -389,6 +389,14 @@ export type ExpiredOffer = ExpiredOfferPick;
 
 /** 지금 이 기기에서 할인 오퍼를 «실제로» 살 수 있으면 그 오퍼, 아니면 null. 대상 판정(expiredOfferEligible)은 부르는 쪽 몫이다 */
 export async function loadExpiredOffer(): Promise<ExpiredOffer | null> {
+  return loadMonthlyPromotion(pickExpiredOffer);
+}
+
+export async function loadCodeuserWeekOffer(): Promise<ExpiredOffer | null> {
+  return loadMonthlyPromotion(pickCodeuserWeek);
+}
+
+async function loadMonthlyPromotion(pickOffer: typeof pickExpiredOffer): Promise<ExpiredOffer | null> {
   if (!(await initRevenueCat())) return null;
   const cap = await nativeCapacitor();
   if (!cap) return null;
@@ -396,7 +404,7 @@ export async function loadExpiredOffer(): Promise<ExpiredOffer | null> {
   const { Purchases } = await import('@revenuecat/purchases-capacitor');
   const offerings = await Purchases.getOfferings();
   const pkg = matchPlanPackage(offerings.current?.availablePackages ?? [], 'monthly');
-  const pick = pickExpiredOffer(pkg, platform);
+  const pick = pickOffer(pkg, platform);
   if (!pick) return null;
   if (pick.platform === 'ios') {
     // 애플 자격 확인 + 서명 — 자격이 없으면 undefined(카드 없음)

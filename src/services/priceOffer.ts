@@ -1,7 +1,8 @@
 import type { CustomerInfo } from '@revenuecat/purchases-capacitor';
 import { PRO_ENTITLEMENT_ID, PRO_MONTHLY_PRODUCT_ID } from '@/config/iap';
 import { expiredOfferEligible, hasOnlyTrialPurchases } from '@/lib/app/expiredOffer';
-import { trialExpiredNotice } from '@/lib/app/trialExpired';
+import { resolveCodeuserWeek } from './codeuserWeek';
+import { codeuserWeekNotice, trialExpiredNotice } from '@/lib/app/trialExpired';
 import { priceOfferOn, priceOfferState, rememberPriceTrial, type PriceOfferSrc } from '@/lib/app/priceOffer';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { withinDeadline } from '@/lib/app/requestDeadline';
@@ -58,7 +59,11 @@ export async function buyPriceOffer(
   let result: PurchaseOutcome = { ok: false, isPro: false, error: 'offer_unavailable' };
   try {
     let offer: ExpiredOffer | null = null;
-    if (src === 'gate_exit_offer') {
+    if (src === 'codeuser_week') {
+      const snap = await readTrialRenewalOff(true);
+      const notice = snap && codeuserWeekNotice(snap.customerInfo, snap.platform, Date.now(), null);
+      if (snap && notice && notice.period === prepared.key) offer = await resolveCodeuserWeek(snap.platform) || null;
+    } else if (src === 'gate_exit_offer') {
       const { readGateExitOffer } = await import('./gateExitOffer');
       offer = await readGateExitOffer(stillOpen);
     } else if (await priceOfferOn()) {

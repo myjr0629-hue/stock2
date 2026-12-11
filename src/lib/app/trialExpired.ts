@@ -13,6 +13,7 @@
 // 원칙: 실제 값만(기기의 내 종목 수·사용일 기록·운영 실적 채점). 없으면 줄을 지운다. 가격은 페이월이 스토어 문자열로만.
 // ============================================================================
 import type { CustomerInfo } from '@revenuecat/purchases-capacitor';
+import { expiredOfferEligible } from './expiredOffer';
 import { PRO_ENTITLEMENT_ID } from '@/config/iap';
 import type { TrialStore } from '@/lib/app/trialConsent';
 import { localDayKey } from '@/lib/app/trialRenewalOff';
@@ -45,7 +46,7 @@ function markPeriod(mark: string | null | undefined): string | null {
 
 type Info = Pick<CustomerInfo, 'entitlements'> & Partial<Pick<CustomerInfo, 'activeSubscriptions'>>;
 
-export function trialExpiredNotice(info: Info | null | undefined, platform: string, now: number, seen: string | null, day: string = localDayKey(now), marks: TrialSheetMarks = { offSeen: null, early: null }): TrialExpiredNotice | null {
+export function trialExpiredNotice(info: Info | null | undefined, platform: string, now: number, seen: string | null, day: string = localDayKey(now), marks: TrialSheetMarks = { offSeen: null, early: null }, recentMs = TRIAL_EXPIRED_RECENT_MS): TrialExpiredNotice | null {
   if (!info || !Number.isFinite(now)) return null;
   // 지금 PRO(유료·평생·체험·코드 체험)거나 활성 구독이 하나라도 있으면 «만료자»가 아니다
   if (info.entitlements?.active?.[PRO_ENTITLEMENT_ID]) return null;
@@ -57,11 +58,16 @@ export function trialExpiredNotice(info: Info | null | undefined, platform: stri
   if (!((store === 'APP_STORE' && platform === 'ios') || (store === 'PLAY_STORE' && platform === 'android'))) return null;
   const startedAt = Date.parse(pro.latestPurchaseDate ?? '');
   const expiresAt = Date.parse(pro.expirationDate ?? '');
-  if (!Number.isFinite(startedAt) || !Number.isFinite(expiresAt) || expiresAt <= startedAt || expiresAt > now || now - expiresAt > TRIAL_EXPIRED_RECENT_MS) return null;
+  if (!Number.isFinite(startedAt) || !Number.isFinite(expiresAt) || expiresAt <= startedAt || expiresAt > now || now - expiresAt > recentMs) return null;
   const period = `${startedAt}:${expiresAt}`;
   if (markPeriod(seen) === period) return null;                                   // 이 체험 기간에 이미 봤다
   if (markDay(marks.offSeen) === day || markDay(marks.early) === day) return null; // 오늘 체험 시트를 봤다 → 내일
   return { store, startedAt, expiresAt, period, mark: `${period}|${day}` };
+}
+
+export function codeuserWeekNotice(info: Info | null | undefined, platform: string, now: number, seen: string | null, marks?: TrialSheetMarks) {
+  if (!expiredOfferEligible(info)) return null;
+  return trialExpiredNotice(info, platform, now, seen, undefined, marks, 120 * 86400_000);
 }
 
 /** 첫 읽기(캐시일 수 있음)와 새로 읽기(캐시 비운 뒤)가 같은 만료 기간을 가리킬 때만 */

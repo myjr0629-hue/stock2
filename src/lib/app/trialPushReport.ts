@@ -111,7 +111,9 @@ export async function reportTrialPush(snapshot: Snapshot | null, readFresh: Fres
     const adds = next.state.periodType === 'TRIAL' && next.state.willRenew === false;
     const rcUid = next.state.periodType === 'TRIAL' ? await readUid().catch(() => null) : null;
     if (adds && !rcUid) return 'skip';
-    if (!(await postWithRetry({ token, ...(rcUid ? { rcUid } : {}), platform: snapshot.platform, locale: resolveAppLocale(), ...next.state }, wait))) return 'skip';
+    const weekAvailable = rcUid && snapshot.platform === 'android' &&
+      await import('@/services/codeuserWeek').then(m => m.resolveCodeuserWeek('android')).catch(() => false);
+    if (!(await postWithRetry({ token, ...(weekAvailable ? { codeuserWeek: true } : {}), ...(rcUid ? { rcUid } : {}), platform: snapshot.platform, locale: resolveAppLocale(), ...next.state }, wait))) return 'skip';
     try { window.localStorage.setItem(TRIAL_PUSH_REPORT_KEY, next.fp); } catch { /* 다음 실행에 다시 */ }
     return 'sent';
   } catch { return 'skip'; } finally {

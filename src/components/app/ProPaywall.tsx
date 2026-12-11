@@ -47,7 +47,7 @@ import { PLAY_NOTICE_COPY, playNoticeSeenRuns, readPlayNoticeArm } from '@/lib/a
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { trialDefaultPlan } from '@/lib/app/annualTrialDefault';
 import { annualSavePct, paywallSelection, planFineLine, type PaywallPlan } from '@/lib/app/proPlans';
-import { expiredOfferCopy, type ExpiredOfferView } from '@/lib/app/expiredOffer';
+import { codeuserWeekCopy, expiredOfferCopy, type ExpiredOfferView } from '@/lib/app/expiredOffer';
 import { claimPriceOffer } from '@/lib/app/priceOffer';
 import type { PreparedPriceOffer } from '@/services/priceOffer';
 import type { ExpiredOffer, PlanOffer } from '@/services/revenueCat';
@@ -418,7 +418,7 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 }
 
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
-export type PaywallContext = { priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
+export type PaywallContext = { weekPeriod?: string; priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
 export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
   gateExit?: ReturnType<typeof useGateExitOffer>;
@@ -490,20 +490,23 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const available = offersProp && offersProp.length ? offersProp : hookOffers;
   // 관문 할인은 정가 월간 카드가 «지금» 있을 때만 그린다 — 연 뒤 상품 목록이 바뀌어 월간이 사라지면 할인도 내린다.
   const exitOffer = gateExit?.offer && available.some(p => p.plan === 'monthly') ? gateExit.offer : null;
-  const preparedOffer = exitOffer ? { offer: exitOffer } : priceAnswer;
-  const offerSrc = exitOffer ? 'gate_exit_offer' : 'trial_expired_offer';
+
   // 목표 할인과 함께 읽은 실제 월간 패키지는 훅의 별도 오퍼링 요청이 늦어도 표시할 수 있다.
   // 관문 할인은 정가 월간 카드가 원래 있을 때만 연다(tryOpen 의 canShow) — 관문 상품 목록에 월간을 덧붙이지 않는다.
-  const offers: PlanOffer[] = priceAnswer && !available.some(p => p.plan === 'monthly')
-    ? [...available, { plan: 'monthly', pkg: priceAnswer.offer.pkg, priceString: priceAnswer.offer.regularPriceString,
-        price: priceAnswer.offer.pkg.product.price, currencyCode: priceAnswer.offer.pkg.product.currencyCode }]
+  const confirmedMonthly = priceAnswer?.offer ?? (context?.weekPeriod && discountOffer?.kind === 'codeuser_week' && 'pkg' in discountOffer ? discountOffer : undefined);
+  const offers: PlanOffer[] = confirmedMonthly && !available.some(p => p.plan === 'monthly')
+    ? [...available, { plan: 'monthly', pkg: confirmedMonthly.pkg, priceString: confirmedMonthly.regularPriceString,
+        price: confirmedMonthly.pkg.product.price, currencyCode: confirmedMonthly.pkg.product.currencyCode }]
     : available;
   const hasRegularMonthly = useRef(false);
-  hasRegularMonthly.current = available.some(p => p.plan === 'monthly');
+  hasRegularMonthly.current = offers.some(p => p.plan === 'monthly');
   // 일반 할인 입력은 만료 페이월(context)에서만, 관문 입력은 Android 거절 시 자격을 확인한 뒤에만 그린다.
   //   정가 월간 카드(스토어 오퍼링)가 있을 때만 — 할인 결제가 안 되면 같은 화면에서 정가를 고를 수 있어야 한다(관문 11121047)
   const offer = exitOffer ?? (context && discountOffer && (previewPlans ?? offers).some((p) => p.plan === 'monthly') ? discountOffer : null);
   const offerReal = offer && 'platform' in offer ? (offer as ExpiredOffer) : null;
+  const week = offerReal?.kind === 'codeuser_week' ? codeuserWeekCopy(loc) : null;
+  const preparedOffer = exitOffer ? { offer: exitOffer } : week && offerReal ? { offer: offerReal, key: context?.weekPeriod } : priceAnswer;
+  const offerSrc = exitOffer ? 'gate_exit_offer' : week ? 'codeuser_week' : 'trial_expired_offer';
   const oc = expiredOfferCopy(loc);
   // 퍼널: 연 화면 — 열릴 때 한 번 «open», 구매 버튼에 «cta», 결과는 useProStatus 가 이 출처로 센다
   const funnelSrc: FunnelSrc = src ?? (previewPrice ? 'preview' : lead === 'ads' ? 'other' : 'wl_paywall');
@@ -606,10 +609,10 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       offerSeen.current = true;
       void funnel().then(m => {
         m.trackFunnel('open', { src: offerSrc });
-        if (priceAnswer || exitOffer) m.trackFunnel('price_offer_shown', { src: offerSrc });
+        if (priceAnswer || exitOffer || offerSrc === 'codeuser_week') m.trackFunnel('price_offer_shown', { src: offerSrc });
       }).catch(() => {});
     };
-    if (!priceAnswer && !exitOffer) { mark(); return; }
+    if (!priceAnswer && !exitOffer && offerSrc !== 'codeuser_week') { mark(); return; }
     const card = priceCard.current;
     if (!card) return;
     // 사유 응답자의 첫 복귀에는 선택된 기존 카드를 스크롤 영역 안에 둔다.
@@ -831,7 +834,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       setBusy(true);
       setNote(null);
       const r = preparedOffer
-        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(preparedOffer, offerSrc, purchaseOffer, () => alive.current && !closedByUser.current && (!exitOffer || (gateExit?.stillShowing(exitOffer) === true && hasRegularMonthly.current && offerOnNow.current))))
+        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(preparedOffer, offerSrc, purchaseOffer, () => alive.current && !closedByUser.current && (offerSrc !== 'codeuser_week' || (offerOnNow.current && hasRegularMonthly.current)) && (!exitOffer || (gateExit?.stillShowing(exitOffer) === true && hasRegularMonthly.current && offerOnNow.current))))
         : await purchaseOffer(offerReal, 'trial_expired_offer');
       priceBuying.current = false;
       if (alive.current) setBusy(false);
@@ -1111,20 +1114,20 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
                 aria-checked={offerSelected}
                 ref={priceCard}
                 data-plan="monthly-offer"
-                data-offer="expired"
+                data-offer={week ? 'codeuser_week' : 'expired'}
                 className={offerSelected ? `${s.plan} ${s.planOn}` : s.plan}
                 onClick={() => { if (!offerSelected) firstAction('plan_change'); setOfferOn(true); setBfPick(false); }}
               >
                 <span className={s.planMain}>
                   <span className={s.planName}>
-                    {oc.name}
+                    {week?.name ?? oc.name}
                     {offer.pct != null && <span className={s.planBadge}>{oc.badge(offer.pct)}</span>}
                   </span>
-                  <span className={s.planSub}>{oc.then(offer.regularPriceString)}</span>
+                  <span className={s.planSub}>{week ? week.terms(offer.regularPriceString) : oc.then(offer.regularPriceString)}</span>
                 </span>
                 <span className={s.planPrice}>
                   <span className={s.planAmt}>{offer.priceString}</span>
-                  <span className={s.planPer}>/ {oc.firstMonth}</span>
+                  <span className={s.planPer}>/ {week?.period ?? oc.firstMonth}</span>
                 </span>
               </button>
             )}
@@ -1200,7 +1203,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
           onClick={handleSubscribe}
           disabled={busy || purchasePending || (offerSelected || bfSelected ? false : multi ? (!selectedOffer && !previewPlans) : (!monthly && !previewPrice))}
         >
-          {busy || purchasePending ? t.ctaBusy : head.cta}
+          {busy || purchasePending ? t.ctaBusy : offerSelected && week ? week.name : head.cta}
         </button>
 
         {prepaid && prepaidEligible &&
@@ -1217,7 +1220,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
             onClick={() => { firstAction('ad'); onAskAction?.('ad'); return adPass.start(); }}>{adPass.label}</button>}
         </RedeemCodeLink>
 
-        <p className={s.fine} data-bf-pw-fine={bfSelected ? '' : undefined}>{bfSelected && bfCard ? bfc.fine(bfCard.offer, bfCard.regular) : offerSelected && offer ? oc.fine(offer.priceString, offer.regularPriceString) : trialDays && trialPlan ? t.trialFine(trialDays, trialPlan.priceString, trialPlan.plan) : multi ? planFineLine(loc, t, selected) : fineLine(loc, t)}</p>
+        <p className={s.fine} data-bf-pw-fine={bfSelected ? '' : undefined}>{bfSelected && bfCard ? bfc.fine(bfCard.offer, bfCard.regular) : offerSelected && offer ? (week ? week.terms(offer.regularPriceString) : oc.fine(offer.priceString, offer.regularPriceString)) : trialDays && trialPlan ? t.trialFine(trialDays, trialPlan.priceString, trialPlan.plan) : multi ? planFineLine(loc, t, selected) : fineLine(loc, t)}</p>
         {gateVisible && !previewPlans && <TrialReminderLine eligible={trialDays === 7 && selectedOffer?.trialDays === 7} locale={loc} src={funnelSrc} />}
         {/* 관문(신규 설치 체험 필수) — Google Play 구독 정책: 앱 이용에 구독이 필요함을 분명히 고지 */}
         {/* ★12/10 «무료 체험 포함»은 표시된 플랜에 실제 체험이 있을 때만(자격 없는 계정에 체험 고지 금지 · 관문 12100647 ①) */}

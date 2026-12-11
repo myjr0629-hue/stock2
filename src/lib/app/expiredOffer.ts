@@ -91,6 +91,7 @@ export function hasOnlyTrialPurchases(info: Info, pro: CustomerInfo['entitlement
 
 /** 화면이 그리는 값(스토어 문자열만) — 할인율은 두 스토어 숫자로 계산(내림, 5~95% 밖이면 null = 배지 없음) */
 export type ExpiredOfferView = {
+  kind?: 'codeuser_week';
   /** 첫 1개월 가격 — 스토어 현지 문자열 */
   priceString: string;
   /** 그 뒤 매월 정가 — 스토어 현지 문자열 */
@@ -145,6 +146,35 @@ export function pickExpiredOffer(pkg: PurchasesPackage | null | undefined, platf
     return { platform: 'android', pkg, option: o, priceString: intro.price.formatted, regularPriceString: full.price.formatted, pct: discountPct(a, b) };
   }
   return null;
+}
+
+const isFreeWeek = (unit: string, count: number) => (unit === 'WEEK' && count === 1) || (unit === 'DAY' && count === 7);
+
+export function pickCodeuserWeek(pkg: PurchasesPackage | null | undefined, platform: string): ExpiredOfferPick | null {
+  const p = pkg?.product;
+  if (!pkg || !p || baseProduct(p.identifier) !== PRO_MONTHLY_PRODUCT_ID || !(p.price > 0) || !p.priceString || !p.currencyCode) return null;
+  const view = { kind: 'codeuser_week' as const, regularPriceString: p.priceString, pct: null };
+  if (platform === 'ios') {
+    const d = p.discounts?.find(d => d.identifier === 'codeuser_free_1w');
+    if (!d || d.cycles !== 1 || d.price !== 0 || !d.priceString || !isFreeWeek(d.periodUnit, d.periodNumberOfUnits)) return null;
+    return { ...view, platform, pkg, discount: d, priceString: d.priceString };
+  }
+  if (platform !== 'android') return null;
+  const option = p.subscriptionOptions?.find(o => o.id === 'monthly:codeuser-free-1w');
+  if (!option || option.isBasePlan || !option.tags?.includes(RC_IGNORE_OFFER_TAG) || option.pricingPhases?.length !== 2) return null;
+  const [free, full] = option.pricingPhases;
+  if (!isFreeWeek(free.billingPeriod.unit, free.billingPeriod.value) || free.price.amountMicros !== 0 || !free.price.formatted ||
+      !(mode(free.recurrenceMode) === 'once' || (mode(free.recurrenceMode) === 'fin' && free.billingCycleCount === 1))) return null;
+  if (mode(full.recurrenceMode) !== 'inf' || !isMonthly(full.billingPeriod.unit, full.billingPeriod.value) ||
+      full.price.amountMicros !== Math.round(p.price * 1e6) || !full.price.formatted || full.price.currencyCode !== p.currencyCode ||
+      free.price.currencyCode !== p.currencyCode) return null;
+  return { ...view, platform, pkg, option, priceString: free.price.formatted, regularPriceString: full.price.formatted };
+}
+
+export function codeuserWeekCopy(locale: string) {
+  if (locale === 'ko') return { name: '7일 더 무료로 계속', period: '7일', terms: (p: string) => `7일 무료 후 월 ${p}에 자동 갱신됩니다. 언제든 해지할 수 있어요.` };
+  if (locale === 'ja') return { name: 'さらに7日間無料で続ける', period: '7日間', terms: (p: string) => `7日間無料、その後は月額${p}で自動更新されます。いつでも解約できます。` };
+  return { name: 'Continue free for 7 more days', period: '7 days', terms: (p: string) => `After 7 free days, renews automatically at ${p}/month. Cancel anytime.` };
 }
 
 type Loc = 'ko' | 'en' | 'ja';
