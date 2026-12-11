@@ -26,8 +26,8 @@ export function newbieDevice(token: string, raw: unknown, now: number, wide = fa
   return { token, dev: devKey(token), platform: rec.platform, locale, tz, tickers: tickers ?? [] };
 }
 
-type CalendarRow = Pick<EarningsRow, 'ticker' | 'date' | 'hour' | 'confirmedEtTime' | 'etTime' | 'epsActual' | 'revenueActual'>;
-export type EarningsEvent = { ticker: string; date: string; time: string; pct: number | null };
+type CalendarRow = Pick<EarningsRow, 'ticker' | 'date' | 'hour' | 'dateStatus' | 'confirmedEtTime' | 'etTime' | 'epsActual' | 'revenueActual'>;
+export type EarningsEvent = { ticker: string; date: string; time: string; dateStatus?: EarningsRow['dateStatus']; pct: number | null };
 
 // 같은 날 발표는 시각 순(장전 < 장중 < 장후). 확정 시각이 없으면 bmo 08:00 · amc 16:30 · 모름 12:00.
 function releaseTime(row: CalendarRow): string {
@@ -44,7 +44,7 @@ export function upcomingEvents(rows: CalendarRow[], pack: ImpliedPack | null, no
     // 오늘(ET) 발표는 빼고 내일부터 — 발표가 이미 끝났는데 저장본에 실적값이 아직 없을 때 «발표 예정»으로 알리지 않는다(관문 12100216 ②).
     if (row.date <= today || row.date > end || Number.isFinite(row.epsActual) || Number.isFinite(row.revenueActual)) continue;
     const implied = impliedForRow(row, pack, now);
-    if (implied || (wide && reportDate(row.date))) events.push({ ticker: row.ticker, date: row.date, time: releaseTime(row), pct: implied?.pct ?? null });
+    if (implied || (wide && reportDate(row.date))) events.push({ ticker: row.ticker, date: row.date, dateStatus: row.dateStatus, time: releaseTime(row), pct: implied?.pct ?? null });
   }
   return events.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.ticker.localeCompare(b.ticker));
 }

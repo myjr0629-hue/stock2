@@ -34,3 +34,18 @@ export function newbieTap(data: Record<string, string> | undefined, locale: stri
   const path = signalTapPath(data.path);
   return path ? { src: src ?? 'push_newbie_d1' as const, target: `/${locale}${path}`, report: false } : null;
 }
+
+// 이미 열린 Flow는 같은 URL로 다시 이동해도 마운트되지 않는다.
+const FLOW_PUSH_EVENT = 'app:flow-push';
+export function notifyOpenFlow(target: string) {
+  const url = new URL(target, window.location.href);
+  if (url.pathname !== window.location.pathname || !url.pathname.endsWith('/app-view/flow')) return;
+  const ticker = url.searchParams.get('t');
+  if (ticker) window.dispatchEvent(new CustomEvent(FLOW_PUSH_EVENT, { detail: ticker }));
+}
+
+export function listenForFlowPush(select: (ticker: string) => void) {
+  const listener = (event: Event) => select((event as CustomEvent<string>).detail);
+  window.addEventListener(FLOW_PUSH_EVENT, listener);
+  return () => window.removeEventListener(FLOW_PUSH_EVENT, listener);
+}

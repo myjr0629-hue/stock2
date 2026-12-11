@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { createReturn2 } from '../src/lib/app/return2';
-import { newbieTap } from '../src/lib/app/signalTap';
+import { listenForFlowPush, newbieTap, notifyOpenFlow } from '../src/lib/app/signalTap';
 import { upcomingEvents } from '../src/lib/push/newbieD1';
 import { createWideData, measuredChange, stockBody, wideItem } from '../src/lib/push/newbieD1Wide';
 import type { SignalDevice } from '../src/lib/signals/types';
@@ -15,7 +18,7 @@ const at = Date.parse('2026-12-10T04:59:59Z'); // 12/9 23:59:59 ET
 const H = 3600_000;
 function metrics(on = true) {
   const events: string[][] = [];
-  const instance = () => createReturn2(async () => on, (stage, day) => { events.push([stage, day]); });
+  const instance = () => createReturn2(async () => on, (stage, day) => { events.push([stage, day]); return true; });
   return { store: storage(), session: storage(), events, instance, run: instance() };
 }
 
@@ -77,7 +80,7 @@ test('관찰이 끝난 완료일만 조회한다. DST 시작을 걸친 72시간�
 
 test('실적 날짜 전용 1~14일·ko/en/ja 원문·기기 언어 목적지', async () => {
   const date = '2026-12-09';
-  const rows = ['09','10','23','24'].map(d => ({ ticker: 'MU', date: date.slice(0,8) + d, hour: '' }));
+  const rows = ['09','10','23','24'].map(d => ({ ticker: 'MU', date: date.slice(0,8) + d, hour: '', dateStatus: 'confirmed' as const }));
   assert.deepEqual(upcomingEvents(rows, null, at), []);
   const events = upcomingEvents([...rows, { ...rows[1], ticker: 'FIN', epsActual: 0 }], null, at, true);
   assert.deepEqual(events.map(e => e.date), ['2026-12-10','2026-12-23']);
@@ -90,26 +93,41 @@ test('실적 날짜 전용 1~14일·ko/en/ja 원문·기기 언어 목적지', a
       const hit = await wideItem({ ...device, tickers: rank === 4 ? [] : ['MU'] }, rank === 2 ? events : [], data, at);
       assert.equal(hit?.rank, rank);
       const item = hit!.item;
+      if (rank === 2) assert.equal(item.title, { ko: '실적 일정', en: 'Earnings calendar', ja: '決算日程' }[locale]);
       const tap = newbieTap(item.data, locale)!;
       assert.equal(tap.src, 'push_newbie_d1_d1r' + rank);
       assert.equal(tap.target, '/' + locale + (rank === 4 ? '/app-view/intel?tab=report&date=' + date : '/app-view/flow?t=MU&from=sig'));
-      assert.equal(item.body, rank === 2 ? { ko: 'MU 실적 12/10 — 발표 전 체크포인트 보기', en: 'MU earnings 12/10 — View the pre-earnings checklist', ja: 'MU 決算 12/10 — 発表前のチェックポイントを見る' }[locale] : source.line);
+      assert.equal(item.body, rank === 2 ? { ko: 'MU 실적 발표일 12/10 확정 — 종목 흐름 보기', en: "MU earnings confirmed for 12/10 — See the stock's flow", ja: 'MU 決算発表日 12/10 確定 — 銘柄のフローを見る' }[locale] : source.line);
     }
   }
   assert.equal(newbieTap({ type: 'newbie_d1', src: 'push_newbie_d1_d1r4', date: '2026-02-30' }, 'ko'), null);
 });
 
-test('저장 시세 0·결측·지난 세션·다른 종목과 AI 한 줄', () => {
+test('3순위 AI 저장본의 188분 전 등락률·당일 0%·숫자가 든 AI 해석은 보내지 않는다', () => {
   const now = Date.parse('2026-12-10T17:43:00Z'), ticker = 'MU';
-  const q = { subject: ticker, price: 111, session: 'reg', comparisonBasis: 'previous-regular-close',
-    sessionDate: '2026-12-10', inputAsOf: new Date(now).toISOString(), changePct: 0 };
-  const rec = (quote: object) => ({ t: ticker, at: now, facts: { quote } }) as StoredLine;
-  assert.equal(stockBody(ticker, rec(q), 'en', now), '0% from the previous close');
-  for (const patch of [{ changePct: null }, { changePct: Infinity }, { subject: 'X' }, { sessionDate: '2026-12-09' }])
-    assert.equal(stockBody(ticker, rec({ ...q, ...patch }), 'en', now), null);
-  assert.equal(stockBody(ticker, rec(q), 'ko', now + 24 * H), null);
+  const saved = now - 188 * 60_000;
+  const rec = { t: ticker, at: saved, facts: { quote: { subject: ticker, price: 104, session: 'reg',
+    comparisonBasis: 'previous-regular-close', sessionDate: '2026-12-10', changePct: 4 } } } as StoredLine;
+  assert.equal(stockBody(ticker, rec, 'en', now), null);
+  assert.equal(stockBody(ticker, { ...rec, at: now, facts: { ...rec.facts!, quote: { ...rec.facts!.quote!, changePct: 0 } } }, 'en', now), null);
   const line = 'Trading volume was higher in the regular session.';
-  assert.equal(stockBody(ticker, rec({}), 'en', now, line), line);
+  assert.equal(stockBody(ticker, rec, 'en', now, line), line);
+  assert.equal(stockBody('NVDA', rec, 'en', now, line), null);
+  for (const n of ['4', '４'])
+    assert.equal(stockBody(ticker, rec, 'en', now, `Trading volume increased by ${n}% in the regular session.`), null);
+});
+
+test('2순위는 변환된 회사 확정 일정만 사용하고 추정·미확인은 3순위로 넘긴다', async () => {
+  const rows = ([['MU', 'est'], ['NVDA', undefined], ['AMD', 'confirmed']] as const)
+    .map(([ticker, dateStatus]) => ({ ticker, dateStatus, date: '2026-12-11', hour: 'amc' }));
+  const events = upcomingEvents(rows, null, at, true);
+  for (const row of rows) assert.equal(events.find(e => e.ticker === row.ticker)?.dateStatus, row.dateStatus);
+  const device: SignalDevice = { token: 'device', dev: 'device', tz: 'UTC', platform: 'ios', locale: 'ko', tickers: ['MU','NVDA'] };
+  const data = { stock: async () => ({ ticker: 'MU', body: '저장된 종목 해석' }), closing: async () => null };
+  assert.equal((await wideItem(device, events, data, at))?.rank, 3);
+  const hit = await wideItem({ ...device, tickers: [...device.tickers, 'AMD'] }, events, data, at);
+  assert.equal(hit?.rank, 2);
+  assert.equal(hit?.item.data.t, 'AMD');
 });
 
 test('리포트는 휴장·주말을 건너 직전 거래일의 저장본과 해당 언어만 한 번 읽는다', async t => {
@@ -198,7 +216,8 @@ test('AI 생성과 무관한 저장 스냅샷은 오늘 체결과 직전 거래�
   assert.equal(read({ eod_close_price: 0 }), null);
   assert.equal(read({ eod_close_date: '2026-12-08' }), null);
   assert.equal(read({ normal_market_hours_last_time: '2026-12-09T17:41:00Z' }), null);
-  assert.equal(read({}, now + 31 * 60_000), null);
+  assert.equal(read({}, Date.parse(t) + 30 * 60_000), 1);
+  assert.equal(read({}, Date.parse(t) + 30 * 60_000 + 1), null);
 });
 
 test('저장 시세를 읽은 종목은 AI 저장본 없이도 3순위로 보내고 반복 조회하지 않는다', async t => {
@@ -222,4 +241,95 @@ test('저장 시세를 읽은 종목은 AI 저장본 없이도 3순위로 보내
   assert.deepEqual(await data.stock(['A','B'], 'ja', now), { ticker: 'B', body: '前営業日終値比 +1%' });
   assert.deepEqual(await data.stock(['B'], 'en', now), { ticker: 'B', body: '+1% from the previous close' });
   assert.equal(reads, 1);
+});
+
+test('72시간 내 스위치 타임아웃·꺼짐·전송 거절 뒤 재시도하고 실제 큐 수락 뒤에만 done', async t => {
+  const store = storage(), second = storage(), key = 'signumhq.return2.cohort.v1';
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  t.after(() => {
+    for (const [key, old] of [['window', oldWindow], ['navigator', oldNavigator]] as const) {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' },
+  } });
+  let mode = 'on', attempts = 0;
+  const beforeQueue: (string | null)[] = [];
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    sendBeacon(url: string) {
+      if (!url.includes('st=return2_open_72h&')) return true;
+      attempts++;
+      beforeQueue.push(store.getItem(key));
+      return mode === 'on';
+    },
+  } });
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/app/return2-metrics') {
+      if (mode === 'timeout') return new Promise<Response>(() => {});
+      if (mode === 'error') throw Error('offline');
+      return Response.json({ on: mode !== 'off' });
+    }
+    assert.ok(url.includes('st=return2_open_72h&'));
+    assert.equal(init.keepalive, true);
+    return new Response(null, { status: 503 });
+  });
+  const run = createReturn2();
+  await run.enroll(store, storage(), 'ios', at);
+  const original = store.getItem(key);
+  assert.ok(original && original !== 'done');
+  for (const [i, state] of ['timeout', 'error', 'off', 'reject'].entries()) {
+    mode = state;
+    await run.enter(store, second, 'ios', at + (i + 1) * H);
+    assert.equal(store.getItem(key), original);
+  }
+  assert.equal(attempts, 1);
+  mode = 'on';
+  await Promise.all([0, 1].map(() => run.enter(store, second, 'ios', at + 72 * H)));
+  await run.enter(store, second, 'ios', at + 72 * H);
+  assert.equal(store.getItem(key), 'done');
+  assert.deepEqual(beforeQueue, [original, original]);
+});
+
+test('열려 있는 NVDA Flow에서 MU 푸시를 탭하면 종목이 바뀌고 같은 URL 재탭도 적용된다', t => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'window', old);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  const win = Object.assign(new EventTarget(), { location: new URL('https://local.test/ko/app-view/flow?t=NVDA') });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+  const layout = readFileSync('src/app/[locale]/app-view/layout.tsx', 'utf8');
+  assert.match(layout, /notifyOpenFlow\(target\);\s*router\.push\(target\)/);
+  const source = readFileSync('src/app/[locale]/app-view/flow/page.tsx', 'utf8');
+  const page = ts.createSourceFile('page.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let effect: ts.Expression | undefined;
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node) && node.expression.getText(page) === 'useEffect' &&
+        node.getText(page).includes('app-active-ticker') && node.getText(page).includes('setSearchInput')) effect = node.arguments[0];
+    ts.forEachChild(node, visit);
+  }
+  visit(page);
+  assert.ok(effect);
+  let selected = '', input = '';
+  const js = ts.transpileModule('(' + effect.getText(page) + ')()', {}).outputText;
+  const stop = runInNewContext(js, { URLSearchParams, window: win, localStorage: storage(), listenForFlowPush,
+    setMounted() {}, setTicker(t: string) { selected = t; }, setSearchInput(t: string) { input = t; } });
+  assert.deepEqual([selected, input], ['NVDA', 'NVDA']);
+  for (const rank of [2, 3]) {
+    const tap = newbieTap({ type: 'newbie_d1', src: 'push_newbie_d1_d1r' + rank, path: '/app-view/flow?t=MU&from=sig' }, 'ko')!;
+    notifyOpenFlow(tap.target);
+    assert.deepEqual([selected, input], ['MU', 'MU']);
+    win.location = new URL(tap.target, win.location);
+    selected = input = 'NVDA'; // Flow 안의 수동 종목 선택은 URL을 바꾸지 않는다.
+  }
+  for (const target of ['/ko/app-view/intel?tab=report', '/ja/app-view/flow?t=AMD', '/ko/app-view/cmd?t=AMD']) {
+    notifyOpenFlow(target);
+    assert.equal(selected, 'NVDA');
+  }
+  stop();
+  notifyOpenFlow('/ko/app-view/flow?t=AMD&from=sig');
+  assert.equal(selected, 'NVDA');
 });

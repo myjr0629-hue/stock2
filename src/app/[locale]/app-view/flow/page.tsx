@@ -1,5 +1,6 @@
 'use client';
 
+import { listenForFlowPush } from '@/lib/app/signalTap';
 import { compactUsd, ivSkewRatioText } from '@/lib/app/displayNumbers';
 
 import { OptionsEodNotice } from '@/components/app/OptionsEodNotice';
@@ -711,14 +712,13 @@ export default function AppFlowPage() {
   useEffect(() => {
     setMounted(true);
     const queryTicker = new URLSearchParams(window.location.search).get('t')?.trim().toUpperCase();
-    const savedTicker = localStorage.getItem('app-active-ticker');
-    if (queryTicker) {
-      setTicker(queryTicker);
-      setSearchInput(queryTicker);
-    } else if (savedTicker) {
-      setTicker(savedTicker);
-      setSearchInput(savedTicker);
-    }
+    const select = (next: string) => {
+      setTicker(next);
+      setSearchInput(next);
+    };
+    const initial = queryTicker || localStorage.getItem('app-active-ticker');
+    if (initial) select(initial);
+    return listenForFlowPush(select);
   }, []);
 
   const [ticker, setTicker] = useState('NVDA');

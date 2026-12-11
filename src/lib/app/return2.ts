@@ -15,10 +15,11 @@ async function switchOn() {
 
 // The launch marker stays inside this WebView. A locale reload shares sessionStorage,
 // a cold start opens a new session, and a long background interval rotates the marker.
-export function createReturn2(enabled = switchOn, send = (stage: Stage, cohort: string) =>
+export function createReturn2(enabled = switchOn, send: (stage: Stage, cohort: string) => boolean | Promise<boolean> | undefined = (stage, cohort) =>
   trackFunnel(stage, { src: 'app', cohort })) {
   let left: number | null = null;
   let permission = false;
+  let opening = false;
   const launch = (session: Store, rotate = false) => {
     let id = rotate ? null : session.getItem(SESSION);
     if (!id) {
@@ -41,7 +42,7 @@ export function createReturn2(enabled = switchOn, send = (stage: Stage, cohort: 
       } catch { /* storage or switch unavailable */ }
     },
     async enter(store: Store | null, session: Store | null, platform: FunnelPlatform, now = Date.now()) {
-      if (!store || !session || platform === 'web') return;
+      if (!store || !session || platform === 'web' || opening) return;
       const rotate = left !== null && now - left > 30 * 60_000;
       left = null;
       try {
@@ -50,11 +51,12 @@ export function createReturn2(enabled = switchOn, send = (stage: Stage, cohort: 
         const record = JSON.parse(raw);
         if (record.platform !== platform || !Number.isFinite(record.at) || now < record.at) return;
         if (record.launch === launch(session, rotate)) return;
-        // Claim the first distinct launch before asynchronous work (duplicate native/DOM callbacks).
-        store.setItem(COHORT, 'done');
-        if (now - record.at <= WINDOW && record.day === etDay(new Date(record.at)) && await enabled())
-          send('return2_open_72h', record.day);
+        if (now - record.at > WINDOW || record.day !== etDay(new Date(record.at))) return;
+        opening = true;
+        if (await enabled() && store.getItem(COHORT) === raw && await send('return2_open_72h', record.day))
+          store.setItem(COHORT, 'done');
       } catch { /* telemetry must not affect onboarding */ }
+      finally { opening = false; }
     },
   };
 }

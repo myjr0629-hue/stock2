@@ -212,7 +212,7 @@ test('확장 순위는 기기별로 선택하고 한 건만 예약·전송한다
   f.register({ watchlist: undefined }, f.tokens[3]);
   const deps = {
     ...f.deps,
-    events: async () => [{ ticker: 'DD', date: '2026-12-11', time: '08:00', pct: null }, ...await f.deps.events()],
+    events: async () => [{ ticker: 'DD', date: '2026-12-11', dateStatus: 'confirmed' as const, time: '08:00', pct: null }, ...await f.deps.events()],
     wideData: () => ({
       stock: async () => ({ ticker: 'QQQ', body: '전 거래일 종가 대비 +1.2%' }),
       closing: async () => ({ date: '2026-12-09', lines: {
@@ -221,6 +221,7 @@ test('확장 순위는 기기별로 선택하고 한 건만 예약·전송한다
       } }),
     }),
   };
+  f.tokens.reverse();
   const run = (dry = false) => runNewbieD1(f.redis as unknown as Redis, dry, deps);
   assert.equal((await run(true)).wouldSend, 4);
   assert.equal(f.sent.length, 0);
@@ -281,4 +282,24 @@ test('확장 60건 상한·동시 예약·스위치 해제·마감 수신 거부
   assert.equal(result.skipped.no_data, 2);
   assert.equal(h.ttl.size, 0);
   assert.deepEqual(h.sent, []);
+});
+
+test('앞 묶음의 4순위 100대가 뒤 묶음의 1순위를 밀어내지 않는다', async () => {
+  for (const wide of [false, true]) {
+    const f = fixture(102);
+    for (const token of f.tokens.slice(0, 100)) f.register({ watchlist: undefined }, token);
+    if (wide) f.kv.set('newbie-d1-wide:on', '1');
+    const line = { line: '저장된 리포트 첫 문장', reason: 'ok' };
+    const deps = { ...f.deps, wideData: () => ({
+      stock: async () => null,
+      closing: async () => ({ date: '2026-12-09', lines: { ko: line, en: line, ja: line } }),
+    }) };
+    // 회차·하루 상한 모두 뒤 1순위보다 앞선 4순위로 소진될 수 있는 입력.
+    f.kv.set(counter, '28');
+    const plan = await runNewbieD1(f.redis as unknown as Redis, true, deps);
+    assert.deepEqual(plan.preview.slice(0, 2).map(p => p.ticker), ['MU', 'MU']);
+    await runNewbieD1(f.redis as unknown as Redis, false, deps);
+    assert.deepEqual(f.sent.filter(i => !i.data.src).map(i => i.token), f.tokens.slice(100));
+    assert.equal(f.sent.length, wide ? 10 : 2);
+  }
 });

@@ -1,5 +1,4 @@
 import { reportPushPath } from '@/lib/app/reportLink';
-import { quoteSessionLive } from '@/lib/ai/watchlistStockFacts';
 import { etDateOf, inRegularSession, prevTradingDate } from '@/lib/signals/calendar';
 import { tapPathOf } from '@/lib/signals/copy';
 import type { SignalDevice } from '@/lib/signals/types';
@@ -37,13 +36,8 @@ export function measuredChange(record: SavedQuote | null, today: string, previou
 
 export function stockBody(ticker: string, record: StoredLine | null, locale: Locale, now: number, insight?: string) {
   if (!record || record.t !== ticker || !Number.isFinite(record.at) || record.at > now) return null;
-  const q = record.facts?.quote;
-  if (q?.subject === ticker && q.price > 0 && (q.session === 'reg' || q.session === 'closed')
-      && q.comparisonBasis === 'previous-regular-close' && q.sessionDate === etDateOf(now)
-      && typeof q.changePct === 'number' && Number.isFinite(q.changePct) && quoteSessionLive(q, record.at, now)) {
-    return changeBody(q.changePct, locale);
-  }
-  return aiLineFromText(insight, { locale, englishSource: record.insight?.en, currentYear: Number(etDateOf(now).slice(0, 4)) }).line;
+  const { line } = aiLineFromText(insight, { locale, currentYear: Number(etDateOf(now).slice(0, 4)) });
+  return line && insight?.includes(line) && !/\p{N}/u.test(line) ? line : null;
 }
 
 export function createWideData(day: string): WideData {
@@ -102,16 +96,16 @@ export function createWideData(day: string): WideData {
 export async function wideItem(device: SignalDevice, events: EarningsEvent[], data: WideData, now: number):
   Promise<{ rank: 2 | 3 | 4; item: SignalPushItem } | null> {
   const { locale, tickers } = device;
-  const event = events.find(e => tickers.includes(e.ticker));
+  const event = events.find(e => e.dateStatus === 'confirmed' && tickers.includes(e.ticker));
   let rank: 2 | 3 | 4, title: string, body: string, payload: Record<string, string>;
   if (event) {
     rank = 2;
     const date = md(event.date);
     title = { ko: '실적 일정', en: 'Earnings calendar', ja: '決算日程' }[locale];
     body = {
-      ko: `${event.ticker} 실적 ${date} — 발표 전 체크포인트 보기`,
-      en: `${event.ticker} earnings ${date} — View the pre-earnings checklist`,
-      ja: `${event.ticker} 決算 ${date} — 発表前のチェックポイントを見る`,
+      ko: `${event.ticker} 실적 발표일 ${date} 확정 — 종목 흐름 보기`,
+      en: `${event.ticker} earnings confirmed for ${date} — See the stock's flow`,
+      ja: `${event.ticker} 決算発表日 ${date} 確定 — 銘柄のフローを見る`,
     }[locale];
     payload = { t: event.ticker, path: tapPathOf(event.ticker) };
   } else if (tickers.length) {

@@ -67,8 +67,13 @@ async function androidCancelCountry() {
   finally { clearTimeout(timer); }
 }
 
-/** 퍼널 이벤트 하나. 화면·결제 흐름을 절대 막지 않는다(비동기·예외 삼킴). */
-export function trackFunnel(stage: FunnelStage, opts: Partial<PurchaseDetail> & { cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason } = {}) {
+type FunnelOptions = Partial<PurchaseDetail> & { cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason };
+type Return2Stage = 'return2_enrolled' | 'return2_open_72h';
+
+/** 퍼널 이벤트 하나. 재실행 계측은 전송 큐 수락 여부를 확인한다. */
+export function trackFunnel(stage: Return2Stage, opts: FunnelOptions): Promise<boolean> | undefined;
+export function trackFunnel(stage: FunnelStage, opts?: FunnelOptions): void;
+export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
   if (typeof window === 'undefined') return;
   try {
     const plat = nativePlatform ?? observeFunnelPlatform();
@@ -98,12 +103,13 @@ export function trackFunnel(stage: FunnelStage, opts: Partial<PurchaseDetail> & 
     if (elapsed === false) return;
     const timing = elapsed ? `&elapsed=${elapsed}` : '';
     const send = (q: string) => {
-      try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return; } catch { /* 폴백 */ }
-      void fetch(q, { method: 'POST', keepalive: true }).catch(() => {});
+      try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return true; } catch { /* 폴백 */ }
+      return fetch(q, { method: 'POST', keepalive: true }).then(r => r.ok, () => false);
     };
-    void appVersion(plat).then((v) => {
-      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}${cohortParam}`);
-    }).catch(() => {});
+    const queued = appVersion(plat).then((v) =>
+      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}${cohortParam}`)
+    ).catch(() => false);
+    if (cohort) return queued;
     // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country
     // travels separately (≤1.5s later) so a slow storefront lookup never delays or drops it.
     if (reminder || (arm && stage === 'open')) return; // Dimension-only impression, after the original paywall open.

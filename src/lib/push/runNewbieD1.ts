@@ -5,6 +5,7 @@ import { FLASH_KEYS } from '@/lib/signals/earningsFlash';
 import { SIG_KEYS } from '@/lib/signals/plan';
 import { newbieDevice, newbieItem, upcomingEvents } from './newbieD1';
 import { createWideData, wideItem } from './newbieD1Wide';
+import type { SignalDevice } from '@/lib/signals/types';
 import type { SignalPushItem } from './sendSignal';
 import { TRIAL_PUSH_OWNER_KEY } from './trialVerify';
 
@@ -68,6 +69,48 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: typeof runti
   const dayCap = wide ? 60 : DAY_CAP;
   const [events, tokens] = await Promise.all([deps.events(start, wide), redis.smembers<string[]>('push:token_list')]);
   const statsKey = `push:stats:newbie:${day}`;
+  type Candidate = { device: SignalDevice; raw: unknown; item: SignalPushItem; rank: number };
+  const ranked: Candidate[] = [];
+  async function deliver({ device, raw, item, rank }: Candidate) {
+    if (result.wouldSend >= RUN_CAP) { skip('run_cap'); return; }
+    const { token } = device;
+    if (wide) {
+      // 전체 후보를 판정하는 동안 체결·AI 해석 또는 기기의 발송 가능 시간이 지날 수 있다.
+      if (rank === 3 && data) {
+        const fresh = await wideItem(device, [], data, deps.now()).catch(() => null);
+        if (!fresh) { skip('no_data'); return; }
+        item = fresh.item;
+      }
+      const claimAt = deps.now();
+      if (etDateOf(claimAt) !== day) { skip('day_changed'); return; }
+      const eligible = newbieDevice(token, raw, claimAt, true);
+      if (typeof eligible === 'string') { skip(eligible); return; }
+    }
+    const guardKeys = [SWITCH, `push:tokens:${token}`, TRIAL_PUSH_OWNER_KEY(token), SIG_KEYS.cap(day, device.dev),
+      FLASH_KEYS.cap(day, device.dev), `push:newbie:d1:sent:${device.dev}`, `push:newbie:d1:attempts:${day}`];
+    let check = CHECK;
+    if (wide) {
+      guardKeys.push(WIDE_SWITCH);
+      check = "if redis.call('GET', KEYS[8]) ~= '1' then return 'wide_off' end\n" + check;
+    }
+    const registration = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    const reason = dry
+      ? await redis.evalRo<(string | number)[], string>(check + "return 'ready'", guardKeys, ['dry', registration, result.wouldSend, dayCap])
+      : await redis.eval<(string | number)[], string>(check + CLAIM, guardKeys, ['live', registration, 0, dayCap, LIFETIME]);
+    if (reason !== 'ready') { skip(reason); return; }
+    result.wouldSend++;
+    if (dry) {
+      preview.push({ locale: device.locale, ticker: item.data.t ?? '', title: item.title });
+      return;
+    }
+    const outcome = await deps.send(item).catch(() => 'fail');
+    const field = outcome === 'ok' ? 'sent' : outcome === 'dead' ? 'dead' : 'fail';
+    // 통계 쓰기 실패가 회차를 멈추지 않게(관문 12100216 ⑥).
+    const stats = redis.multi().hincrby(statsKey, field, 1);
+    if (wide && field === 'sent') stats.hincrby(statsKey, `sent_d1r${rank}`, 1);
+    await stats.expire(statsKey, 60 * 86400).exec().catch(() => { skip('stats_write_failed'); });
+  }
+
   for (let i = 0; i < tokens.length; i += 100) {
     const batch = tokens.slice(i, i + 100);
     const keys = batch.map(token => `push:tokens:${token}`);
@@ -82,40 +125,18 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: typeof runti
       let item: SignalPushItem | null = newbieItem(device, events ?? []);
       let rank = 1;
       if (!item && data && (events || !device.tickers.length)) {
-        if (result.wouldSend >= RUN_CAP) { skip('run_cap'); continue; }
         const fallback = await wideItem(device, events ?? [], data, now).catch(() => null);
         if (fallback) { item = fallback.item; rank = fallback.rank; }
-        const claimAt = deps.now();
-        if (etDateOf(claimAt) !== day) { skip('day_changed'); return result; }
-        const eligible = newbieDevice(token, raw, claimAt, true);
-        if (typeof eligible === 'string') { skip(eligible); continue; }
       }
       if (!item) { skip('no_data'); continue; }
-      if (result.wouldSend >= RUN_CAP) { skip('run_cap'); continue; }
-      const guardKeys = [SWITCH, keys[j], TRIAL_PUSH_OWNER_KEY(token), SIG_KEYS.cap(day, device.dev),
-        FLASH_KEYS.cap(day, device.dev), `push:newbie:d1:sent:${device.dev}`, `push:newbie:d1:attempts:${day}`];
-      let check = CHECK;
-      if (wide) {
-        guardKeys.push(WIDE_SWITCH);
-        check = "if redis.call('GET', KEYS[8]) ~= '1' then return 'wide_off' end\n" + check;
-      }
-      const registration = typeof raw === 'string' ? raw : JSON.stringify(raw);
-      const reason = dry
-        ? await redis.evalRo<(string | number)[], string>(check + "return 'ready'", guardKeys, ['dry', registration, result.wouldSend, dayCap])
-        : await redis.eval<(string | number)[], string>(check + CLAIM, guardKeys, ['live', registration, 0, dayCap, LIFETIME]);
-      if (reason !== 'ready') { skip(reason); continue; }
-      result.wouldSend++;
-      if (dry) {
-        preview.push({ locale: device.locale, ticker: item.data.t ?? '', title: item.title });
-        continue;
-      }
-      const outcome = await deps.send(item).catch(() => 'fail');
-      const field = outcome === 'ok' ? 'sent' : outcome === 'dead' ? 'dead' : 'fail';
-      // 통계 쓰기 실패가 회차를 멈추지 않게(관문 12100216 ⑥).
-      const stats = redis.multi().hincrby(statsKey, field, 1);
-      if (wide && field === 'sent') stats.hincrby(statsKey, `sent_d1r${rank}`, 1);
-      await stats.expire(statsKey, 60 * 86400).exec().catch(() => { skip('stats_write_failed'); });
+      const candidate = { device, raw, rank, item };
+      if (wide) ranked.push(candidate);
+      else await deliver(candidate);
     }
+  }
+
+  for (const candidate of ranked.sort((a, b) => a.rank - b.rank)) {
+    await deliver(candidate);
   }
   return result;
 }

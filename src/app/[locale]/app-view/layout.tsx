@@ -33,7 +33,7 @@ import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { etDay } from '@/lib/app/funnelSchema';
 import { getWatchlistStore, WATCHLIST_CHANGE_EVENT } from '@/lib/app/watchlist';
 import { syncSignalWatchlist } from '@/lib/app/signalSync';
-import { newbieTap, signalFunnelSrc, signalTapPath } from '@/lib/app/signalTap';
+import { newbieTap, notifyOpenFlow, signalFunnelSrc, signalTapPath } from '@/lib/app/signalTap';
 import { ANNOUNCE_PUSH_TYPE, announceTapPath } from '@/lib/app/announceTap';
 import { TRIAL_VALUE_PUSH_TYPE, trialTapSource, trialValueTapPath } from '@/lib/app/trialValueTap';
 import { COMEBACK_PUSH_TYPE } from '@/lib/app/comebackOffer';
@@ -190,6 +190,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             // the app-view layout has mounted — i.e. right after the dash redirect. The
             // consumer in NativeAppProvider (alive since the root) re-applies the target.
             try { sessionStorage.setItem('signumhq.pendingDeepLink', target); } catch { /* storage off */ }
+            notifyOpenFlow(target);
             router.push(target);
           },
         );
