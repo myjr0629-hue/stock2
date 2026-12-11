@@ -2,12 +2,21 @@ import { trackFunnel } from './funnelBeacon';
 import { isFunnelSrc, type FunnelSrc, type GateLocale, type GateVariant } from './funnelSchema';
 import { hardGateRuns, type HardGateRun } from './hardGateDelay';
 
-// ★12/11 안드 신규 관문 «8초 초과» 원인 계측 — 판정 단계별 소요를 회차당 단계마다 1번 버킷으로 남긴다(동작 무변경).
-// 판정 중에는 시각만 메모리에 적고, 비콘은 그 회차 판정이 끝난 뒤(settleGatePhases)에만 보낸다 — 판정 시간에 계측 비용이 섞이지 않게.
+// ★12/11 안드 신규 관문 «8초 초과» 원인 계측 — 판정 단계별 소요를 회차당 1번 버킷으로 남긴다(동작 무변경).
+// 판정 중에는 시각만 메모리에 적는다. 비콘은 회차 판정이 끝난 뒤, 진행 중인 판정이 하나도 없을 때만 보낸다
+// (있으면 미룬다) — 어떤 판정의 8초 예산에도 계측 비용이 섞이지 않게.
 export type GatePhase = 'chunk' | 'rc' | 'offer' | 'elig';
 type PhaseTiming = { start: number; elapsed: number | null };
 const phaseTimings = new WeakMap<HardGateRun, Map<GatePhase, PhaseTiming>>();
 const settledRuns = new WeakSet<HardGateRun>();
+let judging = 0;
+/** 판정 시작 — 같은 회차의 이전(버린) 시도 기록은 지운다. 반환 함수로 판정 종료를 알린다. */
+export function beginGateJudgement(run: HardGateRun | null): () => void {
+  if (run && !settledRuns.has(run)) phaseTimings.delete(run);
+  judging += 1;
+  let ended = false;
+  return () => { if (!ended) { ended = true; judging -= 1; } };
+}
 export function timeGatePhase<T>(run: HardGateRun | null, phase: GatePhase, work: Promise<T>): Promise<T> {
   if (!run || run !== hardGateRuns.current || settledRuns.has(run)) return work;
   const timings = phaseTimings.get(run) ?? new Map<GatePhase, PhaseTiming>();
@@ -15,24 +24,28 @@ export function timeGatePhase<T>(run: HardGateRun | null, phase: GatePhase, work
   const entry: PhaseTiming = { start: performance.now(), elapsed: null };
   timings.set(phase, entry);
   phaseTimings.set(run, timings);
-  const done = () => { entry.elapsed = performance.now() - entry.start; };
+  const done = () => { if (entry.elapsed === null) entry.elapsed = performance.now() - entry.start; };
   work.then(done, done);
   return work;
 }
-/** 회차 판정이 끝난 뒤 1번 — 시작한 단계마다 버킷 비콘(끝나지 않은 단계는 8+). */
+/** 회차 판정이 끝난 지점에서 1번 — 끝나지 않은 단계는 판정 시점까지 기다린 시간으로 기록한다. */
 export function settleGatePhases(run: HardGateRun | null) {
   if (!run || settledRuns.has(run)) return;
   const timings = phaseTimings.get(run);
   if (!timings) return;
   settledRuns.add(run);
   phaseTimings.delete(run);
-  setTimeout(() => {
-    for (const [phase, { elapsed }] of timings) {
-      const ms = elapsed ?? 8000;
-      const bucket = ms < 2000 ? 'lt2' : ms < 5000 ? '2to5' : ms < 8000 ? '5to8' : '8p';
-      trackFunnel('fr_judge', { src: `hg_ms_${phase}_${bucket}` as FunnelSrc });
-    }
-  }, 0);
+  const now = performance.now();
+  const srcs = [...timings].map(([phase, { start, elapsed }]) => {
+    const ms = elapsed ?? now - start;
+    const bucket = ms < 2000 ? 'lt2' : ms < 5000 ? '2to5' : ms < 8000 ? '5to8' : '8p';
+    return `hg_ms_${phase}_${bucket}` as FunnelSrc;
+  });
+  const send = () => {
+    if (judging > 0) { setTimeout(send, 1000); return; }
+    for (const src of srcs) trackFunnel('fr_judge', { src });
+  };
+  setTimeout(send, 1000);
 }
 
 type Reason = Extract<FunnelSrc, `hg_nr_${string}`>;
