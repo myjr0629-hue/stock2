@@ -1,6 +1,6 @@
 import { isFollowDate } from '@/lib/app/followEarning';
 import { CONFIRMED_EARNINGS, SAME_EVENT_WINDOW_DAYS } from '@/lib/earningsConfirmed';
-import { actualsKey, parseRecord } from '@/lib/earnings/earningsActuals';
+import { actualsKey, type ActualsRecord } from '@/lib/earnings/earningsActuals';
 import { addDaysYmd } from '@/lib/earningsWeek';
 import { resultEligibility, resultNumbers } from '@/lib/signals/earningsResult';
 import { TICKER_RE } from '@/lib/signals/types';
@@ -22,19 +22,20 @@ export async function GET(request: Request) {
   // 저장일 우선, 같은 거리면 앞 날짜 우선. 다음 분기 공지로 교체돼도 원본 결과를 한 번에 읽는다.
   const dates = [original];
   for (let i = 1; i <= SAME_EVENT_WINDOW_DAYS; i++) dates.push(addDaysYmd(original, -i), addDaysYmd(original, i));
+  const current = CONFIRMED_EARNINGS.find(e => e.ticker === ticker && dates.includes(e.date));
+  const candidates = current ? [current.date] : dates;
   try {
-    const records = await mgetAuthoritativeCache(dates.map(date => actualsKey(ticker, date)));
+    const records = await mgetAuthoritativeCache<ActualsRecord>(candidates.map(date => actualsKey(ticker, date)));
     const now = Date.now();
     for (const [i, raw] of records.entries()) {
-      const record = parseRecord(raw);
-      if (!record) continue;
-      const date = dates[i];
-      const result = resultEligibility({ ticker, date, hour: record.hour }, raw, now, Infinity);
+      const date = candidates[i];
+      const notice = current ?? raw?.notice;
+      if (!notice || notice.ticker !== ticker || notice.date !== date) continue;
+      const result = resultEligibility(notice, raw, now);
       if (result.ok) return json({ on, ticker, date, result: resultNumbers(result.alert) });
     }
-    // 확정 전 일정 정정은 기존처럼 반영한다.
-    const notices = new Set(CONFIRMED_EARNINGS.filter(e => e.ticker === ticker).map(e => e.date));
-    return json({ on, ticker, date: dates.find(date => notices.has(date)) ?? original, result: null });
+    return json({ on, ticker, date: current?.date ?? original, result: null,
+      ...(current?.hour === '' && { hour: '' }) });
   } catch {
     return json({ on }, 503);
   }

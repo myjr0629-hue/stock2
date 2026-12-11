@@ -254,6 +254,7 @@ const key = (tk: string, d: string) => A.actualsKey(tk, d);
     const r = await SVC.runActualsCycle({ nowMs: NOW_AFTER, list, deps: { bars: jpmBars, fmp: jpmFmp } });
     assert.deepEqual(r.actualsSaved, ['JPM|2026-10-13:-0.8585']);
     const rec = store.get(key('JPM', '2026-10-13')) as any;
+    assert.deepEqual(rec.notice, { ticker: 'JPM', date: '2026-10-13', hour: 'bmo' });
     assert.equal(rec.hour, 'bmo'); assert.equal(rec.actual.baseDate, '2026-10-12'); assert.equal(rec.actual.reactDate, '2026-10-13');
     assert.deepEqual([rec.actual.baseClose, rec.actual.reactClose, rec.actual.check, rec.actual.src], [334.3, 331.43, 'fmp', 'intrinio-daily']);
   });

@@ -88,13 +88,31 @@ test('GET 공지 행 교체 뒤 저장일·근접일 조회, 철회·다른 종�
   assert.deepEqual(await get(), { on: true });
   const identity = { on: true, ticker: 'JPM', date: corrected };
   assert.deepEqual(await get(query), { ...identity, result: null });
+  now = Date.parse('2026-10-14T15:00:00Z');
+  assert.deepEqual(await get(query), { ...identity, result: numbers }); // 스냅샷 없는 구버전 기록
+  await t.test('현재 공지의 장·날짜 정정이 지난 스냅샷보다 우선한다', async () => {
+    row.notice = { ticker: 'JPM', date: corrected, hour: 'bmo' };
+    notices[0].hour = 'amc';
+    const { resultEligibility } = require('../src/lib/signals/earningsResult');
+    assert.deepEqual(resultEligibility(notices[0], row, now), { ok: false, reason: 'record_mismatch' });
+    assert.deepEqual(await get(query), { ...identity, result: null }); // 정정 공지가 스냅샷보다 우선
+    notices[0].date = original;
+    assert.deepEqual(await get(query), { ...identity, date: original, result: null });
+  });
   notices[0].date = '2027-01-15';
-  now = Date.parse('2026-11-02T15:00:00Z');
   assert.deepEqual(await get('?t=JPM&date=' + corrected), { ...identity, result: numbers });
   assert.equal(batchKeys.at(-1)![0], 'earnings:actuals:v1:JPM:' + corrected);
   assert.deepEqual(await get(query), { ...identity, result: numbers });
   assert.equal(batchKeys.at(-1)!.length, 61);
   assert.equal((await get('?t=JPM&date=2027-01-15')).result, null);
+  now = Date.parse('2026-11-02T15:00:00Z');
+  assert.equal((await get(query)).result, null); // 푸시의 4일 기한
+  now = Date.parse('2026-10-14T15:00:00Z');
+  delete row.notice;
+  assert.equal((await get(query + '&hour=bmo')).result, null);
+  row.notice = { ticker: 'JPM', date: corrected, hour: 'amc' };
+  assert.equal((await get(query)).result, null);
+  row.notice.hour = 'bmo';
   row.ticker = 'IBM';
   assert.equal((await get(query)).result, null);
   row.ticker = 'JPM';
@@ -128,11 +146,14 @@ test('375폭 DOM · 세 언어 off HTML 동일 · 저장·복귀·한 번 노출
   doc.removeEventListener = events.removeEventListener.bind(events);
   doc.visibilityState = 'visible';
   let covered = false, scrolled = 0;
-  doc.querySelector = () => covered ? {} : null;
+  let barTop: number | null = null, cssHeight = '', bodyTop = 66;
+  doc.querySelector = (selector: string) => selector === '.app-tabbar'
+    ? barTop === null ? null : { getBoundingClientRect: () => ({ top: barTop, height: 60 }) }
+    : covered ? {} : null;
   const elem = Object.getPrototypeOf(doc.documentElement);
   Object.assign(elem, { addEventListener() {}, removeEventListener() {}, style: {},
-    getBoundingClientRect: () => ({ top: 66, bottom: 66 }), scrollIntoView: () => scrolled++ });
-  doc.defaultView = { document: doc, localStorage: store, innerWidth: 375, innerHeight: 812, HTMLIFrameElement: class {} };
+    getBoundingClientRect: () => ({ top: bodyTop, bottom: bodyTop + 40, height: 40, left: 10, right: 320, width: 310 }), scrollIntoView: () => scrolled++ });
+  doc.defaultView = { document: doc, localStorage: store, innerWidth: 375, innerHeight: 812, getComputedStyle: () => ({ getPropertyValue: (key: string) => key === '--app-tabbar-height' ? cssHeight : '' }), HTMLIFrameElement: class {} };
   if (!globalThis.navigator) {
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
     t.after(() => { Reflect.deleteProperty(globalThis, 'navigator'); });
@@ -192,7 +213,7 @@ test('375폭 DOM · 세 언어 off HTML 동일 · 저장·복귀·한 번 노출
   ready = true;
   for (const locale of ['ko','en','ja'] as const) {
     await draw();
-    await draw(h(Button, { locale, date: original, ticker: 'JPM' }), h(Card, { locale }), h(Detail, { locale, date: corrected, ticker: 'JPM' }));
+    await draw(h(Button, { locale, hour: 'bmo', date: original, ticker: 'JPM' }), h(Card, { locale }), h(Detail, { locale, date: corrected, ticker: 'JPM' }));
     assert.equal(container.toString(), base);
     assert.ok(followCopy[locale].save);
   }
@@ -201,14 +222,47 @@ test('375폭 DOM · 세 언어 off HTML 동일 · 저장·복귀·한 번 노출
   for (const [ticker, date, at] of [['NKE', '2026-12-17', '2026-12-17T16:05:00-05:00'], ['C', corrected, '2026-10-13T08:10:00-04:00']]) {
     now = Date.parse(at);
     ready = false;
-    await draw(h(Button, { locale: 'ko', date, ticker }));
+    await draw(h(Button, { locale: 'ko', hour: ticker === 'NKE' ? 'amc' : 'bmo', date, ticker }));
     assert.match(container.textContent, /이번 발표 결과 알림 받기/);
     ready = true;
     await resume();
     assert.equal(container.toString(), base);
   }
+  now = Date.parse('2026-10-14T03:58:00Z'); // UTC 14일, ET 13일
+  const button = (date: string, hour: string | null) => h(Button, { ticker: 'HD', date, hour, locale: 'ko' });
   ready = false;
-  await draw(h(Button, { locale: 'ko', date: original, ticker: 'JPM' }));
+  await t.test('과거일·빈 장 구분·장중 발표는 저장 버튼과 조회가 없다', async () => {
+    const beforeInvalid = queries.length;
+    for (const [date, hour] of [['2026-10-12', 'bmo'], [corrected, ''], [original, null], [original, 'dmh']] as const) {
+      await draw(button(date, hour));
+      assert.equal(container.toString(), base);
+    }
+    assert.equal(queries.length, beforeInvalid);
+  });
+  await t.test('ET 오늘 미확정 버튼을 누를 때 확정됐으면 조회 후 저장 없이 제거한다', async () => {
+    await draw(button(corrected, 'bmo'));
+    assert.match(container.textContent, /이번 발표 결과 알림 받기/);
+    const beforeTap = queries.length;
+    ready = true;
+    await click();
+    assert.equal(queries.length, beforeTap + 1);
+    assert.equal(container.toString(), base);
+    assert.equal(readFollow(store), null);
+  });
+  await t.test('상세를 열어 둔 채 ET 자정을 넘으면 탭 없이 버튼이 사라진다', async () => {
+    ready = false;
+    now = Date.parse('2026-10-14T03:59:59.980Z');
+    await draw(button(corrected, 'bmo'));
+    await resume();
+    assert.match(container.textContent, /이번 발표 결과 알림 받기/);
+    now += 20;
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+    assert.equal(container.toString(), base);
+    assert.equal(readFollow(store), null);
+    now = before;
+  });
+  ready = false;
+  await draw(h(Button, { locale: 'ko', hour: 'bmo', date: original, ticker: 'JPM' }));
   await click(); await click();
   assert.match(container.textContent, /발표 저장됨/);
   await draw(h(Card, { locale: 'ko' }));
@@ -247,20 +301,54 @@ test('375폭 DOM · 세 언어 off HTML 동일 · 저장·복귀·한 번 노출
   actual = '+1.0%';
   await observe(0.5);
   assert.match(container.textContent, /실제 \+1\.0%/);
-  await observe(0.5); // 렌더 후 연속 노출 시작
-  mono += 900;
-  await observe(0.49);
-  mono += 200;
-  await observe(0.5);
-  mono += 999;
-  await observe(0.5);
-  assert.equal(readFollow(store)?.shown, null);
-  mono++;
-  await observe(0.5);
-  assert.equal(readFollow(store)?.shown, true);
-  assert.equal(store.getItem(FOLLOW_KEY)!.includes('%'), false);
-  await click();
-  assert.deepEqual(paths, ['/ko/app-view/cmd?t=JPM&earning=2026-10-13']);
+  await t.test('철회 후 탭은 이동 없이 제거하고 확정 탭만 새 GET 후 이동한다', async () => {
+    // 이미 그린 수치를 철회한 뒤 탭하면 GET 한 번 후 이동 없이 제거한다.
+    const beforeWithdraw = queries.length;
+    ready = false;
+    await click();
+    assert.equal(queries.length, beforeWithdraw + 1);
+    assert.deepEqual(paths, []);
+    assert.equal(container.toString(), base);
+    assert.equal(readFollow(store)?.claim, undefined);
+    ready = true;
+    await resume();
+    await observe(1);
+    const beforeNavigate = queries.length;
+    await click();
+    assert.equal(queries.length, beforeNavigate + 1);
+    assert.deepEqual(paths, ['/ko/app-view/cmd?t=JPM&earning=2026-10-13']);
+  });
+  await t.test('본문 교차율 100%여도 탭바 요소·CSS·기본 높이 아래에서 소진되지 않는다', async () => {
+    // 뷰포트 교차율이 100%여도 실제 탭바·CSS 높이·기본 60px 경계 아래면 미소진.
+    for (const [bar, css, top] of [[700, '', 700], [null, '92px', 701], [null, '', 733]] as const) {
+      barTop = bar; cssHeight = css; bodyTop = top;
+      await observe(1);
+      mono += 1100;
+      await observe(1);
+      assert.equal(readFollow(store)?.shown, null);
+    }
+  });
+  await t.test('본문 절반이 1초 연속 보이면 즉시 제거되고 같은 화면과 복귀에서 수치가 사라진다', async () => {
+    bodyTop = 732; // 기본 경계 752px 안에 정확히 20/40px
+    await observe(0.5); // 렌더 후 연속 노출 시작
+    mono += 900;
+    await observe(0.49);
+    mono += 200;
+    await observe(0.5);
+    mono += 999;
+    await observe(0.5);
+    assert.equal(readFollow(store)?.shown, null);
+    mono++;
+    await observe(0.5);
+    assert.equal(readFollow(store)?.shown, true);
+    assert.equal(store.getItem(FOLLOW_KEY)!.includes('%'), false);
+    assert.equal(container.toString(), base);
+    covered = true;
+    await draw(h(Card, { locale: 'ko' }));
+    covered = ready = false;
+    await resume();
+    assert.equal(container.toString(), base);
+  });
   store.setItem(FOLLOW_KEY, JSON.stringify({ ...readFollow(store), shown: numbers })); // v1 기기
   ready = false;
   await draw(h(Detail, { locale: 'ko', date: corrected, ticker: 'JPM' }));
@@ -275,5 +363,5 @@ test('375폭 DOM · 세 언어 off HTML 동일 · 저장·복귀·한 번 노출
   assert.equal(scrolled, 1);
   await draw(h(Card, { locale: 'en' }));
   assert.equal(container.toString(), base);
-  assert.deepEqual(hits, ['follow_save','follow_card_shown','follow_card_tap']);
+  assert.deepEqual(hits, ['follow_save','follow_card_tap','follow_card_shown']);
 });

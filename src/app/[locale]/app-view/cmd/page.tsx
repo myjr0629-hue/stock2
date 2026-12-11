@@ -3375,7 +3375,7 @@ function CmdDetail({ ticker, earning }: { ticker: string; earning: string | null
       {/* ── /PINNED TOP BAR ── */}
       {sampleTicker && hasQuote && data.earnRaw?.nextEarningsDate && (
         <FollowEarningButton key={ticker + data.earnRaw.nextEarningsDate} ticker={ticker} date={data.earnRaw.nextEarningsDate}
-          locale={locale} />
+          hour={data.earnRaw.hourLabel} locale={locale} />
       )}
 
       {/* ★ [2026-10-07 앱 강화] 새 시세를 못 받아 «조금 전 정상값»을 보여 주는 중 — 값은 그대로, 기준 시각을 밝힌다 */}

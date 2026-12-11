@@ -77,8 +77,12 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
     doc.defaultView = { document: doc, localStorage: store, sessionStorage: store, Capacitor: cap, HTMLIFrameElement: class {},
       location: { pathname: '', hostname: 'app.test' }, setTimeout, clearTimeout };
     Object.assign(globalThis, { document: doc, window: doc.defaultView, HTMLElement: proto.constructor, IS_REACT_ACT_ENVIRONMENT: true });
-    const { storeProSignal } = require('../src/lib/app/gatePaywall');
-    storeProSignal.revoke();
+    // 직전 시나리오의 결제 승인이 같은 밀리초의 revoke보다 우선하므로 기기 상태도 분리한다.
+    const gatePaywall = require('../src/lib/app/gatePaywall');
+    const previousSignal = gatePaywall.storeProSignal;
+    const storeProSignal = gatePaywall.createStoreProSignal();
+    gatePaywall.storeProSignal = storeProSignal;
+    t.after(() => { gatePaywall.storeProSignal = previousSignal; });
     const { HardGatePaywall } = require('../src/components/app/HardGatePaywall');
     let requests = 0, done = 0, dismiss = 0;
     t.mock.method(globalThis, 'fetch', async (url: string) => {
