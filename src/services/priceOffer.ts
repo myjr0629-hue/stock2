@@ -62,7 +62,7 @@ export async function buyPriceOffer(
     if (src === 'codeuser_week') {
       const snap = await readTrialRenewalOff(true);
       const notice = snap && codeuserWeekNotice(snap.customerInfo, snap.platform, Date.now(), null);
-      if (snap && notice && notice.period === prepared.key) offer = await resolveCodeuserWeek(snap.platform) || null;
+      if (snap && notice && notice.period === prepared.key) offer = await resolveCodeuserWeek(snap.platform);
     } else if (src === 'gate_exit_offer') {
       const { readGateExitOffer } = await import('./gateExitOffer');
       offer = await readGateExitOffer(stillOpen);

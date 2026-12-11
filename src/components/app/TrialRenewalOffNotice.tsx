@@ -11,12 +11,11 @@ import { dailyPaywallShownOn } from '@/lib/app/dailyPaywall';
 import { WARM_COPY, markWarmShown, toWarmLang, warmBfWhy, warmPlans, type WarmTarget } from '@/lib/app/warmBf';
 import { warmShownOn } from '@/lib/app/warmBf';
 import { BF_COPY, BF_VALID_UNTIL, bfLive, bfPriceView, type BfPlan } from '@/lib/app/blackFriday';
-import { localDay, markGateDay } from '@/lib/app/gatePaywall';
+import { gatePaywallSlot, localDay, markGateDay } from '@/lib/app/gatePaywall';
 import { previewFlag } from '@/lib/app/proEntitlement';
 import type { WarmView } from './WarmBfGate';
 import b from './BlackFridaySheet.module.css';
 import { resolveCodeuserWeek } from '@/services/codeuserWeek';
-import { WEEK_TAP, weekTapPending } from '@/lib/app/codeuserWeekTap';
 import { codeuserWeekNotice, TRIAL_EXPIRED_STORAGE_KEY, TRIAL_USAGE_MIN_DAYS, trialExpiredContext, trialExpiredNotice, trialExpiredScorecard, trialUsageDays, verifiedTrialExpiredNotice, type TrialExpiredNotice, type TrialExpiredScore } from '@/lib/app/trialExpired';
 import { scheduleTrialOffExpiry, waitForOtherModal } from '@/lib/app/trialOffLifecycle';
 import { beginTrialRenewalOffEntry, loadFreshTrialRenewalOff, refreshTrialRenewalOffOnResume, verifyTrialRenewalOff } from '@/services/trialRenewalOff';
@@ -148,9 +147,16 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
   // ★11/11 체험 만료 뒤 1회 페이월 — 앱이 잠깐 뒤로 가도(안드 결제 창 = onPause) 닫지 않는다(suspend 대상 아님)
   const [expired, setExpired] = useState<ExpiredView | null>(null);
   const expiredOpen = useRef(false);
+  const weekSlot = useRef(0);
+  const releaseWeekSlot = useCallback(() => {
+    if (weekSlot.current) gatePaywallSlot.release(weekSlot.current);
+    weekSlot.current = 0;
+  }, []);
   const current = useRef<View | null>(null);
   useEffect(() => {
     let disposed = false, generation = 0;
+    // 같은 탭·날짜·체험 기간에서는 실패·진행 중 요청도 재사용한다. 구매 시 재검증은 별도다.
+    let weekLookup: { key: string; result: ReturnType<typeof resolveCodeuserWeek> } | undefined;
     let suspended = document.visibilityState !== 'visible';
     let stopWaiting: (() => void) | undefined;
     const hp = priceOnly ? null : hostPreview();
@@ -171,20 +177,22 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
         // ★11/11 D-2 푸시용 체험 상태 보고(같은 SDK 읽기 결과 · 하루 한 번 · 토큰 있을 때만 — lib/app/trialPushReport)
         if (snapshot && !priceOnly) void import('@/lib/app/trialPushReport').then((m) => m.reportTrialPush(snapshot)).catch(() => {});
         if (disposed || run !== generation || document.visibilityState !== 'visible') return;
-        const tapped = !priceOnly && !preview && weekTapPending();
-        const weekSeen = tapped ? null : readExpired();
-        const weekMarks = tapped ? undefined : { offSeen: readSeen(), early: readEarly() };
-        const pending = priceOfferState();
-        const weekCandidate = snapshot && codeuserWeekNotice(snapshot.customerInfo, snapshot.platform, Date.now(), weekSeen, weekMarks);
-        // A pending price answer can also open this paywall outside the dashboard.
-        const pricePeriod = pending?.startsWith('pending|') && snapshot
-          ? codeuserWeekNotice(snapshot.customerInfo, snapshot.platform, Date.now(), null) : null;
-        const weekPriceKey = pricePeriod && snapshot
-          ? [snapshot.platform, snapshot.customerInfo.entitlements.all.pro.productIdentifier.split(':')[0], pricePeriod.startedAt, pricePeriod.expiresAt].join('|') : undefined;
-        const matchingPrice = !!weekPriceKey && pending === 'pending|' + weekPriceKey;
-        const weekOffer = snapshot && (weekCandidate || matchingPrice) ? await resolveCodeuserWeek(snapshot.platform) : false;
-        if (disposed || run !== generation || document.visibilityState !== 'visible') return;
-        const target = weekOffer === false && !preview && snapshot && priceOfferState()
+        const now = Date.now();
+        const weekMarks = { offSeen: readSeen(), early: readEarly() };
+        const weekCandidate = snapshot && !dailyShownTodaySafe() && !warmShownTodaySafe()
+          ? codeuserWeekNotice(snapshot.customerInfo, snapshot.platform, now, readExpired(), weekMarks) : null;
+        const weekPriceKey = weekCandidate && snapshot
+          ? [snapshot.platform, snapshot.customerInfo.entitlements.all.pro.productIdentifier.split(':')[0], weekCandidate.startedAt, weekCandidate.expiresAt].join('|') : undefined;
+        const matchingPrice = !!weekPriceKey && priceOfferState() === 'pending|' + weekPriceKey;
+        let weekOffer: ExpiredOffer | null = null;
+        // 가격 응답 전용 호스트는 기존 14일 안에서만 열린다. 확장은 대시보드 전용이다.
+        if (weekCandidate && snapshot && (!priceOnly || (matchingPrice && trialExpiredNotice(snapshot.customerInfo, snapshot.platform, now, null)))) {
+          const key = weekPriceKey + '|' + weekCandidate.mark;
+          if (weekLookup?.key !== key) weekLookup = { key, result: resolveCodeuserWeek(snapshot.platform) };
+          weekOffer = await weekLookup.result;
+          if (disposed || run !== generation || document.visibilityState !== 'visible') return;
+        }
+        const target = !weekOffer && !preview && snapshot && priceOfferState()
           ? await returningPriceOffer(snapshot).catch(() => null) : null;
         if (disposed || run !== generation || document.visibilityState !== 'visible') return;
         if (target?.offer && snapshot) {
@@ -221,11 +229,9 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
           ? { store: 'APP_STORE' as const, startedAt: Date.now() - 31 * 86400000, expiresAt: Date.now() - 86400000, period: 'preview', mark: 'preview' }
           : weekOffer && weekCandidate ? weekCandidate : snapshot && trialExpiredNotice(snapshot.customerInfo, snapshot.platform, Date.now(), readExpired(), undefined, marks);
         // ★11/23 오늘 «하루 첫 실행 페이월»(daily_open)을 이미 봤으면 만료 1회 페이월은 내일(같은 날 페이월 두 번 금지 · 관문 11231807)
-        if (!(weekOffer && tapped)) {
-          if (lapsed && !preview && dailyShownTodaySafe()) lapsed = null;
-        }
+        if (lapsed && !preview && dailyShownTodaySafe()) lapsed = null;
         // ★11/24 오늘 웜 블프 카드를 봤으면 체험 중 안내·만료 1회 페이월 모두 내일(관문 11240021·11240032 ①)
-        if (!(weekOffer && tapped) && !preview && warmShownTodaySafe()) { notice = null; lapsed = null; }
+        if (!preview && warmShownTodaySafe()) { notice = null; lapsed = null; }
         if (!notice && !lapsed) return;
         // ★11/12 첫 달 할인 대상(과거 결제 0) — 첫 읽기·새 읽기 둘 다 참일 때만. 미리보기는 ?expiredOffer=1
         let offerEligible = preview ? new URLSearchParams(location.search).get('expiredOffer') === '1' : false;
@@ -271,7 +277,7 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
             lapsed = fresh && fresh.platform === snapshot.platform
               ? verifiedTrialExpiredNotice(snapshot.customerInfo, fresh.customerInfo, fresh.platform, Date.now(), readExpired(), undefined, marks) : null;
             if (weekOffer && weekCandidate) {
-              const checked = fresh?.platform === snapshot.platform && codeuserWeekNotice(fresh.customerInfo, fresh.platform, Date.now(), tapped ? null : readExpired(), weekMarks);
+              const checked = fresh?.platform === snapshot.platform && codeuserWeekNotice(fresh.customerInfo, fresh.platform, Date.now(), readExpired(), marks);
               lapsed = checked && checked.period === weekCandidate.period ? checked : null;
             }
             offerEligible = !!lapsed && !!fresh && expiredOfferEligible(snapshot.customerInfo) && expiredOfferEligible(fresh.customerInfo);
@@ -279,10 +285,16 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
           if (!notice && !lapsed) return;
         }
         // 새 읽기를 기다리는 사이 웜 카드가 떴다 닫혔으면(오늘 표식) 오늘은 쉰다(관문 11240032 ②)
-        if (!(weekOffer && tapped) && !preview && warmShownTodaySafe()) return;
+        if (!preview && warmShownTodaySafe()) return;
         if (!notice && lapsed) {
+          if (weekOffer) {
+            if (dailyShownTodaySafe()) return;
+            // 검증이 끝나 실제 열기로 한 호스트만 준비·표시 동안 일일 페이월 자리를 잡는다.
+            weekSlot.current = gatePaywallSlot.claim();
+            if (!weekSlot.current) return;
+          }
           expiredOpen.current = true;
-          setExpired({ ...lapsed, preview, offerEligible: offerEligible && !target && weekOffer !== null, weekOffer: weekOffer || undefined, weekPriceKey: matchingPrice && weekOffer ? weekPriceKey : undefined });
+          setExpired({ ...lapsed, preview, offerEligible: offerEligible && !target, weekOffer: weekOffer || undefined, weekPriceKey: matchingPrice && weekOffer ? weekPriceKey : undefined });
           return;
         }
         if (!notice) return;
@@ -300,18 +312,6 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
       void enter();
     };
     const visibility = () => { if (document.visibilityState === 'visible') resume(); else suspend(); };
-    const openWeekTap = () => {
-      if (priceOnly) return;
-      if (expiredOpen.current) {
-        if (document.querySelector('[data-offer="codeuser_week"]')) {
-          try { sessionStorage.removeItem(WEEK_TAP); } catch { /* storage unavailable */ }
-        }
-        return;
-      }
-      beginTrialRenewalOffEntry();
-      void enter();
-    };
-    document.addEventListener(WEEK_TAP, openWeekTap);
     beginTrialRenewalOffEntry();
     void enter();
     document.addEventListener('visibilitychange', visibility);
@@ -320,8 +320,8 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
     void import('@capacitor/app').then(({ App }) => App.addListener('appStateChange', ({ isActive }) => {
       if (isActive) resume(); else suspend();
     })).then((listener) => { if (disposed) void listener.remove(); else removeNative = () => { void listener.remove(); }; }).catch(() => {});
-    return () => { disposed = true; ++generation; stopWaiting?.(); removeNative?.(); document.removeEventListener(WEEK_TAP, openWeekTap); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('app:resume', resume); };
-  }, [priceOnly]);
+    return () => { disposed = true; ++generation; stopWaiting?.(); removeNative?.(); releaseWeekSlot(); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('app:resume', resume); };
+  }, [priceOnly, releaseWeekSlot]);
   const close = useCallback((stage: 'trial_off_close' | 'trial_off_manage' | 'trial_off_expired' | 'trial_off_plans') => {
     const active = current.current;
     if (!active) return;
@@ -365,7 +365,7 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
     {warm && <WarmBfOffer locale={locale} known={warm.known ?? undefined} onClose={() => setWarm(null)}
       onFallback={() => { setWarm(null); setPaywall({ preview: warm.preview, kind: warm.kind }); }} />}
     {paywall && <TrialSavePaywall locale={locale} src={srcOf(paywall.kind)} onClose={() => setPaywall(null)} previewPlans={paywall.preview ? (PREVIEW_PLANS[locale] ?? PREVIEW_PLANS.en) : undefined} />}
-    {expired && <TrialExpiredPaywall notice={expired} locale={locale} onClose={() => { expiredOpen.current = false; setExpired(null); }} />}
+    {expired && <TrialExpiredPaywall notice={expired} locale={locale} onClose={() => { releaseWeekSlot(); expiredOpen.current = false; setExpired(null); }} />}
   </>;
 }
 
@@ -440,7 +440,6 @@ function TrialExpiredPaywall({ notice, locale, onClose }: { notice: ExpiredView;
       marked.current = true;
       saveExpired(notice.mark);
       if (notice.weekPriceKey) claimPriceOffer(notice.weekPriceKey);
-      if (notice.weekOffer) { try { sessionStorage.removeItem(WEEK_TAP); } catch { /* storage unavailable */ } }
       done();
     }
     observer = new MutationObserver(check);

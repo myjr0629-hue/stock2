@@ -26,7 +26,7 @@ import { sendSignalPushes, type SignalPushItem } from '@/lib/push/sendSignal';
 import { trialSwitchOn, TRIAL_D1_ON_KEY, TRIAL_REMINDER_ON_KEY } from '@/lib/app/trialReminder';
 import { etDay } from '@/lib/app/funnelSchema';
 import { TRIAL_PUSH_OWNER_KEY, TRIAL_PUSH_UID_KEY } from '@/lib/push/trialVerify';
-import { bindValue, boundToken, weekGapKeys, CLAIM_GAP_LUA, CLAIM_SWITCHED_GAP_LUA, COMEBACK_CLAIM_LUA, DROP_DUE_IF_SAME_LUA, SWEEP_IF_UNBOUND_LUA } from '@/lib/push/trialPushLua';
+import { bindValue, boundToken, CLAIM_GAP_LUA, CLAIM_SWITCHED_GAP_LUA, COMEBACK_CLAIM_LUA, DROP_DUE_IF_SAME_LUA, SWEEP_IF_UNBOUND_LUA } from '@/lib/push/trialPushLua';
 import {
   TRIAL_PUSH_GAP_S, TRIAL_PUSH_LAST_UID_KEY, TRIAL_VALUE_DAY_KEY, TRIAL_VALUE_MIN_LEN_MS, TRIAL_VALUE_SHORT_MAX_MS, TRIAL_VALUE_MAX_LEN_MS, TRIAL_VALUE_MAX_PER_DAY, TRIAL_VALUE_MAX_PER_RUN,
   TRIAL_VALUE_OFF_KEY, TRIAL_VALUE_SCAN_LIMIT, TRIAL_VALUE_SCAN_PAGES, TRIAL_VALUE_SENT_KEY, TRIAL_VALUE_SENT_TTL_S, TRIAL_VALUE_SENT_UID_KEY,
@@ -42,7 +42,6 @@ import {
   COMEBACK_SENT_TOKEN_KEY, COMEBACK_SENT_TTL_S, COMEBACK_SENT_UID_KEY, COMEBACK_ZSET, comebackContent, comebackDecision, comebackEnvOff, comebackPushData,
   comebackDeviceGate, comebackKoreaRecipient, openUid, parseEntry, readComebackRc, type ComebackEntry, type ComebackTokenRec,
 } from '@/lib/push/comebackPush';
-import { runCodeuserWeek } from '@/lib/push/codeuserWeekPush';
 import { comebackCode } from '@/lib/app/comebackOffer';
 
 export const runtime = 'nodejs';
@@ -177,12 +176,9 @@ export async function GET(request: Request) {
     if (dry) {
       await runPasses();
       const v = results.value;
-      const weekOwners = new Set(pickedOwners);
-      const { on, candidates: weekCandidates, wouldSend, skipped: weekSkipped, preview } = await runCodeuserWeek(redis, now, true, weekOwners);
-      const cb = comebackOn ? await runComeback(now, true, cbCode!, on ? weekOwners : undefined) : null;
-      const codeuserWeek = { on, candidates: weekCandidates, wouldSend, skipped: weekSkipped, preview };
+      const cb = comebackOn ? await runComeback(now, true, cbCode!) : null;
       const cbSim = searchParams.get('cbSim') === '1' ? await simComebackGate() : undefined;
-      return NextResponse.json({ ok: true, dry: true, codeuserWeek, ...(switchReadFailed ? { stageFailed: ['switches'] } : {}), ...(cbSim ? { comebackSim: cbSim } : {}), candidates, attemptsToday: Number(await redis.get(dayKey)) || 0, send: picked.length, skipped,
+      return NextResponse.json({ ok: true, dry: true, ...(switchReadFailed ? { stageFailed: ['switches'] } : {}), ...(cbSim ? { comebackSim: cbSim } : {}), candidates, attemptsToday: Number(await redis.get(dayKey)) || 0, send: picked.length, skipped,
         preview: picked.map(({ rec, tokenRec }) => ({ platform: rec.platform, locale: rec.locale, title: trialPushContent(rec, tokenRec?.tz).title, hoursLeft: Math.round((rec.expiresAt - now) / 3600_000) })),
         value: v ? { on: true, candidates: v.candidates, send: v.preview.length, skipped: v.skipped } : { on: false },
         valuePreview: v?.preview ?? [],
@@ -203,7 +199,7 @@ export async function GET(request: Request) {
       if (owner) {
         // 확인된 기록: «지금도 이 고객의 묶인 토큰»인지 확인과 토큰·고객 자리 잡기를 한 번에(겹친 실행·묶음 변경 사이 경합 없음)
         //   ★11/19 같은 고객의 «최근 체험 알림»(20시간) 표식 확인·세우기도 같은 Lua 안에서(겹친 회차의 가치 알림과 하루 두 통 금지 — 관문 11192147)
-        const c = Number(await redis.eval(CLAIM_GAP_LUA, [TRIAL_PUSH_SENT_KEY(token), TRIAL_PUSH_SENT_UID_KEY(owner), TRIAL_PUSH_UID_KEY(owner), TRIAL_PUSH_OWNER_KEY(token), TRIAL_PUSH_LAST_UID_KEY(owner), ...weekGapKeys(token)],
+        const c = Number(await redis.eval(CLAIM_GAP_LUA, [TRIAL_PUSH_SENT_KEY(token), TRIAL_PUSH_SENT_UID_KEY(owner), TRIAL_PUSH_UID_KEY(owner), TRIAL_PUSH_OWNER_KEY(token), TRIAL_PUSH_LAST_UID_KEY(owner)],
           [bindValue(token), String(rec.expiresAt), String(TRIAL_PUSH_SENT_TTL_S), owner, String(TRIAL_PUSH_GAP_S)]));
         if (c === -1) { skip('superseded'); continue; }
         if (c === -2) { skip('recent_push'); continue; }
@@ -249,7 +245,6 @@ export async function GET(request: Request) {
     await runPasses();
     const value = results.value;
     // ★11/21 체험 만료 D+1 «다시 시작» 할인 코드(맨 뒤 — 실패해도 앞 결과·통계는 남긴다)
-    const week = await runCodeuserWeek(redis, now, false, pickedOwners);
     let comeback: Awaited<ReturnType<typeof runComeback>> | null = null;
     if (comebackOn) {
       try { comeback = await runComeback(now, false, cbCode!); } catch (e: any) { console.error('[Cron/TrialPush] comeback', e?.message || e); }
@@ -280,7 +275,7 @@ export async function GET(request: Request) {
       for (const [k, v] of Object.entries(comeback.skipped)) add(`c_skip_${k}`, v);
     }
     await redis.set(statsKey, JSON.stringify(stats), { ex: 60 * 86400 });
-    return NextResponse.json({ ok: true, candidates, sent, failed, dead, skipped, ...(week.on ? { codeuserWeek: week } : {}), ...(stageFailed.length ? { stageFailed } : {}),
+    return NextResponse.json({ ok: true, candidates, sent, failed, dead, skipped, ...(stageFailed.length ? { stageFailed } : {}),
       value: value ? { on: true, candidates: value.candidates, sent: value.sent, failed: value.failed, dead: value.dead, sentByStep: value.sentByStep, skipped: value.skipped } : { on: valueOn },
       ...Object.fromEntries((['d1', 'd5'] as const).flatMap(step => {
         const r = results[step];
@@ -390,7 +385,6 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
     const keys = [TRIAL_VALUE_SENT_KEY(step, token), TRIAL_VALUE_SENT_UID_KEY(step, owner), TRIAL_PUSH_UID_KEY(owner), TRIAL_PUSH_OWNER_KEY(token), TRIAL_PUSH_LAST_UID_KEY(owner)];
     if (pass === 'd1') keys.push(TRIAL_D1_ON_KEY);
     if (pass === 'd5') keys.push(TRIAL_REMINDER_ON_KEY);
-    keys.push(...weekGapKeys(token));
     const ttl = pass === 'd5' ? TRIAL_PUSH_SENT_TTL_S : TRIAL_VALUE_SENT_TTL_S;
     const claim = () => redis.eval(pass === 'value' ? CLAIM_GAP_LUA : CLAIM_SWITCHED_GAP_LUA, keys,
       [bindValue(token), String(rec.expiresAt), String(ttl), owner, String(TRIAL_PUSH_GAP_S)]);
@@ -492,7 +486,7 @@ async function simComebackGate() {
 
 const COMEBACK_RC_MAX = 30;
 const COMEBACK_BUDGET_MS = 20_000;
-async function runComeback(now: number, dry: boolean, code: string, weekOwners?: Set<string>) {
+async function runComeback(now: number, dry: boolean, code: string) {
   const t0 = performance.now();
   const skipped: Record<string, number> = {};
   const skip = (k: string) => { skipped[k] = (skipped[k] || 0) + 1; };
@@ -528,7 +522,7 @@ async function runComeback(now: number, dry: boolean, code: string, weekOwners?:
       // 묶인 토큰의 체험 기록 주인이 이 고객이 아니면(없음 포함 — 기기를 이어 쓰는 경우) 묶인 토큰이 없는 것으로 본다
       const token = tokens[j] && tokOwner.get(tokens[j]!) === uh ? tokens[j] : null;
       const tr = token ? tokRec.get(token) ?? null : null;
-      const d = comebackDecision(entry, token, tr, now, { sent: sentRaw[j] != null || (!!token && tokSent.get(token) === true), recentPush: lastRaw[j] != null || weekOwners?.has(uh) === true });
+      const d = comebackDecision(entry, token, tr, now, { sent: sentRaw[j] != null || (!!token && tokSent.get(token) === true), recentPush: lastRaw[j] != null });
       if (d !== 'send') {
         skip(d);
         // 'sent'·'unbound' 는 지우지 않는다 · ★11/27 'no_consent'(혜택 알림 동의 없음)도 남긴다 — 72시간 창 안에 동의하면 다음 회차에 보낸다(unbound — 같은 고객이 곧 새 토큰으로 다시 묶일 수 있다 · 관문 11210906) — 겹친 회차가 막 자리를 잡고 보내는 중일 수 있다(그 회차가 보낸 뒤 지운다 · 남은 것은 72시간 창이 걷는다 — 관문 11210903)
@@ -557,7 +551,7 @@ async function runComeback(now: number, dry: boolean, code: string, weekOwners?:
     if (!content) { skip('storefront'); if (!dry) await forget(uh); continue; }
     if (left() < 500) { skip('deferred'); continue; }
     if (dry) { preview.push({ locale: tokenRec.locale ?? null, storefront: content.storefront, title: content.title }); continue; }
-    const keys = [COMEBACK_SENT_UID_KEY(uh), COMEBACK_SENT_TOKEN_KEY(token), TRIAL_PUSH_LAST_UID_KEY(uh), TRIAL_PUSH_UID_KEY(uh), COMEBACK_ENTRY_KEY(uh), TRIAL_PUSH_OWNER_KEY(token), ...weekGapKeys(token)];
+    const keys = [COMEBACK_SENT_UID_KEY(uh), COMEBACK_SENT_TOKEN_KEY(token), TRIAL_PUSH_LAST_UID_KEY(uh), TRIAL_PUSH_UID_KEY(uh), COMEBACK_ENTRY_KEY(uh), TRIAL_PUSH_OWNER_KEY(token)];
     const c = Number(await redis.eval(COMEBACK_CLAIM_LUA, keys, [bindValue(token), String(COMEBACK_SENT_TTL_S), String(TRIAL_PUSH_GAP_S), String(now), uh]));
     if (c === -3) { skip('cancelled'); continue; }
     if (c === -1) { skip('unbound'); continue; }   // 지우지 않는다 — 같은 고객이 새 토큰으로 다시 묶였으면 다음 회차에 새 토큰으로(묶음이 없으면 읽기 단계가 지운다 · 관문 11210904)

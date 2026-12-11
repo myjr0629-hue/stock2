@@ -2,8 +2,6 @@ import { giftStore } from '@/lib/giftShare/server';
 import { authorized, insert, normalize } from '@/lib/rcCohort/core';
 import { ensurePromoYear, evalPromoLedger, promoYearFromWebhook, promoYearRefundFromWebhook, recordPromoYearRefund } from '@/lib/promoYear/core';
 import { Redis } from '@upstash/redis';
-import { indexCodeuserExpiration } from '@/lib/push/codeuserWeekPush';
-import { withinDeadline } from '@/lib/app/requestDeadline';
 import { applyComebackWebhook } from '@/lib/push/comebackPush';
 import { comebackCode } from '@/lib/app/comebackOffer';
 
@@ -33,9 +31,6 @@ export async function POST(request: Request): Promise<Response> {
   // ★11/21 체험 해지 만료 → 다음 날 «다시 시작» 할인 코드 푸시 대상에 넣기 · 다시 결제 → 빼기(lib/push/comebackPush).
   //   코호트 기록 «뒤에», 실패해도 응답은 바꾸지 않는다(RC 재전송을 부르지 않게 — 놓치면 그 고객에게 한 통이 안 갈 뿐).
   //   코드 설정(COMEBACK_OFFER_CODE)이 없으면 하지 않는다 · 2.5초 상한(Redis 지연이 웹훅 응답을 붙잡지 않게 — 관문 11210848)
-  if (item !== 'ignore' && item.event.type === 'EXPIRATION' && item.event.period === 'TRIAL') {
-    await withinDeadline(() => indexCodeuserExpiration(body, Redis.fromEnv(), secret), 2500).catch(() => {});
-  }
   if (comebackCode()) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

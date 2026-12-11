@@ -8,10 +8,8 @@ export async function codeuserWeekOn() {
   } catch { return false; }
 }
 
-// false keeps the old flow. On iOS, a missing signature suppresses the replacement card.
-export async function resolveCodeuserWeek(platform: string): Promise<ExpiredOffer | null | false> {
-  if (!await codeuserWeekOn()) return false;
+export async function resolveCodeuserWeek(platform: string): Promise<ExpiredOffer | null> {
+  if (!await codeuserWeekOn()) return null;
   const offer = await withinDeadline(loadCodeuserWeekOffer, 2500).catch(() => null);
-  if (offer?.platform === platform) return offer;
-  return platform === 'android' ? false : null;
+  return offer?.platform === platform ? offer : null;
 }

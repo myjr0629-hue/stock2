@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
         return json({ ok: true, stored: false, skipped: 'busy' }, 429);
       }
       try {
-        return await addVerified(req, token, uid, rec, now, body.codeuserWeek === true && rec.platform === 'android');
+        return await addVerified(req, token, uid, rec, now);
       } finally {
         await redis.eval(UNLOCK_LUA, [lockKey], [lockId]).catch(() => {});
       }
@@ -104,7 +104,7 @@ function writeUnverified(token: string, rec: TrialPushRecord, now: number) {
 /** 대상에 넣는 보고 — RC 확인 뒤 RC 값으로 쓴다(고객 잠금 안에서만 부른다).
  *  ★11/19 기기가 «갱신 켬»을 보고한 체험(빼는 보고)도 여기로 온다: RC 를 못 읽으면 예전처럼 확인 없이 빼고(stored:false),
  *  RC 가 체험이라고 하면 확인된 기록으로 쓰되 갱신 여부는 기기 값(켬)을 따른다(D-2 대상에 넣지 않는다 — 예전과 같은 결과). */
-async function addVerified(req: NextRequest, token: string, uid: string, rec: TrialPushRecord, now: number, weekAvailable: boolean) {
+async function addVerified(req: NextRequest, token: string, uid: string, rec: TrialPushRecord, now: number) {
   const adds = trialPushWanted(rec);
   const v = await verifyTrialWithRc(uid, rec.platform, clientIpFrom(req.headers), {
     store: verifyStore, keys: { ios: process.env.NEXT_PUBLIC_RC_IOS_KEY, android: process.env.NEXT_PUBLIC_RC_ANDROID_KEY },
@@ -122,7 +122,7 @@ async function addVerified(req: NextRequest, token: string, uid: string, rec: Tr
   const trial = (v as Extract<typeof v, { kind: 'trial' }>).trial;
   const uh = trialUidHash(uid);
   const out: TrialPushRecord = {
-    ...rec, ...(weekAvailable && { codeuserWeek: true as const }), expiresAt: trial.expiresAt, willRenew: adds ? trial.willRenew : true, periodType: trial.periodType, store: trial.store, verified: true,
+    ...rec, expiresAt: trial.expiresAt, willRenew: adds ? trial.willRenew : true, periodType: trial.periodType, store: trial.store, verified: true,
     ...(typeof trial.startedAt === 'number' ? { startedAt: trial.startedAt } : {}),
   };
   const ttl = Math.max(60, Math.ceil((out.expiresAt - now) / 1000) + KEEP_AFTER_EXPIRY_S);

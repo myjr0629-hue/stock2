@@ -72,10 +72,10 @@ test('꺼짐·읽기 실패·서명 거절·Play 미등록과 결제 결과 계�
   const { resolveCodeuserWeek } = require('../src/services/codeuserWeek');
   const { purchaseExpiredOffer } = require('../src/services/revenueCat');
   const { buyPriceOffer } = require('../src/services/priceOffer');
-  for (flag of [false, null, '1']) assert.equal(await resolveCodeuserWeek('ios'), false);
-  flag = true; fail = true; assert.equal(await resolveCodeuserWeek('ios'), false); assert.equal(signCalls, 0);
+  for (flag of [false, null, '1']) assert.equal(await resolveCodeuserWeek('ios'), null);
+  flag = true; fail = true; assert.equal(await resolveCodeuserWeek('ios'), null); assert.equal(signCalls, 0);
   fail = false; signed = false; assert.equal(await resolveCodeuserWeek('ios'), null);
-  platform = 'android'; assert.equal(await resolveCodeuserWeek('android'), false);
+  platform = 'android'; assert.equal(await resolveCodeuserWeek('android'), null);
   platform = 'ios'; signed = true;
   assert.ok(await require('../src/services/revenueCat').loadCodeuserWeekOffer());
   const prepared = { offer: await resolveCodeuserWeek('ios'), key: codeuserWeekNotice(info, platform, now, null)!.period };
@@ -109,14 +109,24 @@ test('한·영·일 만료 페이월 HTML은 꺼짐에서 main과 동일, 켜짐
   const old = { platform: 'ios', pkg, pct: 50, priceString: 'STORE-D', regularPriceString: 'STORE-M' };
   const offers = [{ plan: 'monthly', pkg, price: 10, priceString: 'STORE-M', currencyCode: 'USD' }];
   for (const [locale, name, renew, cancel] of [['ko','7일 더 무료로 계속','자동 갱신','해지'], ['ja','さらに7日間無料で続ける','自動更新','解約'], ['en','7 more days','renews automatically','Cancel anytime']]) {
-    const context = { title: 'PRO', lede: 'PRO', cta: 'PRO', sections: [] };
+    const context = require('../src/lib/app/trialExpired').trialExpiredContext(locale, {
+      expiresAt: now - day, usageDays: 5, watchCount: 4, score: null,
+    });
     const props = { locale, context, src: 'trial_expired', offers, onClose() {} };
     const render = (comp: any, p: any) => renderToStaticMarkup(createElement(comp, p));
     for (const discountOffer of [null, old]) assert.equal(render(ProPaywall, { ...props, discountOffer }), render(main, { ...props, discountOffer }));
-    const week = render(ProPaywall, { ...props, offers: [], context: { ...context, weekPeriod:'p' },
-      discountOffer: { ...old, kind:'codeuser_week', pct:null, priceString:'STORE-0' } });
-    for (const part of [name, renew, cancel, 'STORE-M', 'STORE-0', 'data-offer="codeuser_week"']) assert.ok(week.includes(part), part);
-    assert.ok(!week.includes('STORE-D'));
+    const settings = { ko:'기기의 구독 관리', en:'device’s subscription settings', ja:'端末の定期購読設定' }[locale]!;
+    for (const platform of ['android', 'ios']) {
+      const week = render(ProPaywall, { ...props, offers: [], context: { ...context, weekPeriod:'p' },
+        discountOffer: { ...old, platform, kind:'codeuser_week', pct:null, priceString:'STORE-0' } });
+      for (const part of [name, renew, cancel, 'STORE-M', 'STORE-0', 'data-offer="codeuser_week"']) assert.ok(week.includes(part), part);
+      assert.ok(!week.includes('STORE-D'));
+      const card = week.match(/<button[^>]+data-offer="codeuser_week"[^>]*>(.*?)<\/button>/s)?.[1];
+      const fine = week.match(/<p[^>]*>([^<]*STORE-M[^<]*)<\/p>/)?.[1];
+      for (const line of [card, fine]) {
+        for (const term of [settings, renew, cancel, 'STORE-M']) assert.ok(line?.includes(term), locale + ' ' + term);
+      }
+    }
   }
 });
 
@@ -134,49 +144,155 @@ test('공개 GET은 Upstash 숫자·문자 1만 켜고 누락·오류는 꺼짐'
   }
 });
 
-test('대시보드 진입 시 준비된 주간 오퍼만 14일 밖으로 확장하고 새 RC 읽기와 기기 표식을 확인한다', async () => {
+function loadComponent(file: string, deps: (name: string) => unknown, extra = '') {
   const ts = require('typescript');
-  const source = require('node:fs').readFileSync('src/components/app/TrialRenewalOffNotice.tsx', 'utf8');
+  const source = require('node:fs').readFileSync('src/components/app/' + file + '.tsx', 'utf8');
   const js = ts.transpileModule(source, { compilerOptions: { module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022, jsx:ts.JsxEmit.ReactJSX } }).outputText;
+  const mod: any = {};
+  require('node:vm').runInThisContext('(function(exports, require){' + js + '\n' + extra + '})')(mod, deps);
+  return mod;
+}
+
+function noticeHarness() {
   const effects: Function[] = [], shown: any[] = [];
   const offer = { kind:'codeuser_week', platform:'ios' };
-  let initial = customer(40*day), fresh = initial, available: unknown = false;
+  let initial = customer(40*day), fresh = initial, platform = 'ios', available: unknown = null;
+  let lookups = 0, legacyLoads = 0;
+  const events = new Map<string, Function>();
   const values = new Map<string,string>();
   const storage = { getItem:(key:string) => values.get(key) ?? null };
-  Object.assign(globalThis, { localStorage:storage, sessionStorage:storage, window:{localStorage:storage},
-    document:{visibilityState:'visible', querySelector:() => null, addEventListener(){}, removeEventListener(){}}, location:{search:''} });
+  Object.assign(globalThis, { localStorage:storage, sessionStorage:storage, window:{localStorage:storage, setTimeout, clearTimeout},
+    document:{visibilityState:'visible', querySelector:() => null, addEventListener:(key:string, fn:Function) => events.set(key, fn), removeEventListener(){}}, location:{search:''} });
   const deps = (name:string) => {
-    if (name === 'react') return { useState:() => [null,(v:unknown) => shown.push(v)], useRef:(current:unknown) => ({current}),
+    if (name === 'react') return { useState:(init: any) => [typeof init === 'function' ? init() : init, (v:unknown) => shown.push(v)], useRef:(current:unknown) => ({current}),
       useEffect:(f:Function) => effects.push(f), useCallback:(fn:Function) => fn };
     if (name === 'next/dynamic') return {default:() => () => null};
     if (name === '@capacitor/app') return {App:{addListener:async () => ({remove(){}})}};
-    if (name.endsWith('/services/trialRenewalOff')) return { beginTrialRenewalOffEntry(){},
-      loadFreshTrialRenewalOff:async () => ({platform:'ios', customerInfo:initial}),
-      verifyTrialRenewalOff:() => ({result:Promise.resolve({platform:'ios',customerInfo:fresh}), release(){}}) };
-    if (name.endsWith('/services/codeuserWeek')) return {resolveCodeuserWeek:async () => available};
+    if (name.endsWith('/services/trialRenewalOff')) return { beginTrialRenewalOffEntry(){}, refreshTrialRenewalOffOnResume(){},
+      loadFreshTrialRenewalOff:async () => ({platform, customerInfo:initial}),
+      verifyTrialRenewalOff:() => ({result:Promise.resolve({platform,customerInfo:fresh}), release(){}}) };
+    if (name.endsWith('/services/codeuserWeek')) return {resolveCodeuserWeek:async () => { lookups++; return available; }};
+    if (name.endsWith('/services/revenueCat')) return {loadExpiredOffer:async () => { legacyLoads++; return {pct:50}; }};
+    if (name.endsWith('/services/priceOffer')) return {returningPriceOffer:async () => null};
     if (name.endsWith('/trialPushReport')) return {reportTrialPush(){}};
     if (name === 'react/jsx-runtime' || name.startsWith('@/lib/app/')) return require(name);
     return {};
   };
-  const mod: any = {};
-  require('node:vm').runInThisContext('(function(exports, require){'+js+'\n})')(mod,deps);
-  const enter = async () => {
-    shown.length = 0;
-    mod.TrialRenewalOffNotice({locale:'ko'});
-    const cleanup = effects.shift()!();
-    await new Promise(resolve => setImmediate(resolve));
-    cleanup();
-    return shown[0];
+  const mod = loadComponent('TrialRenewalOffNotice', deps, 'exports.paywall = TrialExpiredPaywall;');
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  let cleanup: Function;
+  return {
+    values, offer, setOffer(v:unknown) { available = v; }, get lookups() { return lookups; },
+    setCustomer(age:number, os = 'ios') { platform = os; initial = fresh = customer(age*day, {store: os === 'ios' ? 'APP_STORE' : 'PLAY_STORE'}); },
+    invalidate() { fresh = {...initial, nonSubscriptionTransactions:[{}]}; },
+    async mount(priceOnly = false) {
+      shown.length = 0;
+      mod.TrialRenewalOffNotice({locale:'ko', priceOnly});
+      cleanup = effects.shift()!();
+      await tick();
+      return shown[0];
+    },
+    unmount() { cleanup(); },
+    async resume() {
+      for (const state of ['hidden','visible']) {
+        Object.assign(document, { visibilityState:state });
+        events.get('visibilitychange')!();
+      }
+      events.get('app:resume')!();
+      await tick();
+    },
+    async loadCard(notice:any) {
+      shown.length = 0;
+      mod.paywall({notice, locale:'ko', onClose(){}});
+      const stop = effects.shift()!();
+      await tick();
+      stop?.();
+      effects.length = 0;
+      return {loads:legacyLoads, card:shown[0]?.(undefined)};
+    },
   };
-  assert.equal(await enter(), undefined);
-  available = offer;
-  const view = await enter();
-  assert.equal(view.weekOffer,offer); assert.equal(view.offerEligible,true);
-  values.set(require('../src/lib/app/trialExpired').TRIAL_EXPIRED_STORAGE_KEY,view.mark);
-  assert.equal(await enter(),undefined);
-  values.clear(); fresh = {...initial, nonSubscriptionTransactions:[{}]};
-  assert.equal(await enter(),undefined);
-  fresh = initial; available = null; assert.equal(await enter(),undefined);
-  initial = fresh = customer(day); assert.equal((await enter()).offerEligible,false);
-  available = false; const legacy = await enter(); assert.equal(legacy.offerEligible,true); assert.equal(legacy.weekOffer,undefined);
+}
+
+test('만료 4일 iOS 서명 실패와 Play 옵션 누락 뒤 기존 할인 카드를 로드한다', async () => {
+  for (const os of ['ios', 'android']) {
+    const h = noticeHarness();
+    h.setCustomer(4, os);
+    const notice = await h.mount();
+    assert.deepEqual(await h.loadCard(notice), {loads:1, card:{pct:50}});
+    h.unmount();
+  }
+});
+
+test('대시보드에서 새 자격을 확인하고 같은 기간 중복과 당일 일일·웜 노출을 막는다', async () => {
+  const h = noticeHarness();
+  h.setOffer(h.offer);
+  const view = await h.mount();
+  const { gatePaywallSlot } = require('../src/lib/app/gatePaywall');
+  assert.equal(view.weekOffer, h.offer);
+  assert.equal(gatePaywallSlot.busy(), true);
+  h.unmount();
+  assert.equal(gatePaywallSlot.busy(), false);
+  for (const [key, mark] of [
+    [require('../src/lib/app/trialExpired').TRIAL_EXPIRED_STORAGE_KEY, view.mark],
+    [require('../src/lib/app/dailyPaywall').DAILY_PAYWALL_KEY, require('../src/lib/app/dailyPaywall').dailyDay(Date.now())],
+    [require('../src/lib/app/warmBf').WARM_BF_KEY, require('../src/lib/app/warmBf').warmDay(Date.now())],
+  ]) {
+    h.values.clear(); h.values.set(key, mark);
+    assert.equal(await h.mount(),undefined); h.unmount();
+  }
+  h.values.clear(); h.invalidate();
+  assert.equal(await h.mount(),undefined); h.unmount();
+});
+
+test('대시보드 밖 가격 응답 대기 호스트에서 40일 만료 주간 조회 0회', async () => {
+  const h = noticeHarness();
+  h.setOffer(h.offer);
+  const p = customer(40*day).entitlements.all.pro;
+  h.values.set('signumhq.priceOffer.v1', ['pending','ios',monthly,Date.parse(p.latestPurchaseDate),Date.parse(p.expirationDate)].join('|'));
+  const view = await h.mount(true);
+  assert.equal(view,undefined);
+  assert.equal(h.lookups,0);
+  h.unmount();
+});
+
+test('준비되지 않은 주간 오퍼는 같은 대시보드 탭 복귀에도 한 번만 조회한다', async () => {
+  const h = noticeHarness();
+  assert.equal(await h.mount(),undefined);
+  await h.resume(); await h.resume();
+  assert.equal(h.lookups,1);
+  h.unmount();
+});
+
+test('호스트 없는 탭에서 40일 만료 무료 사용자는 일일 페이월을 보고 주간 상품 조회는 0회', async t => {
+  const pathname = '/ko/app-view/watchlist';
+  const info = customer(40 * day);
+  const values = new Map<string, string>();
+  const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v) };
+  const states: any[] = [];
+  let weekLoads = 0;
+  let delayed!: () => void;
+  Object.assign(globalThis, { window: { location: { pathname }, localStorage: storage, Capacitor: {getPlatform: () => 'ios'},
+    setTimeout: (fn: () => void) => { delayed = fn; }, clearTimeout() {} },
+    document: {visibilityState: 'visible', querySelector: () => null, addEventListener() {}, removeEventListener() {}} });
+  t.mock.method(globalThis, 'fetch', async url => { assert.equal(url, '/api/app/daily-paywall'); return Response.json({on:true}); });
+  const deps = (name: string) => {
+    if (name === 'react') return { useEffect: (fn: Function) => fn(), useState: (v: unknown) => [v, (s: unknown) => states.push(s)],
+      useRef: (current: unknown) => ({ current }) };
+    if (name === 'next/navigation') return { usePathname: () => pathname };
+    if (name.endsWith('/useProStatus')) return { useProStatus: () => ({ isPro:false, ready:true, trialsReady:true, iapAvailable:true, offers:[{plan:'monthly'}] }) };
+    if (name.endsWith('/useReviewPrompt')) return { reviewBlockReason: () => null, reviewRequestedAt: () => 0 };
+    if (name.endsWith('/gatePaywall')) return { ...require(name), checkStorePro: async ({fetchPro}: any) => await fetchPro() ? 'pro' : 'free' };
+    if (name.endsWith('/revenueCat')) return { initRevenueCat: async () => true, isProFromCustomerInfo: () => false };
+    if (name === '@revenuecat/purchases-capacitor') return { Purchases: { getCustomerInfo: async () => ({customerInfo: info}) } };
+    if (name.endsWith('/codeuserWeek')) return { resolveCodeuserWeek: async () => { weekLoads++; return {platform:'ios'}; } };
+    if (name === 'react/jsx-runtime' || name.startsWith('@/lib/app/')) return require(name);
+    return {};
+  };
+  loadComponent('DailyPaywallGate', deps).DailyPaywallGate();
+  delayed();
+  await new Promise(r => setImmediate(r));
+  assert.equal(weekLoads, 0);
+  assert.equal(states[0]?.locale, 'ko');
+  const { DAILY_PAYWALL_KEY, dailyDay } = require('../src/lib/app/dailyPaywall');
+  assert.equal(storage.getItem(DAILY_PAYWALL_KEY), dailyDay(Date.now()));
 });

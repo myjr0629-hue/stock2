@@ -165,7 +165,7 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
     if (result.ok && result.isPro) { proPurchaseState.confirm(); setIsPro(true); announceProActivated(); }
     if (result.ok && result.isPro) storeProSignal.mark(); // 구매 성공 = 지금의 PRO 응답 — 모든 게이트에 공유
     const detail: PurchaseDetail = { plan: 'plan' in offer && offer.plan === 'annual' ? 'annual' : 'monthly',
-      trial: 0, currency: offer.pkg?.product?.currencyCode || 'xx', locale };
+      trial: offer.kind === 'codeuser_week' ? 1 : 0, currency: offer.pkg?.product?.currencyCode || 'xx', locale };
     void funnel().then((m) => m.trackFunnelOutcome('buy', result, src, detail)).catch(() => {});
     return result;
   }, [locale]);

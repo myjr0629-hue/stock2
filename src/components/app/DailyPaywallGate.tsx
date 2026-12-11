@@ -6,15 +6,6 @@
 // 앱이 앞으로 올 때(실행·복귀)마다 lib/app/dailyPaywall dailyStep 으로 본다. 'check' 면 7초 기다린 뒤(다른 시작 시트가 먼저 자리를 잡게)
 // 끄기 스위치 → 스토어 재조회(checkStorePro — 11/16 게이트와 같은 PRO 보호 4상태)가 «무료 확인»이면 오늘 표식을 남기고
 // 첫 실행과 같은 체험 페이월(ProPaywall trialHead · 출처 daily_open)을 띄운다. 닫으면 그날은 끝. 가격·버튼·고지문은 페이월 그대로.
-async function extendedExpiryDue(info: Parameters<typeof codeuserWeekNotice>[0], platform: DailyPlatform, store: MiniStore | null) {
-  try {
-    const [off, early, expired] = TRIAL_OFF_KEYS;
-    const due = codeuserWeekNotice(info, platform, Date.now(), store?.getItem(expired) ?? null,
-      { offSeen: store?.getItem(off) ?? null, early: store?.getItem(early) ?? null });
-    return !!due && !!await resolveCodeuserWeek(platform);
-  } catch { return false; }
-}
-
 // 프리뷰 확인 모드: 로컬·*.vercel.app 에서만 `?sgdp=1`(운영 도메인에선 previewFlag 가 항상 false) — 스토어 조회 대신 «무료·체험 7일» 더미로 그린다.
 // ============================================================================
 
@@ -26,8 +17,7 @@ import { reviewBlockReason, reviewRequestedAt } from '@/hooks/useReviewPrompt';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { checkStorePro, gatePaywallSlot, localDay, markGateDay, storeProSignal } from '@/lib/app/gatePaywall';
 import { gateFlowActive, otherSheetToday, TRIAL_OFF_KEYS } from '@/lib/app/trialAnnounce';
-import { resolveCodeuserWeek } from '@/services/codeuserWeek';
-import { codeuserWeekNotice, trialExpiredNotice } from '@/lib/app/trialExpired';
+import { trialExpiredNotice } from '@/lib/app/trialExpired';
 import { redeemReturnActive } from '@/lib/app/redeem';
 import { previewFlag } from '@/lib/app/proEntitlement';
 import { initRevenueCat, isProFromCustomerInfo, type PlanOffer } from '@/services/revenueCat';
@@ -70,7 +60,7 @@ function switchOn(platform: DailyPlatform): Promise<boolean> {
 }
 
 /** 마지막 스토어 재조회의 고객 정보 — 체험 만료 1회 페이월 차례인지 보는 데만 쓴다 */
-let lastInfo: Parameters<typeof codeuserWeekNotice>[0] = null;
+let lastInfo: unknown = null;
 /** 스토어 «지금 PRO» — SDK 초기화 실패·조회 실패는 던진다(«무료»로 보지 않는다 — PRO 보호) */
 async function fetchProStrict(): Promise<boolean> {
   lastInfo = null;
@@ -192,8 +182,6 @@ export function DailyPaywallGate() {
             if (st !== 'free') { run.tries += 1; if (run.tries >= DAILY_PAYWALL_MAX_TRIES) run.done = true; return; }
             // 체험 만료 1회 페이월 차례면 그쪽이 먼저 — 뜨면 그 표식(오늘)으로 오늘은 쉰다. 안 뜨는 경우를 위해 재조회 횟수에 센다(호출 상한)
             if (expiredPaywallDue(lastInfo, platformNow(), store)) { run.tries += 1; if (run.tries >= DAILY_PAYWALL_MAX_TRIES) run.done = true; return; }
-            if (await extendedExpiryDue(lastInfo, platformNow(), store)) return;
-            if (!alive.current || run.done) return;
           }
           // 재조회를 기다리는 사이 다른 시트·페이월이 떴거나 PRO·결제 진행 중이 됐으면 다시 본다
           const last = dailyStep(state());

@@ -172,9 +172,9 @@ export function pickCodeuserWeek(pkg: PurchasesPackage | null | undefined, platf
 }
 
 export function codeuserWeekCopy(locale: string) {
-  if (locale === 'ko') return { name: '7일 더 무료로 계속', period: '7일', terms: (p: string) => `7일 무료 후 월 ${p}에 자동 갱신됩니다. 언제든 해지할 수 있어요.` };
-  if (locale === 'ja') return { name: 'さらに7日間無料で続ける', period: '7日間', terms: (p: string) => `7日間無料、その後は月額${p}で自動更新されます。いつでも解約できます。` };
-  return { name: 'Continue free for 7 more days', period: '7 days', terms: (p: string) => `After 7 free days, renews automatically at ${p}/month. Cancel anytime.` };
+  if (locale === 'ko') return { name: '7일 더 무료로 계속', period: '7일', terms: (p: string) => `7일 무료 후 월 ${p}에 자동 갱신됩니다. 기기의 구독 관리 화면에서 언제든 해지할 수 있어요.` };
+  if (locale === 'ja') return { name: 'さらに7日間無料で続ける', period: '7日間', terms: (p: string) => `7日間無料、その後は月額${p}で自動更新されます。端末の定期購読設定からいつでも解約できます。` };
+  return { name: 'Continue free for 7 more days', period: '7 days', terms: (p: string) => `After 7 free days, renews automatically at ${p}/month. Cancel anytime from your device’s subscription settings.` };
 }
 
 type Loc = 'ko' | 'en' | 'ja';

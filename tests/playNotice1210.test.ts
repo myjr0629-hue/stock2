@@ -115,6 +115,9 @@ test('iOS 표시에 확인된 체험 자격, SDK에 넘어간 상품 통화, 할
       await new Promise(r => setImmediate(r));
       assert.deepEqual(results.pop(), ['buy', outcome, 'settings', { plan: 'annual', trial: trialDays ? 1 : 0,
         currency: 'JPY', locale: 'ja', arm: undefined }]);
+      await hook.purchaseOffer({ platform: 'ios', kind: 'codeuser_week', pkg }, 'codeuser_week');
+      await new Promise(r => setImmediate(r));
+      assert.deepEqual(results.pop(), ['buy', outcome, 'codeuser_week', { plan: 'monthly', trial: 1, currency: 'JPY', locale: 'ja' }]);
     }
     await hook.purchaseOffer({ platform: 'ios', pkg }, 'trial_expired_offer');
     await new Promise(r => setImmediate(r));
