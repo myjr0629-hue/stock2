@@ -112,7 +112,8 @@ export async function POST(req: NextRequest) {
         // rewrite the shared version/code tables (a concurrent read-modify-write would drop the cancel's
         // entry). Their counts live in their own keys. Note: like every funnel counter here, the keys are
         // plain get/set (EC2 proxy has no INCR) — simultaneous hits on one key can undercount.
-        if (st !== 'cancel_country' && st !== 'prepaid_skip' && st !== 'hg_ios_trial' && st !== 'hg_ios_plain') {
+        // ★12/11 관문 단계 소요(hg_ms_*)는 자기 키로만 — 같은 버전표를 결제 비콘과 동시에 덮지 않게.
+        if (st !== 'cancel_country' && st !== 'prepaid_skip' && st !== 'hg_ios_trial' && st !== 'hg_ios_plain' && !s.startsWith('hg_ms_')) {
           await bumpField(k.ver, `${st}|${p}|${v}`);
           if (c) await bumpField(k.code, `${st}|${p}|${c}`);
         }

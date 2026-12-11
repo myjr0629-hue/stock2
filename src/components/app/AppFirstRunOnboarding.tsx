@@ -20,7 +20,7 @@ import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenB
 import { loadOnbMode, useOnbMode } from './onboardingMode';
 import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
-import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, timeGatePhase, watchGateReach } from '@/lib/app/hardGateReach';
+import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, settleGatePhases, timeGatePhase, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { myGateTickers } from '@/lib/app/watchlist';
 import { withinDeadline } from '@/lib/app/requestDeadline';
@@ -764,6 +764,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       return { Sheet, ...await prepareHardGate(started, false, androidRun) };
     }, remaining).then(async result => {
       if (!alive || !result || run !== hardGateRuns.current) return;
+      settleGatePhases(run);   // ★12/11 판정이 끝난 뒤에만 단계별 소요 비콘
       if (result.decision === 'gate') {
         const gateValue = await value;
         if (alive && run === hardGateRuns.current) setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
@@ -782,6 +783,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       if (!alive || run !== hardGateRuns.current) return;
       alive = false; // 시간 초과 뒤 도착한 스토어 응답으로 다시 열지 않는다.
       reportGateDecision(run, error?.name === 'AbortError' ? 'hg_timeout' : 'hg_error');
+      settleGatePhases(run);
       finishGate();
     });
     return () => { alive = false; };

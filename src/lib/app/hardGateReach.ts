@@ -3,26 +3,36 @@ import { isFunnelSrc, type FunnelSrc, type GateLocale, type GateVariant } from '
 import { hardGateRuns, type HardGateRun } from './hardGateDelay';
 
 // ★12/11 안드 신규 관문 «8초 초과» 원인 계측 — 판정 단계별 소요를 회차당 단계마다 1번 버킷으로 남긴다(동작 무변경).
-// 완료 순간에는 시각만 적고, 비콘은 단계 시작 9초 뒤(=8초 판정이 끝난 뒤) 따로 보낸다 — 판정 시간에 계측 비용이 섞이지 않게.
+// 판정 중에는 시각만 메모리에 적고, 비콘은 그 회차 판정이 끝난 뒤(settleGatePhases)에만 보낸다 — 판정 시간에 계측 비용이 섞이지 않게.
 export type GatePhase = 'chunk' | 'rc' | 'offer' | 'elig';
-const measured = new WeakMap<HardGateRun, Set<GatePhase>>();
-const REPORT_AFTER_MS = 9000;
+type PhaseTiming = { start: number; elapsed: number | null };
+const phaseTimings = new WeakMap<HardGateRun, Map<GatePhase, PhaseTiming>>();
+const settledRuns = new WeakSet<HardGateRun>();
 export function timeGatePhase<T>(run: HardGateRun | null, phase: GatePhase, work: Promise<T>): Promise<T> {
-  if (!run || run !== hardGateRuns.current) return work;
-  const seen = measured.get(run) ?? new Set<GatePhase>();
-  if (seen.has(phase)) return work;
-  seen.add(phase);
-  measured.set(run, seen);
-  const start = performance.now();
-  let elapsed: number | null = null;
-  const done = () => { elapsed = performance.now() - start; };
+  if (!run || run !== hardGateRuns.current || settledRuns.has(run)) return work;
+  const timings = phaseTimings.get(run) ?? new Map<GatePhase, PhaseTiming>();
+  if (timings.has(phase)) return work;
+  const entry: PhaseTiming = { start: performance.now(), elapsed: null };
+  timings.set(phase, entry);
+  phaseTimings.set(run, timings);
+  const done = () => { entry.elapsed = performance.now() - entry.start; };
   work.then(done, done);
-  setTimeout(() => {
-    const ms = elapsed ?? 8000;
-    const bucket = ms < 2000 ? 'lt2' : ms < 5000 ? '2to5' : ms < 8000 ? '5to8' : '8p';
-    trackFunnel('fr_judge', { src: `hg_ms_${phase}_${bucket}` as FunnelSrc });
-  }, REPORT_AFTER_MS);
   return work;
+}
+/** 회차 판정이 끝난 뒤 1번 — 시작한 단계마다 버킷 비콘(끝나지 않은 단계는 8+). */
+export function settleGatePhases(run: HardGateRun | null) {
+  if (!run || settledRuns.has(run)) return;
+  const timings = phaseTimings.get(run);
+  if (!timings) return;
+  settledRuns.add(run);
+  phaseTimings.delete(run);
+  setTimeout(() => {
+    for (const [phase, { elapsed }] of timings) {
+      const ms = elapsed ?? 8000;
+      const bucket = ms < 2000 ? 'lt2' : ms < 5000 ? '2to5' : ms < 8000 ? '5to8' : '8p';
+      trackFunnel('fr_judge', { src: `hg_ms_${phase}_${bucket}` as FunnelSrc });
+    }
+  }, 0);
 }
 
 type Reason = Extract<FunnelSrc, `hg_nr_${string}`>;
