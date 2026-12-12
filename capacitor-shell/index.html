@@ -30,6 +30,30 @@
     <span class="mark">SIGNUM HQ</span>
     <h1>연결을 확인해 주세요</h1>
     <p>Check your connection · 接続を確認してください</p>
+    <button type="button" id="retry" hidden></button>
   </div>
+  <script>
+    (function () {
+      // Android supplies its configured start URL when this local document finishes.
+      // Keep an online event that arrives before the native callback.
+      var startUrl, requested = false, navigating = false;
+      var button = document.getElementById('retry');
+      function retry() {
+        requested = true;
+        if (!startUrl || navigating) return;
+        navigating = true;
+        location.replace(startUrl);
+      }
+      window.setRetryUrl = function (url) {
+        startUrl = url;
+        var language = navigator.language.split('-')[0];
+        button.textContent = language === 'ko' ? '다시 시도' : language === 'ja' ? '再試行' : 'Retry';
+        button.hidden = false;
+        if (requested) retry();
+      };
+      button.addEventListener('click', retry);
+      window.addEventListener('online', retry);
+    }());
+  </script>
 </body>
 </html>

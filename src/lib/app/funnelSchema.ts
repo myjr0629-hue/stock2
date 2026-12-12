@@ -14,6 +14,7 @@ export const VIEW_SCREENS = ['dash', 'earnings', 'flow', 'intel', 'guardian', 'h
 export type ViewScreen = typeof VIEW_SCREENS[number];
 
 export const FUNNEL_STAGES = [
+  'native_open',
   'return2_enrolled', 'return2_open_72h',
   'onestock_card_shown', 'onestock_open', 'onestock_gate',
   'onestock_why',  // ★12/6 종목 1개 무료 진단(실행당 한 번씩): os_target 대상 · os_switch_off 스위치 꺼짐(라우트가 저장소 실패도 꺼짐으로 답함) · os_switch_fail 스위치 HTTP 실패·무응답 · os_tier 웹 권한·판정 불가 · os_session 무료 종목 준비됨 · os_fallback 준비 단계 판정 실패·시간 초과(첫 종목 열 때 표식 쓰기 실패는 미포함) · os_skip PRO·결제 중 · os_adpass 광고 하루 이용 중 · os_pub 세션 연결(세션당 1 · 카드 표시 전 단계, 실제 표시는 onestock_card_shown) · os_nocard 카드 후보 없음(콜드 스타트당 1 · HTTP 실패 제외, 원천 실패로 null 인 경우 포함) · os_card_seen 카드 면적 50% 이상 1초 보임(12/8 · 콜드 스타트당 1) · os_card_tap 카드 누름(12/8 · 콜드 스타트당 1)

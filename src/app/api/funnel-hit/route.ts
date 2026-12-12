@@ -1,7 +1,7 @@
 import { readGateKey } from '@/services/gateConfigRead';
 import { reportDate } from '@/lib/app/reportLink';
 import { NextRequest, NextResponse, after } from 'next/server';
-import { getFromCache, setInCache } from '@/services/redisClient';
+import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
   NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
@@ -16,7 +16,7 @@ import {
 // ★ 저장: EC2 레디스 전용(fx:·fxp: 는 복제 정책 밖) — Upstash 명령 0. 하루 합계 숫자만, 45일 보존.
 // ★ 싣지 않는 것: IP·기기 식별자·사용자 ID. 헤더 원문은 저장하지 않는다. 안드 법적 고지는 국가 구간별 하루 합계만 센다.
 // ★ 프리뷰·로컬은 fxp: 로 쓴다(운영과 같은 레디스 — 운영 숫자를 오염시키지 않게).
-// ★ 응답은 항상 204 — 집계가 실패해도 화면·결제에 아무 영향이 없다(쓰기는 응답 뒤 after()).
+// ★ native_open은 버전표 저장 뒤 수신을 확인한다. 나머지 응답은 항상 204 — 집계가 실패해도 화면·결제에 아무 영향이 없다(쓰기는 응답 뒤 after()).
 // 패턴 출처: feat/share-loop 의 /api/share-hit(같은 방식·같은 보존 기간).
 // ============================================================================
 
@@ -80,6 +80,20 @@ export async function POST(req: NextRequest) {
       return new NextResponse(null, { status: 204 });
     const ns = funnelNs(process.env.VERCEL_ENV);
     const k = funnelKeys(ns, day, st, s, p);
+    if (st === 'native_open') {
+      if (s !== 'app' || p !== 'android' || v === 'na') return new NextResponse(null, { status: 204 });
+      // This one daily table is both the count and the version breakdown. Old servers
+      // also return 204 for unknown stages, so only a confirmed write gets the receipt.
+      const key = `${k.main}:v`;
+      try {
+        const { ok, value } = await getAuthoritativeCache<Record<string, number>>(key);
+        if (ok && (!value || Object.hasOwn(value, v) || Object.keys(value).length < 400) &&
+          await setAuthoritativeCache(key, { ...value, [v]: (Number(value?.[v]) || 0) + 1 }, TTL)) {
+          return new NextResponse(null, { status: 204, headers: { 'X-Signum-Native-Open': '1', 'Cache-Control': 'no-store' } });
+        }
+      } catch { /* Leave the event pending on the device. */ }
+      return new NextResponse(null, { status: 503 });
+    }
     const reason = q.get('reason');
     if (st === 'prepaid_skip' && (p !== 'android' || !isPrepaidSkipReason(reason))) return new NextResponse(null, { status: 204 });
     if (st === 'cancel_country' && p !== 'android') return new NextResponse(null, { status: 204 });
@@ -134,6 +148,7 @@ export async function POST(req: NextRequest) {
           if (c) await bumpField(k.code, `${st}|${p}|${c}`);
         }
         if (arm) await bump(`${ns}:playnotice:${st}:${arm}:${day}`);
+        if (st === 'fr_judge' && s === 'hg_mark' && p === 'android') await bumpField(`${k.main}:v`, v);
         // 플랜별 키 — 동시에 다른 플랜 결과가 와도 서로 덮지 않게(관문 12102003 ③)
         if (buy) await bumpField(`${ns}:${st}:${p}:${day}:purchase:${buy.plan}`, `${buy.trial}|${buy.currency}|${buy.locale}`);
       } catch { /* 집계 실패는 삼킨다 */ }
