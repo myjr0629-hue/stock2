@@ -248,10 +248,13 @@ async function androidFirstOpenRow(ns, dates, readKeys, miss) {
   const counts = [...versions.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
     .map(v => `${v} ${versions.get(v).join('→')}`);
   // 국가별 native_open(12/12~) — 광고 캠페인 국가(EN=IN·ID, PAY=US·JP)와 대조.
-  const ccTables = await readKeys(dates.map(day => `${ns}:native_open:app:android:${day}:country`), missing);
-  const cc = new Map();
-  for (const t of ccTables) for (const [c, n] of Object.entries(t || {})) cc.set(c, (cc.get(c) || 0) + (Number(n) || 0));
-  const ccText = [...cc.entries()].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n}`).join(' · ');
+  // 국가별 키는 법적 고지 국가 집계와 같은 방식(국가마다 숫자 키 하나).
+  const ccMissing = { n: 0 };
+  const ccValues = await readKeys(CANCEL_COUNTRIES.flatMap(c => dates.map(day => `${ns}:native_open:app:android:${day}:country:${c}`)), ccMissing);
+  miss.n += ccMissing.n;
+  const cc = CANCEL_COUNTRIES.map((c, i) => [c, ccValues.slice(i * dates.length, (i + 1) * dates.length).reduce((s, n) => s + (Number(n) || 0), 0)])
+    .filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const ccText = ccMissing.n ? '미조회' : cc.map(([c, n]) => `${c} ${n}`).join(' · ');
   return `${label}  ${counts.join(' · ') || '기록 없음'}${ccText ? `  | 국가 ${ccText}` : ''}`;
 }
 

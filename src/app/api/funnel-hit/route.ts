@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
           // 국가별 첫 실행(광고 캠페인 국가와 대조용) — 응답 뒤, 실패해도 수신 확인에는 영향 없음.
           const cc = req.headers.get('x-vercel-ip-country');
           const bucket = cancelCountry(cc && /^[A-Z]{2}$/.test(cc) ? cc : null);
-          after(async () => { try { await bumpField(`${k.main}:country`, bucket); } catch { /* 집계 보조 */ } });
+          after(async () => { try { await bump(`${k.main}:country:${bucket}`); } catch { /* 집계 보조 */ } });
           return new NextResponse(null, { status: 204, headers: { 'X-Signum-Native-Open': '1', 'Cache-Control': 'no-store' } });
         }
       } catch { /* Leave the event pending on the device. */ }
