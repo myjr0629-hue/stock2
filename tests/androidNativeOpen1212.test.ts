@@ -55,8 +55,8 @@ test('수신 확인, 허용목록, ET 기간과 버전별 안드 신규 표식',
   await hit('fr_judge', 'fr_try');
   await hit('fr_judge', 'hg_mark', 'android', 'na');
   await hit('native_open', 'app', 'android', '2.0');
-  assert.equal(await row([previous]), '안드 native_open → hg_mark  1.3.2 1→0');
-  assert.equal(await row([previous, today]), '안드 native_open → hg_mark  1.3.2 2→1 · 2.0 1→0 · na 0→1');
+  assert.equal(await row([previous]), '안드 native_open → hg_mark  1.3.2 1→0  | 국가 xx 1');
+  assert.equal(await row([previous, today]), '안드 native_open → hg_mark  1.3.2 2→1 · 2.0 1→0 · na 0→1  | 국가 xx 3');
   assert.equal(await row([]), '안드 native_open → hg_mark  기록 없음');
   const miss = { n: 0 };
   assert.match(await androidFirstOpenRow('fxp', [today], async (_: unknown, m: { n: number }) => {

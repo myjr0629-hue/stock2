@@ -247,7 +247,12 @@ async function androidFirstOpenRow(ns, dates, readKeys, miss) {
   });
   const counts = [...versions.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
     .map(v => `${v} ${versions.get(v).join('→')}`);
-  return `${label}  ${counts.join(' · ') || '기록 없음'}`;
+  // 국가별 native_open(12/12~) — 광고 캠페인 국가(EN=IN·ID, PAY=US·JP)와 대조.
+  const ccTables = await readKeys(dates.map(day => `${ns}:native_open:app:android:${day}:country`), missing);
+  const cc = new Map();
+  for (const t of ccTables) for (const [c, n] of Object.entries(t || {})) cc.set(c, (cc.get(c) || 0) + (Number(n) || 0));
+  const ccText = [...cc.entries()].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n}`).join(' · ');
+  return `${label}  ${counts.join(' · ') || '기록 없음'}${ccText ? `  | 국가 ${ccText}` : ''}`;
 }
 
 async function androidLegalRows(ns, dates, readKeys, miss) {
