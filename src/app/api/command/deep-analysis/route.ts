@@ -28,7 +28,7 @@ import { fetchSECFilings, buildSECXmlBlock } from '@/services/secFilingsService'
 import { getTickerDisclosures } from '@/services/disclosures';
 import { earningsDaysForPrompt } from '@/lib/earningsDate';
 import { flowStaleness } from '@/lib/ai/trustLayer';
-import { presentTrust, regenDelayMs, resolveTrustCache } from '@/lib/ai/trustCache';
+import { presentTrust, resolveTrustCache } from '@/lib/ai/trustCache';
 import { loadAiqFacts } from '@/services/aiqContextService';
 import { noteDeepView } from '@/lib/ai/deepDemand';
 import { etDateOf } from '@/lib/marketCalendar';
@@ -225,7 +225,9 @@ export async function POST(req: Request) {
         const material = trust ? deepMaterialIssues(snapshot) : null;
         // ★2026-10-12 «실제 열람» 계측 — 재료가 완결된 사용자 요청만(예열 WARM·재료 미완결 탐침은 세지 않는다). 응답 뒤에 쓴다(lib/ai/deepDemand). 예열 대상 선정에 쓴다.
         if (trust && material?.ok && !warmReq) { const etDay = etDateOf(Date.now()); after(() => noteDeepView(TICKER, etDay)); }
-        const cacheKey = trust ? deepTrustCacheKey(TICKER) : `ai-deep-analysis:v2:g${GAMMA_MODEL_VERSION}:${ticker}`;
+        // [12/13] 감마 레짐별로 저장본을 나눈다 — 레짐이 바뀌면 반대 레짐 분석을 내보내지 않고(다른 칸), 오가도 각 칸 저장본을 다시 쓴다(재생성 반복 0)
+        const gammaSlot = gammaCacheBasis(snapshot?.structure).gammaRegime;
+        const cacheKey = trust ? `${deepTrustCacheKey(TICKER)}:${gammaSlot}` : `ai-deep-analysis:v2:g${GAMMA_MODEL_VERSION}:${gammaSlot}:${ticker}`;
         // ★2026-10-04 기준(basis) — 저장값에 같이 두고, 나갈 때 글 속 가격을 대조한다(lib/ai/deepNumbers).
         const reqBasis = hasEnoughSnapshot(snapshot) ? basisFromDeepSnapshot(TICKER, snapshot) : null;
 
@@ -241,8 +243,7 @@ export async function POST(req: Request) {
             });
             if (stage.action === 'serve') {
                 const p = presentTrust(stage.cached, deepTextSlots, material!.ok ? tokensNow : null, stage.mode, 'currentState');
-                if (p) return NextResponse.json({ ...p.analysis, ...p.meta, retryAfterMs: stage.retryAfterMs, newsCount: stage.cached.newsCount, newsSummary: stage.cached.newsSummary, elapsedMs: stage.cached.elapsedMs });
-                throw new Error('invalid_template');
+                if (p) return NextResponse.json({ ...p.analysis, ...p.meta, newsCount: stage.cached.newsCount, newsSummary: stage.cached.newsSummary, elapsedMs: stage.cached.elapsedMs });
             }
             // ② 재료가 완결되지 않았으면 생성하지 않는다 — 이전 정상본이 있었다면 위에서 이미 나갔다
             // 최근(2분) 생성이 실패한 종목은 다시 부르지 않는다 — 실패를 요청마다 두드리면 뉴스·공시 수집과 Bedrock 호출만 쓴다(10/7 프로덕션 TSLA 실측: 같은 종목이 계속 재생성)
@@ -255,14 +256,8 @@ export async function POST(req: Request) {
                 throw new Error(`material_incomplete: ${material!.reasons.join(',')}`);
             }
         }
-        if (!trust) {
-            const storedAnalysis = await getFromCache<any>(cacheKey);
-            const nowGamma = gammaCacheBasis(snapshot?.structure);
-            const sameGamma = storedAnalysis?.modelVersion === nowGamma.modelVersion
-                && storedAnalysis.gammaRegime === nowGamma.gammaRegime;
-            const cached = forceRefresh && sameGamma ? null : storedAnalysis;
-            const retryAfterMs = cached && !sameGamma && reqBasis
-                ? await regenDelayMs(`ai-deep-analysis:regen:g${GAMMA_MODEL_VERSION}:${TICKER}`) : 0;
+        if (!forceRefresh && !trust) {
+            const cached = await getFromCache<any>(cacheKey);
             if (cached && (cached.currentState || cached.narrative) && isPoisoned(cached)) {
                 // 옛 오염분(「데이터 부재로 판단 불가」)은 «없는 것»으로 친다.
                 console.warn(`[DeepAnalysis] 오염 캐시 폐기: ${ticker}`);
@@ -273,12 +268,15 @@ export async function POST(req: Request) {
                 const sameTicker = !stored?.ticker || tkNorm(stored.ticker) === tkNorm(TICKER);
                 const priceOk = !stored || !reqBasis || !(reqBasis.price > 0) || Math.abs(stored.price - reqBasis.price) / reqBasis.price <= SERVER_PRICE_TOL;
                 const numbersOk = !!basis && sameTicker && priceOk && checkDeepAnalysis(cached, basis).ok;
-                if (numbersOk && (sameGamma || retryAfterMs)) {
-                    return NextResponse.json({ ...cached, fromCache: true, retryAfterMs: retryAfterMs || undefined });
+                if (numbersOk) {
+                    console.log(`[DeepAnalysis] Cache HIT for ${ticker}:${locale}`);
+                    return NextResponse.json({
+                        ...cached,
+                        fromCache: true,
+                    });
                 }
-                if (!numbersOk) console.warn(`[DeepAnalysis] 캐시 숫자 불일치·기준 없음 — 버림: ${TICKER} (stored=${!!stored} sameTicker=${sameTicker} priceOk=${priceOk})`);
+                console.warn(`[DeepAnalysis] 캐시 숫자 불일치·기준 없음 — 버림: ${TICKER} (stored=${!!stored} sameTicker=${sameTicker} priceOk=${priceOk})`);
             }
-            if (retryAfterMs) return NextResponse.json({ error: 'invalid_template' }, { status: 422 });
         }
 
         // ★ 재료가 없으면 여기서 끝낸다. Bedrock 을 부르지도, 캐시에 쓰지도 않는다.
@@ -770,7 +768,7 @@ All text fields use { "ko": "...", "en": "...", "ja": "..." } trilingual structu
             // Cache fallback briefly (3 min) so repeated errors don't hammer Bedrock
             //   ★ 신뢰 경로(앱 새 화면) 요청의 실패 폴백은 웹이 읽는 v2 칸에 쓰지 않는다 — 앱 요청이 웹 화면에 폴백 문구를 3분간 내보내지 않게.
             if (!isTrustDeepSnapshot(body?.snapshot)) {
-                const cacheKey = `ai-deep-analysis:v2:g${GAMMA_MODEL_VERSION}:${t}`;
+                const cacheKey = `ai-deep-analysis:v2:g${GAMMA_MODEL_VERSION}:${gammaCacheBasis(body?.snapshot?.structure).gammaRegime}:${t}`;
                 await setInCache(cacheKey, fallback, 180).catch(() => {});
             } else if (!/recently_failed|material_incomplete/.test(String(e?.message))) {
                 // 신뢰 경로의 오류(Bedrock 스로틀·시간 초과 등)도 2분간 쉰다 — v2(웹) 칸에는 쓰지 않는다

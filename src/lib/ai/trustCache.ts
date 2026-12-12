@@ -6,10 +6,10 @@
  *   fresh  → 그대로 낸다(자리표는 요청 화면 값으로 채운다)
  *   mild   → «생성 HH:MM ET 기준» 표기를 붙여 낸다(가격이 1% 이상 움직임)
  *   stale  → 가격이 기준 수준을 넘었거나 2% 이상 움직였거나 세션이 바뀜 → 재생성(종목당 5분에 1회).
- *            슬롯이 차면 감마 변경은 원문을 유지하고, 가격 변경은 생성 시각 표기와 방향·위치 서술 제거를 적용한다.
+ *            슬롯을 못 얻으면 «생성 시각 표기 + 방향·위치 서술 문장 제거»로 낸다.
  *   재료 미완결 → 저장된 정상본이 있으면 그것을 낸다(표기 포함), 없으면 호출자가 422.
  */
-import { getFromCache, claimAiRegenSlot } from '@/services/redisClient';
+import { getFromCache, setInCache } from '@/services/redisClient';
 import { asOfLabel, dropDirectionSentences, type StaleVerdict } from '@/lib/ai/trustLayer';
 import { fillTrustAnalysis, FL_LOCALES, type MaterialVerdict } from '@/lib/ai/flowTrust';
 import { scrubNumericBraces, type FlowTokens } from '@/lib/ai/flowTokens';
@@ -47,26 +47,13 @@ export function presentTrust(c: any, slotsOf: SlotsFn, tokensNow: FlowTokens | n
 }
 
 export type CacheStage =
-    | { action: 'serve'; cached: any; mode: PresentMode; retryAfterMs?: number }
+    | { action: 'serve'; cached: any; mode: PresentMode }
     | { action: 'generate'; reasons: string[] }
     | { action: 'none' };
 
-type SlotIO = {
-    get: (key: string) => Promise<any>;
-    set: (key: string, value: any, ttlSec: number) => Promise<any>;
-};
-
-// Read pre-existing slots too. Only an atomic, successful reservation permits regeneration.
-export async function regenDelayMs(key: string, ttl = 300, io?: SlotIO) {
-    const taken = io ? await io.get(key) : await getFromCache<{ at: number }>(key);
-    if (taken) return Math.max(1000, (Number(taken.at) || Date.now()) + ttl * 1000 - Date.now());
-    const claimed = await (io?.set ?? claimAiRegenSlot)(key, { at: Date.now() }, ttl);
-    return claimed ? 0 : ttl * 1000;
-}
-
 /**
  * 캐시를 읽고 결정한다. recheck 가 사유를 돌려주면 저장본은 버린다(예측어 사전 갱신 등).
- * staleness 는 (저장본) → StaleVerdict. 재료가 미완결이면 재생성하지 않는다.
+ * staleness 는 (저장본) → StaleVerdict. 재료가 미완결이면 낡음을 판정하지 않는다(지금 가격을 모른다).
  */
 export async function resolveTrustCache(a: {
     key: string;
@@ -80,9 +67,10 @@ export async function resolveTrustCache(a: {
     minAgeMs?: number;
     log?: string;
     /** 시험용 — 저장소 주입(기본 redisClient) */
-    io?: SlotIO;
+    io?: { get: (key: string) => Promise<any>; set: (key: string, value: any, ttlSec?: number) => Promise<any> };
 }): Promise<CacheStage> {
     const get = a.io?.get ?? getFromCache;
+    const set = a.io?.set ?? setInCache;
     const cached = await get(a.key);
     let usable: any = null;
     if (cached?.tpl && cached.basisTokens && cached.basisState && cached.trust === 1) {
@@ -91,22 +79,17 @@ export async function resolveTrustCache(a: {
         else usable = cached;
     }
     if (!usable) return { action: 'none' };
+    if (!a.material.ok) return { action: 'serve', cached: usable, mode: 'mild' };   // 이전 정상본 유지 — 지금 값은 모르니 생성 시각을 표기한다
     const v = a.staleness(usable);
-    const gammaChanged = v.reasons.some(r => r.startsWith('gamma:'));
-    if (!a.material.ok) return { action: 'serve', cached: usable, mode: gammaChanged ? 'plain' : 'mild' };
+    // 방금(3분 안) 만든 글은 낡음 판정으로 다시 만들지 않는다 — 로드 직후 요청이 겹쳐도 이중 생성이 나지 않게(비용 상한)
     const ageMs = Date.now() - new Date(usable.generatedAt || 0).getTime();
-    const minAge = a.minAgeMs ?? 180000;
-    if (ageMs >= 0 && ageMs < minAge) {
-        if (gammaChanged) return { action: 'serve', cached: usable, mode: 'plain', retryAfterMs: minAge - ageMs };
-        return { action: 'serve', cached: usable, mode: v.level === 'fresh' ? 'plain' : 'mild' };
-    }
+    if (ageMs >= 0 && ageMs < (a.minAgeMs ?? 180000)) return { action: 'serve', cached: usable, mode: v.level === 'fresh' ? 'plain' : 'mild' };
     if (v.level === 'fresh') return { action: 'serve', cached: usable, mode: 'plain' };
     if (v.level === 'mild') return { action: 'serve', cached: usable, mode: 'mild' };
     // stale — 재생성 슬롯(종목당 5분에 1회)을 얻으면 다시 만든다
-    const retryAfterMs = await regenDelayMs(a.slotKey, a.regenTtlSec, a.io);
-    if (retryAfterMs) return gammaChanged
-        ? { action: 'serve', cached: usable, mode: 'plain', retryAfterMs }
-        : { action: 'serve', cached: usable, mode: 'stale' };
+    const taken = await get(a.slotKey);
+    if (taken) return { action: 'serve', cached: usable, mode: 'stale' };
+    await set(a.slotKey, { at: Date.now() }, a.regenTtlSec ?? 300);
     console.log(`[${a.log || 'AI/trust'}] 낡음 → 재생성: ${a.ticker} ${v.reasons.join(',')}`);
     return { action: 'generate', reasons: v.reasons };
 }

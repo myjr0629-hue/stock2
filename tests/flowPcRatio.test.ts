@@ -126,7 +126,7 @@ t('AI 캐시 키: 정정 선언이 있는 재료(앱)는 v4 · 선언 없는 재
 
 t('라우트는 키를 flowAiCacheKey 로 고르고, 프롬프트의 P/C 정의(풋÷콜·>1.3 put_heavy)는 그대로다', () => {
   const route = read('src/app/api/flow/ai-analysis/route.ts');
-  assert.ok(route.includes('const cacheKey = flowAiCacheKey(TICKER, flowData);'));
+  assert.ok(route.includes('const cacheKey = `${flowAiCacheKey(TICKER, flowData)}:${gammaCacheBasis(flowData?.regime).gammaRegime}`;'));
   assert.equal(/`ai-flow-analysis:v3:g3:\$\{TICKER\}`/.test(route), false, '하드코딩 키가 남아 있다');
   assert.ok(route.includes('Put/Call ratio by volume. >1.3=put_heavy(bearish), <0.75=call_heavy(bullish).'));
 });

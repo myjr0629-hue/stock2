@@ -73,7 +73,7 @@ test('G03 dual TTL and legacy XS shard', async () => {
     assert.equal(legacy.v.rows[0].sq,41);
     const upgrade = fn('../scripts/lambda-xs/source-adapter.js', 'upgradePart');
     assert.deepEqual(upgrade(legacy.v),cache.convertStructureEdition(legacy.v,true));
-    assert.equal(upgrade(legacy.v).rows[0].sq,50);
+    assert.equal(upgrade(legacy.v).rows[0].sq,50);   // 조각(랭킹) 복원은 기존 재채점 유지 — 전체 구조 복원만 «—»
     await save('structure:v3:MU',{data,timestamp:123},259200);
     const {v,ttl} = writes.get('structure:v2:MU');
     assert.equal(ttl,writes.get('structure:v3:MU').ttl);
@@ -81,7 +81,7 @@ test('G03 dual TTL and legacy XS shard', async () => {
     assert.equal(v.data.netGex,1e8);
     assert.equal(v.data.flipDirection,'NEG_TO_POS');
     assert.deepEqual(v.data.structure.callsOI,data.structure.callsOI);
-    assert.equal(cache.convertStructureEdition(v,true).data.squeezeScore,50);
+    assert.equal(cache.convertStructureEdition(v,true).data.squeezeScore,null);
     assert.equal(data.netGex,-1e8);
 });
 
@@ -178,29 +178,25 @@ test('G11 RLSI invariant to flip side', () => {
 });
 
 test('G12 AI changed gamma or version', async () => {
-    const before={currentPrice:101,price:101,session:'REG',regime:{netGex:1e7,modelVersion:3}};
+    const before={regime:{netGex:1e7,modelVersion:3}};
     const oldShield = guardianNumsFromContext({gammaShield:{...before.regime,gexIndex:0}});
     const newShield = guardianNumsFromAiContext({netGex:-1e7,modelVersion:3,gexIndex:0});
     assert.equal(oldShield.gammaRegime,'long');
     assert.equal(newShield.gammaRegime,'short');
     assert.equal(newShield.modelVersion,3);
-    const basis=staleBasisFromFlowData(before);
-    const now=staleNowFromFlowData({...before,regime:{netGex:-1e7,modelVersion:3}});
-    assert.equal(flowStaleness(basis,now).level,'stale');
-    assert.equal(flowStaleness({...basis,modelVersion:2},staleNowFromFlowData(before)).level,'stale');
-    assert.equal(flowStaleness(basis,staleNowFromFlowData(before)).level,'fresh');
-    assert.equal(flowStaleness(staleBasisFromDeepSnapshot({...before,structure:before.regime}),
-        staleNowFromDeepSnapshot({...before,structure:{netGex:-1e7}})).level,'stale');
-    const stage = await resolveTrustCache({key:'test',slotKey:'test',ticker:'T',material:{ok:true,reasons:[]},recheck:()=>[],
-        staleness:c=>flowStaleness(c.basisState,now),io:{get:async()=>({tpl:{},basisState:basis,trust:1,basisTokens:{},generatedAt:new Date().toISOString()}),set:async()=>{assert.fail()}}});
-    assert.equal(stage.action,'serve');
-    assert.ok(stage.action === 'serve' && stage.mode === 'plain' && stage.retryAfterMs! > 0);
-    for (const path of ['command/deep-analysis','flow/ai-analysis']) {
-        assert.match(src('app/api/'+path+'/route.ts'),/storedAnalysis\?\.modelVersion === nowGamma.modelVersion\s*&& storedAnalysis.gammaRegime === nowGamma.gammaRegime/);
-    }
+    // [12/13 3차 관문 단순화] 레짐별 저장 칸 — 레짐이 바뀌면 다른 칸(반대 분석 재노출 0)
+    const flow = src('app/api/flow/ai-analysis/route.ts');
+    const deep = src('app/api/command/deep-analysis/route.ts');
+    assert.match(flow,/const key = `\$\{flowTrustCacheKey\(TICKER\)\}:\$\{gammaCacheBasis\(flowData\?\.regime\)\.gammaRegime\}`/);
+    assert.match(flow,/const cacheKey = `\$\{flowAiCacheKey\(TICKER, flowData\)\}:\$\{gammaCacheBasis\(flowData\?\.regime\)\.gammaRegime\}`/);
+    assert.match(deep,/const gammaSlot = gammaCacheBasis\(snapshot\?\.structure\)\.gammaRegime/);
+    assert.match(deep,/trust \? `\$\{deepTrustCacheKey\(TICKER\)\}:\$\{gammaSlot\}`/);
+    assert.match(deep,/ai-deep-analysis:v2:g\$\{GAMMA_MODEL_VERSION\}:\$\{gammaSlot\}:\$\{ticker\}/);
+    assert.match(src('app/api/cron/ai-warm/route.ts'),/regimes = \['long', 'short', 'unknown'\]/);
 });
 
 const harvest = { timestamp: Date.parse('2026-10-20T19:00Z'), producer:'harvest_lambda', expiryScope:'ALL', gex:-100,flipLevel:110 };
+
 test('G13 no mixed maturity transitions', () => {
     const weekly={...harvest, timestamp:harvest.timestamp-86400000, producer:'structureService', expiryScope:'WEEKLY',gex:-10};
     assert.equal(normalizedGex<{gex:number; producer:string}>(weekly)?.gex,10);

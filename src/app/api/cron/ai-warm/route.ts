@@ -82,7 +82,10 @@ export async function GET(req: NextRequest) {
     }
 
     // 이미 살아 있는 캐시(25분 안에 만든 것)는 부르지 않는다 — 재료 모으기·라우트 호출도 0
-    const cachedVals = await mgetFromCache<any>(tickers.map(deepTrustCacheKey)).catch(() => tickers.map(() => null));
+    // [12/13] 신뢰 저장본은 감마 레짐별 칸(long·short·unknown) — 어느 칸이든 25분 안 것이 있으면 «살아 있음»
+    const regimes = ['long', 'short', 'unknown'];
+    const flat = await mgetFromCache<any>(tickers.flatMap(t => regimes.map(r => `${deepTrustCacheKey(t)}:${r}`))).catch(() => [] as any[]);
+    const cachedVals = tickers.map((_, i) => regimes.map((_, k) => flat[i * regimes.length + k]).find(v => warmCacheFresh(v, t0)) ?? null);
     const results: WarmResult[] = [];
     const todo: string[] = [];
     tickers.forEach((t, i) => {

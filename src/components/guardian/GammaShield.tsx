@@ -572,8 +572,10 @@ export default function GammaShield({ data, isMarketActive }: Props) {
         }
         if (daily.length < 2) return null;
 
+        // [12/13] 현재 SPY·QQQ GEX 중 하나라도 결측이면 백분위·연속 일수를 만들지 않는다(결측을 0으로 세면 0백분위·NEUTRAL 오표시)
+        if (data && (!Number.isFinite(data.spyGex) || !Number.isFinite(data.qqqGex))) return null;
         const gexIndices = daily.map(d => normalizeGexToIndex(d.gex));
-        const latestIdx = data ? normalizeGexToIndex((data.spyGex ?? 0) + (data.qqqGex ?? 0)) : gexIndices[gexIndices.length - 1];
+        const latestIdx = data ? normalizeGexToIndex((data.spyGex as number) + (data.qqqGex as number)) : gexIndices[gexIndices.length - 1];
 
         // 1. Percentile
         const sorted = [...gexIndices].sort((a, b) => a - b);

@@ -30,25 +30,17 @@ function missingGamma(row: any, unmarkedShard = false) {
         || (Array.isArray(cum) && !cum.some(Number.isFinite));
 }
 
-// Old editions stored PCR rounded to two decimals, but retained the OI distribution.
-function originalPcr(data: any) {
-    const { callsOI, putsOI } = data.structure ?? {};
-    if (!Array.isArray(callsOI) || !Array.isArray(putsOI) || !callsOI.length || callsOI.length !== putsOI.length) return data.pcr;
-    const sum = (values: number[]) => values.reduce((n, v) => n + (v ?? 0), 0);
-    const calls = sum(callsOI);
-    return calls > 0 ? sum(putsOI) / calls : null;
-}
-
 function convertData(data: any, toV3: boolean) {
     const missing = toV3 && missingGamma(data);
     const net = missing ? null : reverse(data.netGex);
-    const pcr = toV3 ? originalPcr(data) : data.pcr;
-    const score = rescoreGamma(data.squeezeScore, net);
+    const pcr = data.pcr;
+    // [12/13 3차 관문] 구판 → v3 복원은 스퀴즈를 다시 매기지 않는다(구판 PCR 반올림·가산점 재현 불일치) — v3 계산 전까지 «—»
+    const score = toV3 ? null : rescoreGamma(data.squeezeScore, net);
     const d = {
         ...data, pcr, netGex: net, gammaRegime: gammaStateFromNet(net),
         modelVersion: toV3 ? GAMMA_MODEL_VERSION : 2, signConvention: toV3 ? GAMMA_SIGN : 'CALL_NEG_PUT_POS',
-        squeezeScore: score, squeezeRisk: squeezeRiskOf(score),
-        isGammaSqueeze: isGammaSqueezeAt(toV3 ? net : reverse(net), data.underlyingPrice, data.levels?.callWall, pcr),
+        squeezeScore: score, squeezeRisk: score == null ? null : squeezeRiskOf(score),
+        isGammaSqueeze: toV3 ? null : isGammaSqueezeAt(reverse(net), data.underlyingPrice, data.levels?.callWall, pcr),
         flipDirection: reverseDirection(data.flipDirection),
     };
     if (Array.isArray(data.structure?.gexCum)) {

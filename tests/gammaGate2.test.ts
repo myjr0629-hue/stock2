@@ -131,7 +131,8 @@ test('7 raw 0.599 and exact 0.600 have identical decisions across fresh, analysi
         assert.equal(pcr,puts/1000);
         assert.equal(isGammaSqueezeAt(ac.gex,100,101,pcr),puts<600);
         assert.equal(run('return '+dash,{ac,price:100,isGammaSqueezeAt}),puts<600);
-        assert.equal(old.isGammaSqueeze,puts<600);
+        assert.equal(old.isGammaSqueeze,null);   // [12/13] 구판 복원은 스퀴즈 «—»(v3 계산 전)
+        assert.equal(old.squeezeScore,null);
     }
 });
 
@@ -145,52 +146,15 @@ test('8 MobileGuardianShield has no low-compression claim for an absent grade', 
     }
 });
 
-test('9 alternating gamma cannot bypass the existing slot, including competing claims', async () => {
-    for (const kind of ['flow','deep']) {
-        const slotKey = 'ai-'+kind+'-analysis:regen:g3:MU';
-        assert.equal(shouldFallbackToUpstash(slotKey,true),true);
-        let slot:any=null,claims=0,reads=0;
-        const cached = {trust:1,tpl:{},basisTokens:{},generatedAt:new Date(Date.now()-600000).toISOString(),
-            basisState:{price:100,gammaRegime:'long',modelVersion:3}};
-        const io = {get:async(k:string)=>{if(k==='key')return cached;reads++;return slot;},
-            set:async(k:string,v:any,ttl:number)=>{assert.equal(k,slotKey);assert.equal(ttl,300);if(slot)return false;slot=v;claims++;return true;}};
-        const request = (gammaRegime:string) => resolveTrustCache({key:'key',ticker:'MU',slotKey,io,
-            material:{ok:true,reasons:[]},recheck:()=>[],staleness:c=>flowStaleness(c.basisState,{price:100,gammaRegime,modelVersion:3})});
-        for (let i=0;i<6;i++) {
-            const sign=i%2?'long':'short';
-            const result=await request(sign);
-            if (i===0) {assert.equal(result.action,'generate'); cached.basisState.gammaRegime=sign;}
-            else {
-                assert.equal(result.action,'serve');
-                assert.equal(result.mode,'plain');
-                assert.equal(result.cached,cached);
-                if (sign==='long') assert.ok(result.retryAfterMs!>0);
-            }
-        }
-        assert.equal(claims,1); assert.equal(reads,4);
-        slot=null;
-        const next=await Promise.all([request('long'),request('long')]);
-        assert.deepEqual(next.map(r=>r.action).sort(),['generate','serve']);
-        assert.equal(claims,2);
-
-        // Web and older clients take a different branch, including explicit event triggers.
-        const route = src('app/api/'+(kind==='flow'?'flow/ai-analysis':'command/deep-analysis')+'/route.ts');
-        const start = route.indexOf(kind==='flow'?'const storedAnalysis =':'if (!trust) {',route.indexOf('const forceRefresh ='));
-        const branch = route.slice(start,route.indexOf('// ★ 재료가 없으면',start));
-        const stored = {modelVersion:3,gammaRegime:'long',basis:{price:100},structuralThesis:'A',currentState:'A'};
-        const attempt = run('return async (forceRefresh,regenDelayMs)=>{'+branch+'return "generate";}',{
-            getFromCache:async()=>stored, TICKER:'MU',cacheKey:'key',GAMMA_MODEL_VERSION:3,trust:false,
-            flowData:{regime:{netGex:-1e7}},snapshot:{structure:{netGex:-1e7}},gammaCacheBasis,
-            reqBasis:{price:100},SERVER_PRICE_TOL:.03,hasEnoughFlowData:()=>true,isPoisoned:()=>false,
-            checkFlowAnalysis:()=>({ok:true}),checkDeepAnalysis:()=>({ok:true}),NextResponse:{json:(v:any)=>v}
-        });
-        for (const forced of [false,true]) {
-            const held = await attempt(forced,async (k:string)=>{assert.equal(k,slotKey);return 5000;});
-            assert.equal(held.fromCache,true);
-            assert.equal(held.retryAfterMs,5000);
-            assert.equal(await attempt(forced,async()=>0),'generate');
-        }
+test('9 alternating gamma uses separate per-regime cache slots, never the opposite analysis', () => {
+    for (const path of ['flow/ai-analysis','command/deep-analysis']) {
+        const route = src('app/api/'+path+'/route.ts');
+        assert.doesNotMatch(route,/regenDelayMs/);
+        assert.doesNotMatch(route,/error: 'invalid_template' \}, \{ status: 422/);
+        assert.match(route,/gammaCacheBasis\([^)]*\)\.gammaRegime/);
     }
+    assert.doesNotMatch(src('lib/ai/trustCache.ts'),/gamma/);
+    assert.doesNotMatch(src('lib/ai/trustLayer.ts'),/gamma:regime/);
 });
 
 test('UI original flip warnings and missing values', () => {
