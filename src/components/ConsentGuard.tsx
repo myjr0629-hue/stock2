@@ -1,25 +1,22 @@
 'use client';
 
 import { useState, useEffect, ReactNode } from 'react';
-import { useBrowserClient } from '@/lib/supabase/useBrowserClient';
-import dynamic from 'next/dynamic';
-
-const ConsentModal = dynamic(() => import('./ConsentModal').then(m => m.ConsentModal), { ssr: false });
+import { createClient } from '@/lib/supabase/client';
+import { ConsentModal } from './ConsentModal';
 
 interface ConsentGuardProps {
     children: ReactNode;
 }
 
 export function ConsentGuard({ children }: ConsentGuardProps) {
-    const supabase = useBrowserClient();
     const [status, setStatus] = useState<'loading' | 'needs-consent' | 'consented' | 'anonymous'>('loading');
 
     useEffect(() => {
         checkConsent();
-    }, [supabase]);
+    }, []);
 
     const checkConsent = async () => {
-        if (!supabase) return;
+        const supabase = createClient();
 
         // 1. Check if user is logged in
         const { data: { user } } = await supabase.auth.getUser();
@@ -51,7 +48,7 @@ export function ConsentGuard({ children }: ConsentGuardProps) {
 
     // Listen for auth state changes (e.g., Google OAuth redirect landing)
     useEffect(() => {
-        if (!supabase) return;
+        const supabase = createClient();
         const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
             if (session?.user) {
                 checkConsent();
@@ -60,7 +57,7 @@ export function ConsentGuard({ children }: ConsentGuardProps) {
             }
         });
         return () => subscription.unsubscribe();
-    }, [supabase]);
+    }, []);
 
     // Loading state — transparent so user doesn't see a flash
     if (status === 'loading') {

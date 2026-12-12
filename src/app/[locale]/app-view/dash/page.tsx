@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { Link } from '@/i18n/routing';
 import { Sparkline } from '@/components/app/Sparkline';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
-import { DashMetricInfo as MetricInfo } from '@/components/app/MetricInfo';
+import { MetricInfo } from '@/components/app/MetricInfo';
+import type { MetricTerm } from '@/components/app/metricGlossary';
 import { yieldChangeBp, fmtBp } from '@/lib/yieldChange';
 import { marketDownsideRisk, fearGreedScore } from '@/lib/marketIndicators';
 import { useGuardian } from '@/components/guardian/GuardianProvider';
@@ -30,7 +31,8 @@ import { DashWatchlistSection, DashWatchlistStar } from '@/components/app/watchl
 import { TodayPicksCard } from '@/components/app/TodayPicksCard';
 import { EarningsCalendarCard } from '@/components/app/EarningsCalendarCard';
 import { HomeScorecardLine } from '@/components/app/HomeScorecardLine';
-import dynamic from 'next/dynamic';
+import { TrialConsentNotice } from '@/components/app/TrialConsentNotice';
+import { TrialRenewalOffNotice } from '@/components/app/TrialRenewalOffNotice';
 import { LogoWithBadge } from '@/components/app/watchlist/StarButton';
 import { useStarLongPress, lpRowClass } from '@/components/app/watchlist/useLongPress';
 import { useAppWatchlist } from '@/lib/app/watchlist';
@@ -41,11 +43,6 @@ import s from './dash.module.css';
 import { loadRetainedSelloff, readSelloffMacro, saveRetainedSelloff, selloffPreviewParam, selloffShown, type SelloffBrief } from '@/lib/selloffBriefing';
 import { SelloffCard } from './SelloffCard';
 import { SessionErrorMark } from '@/components/app/SessionErrorMark';
-
-// This host has no initial DOM. Its renewal/expiry sheets run after hydration.
-const TrialConsentNotice = dynamic(() => import('@/components/app/TrialConsentNotice').then(m => m.TrialConsentNotice), { ssr: false });
-const TrialRenewalOffNotice = dynamic(() => import('@/components/app/TrialRenewalOffNotice').then(m => m.TrialRenewalOffNotice), { ssr: false });
-
 
 /* ═══════════════════════════════════════════════════════════
    DEMO FALLBACK DATA — Always show content even if APIs fail
@@ -1273,7 +1270,7 @@ export default function AppDashPage() {
   const institutionalSignals = [
     {
       key: 'inst',
-      term: 'newPositioning' as const,
+      term: 'newPositioning' as MetricTerm,
       tone: 'green',
       label: gateCopy.signals.instFlow.label,
       // 포지션이 «열린» 세션의 요일 = instFlow.date(묶음 prevDate — 레코드 D 의 OI 는 D−1 마감 포지션, b725812cf).
@@ -1289,7 +1286,7 @@ export default function AppDashPage() {
     },
     {
       key: 'gamma',
-      term: 'gex' as const,
+      term: 'gex' as MetricTerm,
       tone: 'cyan',
       label: gateCopy.signals.gamma.label,
       kicker: gateCopy.signals.gamma.kicker,
@@ -1305,7 +1302,7 @@ export default function AppDashPage() {
     },
     {
       key: 'rotation',
-      term: 'sectorRotation' as const,
+      term: 'sectorRotation' as MetricTerm,
       tone: 'amber',
       label: gateCopy.signals.rotation.label,
       kicker: gateCopy.signals.rotation.kicker,
@@ -1319,7 +1316,7 @@ export default function AppDashPage() {
     },
     {
       key: 'breadth',
-      term: 'marketBreadth' as const,
+      term: 'marketBreadth' as MetricTerm,
       tone: 'pink',
       label: gateCopy.signals.breadth.label,
       kicker: gateCopy.signals.breadth.kicker,
@@ -2134,7 +2131,7 @@ export default function AppDashPage() {
         </div>
       </div>
 
-      {locale === 'ko' && <TrialConsentNotice locale={locale} classes={{ sect: n9.e9Sect, surf: n9.e9Surf }} />}
+      <TrialConsentNotice locale={locale} classes={{ sect: n9.e9Sect, surf: n9.e9Surf }} />
       <TrialRenewalOffNotice locale={locale} />
 
       {/* ②-a ✦ AI 오늘 볼 것 (2026-10-13) — 마켓 스테이터스 바로 아래, 「내 종목」 위. 값이 없으면 카드 자체가 없다. 아래 카드·순서·문구는 그대로 */}

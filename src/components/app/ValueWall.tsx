@@ -7,7 +7,7 @@ import { gateLockedFeature, gateOtherStock } from '@/lib/app/oneStock';
 import { useOneStockSession } from './useOneStock';
 import { AdFreeIcon } from '@/components/app/AdFreeIcon';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
-import dynamic from 'next/dynamic';
+import { ProPaywall } from './ProPaywall';
 import { RedeemCodeLink } from './RedeemCodeLink';
 import type { FunnelSrc } from '@/lib/app/funnelSchema';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
@@ -16,8 +16,6 @@ import { beginGateFlow, endGateFlow, gateFlowActive, trialAnnouncedToday } from 
 import { dailyPaywallShownOn } from '@/lib/app/dailyPaywall';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { grantScopeUnlock, scopeUnlockedAt, unlockScopeName, noteRewardForFollow, migrateLegacyUnlock } from '@/lib/app/adUnlockScope';
-const ProPaywall = dynamic(() => import('./ProPaywall').then(m => m.ProPaywall), { ssr: false });
-
 // ★11/23 오늘 «하루 첫 실행 페이월»(daily_open)을 봤어도 같다 — 같은 날 게이트에서 페이월을 다시 들이밀지 않는다(관문 11231803 ②)
 const announcedTodaySafe = () => { try { return trialAnnouncedToday(window.localStorage) || dailyPaywallShownOn(window.localStorage); } catch { return false; } };
 

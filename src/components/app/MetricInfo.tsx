@@ -18,13 +18,19 @@
 import { useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
-import { METRIC_GLOSSARY, DASH_METRICS, CLOSE_LABEL, type GlossaryEntry, type Lang, type MetricTerm } from './metricGlossary';
+import { METRIC_GLOSSARY, CLOSE_LABEL, type Lang, type MetricTerm } from './metricGlossary';
 
 function pick<T>(rec: Record<Lang, T>, locale: string): T {
   return rec[(locale as Lang)] ?? rec.en;
 }
 
-type MetricProps = {
+export function MetricInfo({
+  term,
+  locale = 'en',
+  size = 16,
+  note,
+  asSpan = false,
+}: {
   term: MetricTerm;
   locale?: string;
   size?: number;
@@ -34,25 +40,10 @@ type MetricProps = {
   /** 부모가 «<button>»(눌러 열리는 카드)일 때 true — button 안의 button 은 서버 렌더 HTML 을 파서가 깨뜨려(하이드레이션 불일치)
    *  같은 모양의 span[role=button] 으로 그린다. 기본 false = 기존 동작 그대로. */
   asSpan?: boolean;
-};
-
-export function MetricInfo(props: MetricProps) {
-  return <InfoButton {...props} entry={METRIC_GLOSSARY[props.term]} />;
-}
-
-export function DashMetricInfo(props: MetricProps & { term: keyof typeof DASH_METRICS }) {
-  return <InfoButton {...props} entry={DASH_METRICS[props.term]} />;
-}
-
-function InfoButton({
-  entry,
-  locale = 'en',
-  size = 16,
-  note,
-  asSpan = false,
-}: MetricProps & { entry: GlossaryEntry }) {
+}) {
   const [open, setOpen] = useState(false);
   useBannerSuppression(open);
+  const entry = METRIC_GLOSSARY[term];
   if (!entry) return null;
 
   const title = pick(entry.title, locale);

@@ -13,19 +13,20 @@
 //     <html data-sg-wl="0~3"> 을 달아 CSS 가 맞는 틀만 보이게 한다. 하이드레이션이 끝나면 진짜 행으로 바뀐다.
 // ============================================================================
 
-import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
+import { FlashPrice } from '@/components/ui/PriceDisplay';
 import { FREE_LIMIT, WATCHLIST_STORAGE_KEY, getWatchlistStore, useAppWatchlist } from '@/lib/app/watchlist';
 import { noteWatchlistEntry } from '@/lib/app/watchlistAnalytics';
-import { sessionBadge, toWlLocale } from '@/lib/app/watchlistInsights';
+import { fmtPrice, fmtSignedPct, sessionBadge, toWlLocale } from '@/lib/app/watchlistInsights';
 import { wlCopy } from './copy';
 import { WlIcon } from './icons';
 import { starAria } from './StarButton';
 import { addStar } from './starActions';
+import { useStarLongPress, lpRowClass } from './useLongPress';
+import { useWatchlistData, wlTickerName } from './useWatchlistData';
 import s from './watchlist.module.css';
-
-const SavedRows = lazy(() => import('./DashWatchlistRows'));
 
 const PICKS = ['NVDA', 'TSLA', 'AAPL', 'MSFT', 'SPY'];
 const SHOWN = 3;
@@ -60,6 +61,9 @@ export function DashWatchlistSection({ locale, classes, session }: {
   const hydrated = useSyncExternalStore(noopSubscribe, getTrue, getFalse);
   const wl = useAppWatchlist();
   const top = wl.tickers.slice(0, SHOWN);
+  // 가격은 목록 화면과 같은 공용 실시간 가격(가격 허브 + 시세 요청) — 두 화면의 숫자가 늘 같다 · 이 카드는 레벨·부가 사실을 묻지 않는다
+  const data = useWatchlistData(top);
+  const lp = useStarLongPress();
   const sess = sessionBadge(session, loc);
   const goAll = () => router.push(`/${loc}/app-view/watchlist`);
 
@@ -83,19 +87,6 @@ export function DashWatchlistSection({ locale, classes, session }: {
 
   // 가격 자리 뼈대 — 글자 대신 같은 폭의 막대(값이 와도 이름 칸 말줄임이 흔들리지 않게)
   const pxSkel = <><i className={`${s.dSk} ${s.dSkPx}`} /><i className={`${s.dSk} ${s.dSkP}`} /></>;
-
-  const shellRows = (count: number, initial: boolean) => (
-    <div className={`${classes.surf} ${s.dSurf} ${s.dRows} ${initial ? s.dShellRows : ''}`} aria-hidden="true">
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} className={`${s.dRow} ${initial ? s.dShellRow : ''}`}>
-          <i className={`${s.dSk} ${s.dSkLogo}`} />
-          <i className={`${s.dSk} ${s.dSkT}`} />
-          <span className={s.dN} />
-          {pxSkel}
-        </div>
-      ))}
-    </div>
-  );
 
   return (
     <div className={classes.sect}>
@@ -121,13 +112,53 @@ export function DashWatchlistSection({ locale, classes, session }: {
       {!hydrated ? (
         <>
           <script dangerouslySetInnerHTML={{ __html: SHELL_SCRIPT }} />
-          {shellRows(SHOWN, true)}
+          <div className={`${classes.surf} ${s.dSurf} ${s.dRows} ${s.dShellRows}`} aria-hidden="true">
+            {Array.from({ length: SHOWN }, (_, i) => (
+              <div key={i} className={`${s.dRow} ${s.dShellRow}`}>
+                <i className={`${s.dSk} ${s.dSkLogo}`} />
+                <i className={`${s.dSk} ${s.dSkT}`} />
+                <span className={s.dN} />
+                {pxSkel}
+              </div>
+            ))}
+          </div>
           {emptyCard(s.dShellEmpty)}
         </>
       ) : top.length > 0 ? (
-        <Suspense fallback={shellRows(top.length, false)}>
-          <SavedRows top={top} loc={loc} surf={classes.surf} goAll={goAll} />
-        </Suspense>
+        <div className={`${classes.surf} ${s.dSurf} ${s.dRows}`}>
+          {top.map((x) => {
+            const rt = data.rows[x];
+            const ch = rt?.changePct ?? null;
+            const dir = ch == null ? s.flat : ch > 0 ? s.up : ch < 0 ? s.dn : s.flat;
+            // 이름 공급원은 목록·편집 목록과 같다(이름표 → 실적 브리프 이름 · A14)
+            const name = wlTickerName(x, loc);
+            const wait = !rt && data.pending;
+            const px = rt?.price ? fmtPrice(rt.price) : null;
+            // 목록이 오래됐거나(요청 실패 중) 이 행만 옛 값을 붙들었으면 흐리게(E4)
+            const dim = data.stale || data.isRowStale(x) ? s.dStale : '';
+            return (
+              <button key={x} type="button" className={`${s.dRow} ${lpRowClass}`}
+                // 레이블이 행 전체의 이름이 된다 — 보이는 가격·등락도 같이 읽히게 싣는다(예전엔 티커·이름만 읽혀 가격이 가려졌다 · B10)
+                aria-label={[`${x}${name ? ` ${name}` : ''}`, px, ch != null ? fmtSignedPct(ch, 2) : null].filter(Boolean).join(', ')}
+                // 누름 신호는 햅틱 한 번 — 앱 레이아웃이 모든 버튼 클릭에 Light 한 번을 이미 낸다(layout.tsx · 네이티브만). 여기서 또 부르면 두 번이다
+                // 행을 누르면 «내 종목» 화면으로 — 종목 상세(cmd)는 그 목록 안에서 누른다(대표 9/30 «카드 → 내 종목 → 종목» 순서)
+                onClick={goAll}
+                {...lp(x, { name, price: rt?.price ?? null, changePct: ch })}>
+                <AppTickerLogo symbol={x} size={18} />
+                <b className={s.dT}>{x}</b>
+                <span className={s.dN}>{name}</span>
+                {wait ? pxSkel : (
+                  <>
+                    {/* 값이 바뀌면 공용 반짝임(usePriceFlash — FlashPrice) */}
+                    {px && rt?.price ? <FlashPrice className={`${s.dPx} ${dim}`} value={rt.price}>{px}</FlashPrice>
+                      : <span className={`${s.dPx} ${dim}`}>—</span>}
+                    <b className={`${s.dP} ${dir} ${dim}`}>{ch != null ? fmtSignedPct(ch, 2) : ''}</b>
+                  </>
+                )}
+              </button>
+            );
+          })}
+        </div>
       ) : emptyCard()}
     </div>
   );

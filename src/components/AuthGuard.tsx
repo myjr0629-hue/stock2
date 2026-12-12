@@ -2,20 +2,19 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { useBrowserClient } from '@/lib/supabase/useBrowserClient';
-import type { User } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/client';
+import { User } from '@supabase/supabase-js';
 
 const PROTECTED_PATHS = ['/dashboard', '/watchlist', '/portfolio', '/settings'];
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-    const supabase = useBrowserClient();
     const [user, setUser] = useState<User | null>(null);
     const [checking, setChecking] = useState(true);
     const router = useRouter();
     const pathname = usePathname();
 
     useEffect(() => {
-        if (!supabase) return;
+        const supabase = createClient();
         supabase.auth.getUser().then(({ data: { user } }) => {
             setUser(user);
             setChecking(false);
@@ -27,7 +26,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         });
 
         return () => subscription.unsubscribe();
-    }, [supabase]);
+    }, []);
 
     useEffect(() => {
         if (checking) return;
