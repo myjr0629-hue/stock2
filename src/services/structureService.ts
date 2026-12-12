@@ -1807,7 +1807,7 @@ export async function inspectStoredVersions(tickers: string[]): Promise<Map<stri
             timestamp: r.v ? r.v.timestamp : null,
             status: typeof d?.options_status === 'string' ? d.options_status : null,
             usable: vs.state !== 'none',
-            legacy: r.legacy || !Array.isArray(d?.structure?.gexCum),
+            legacy: r.legacy || !Array.isArray(d?.structure?.gexCum) || d?.restoredFromV2 === true,
         });
     }
     return out;

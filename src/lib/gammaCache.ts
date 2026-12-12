@@ -42,6 +42,8 @@ function convertData(data: any, toV3: boolean) {
         squeezeScore: score, squeezeRisk: score == null ? null : squeezeRiskOf(score),
         isGammaSqueeze: toV3 ? null : isGammaSqueezeAt(reverse(net), data.underlyingPrice, data.levels?.callWall, pcr),
         flipDirection: reverseDirection(data.flipDirection),
+        // [12/13] 구판에서 복원한 판본 표식 — 예열(structure-warm)이 «옛 모양»으로 보고 v3 를 새로 계산하게 한다(스퀴즈 «—» 공백 해소)
+        ...(toV3 ? { restoredFromV2: true } : {}),
     };
     if (Array.isArray(data.structure?.gexCum)) {
         d.structure = { ...data.structure, gexCum: data.structure.gexCum.map(missing ? () => null : reverse) };

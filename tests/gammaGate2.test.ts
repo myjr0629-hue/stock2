@@ -133,6 +133,7 @@ test('7 raw 0.599 and exact 0.600 have identical decisions across fresh, analysi
         assert.equal(run('return '+dash,{ac,price:100,isGammaSqueezeAt}),puts<600);
         assert.equal(old.isGammaSqueeze,null);   // [12/13] 구판 복원은 스퀴즈 «—»(v3 계산 전)
         assert.equal(old.squeezeScore,null);
+        assert.equal(old.restoredFromV2,true);   // 예열이 다시 계산하게 하는 표식
     }
 });
 
