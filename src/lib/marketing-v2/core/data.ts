@@ -82,7 +82,7 @@ export async function fetchMarketSnapshot(): Promise<MarketSnapshot> {
     } catch {}
   }
   if (vix === 0) {
-    const vixA = parseJSON(await safeGet('cache:analysis:VIX'));
+    const vixA = parseJSON(await safeGet('cache:analysis:v3:VIX'));
     if (vixA?.price) vix = vixA.price;
     else if (vixA?.value) vix = vixA.value;
   }
@@ -119,9 +119,9 @@ export async function fetchGuardianVerdicts(): Promise<GuardianVerdicts> {
     safeGet('rlsi:current'),
     // [FIX 2026-05-18] Fetch guardian morning briefing (generated at 08:00 ET by EC2 guardian-worker)
     // This is the actual narrative analysis — prefer over stale AI verdict for morning dispatch
-    safeGet('guardian:morning_briefing:ko'),
-    safeGet('guardian:morning_briefing:en'),
-    safeGet('guardian:morning_briefing:ja'),
+    safeGet('guardian:morning_briefing:v3:ko'),
+    safeGet('guardian:morning_briefing:v3:en'),
+    safeGet('guardian:morning_briefing:v3:ja'),
   ]);
 
   // Guardian AI verdict 구조: { title, description, sentiment, realityInsight }
@@ -173,7 +173,7 @@ export interface TickerSnapshot {
 
 export async function fetchTickerData(ticker: string): Promise<TickerSnapshot> {
   const [analysisRaw, dpRaw] = await Promise.all([
-    safeGet(`cache:analysis:${ticker}`),
+    safeGet(`cache:analysis:v3:${ticker}`),
     safeGet(`marketing:dp:latest:${ticker}`),
   ]);
 

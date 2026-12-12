@@ -1,7 +1,7 @@
 // ============================================================================
 // Analysis Cache Service — Redis-based pre-computed analysis data
 // [CACHE WARMER] Stores per-ticker analysis results from Cron warm-analysis job
-// Key pattern: cache:analysis:{TICKER} (TTL 5 min)
+// Key pattern: cache:analysis:v3:{TICKER} (TTL 5 min)
 // Used by: watchlist/batch, portfolio/batch, intel/m7, intel/fast routes
 // ============================================================================
 
@@ -11,7 +11,7 @@ import { etTradingDateOf, etMinutesOf } from '@/lib/marketCalendar';
 import { readImpliedMoveFields, impliedMoveFields, type ImpliedMoveBasis } from '@/lib/impliedMove';
 
 // Cache key prefix — separate namespace from flow:ticker:* (used by live/ticker)
-const ANALYSIS_CACHE_PREFIX = 'cache:analysis:';
+const ANALYSIS_CACHE_PREFIX = 'cache:analysis:v3:';
 
 // TTL: 3 days (Cron runs every 2 min Mon-Fri, so data is always fresh on weekdays.
 // Extended TTL ensures Friday's last data persists through the entire weekend.)

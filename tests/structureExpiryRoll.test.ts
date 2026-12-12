@@ -59,7 +59,7 @@ const { NextRequest } = require('next/server');
 let passed = 0;
 const test = async (name: string, fn: () => void | Promise<void>) => { await fn(); passed++; console.log('✓ ' + name); };
 const at = (iso: string) => { now = RealDate.parse(iso); calls.length = 0; mem.clear(); };
-const putOld = () => mem.set('structure:v2:MSTR', { data: snapshot(), timestamp: now - 30_000 });
+const putOld = () => mem.set('structure:v3:MSTR', { data: snapshot(), timestamp: now - 30_000 });
 const quiet = async <T>(fn: () => Promise<T>) => {
   const log = console.log, warn = console.warn, error = console.error;
   console.log = console.warn = console.error = () => {};
@@ -123,7 +123,7 @@ const quiet = async <T>(fn: () => Promise<T>) => {
       const data: any = await quiet(() => SS.getStructureData('MSTR', null, { price: 100, prevClose: 99 }));
       assert.equal(data.expiration, nextExp); assert.equal(data.options_status, 'PENDING');
       assert.equal(data.maxPain, null); assert.equal(data.contractsFetched, 0);
-      assert.equal(mem.get('structure:v2:MSTR').data.expiration, oldExp);
+      assert.equal(mem.get('structure:v3:MSTR').data.expiration, oldExp);
       const peek = await SS.peekStructureLevelsDetailed(['MSTR'], [], undefined, { refresh: false });
       assert.equal(peek.levels.get('MSTR')!.levelsSource, null);
       assert.equal(peek.levels.get('MSTR')!.maxPain, null);

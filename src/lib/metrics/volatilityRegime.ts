@@ -1,3 +1,4 @@
+import { gammaLabel } from '../gammaModel';
 import { finite, percent, positive, type Metric } from './contract';
 import { squeezeRiskOf } from './squeeze';
 import { flipDistance } from './percentile';
@@ -65,7 +66,7 @@ export function computeVolatilityRegime(input: RegimeInputs) {
     const regime: Regime | null = score === null ? null : score >= 75 ? 'ERUPTING' : score >= 50 ? 'LOADED' : score >= 25 ? 'COILING' : 'CALM';
     return {
         regime, regimeScore: score, gex: netGex === null ? null : Math.round(netGex),
-        gexLabel: netGex === null ? null : netGex < 0 ? 'SHORT' as const : 'LONG' as const,
+        gexLabel: netGex === null ? null : gammaLabel(netGex),
         iv, flipDistance: distance === null ? null : Math.round(distance * 10) / 10,
         flipLevel: flip, flipOutOfRange,
         isAboveFlip: distance !== null ? distance > 0 : flipOutOfRange !== null ? flipOutOfRange === 'ABOVE' : null,
@@ -84,7 +85,7 @@ export type VolatilityRegimeResult = ReturnType<typeof computeVolatilityRegime>;
  * Never score a live display price against another edition's cached structure.
  *
  * Volatility card precedence (newest first): the card's own fields — later exit overlays
- * (latest structure:v2 option metrics, structure levels) rewrite these, including explicit
+ * (latest structure:v3 option metrics, structure levels) rewrite these, including explicit
  * null for a missing measurement — then the cached `metric.inputs` of the last calculation.
  * Cached inputs are used only when the card field is absent, or when the card field is the
  * same observation rounded for display (gex/squeezeScore), so a stale cached input can never

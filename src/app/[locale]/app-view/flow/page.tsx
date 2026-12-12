@@ -1,5 +1,6 @@
 'use client';
 
+import { gammaFacts } from '@/lib/gammaModel';
 import { listenForFlowPush } from '@/lib/app/signalTap';
 import { compactUsd, ivSkewRatioText } from '@/lib/app/displayNumbers';
 
@@ -1000,7 +1001,9 @@ export default function AppFlowPage() {
   const liveGammaFlip = liveGammaFlipRaw
     ? `$${formatLevelPrice(liveGammaFlipRaw)}`
     : '—';
-  // [2026-10-04] 감마 판정 유형(API flow.gammaFlipType: EXACT·ALL_LONG·ALL_SHORT·NO_DATA) — 플립이 없을 때 롱/숏을 이것으로 가른다
+  // [2026-10-04] 감마 판정 유형(API flow.gammaFlipType: EXACT·ALL_LONG·ALL_SHORT·NO_DATA) — 유형은 플립 유무만 설명하고 롱/숏은 순 GEX로 가른다
+  const gammaSource = tickerData?.flow ?? tickerData?.rawTickerData?.flow;
+  const flowGamma = gammaFacts(gammaSource?.netGex, gammaSource?.gammaFlipLevel, gammaSource?.flipDirection);
   const liveGammaFlipType: unknown = tickerData?.flow?.gammaFlipType ?? tickerData?.rawTickerData?.flow?.gammaFlipType ?? null;
 
   const { displayPrice, displayChangePct, activeExtPrice, activeExtLabel, activeExtPct, activeExtPctKnown, activeExtAsOf, activeExtCarry } = calcPriceDisplay({
@@ -1629,7 +1632,7 @@ export default function AppFlowPage() {
   //   → 잴 수 있는 것이 하나도 없으면 **null** 이다. 화면은 «—» 를 그린다.
   // [2026-10-19] FINRA 적재본으로 채운 공매도 비중(장외 체결의 공매도 몫)은 스퀴즈 확률 입력으로 쓰지 않는다 — 확률이 아닌 비중이 확률 칸에 나간다(관문 2차).
   // [2026-10-31 T37] IV Rank 도 입력이 아니다 — FINRA 를 빼면 IV Rank 98 이 그대로 «확률 98% 높음»이 됐다(같은 시각 API 스퀴즈 위험 36·MEDIUM).
-  //   칸은 같은 /api/live/ticker 응답의 flow.squeezeScore·squeezeRisk(커맨드 squeeze.riskScore·status 와 같은 structure:v2 판)만 그린다.
+  //   칸은 같은 /api/live/ticker 응답의 flow.squeezeScore·squeezeRisk(커맨드 squeeze.riskScore·status 와 같은 structure:v3 판)만 그린다.
   //   새 요청 없음 — 30초 갱신·종목 전환·실패 시 유지 규칙은 tickerData 와 같다. 없으면 null(칸 유지 «—»).
   //   값은 API 의 0~100 위험 점수다(보정된 확률 아님) — 칸 표기(«N%»)·라벨은 대표 지시 없이 바꾸지 않는다(라벨 정정은 대표 결정 대기). 다른 종목·지난 세션 응답이면 null.
   const squeezeCurrent = String(tickerData?.ticker ?? '').toUpperCase() === ticker.toUpperCase() && tickerDataSession === shownRegularSessionDate();
@@ -1794,18 +1797,18 @@ export default function AppFlowPage() {
       uoa: { score: Math.round(uoaScore), label: '' },
       // ★ [2026-10-07] P/C = 풋÷콜 (definition 선언 → 서버가 «정정된 재료»로 알아보고 옛 글이 섞이지 않는 별도 캐시(v4)를 쓴다)
       pcRatio: { value: pcKnown ? pcRatio : 'N/A', score: Math.round(pcScore), definition: PC_AI_DEFINITION },
-      gex: { pinStrength: 'N/A', score: Math.round(zdteScore), regime: riskStateLabel },
+      gex: { pinStrength: 'N/A', score: Math.round(zdteScore), regime: flowGamma.gammaRegime },
     },
     regime: {
       ivPercentile: 'N/A',
       impliedMove: 'N/A',
       maxPain: 0,
       maxPainDist: 'N/A',
-      gammaFlipLevel: gammaFlipNumForOverview || 0,
+      ...flowGamma,
       flipPercentage: gammaFlipNumForOverview > 0 && price > 0
         ? `${(gammaFlipDistancePct(price, gammaFlipNumForOverview) ?? 0).toFixed(1)}%`
         : 'N/A',
-      gexRegime: riskStateLabel,
+      gexRegime: flowGamma.gammaRegime,
     },
     ruleVerdict: { status: overviewDirection },
   };
@@ -3637,11 +3640,11 @@ export default function AppFlowPage() {
               ? liveGammaFlip
               : parseFloat((liveGammaFlip || '').replace(/[^0-9.]/g, '')) || 0;
             // [2026-10-04] 플립이 없으면(0) `현재가 >= 0` 이 늘 참이라 늘 «LONG GAMMA» 였다(전 구간 숏감마 종목이면 정반대) — 판정 유형을 따른다
-            const gexKind = gammaRegimeOf(displayPrice, gammaFlipNum, liveGammaFlipType);
-            const isAboveGamma = gexKind === 'long';
+            const gexKind = gammaRegimeOf(flowGamma.netGex);
+            const isLongGamma = gexKind === 'long';
             const gexRegimeColor = gexKind === 'long' ? '#10b981' : gexKind === 'short' ? '#ef4444' : '#94a3b8';
             const gexRegimeLabel = gammaFlipNum > 0
-              ? (isAboveGamma ? flowCopy.longGamma : flowCopy.shortGamma)
+              ? (isLongGamma ? flowCopy.longGamma : gexKind === 'short' ? flowCopy.shortGamma : '—')
               : noFlipRegimeText(gexKind, liveGammaFlipType, locale, '—');
             const gexTint = (a: number) => gexKind === 'long' ? `rgba(16,185,129,${a})` : gexKind === 'short' ? `rgba(239,68,68,${a})` : `rgba(148,163,184,${a})`;
 
@@ -3874,7 +3877,7 @@ export default function AppFlowPage() {
               // [10/4] 플립 없음(전 구간 롱/숏)이면 «감마 플립 -- 이탈 시…»가 아니라 «감마 플립 범위 밖 — 전 구간 롱 감마» (숫자 없음 → flowNumbers 대조 무관)
               gammaFlipNumForOverview > 0
                 ? `${locale === 'ko' ? '감마 플립' : locale === 'ja' ? 'ガンマフリップ' : 'Gamma Flip'} ${gammaFlipNumForOverview > 0 ? `$${formatLevelPrice(gammaFlipNumForOverview)}` : '--'} ${locale === 'ko' ? '이탈 시 속도 둔화 또는 레짐 전환 가능성을 점검합니다.' : locale === 'ja' ? '割れでは減速またはレジーム転換を確認します。' : 'loss flags possible speed loss or regime shift.'}`
-                : `${locale === 'ko' ? '감마 플립' : locale === 'ja' ? 'ガンマフリップ' : 'Gamma Flip'} ${gammaPlaceholder(gammaCellState, locale, '--')}${gammaCellState === 'outOfRange' ? ` — ${noFlipRegimeText(gammaRegimeOf(displayPrice, null, liveGammaFlipType), liveGammaFlipType, locale, '—')}` : ''}`,
+                : `${locale === 'ko' ? '감마 플립' : locale === 'ja' ? 'ガンマフリップ' : 'Gamma Flip'} ${gammaPlaceholder(gammaCellState, locale, '--')}${gammaCellState === 'outOfRange' ? ` — ${noFlipRegimeText(gammaRegimeOf(flowGamma.netGex), liveGammaFlipType, locale, '—')}` : ''}`,
               `${locale === 'ko' ? '풋 플로어' : locale === 'ja' ? 'プットフロア' : 'Put Floor'} ${putFloorVal ? `$${formatLevelPrice(putFloorVal)}` : '--'} ${locale === 'ko' ? '하향 이탈은 리스크 재가격 조건입니다.' : locale === 'ja' ? '下抜けはリスク再価格条件です。' : 'breakdown is the downside repricing condition.'}`
             ];
             const lockedScenario = aiHighlights.length > 0 ? aiHighlights : fallbackScenario;
@@ -4681,8 +4684,8 @@ export default function AppFlowPage() {
         const floorDistancePct = floorStrike > 0 ? ((displayPrice - floorStrike) / displayPrice) * 100 : 0;
         const compressionPct = wallStrike > 0 && floorStrike > 0 ? ((wallStrike - floorStrike) / displayPrice) * 100 : 0;
         // [2026-10-04] 플립이 없으면 늘 «플립 위»(true)였다 — 판정 유형을 따른다(모르면 위 칸과 같은 «범위 밖»/—)
-        const strikeGexKind = gammaRegimeOf(displayPrice, flowGammaFlip, liveGammaFlipType);
-        const isAboveGamma = strikeGexKind === 'long';
+        const strikeGexKind = gammaRegimeOf(flowGamma.netGex);
+        const isAboveGamma = flowGammaFlip != null && displayPrice >= flowGammaFlip;
         const laneLabel = wallStrike > 0 && floorStrike > 0 && displayPrice > floorStrike && displayPrice < wallStrike
           ? `${strikeCopy.putFloor} $${floorStrike} - ${strikeCopy.callWall} $${wallStrike}`
           : wallStrike > 0 && displayPrice >= wallStrike

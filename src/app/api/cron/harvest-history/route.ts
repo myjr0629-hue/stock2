@@ -64,11 +64,11 @@ export async function GET(request: Request) {
                 });
                 if (res.ok) {
                     const data = await res.json();
-                    if (data.gex !== undefined) {
+                    if (Number.isFinite(data.gex)) {
                         const gexItem: GexHistoryItem = {
                             ticker,
                             timestamp: Date.now(),
-                            gex: data.gex || 0,
+                            gex: data.gex, modelVersion: data.modelVersion, signConvention: data.signConvention,
                             flipLevel: data.gammaFlip || null,
                             callWall: data.callWall || null,
                             putFloor: data.putFloor || null,

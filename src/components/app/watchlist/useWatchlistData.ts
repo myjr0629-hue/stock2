@@ -43,6 +43,7 @@ export interface BatchRealtime {
   callWall?: number | null;
   putFloor?: number | null;
   gammaFlipLevel?: number | null;
+  netGex?: number | null;
   // impliedMovePct 는 일부러 읽지 않는다 — 묶음 API 의 그 값은 옵션 내재 변동이 아니라 (콜월 − 풋플로어) ÷ 가격이다
   //   (watchlistBatchService). «옵션 ±»로 보이면 틀린 숫자가 된다(watchlistInsights InsightInput 주석).
   levelsChainDate?: string | null;
@@ -107,12 +108,12 @@ async function fetchJson(url: string, timeoutMs: number): Promise<any> {
 
 /** 레벨 필드(묶음 응답의 realtime) — 가격은 읽지 않는다(가격은 공용 실시간 가격) */
 export type LevelFields = Pick<BatchRealtime,
-  'maxPain' | 'callWall' | 'putFloor' | 'gammaFlipLevel' | 'levelsChainDate' | 'levelsSource' | 'levelsExpiration' | 'levelsDropped' | 'hasLevelsMeta'
+  'netGex' | 'maxPain' | 'callWall' | 'putFloor' | 'gammaFlipLevel' | 'levelsChainDate' | 'levelsSource' | 'levelsExpiration' | 'levelsDropped' | 'hasLevelsMeta'
   | 'levelsRefPrice' | 'levelsStaleReason' | 'levelsStaleAsOf'>;
 
 function parseLevels(rt: any): LevelFields {
   return {
-    maxPain: num(rt.maxPain), callWall: num(rt.callWall), putFloor: num(rt.putFloor), gammaFlipLevel: num(rt.gammaFlipLevel),
+    netGex: num(rt.netGex ?? rt.gex), maxPain: num(rt.maxPain), callWall: num(rt.callWall), putFloor: num(rt.putFloor), gammaFlipLevel: num(rt.gammaFlipLevel),
     levelsChainDate: typeof rt.levelsChainDate === 'string' ? rt.levelsChainDate : null,
     levelsSource: typeof rt.levelsSource === 'string' ? rt.levelsSource : null,
     levelsExpiration: typeof rt.levelsExpiration === 'string' ? rt.levelsExpiration : null,

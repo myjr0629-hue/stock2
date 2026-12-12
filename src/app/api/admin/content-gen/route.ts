@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
             const usedTodayRaw = await getFromCache<string[]>(todayKey);
             const usedToday = usedTodayRaw || [];
 
-            const analysisKeys = UNIVERSE.map(t => `cache:analysis:${t}`);
+            const analysisKeys = UNIVERSE.map(t => `cache:analysis:v3:${t}`);
             const analysisResults = await mgetFromCache<any>(analysisKeys);
 
             type TickerScore = { ticker: string; score: number; change: number };
@@ -72,8 +72,8 @@ export async function POST(req: NextRequest) {
             getFromCache<any>('cache:morning-briefing:ko'),
             getFromCache<any>('guardian:news:digest'),
             getFromCache<any>('fmp:econ-calendar'),
-            getFromCache<any>('guardian:morning_briefing:ko'),
-            getFromCache<any>('guardian:morning_briefing:en'),
+            getFromCache<any>('guardian:morning_briefing:v3:ko'),
+            getFromCache<any>('guardian:morning_briefing:v3:en'),
             getFromCache<any>('rlsi:current'),
             getFromCache<any>('analysis:gex:regime'),
             getFromCache<any>('guardian:ai_verdict:ko'),

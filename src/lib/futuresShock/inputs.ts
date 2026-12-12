@@ -16,7 +16,7 @@ export async function storedBackdrop(now: number) {
 }
 export async function storedContext(backdrop: ShockBackdrop, now: number): Promise<Facts> {
     const [rows, dealer] = await Promise.all([mgetFromCache<any>([
-        DIGEST_REDIS_KEY, 'fedwatch:latest', 'cnn:feargreed', 'gcore:v1', 'guardian:snapshot:lastgood:ko', K.DXY, K.BTC, K.OIL,
+        DIGEST_REDIS_KEY, 'fedwatch:latest', 'cnn:feargreed', 'gcore:v3', 'guardian:snapshot:v3:lastgood:ko', K.DXY, K.BTC, K.OIL,
     ]), getDealerGamma('SPY').catch(() => null)]);
     const [digest, fed, fear, core, last, dollar, btc, oil] = rows;
     const fresh = (at?: string) => { const ms = Date.parse(at || ''); return ms <= now && ms >= now - 96 * LIMITS.window; };

@@ -76,7 +76,7 @@ const quiet = async <X>(fn: () => Promise<X>) => {
   try { return await fn(); } finally { console.log = log; console.warn = warn; console.error = error; console.info = info; }
 };
 const compute = () => quiet(() => SS.getStructureData(T, null, { price: SPOT, prevClose: 424.18 }, true, {}));
-const stored = () => mem.get(SS.structureV2Key(T))?.data?.impliedMove;
+const stored = () => mem.get(SS.structureV3Key(T))?.data?.impliedMove;
 const api = async () => {
   const res = await quiet(() => GET(new NextRequest(`https://x.test/api/options/implied-move?tickers=${T}&after=2026-11-05&timing=amc`)));
   return (await res.json()).results[0];

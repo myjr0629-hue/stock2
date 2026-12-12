@@ -1,6 +1,7 @@
-/** Display option metrics: structure:v2 GEX/squeeze + 35-day all-expiry OI put/call.
+/** Display option metrics: structure:v3 GEX/squeeze + 35-day all-expiry OI put/call.
  * Never fill a missing measurement from analysis or a different expiry scope.
  */
+import { GAMMA_MODEL_VERSION, gammaLabel, gammaStateFromNet } from './gammaModel';
 import { oiPcrAllExpiries, isFreshOptionsRow, oiRowHasQuantities } from './app/intelOptionsBasis';
 import { sourceDate, observationTime } from './ivSkew';
 export type OptionMetrics = ReturnType<typeof optionMetrics>;
@@ -21,12 +22,12 @@ export function optionMetrics(structure: any, oiRow: any, now = Date.now()) {
     const pcr = oiPcrAllExpiries(fresh ? oiRow : null);
     const out = {
         gex, netGex: gex, gexM: gex === null ? null : gex / 1e6,
-        gammaRegime: gex === null ? null : gex > 0 ? 'LONG' : gex < 0 ? 'SHORT' : 'NEUTRAL',
+        gammaRegime: gammaLabel(gex), modelVersion: GAMMA_MODEL_VERSION,
         squeezeScore: score,
         squeezeRisk: score === null ? null : structure?.squeezeRisk ?? null,
         pcr,
         optionsAsOf: pcr === null ? null : timestamp,
-        pcrBasis: 'oi_all_expiries_35d', gexBasis: 'structure_v2',
+        pcrBasis: 'oi_all_expiries_35d', gexBasis: 'structure_v3',
     };
     freshRowQuantities.set(out, fresh && oiRowHasQuantities(oiRow));
     return out;
@@ -60,7 +61,7 @@ export function applyOptionMetrics(target: any, metrics?: OptionMetrics | null) 
     if (target && typeof target === 'object') Object.assign(target, metrics ?? optionMetrics(null, null));
     return target;
 }
-/** The rest of the VOL REGIME inputs from the SAME structure:v2 edition as optionMetrics (gate 10191903 #1).
+/** The rest of the VOL REGIME inputs from the SAME structure:v3 edition as optionMetrics (gate 10191903 #1).
  * null = no usable edition. IV is percent (60 = 60%); a missing edition value stays null. */
 export function optionRegimeInputs(structure: any) {
     if (!structure || typeof structure !== 'object') return null;
@@ -85,7 +86,7 @@ export function applyUnifiedOptionMetrics(data: any, metrics?: OptionMetrics | n
     const m = metrics ?? optionMetrics(null, null);
     if (data.structure) Object.assign(data.structure, {
         netGex: m.gex, gex: m.gex, gexM: m.gexM, pcr: m.pcr, pcRatio: m.pcr,
-        gammaRegime: m.gammaRegime === 'LONG' ? 'LONG_GAMMA' : m.gammaRegime === 'SHORT' ? 'SHORT_GAMMA' : m.gammaRegime,
+        gammaRegime: gammaStateFromNet(m.gex), modelVersion: m.modelVersion,
         squeezeScore: m.squeezeScore, squeezeRisk: m.squeezeRisk, pcrBasis: m.pcrBasis,
     });
     if (data.options) data.options.pcr = m.pcr;

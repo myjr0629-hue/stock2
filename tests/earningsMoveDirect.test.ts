@@ -53,7 +53,7 @@ const row = (type: 'call' | 'put', extra: any) => ({ details: { expiration_date:
 function seed(chainRows: any[], greeksSource: 'realtime' | 'eod') {
   store.clear();
   RC._resetEcBreakerForTest();
-  store.set('structure:v2:GATE', { data: { ticker: 'GATE', options_status: 'OK', expiration: '2026-10-16', availableExpirations: ['2026-10-16'],
+  store.set('structure:v3:GATE', { data: { ticker: 'GATE', options_status: 'OK', expiration: '2026-10-16', availableExpirations: ['2026-10-16'],
     chainDate: '2026-10-09', underlyingPrice: 104, prevClose: 103, impliedMove: null,
     structure: { strikes: [100], callsOI: [1], putsOI: [1] } }, timestamp: ms('2026-10-10T04:07:00Z') });
   store.set('intrinio:eod:snapshot', { date: '2026-10-09', rows: [['GATE', 0, 0, 0, 100, 0, 0, 0]] });
@@ -99,7 +99,7 @@ const read = () => at(SUNDAY, () => IMS.readImpliedMoveRows([{ ticker: 'GATE', a
   //   → main=null. live basis 로 우회해 ±4.0% 를 새로 만들면 안 된다.
   store.clear(); RC._resetEcBreakerForTest();
   const REG = '2026-10-19T15:00:00Z';
-  store.set('structure:v2:GATE', { data: { ticker: 'GATE', options_status: 'OK', expiration: '2026-10-23', availableExpirations: ['2026-10-23'],
+  store.set('structure:v3:GATE', { data: { ticker: 'GATE', options_status: 'OK', expiration: '2026-10-23', availableExpirations: ['2026-10-23'],
     chainDate: '2026-10-16', underlyingPrice: 100, prevClose: 100, impliedMove: null, structure: { strikes: [100], callsOI: [1], putsOI: [1] } }, timestamp: ms(REG) - 60_000 });
   const live = (type: 'call' | 'put', mid: number) => ({ details: { expiration_date: '2026-10-30', strike_price: 100, contract_type: type }, day: { close: mid }, last_quote: { midpoint: mid } });
   store.set('polygon:snapshot:probe:GATE', { greeksSource: 'realtime', _ts: ms(REG) - 30_000, chainDate: '2026-10-16', weeklyExpiry: '2026-10-23', probeResults: [live('call', 1), live('put', 3)] });

@@ -2,7 +2,7 @@
  * 크로스섹터 브리프 입력의 «지수 ETF 옵션 구조 레벨» — src/lib/ai/crossSectorLevels.ts (+ Lambda 판 scripts/lambda-cross-sector/indexLevels.js)
  * 실행: node_modules/.bin/ts-node -r tsconfig-paths/register --transpile-only -O '{"module":"commonjs","moduleResolution":"node","esModuleInterop":true,"jsx":"react-jsx"}' tests/crossSectorLevels.test.ts
  * 출발점(10/11): 입력에 지수 지지·저항이 없어 keyLevels 가 [VIX3M 17.77] 한 칸·빈 배열 → 웹 범위 바 소멸·앱 칩 1개.
- * 고정 자료: tests/fixtures/crossSectorLevels.stored.json = 운영 structure:v2:{SPY,QQQ,IWM} 저장본(10/9 금요일 마감 판본, 행사가는 기준가 ±30% 로 줄임).
+ * 고정 자료: tests/fixtures/crossSectorLevels.stored.json = 운영 structure:v3:{SPY,QQQ,IWM} 저장본(10/9 금요일 마감 판본, 행사가는 기준가 ±30% 로 줄임).
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

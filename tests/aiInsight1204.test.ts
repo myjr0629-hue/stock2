@@ -68,7 +68,7 @@ async function dryRoutes() {
             reads++;
             if (pending) return new Promise(() => {});
             if (fail) throw new Error('read unavailable');
-            if (key === 'gcore:v1') return core;
+            if (key === 'gcore:v3') return core;
             return value;
         },
         setInCache: forbid, deleteFromCache: forbid,

@@ -245,10 +245,10 @@ async function main(args) {
     const read = readers();
     // 캐시 GET만. /api/debug/guardian은 생성·쓰기 부작용이 있어 접근하지 않는다.
     // API 응답에서 생략되는 news/scheduledEvents까지 가진 실제 공유 입력을 우선한다.
-    const core = await read.archive('gcore:v1');
+    const core = await read.archive('gcore:v3');
     const snapshot = await read.archive('guardian:snapshot:ko');
     const input = core?.market?.indexBasis ? core : snapshot;
-    if (input) snapshots.push(fixtureFromSnapshot(input, core?.market?.indexBasis ? 'gcore:v1' : 'guardian:snapshot:ko'));
+    if (input) snapshots.push(fixtureFromSnapshot(input, core?.market?.indexBasis ? 'gcore:v3' : 'guardian:snapshot:ko'));
     stored = await collectStored(read);
   }
   for (const f of snapshots) {

@@ -16,8 +16,8 @@ stub('../src/services/redisClient', {
   mgetFromCache: async (keys: string[]) => { reads++; onMget?.(); return keys.map((key) => mem.get(key) ?? null); },
 });
 stub('../src/services/structureService', {
-  structureV2Key: (t: string) => `structure:v2:${t}`,
-  structureLastGoodKey: (t: string) => `structure:lastgood:${t}`,
+  structureV3Key: (t: string) => `structure:v3:${t}`,
+  structureLastGoodKey: (t: string) => `structure:lastgood:v3:${t}`,
 });
 const SVC = require('../src/services/impliedMoveService') as typeof import('../src/services/impliedMoveService');
 const { GET } = require('../src/app/api/options/implied-move/route');
@@ -59,7 +59,7 @@ const test = async (name: string, fn: () => any) => { await fn(); passed++; cons
     const rows = [{ realtime: { ...flat, callWall: 420, putFloor: 380, price: 400 } }];
     stampOptionMoveFields(rows); assert.equal(rows[0].realtime.impliedMovePct, alive ? 0.6 : null);
     const store: any = { ...flat }; copyImpliedMoveGroup(store, flat); assert.equal(store.impliedMovePct, alive ? 0.6 : null);
-    mem.set('structure:v2:TSLA', structure());
+    mem.set('structure:v3:TSLA', structure());
     assert.equal((await SVC.peekStoredStructure('TSLA'))?.expiration ?? null, alive ? OLD : null);
     assert.equal((await SVC.impliedMoveOfStructure('TSLA', structure().data))?.pct ?? null, alive ? 0.6 : null);
     const response = await GET(new NextRequest('https://local.test/api/options/implied-move?tickers=TSLA'));
@@ -70,9 +70,9 @@ const test = async (name: string, fn: () => any) => { await fn(); passed++; cons
     assert.equal(batch[0].impliedMovePct, alive ? 0.6 : null);
     assert.equal(batch[0].expiry, alive ? OLD : null);
     // 새 판본 도착: 오래된 impliedMove를 새 expiration 라벨로 바꿔 내면 안 된다.
-    mem.set('structure:v2:TSLA', structure(NEXT, im()));
+    mem.set('structure:v3:TSLA', structure(NEXT, im()));
     assert.equal((await SVC.readImpliedMoveRows([{ ticker: 'TSLA' }]))[0].impliedMovePct, null);
-    mem.set('structure:v2:TSLA', structure(NEXT));
+    mem.set('structure:v3:TSLA', structure(NEXT));
     assert.equal((await SVC.readImpliedMoveRows([{ ticker: 'TSLA' }]))[0].impliedMovePct, 8);
   });
   await test('60초 메모가 금 16:00 경계를 넘으면 지난 0DTE를 재사용하지 않고 probe의 다음 주 체인을 읽는다', async () => {
@@ -91,8 +91,8 @@ const test = async (name: string, fn: () => any) => { await fn(); passed++; cons
     assert.equal(atmStraddleImpliedMove(legs(OLD, 1.2), 400), null);
   });
   await test('새 lastgood 선택·실적일이 과거여도 현재 유효한 첫 만기부터', async () => {
-    mem.set('structure:v2:TSLA', structure());
-    mem.set('structure:lastgood:TSLA:auto', structure(NEXT));
+    mem.set('structure:v3:TSLA', structure());
+    mem.set('structure:lastgood:v3:TSLA:auto', structure(NEXT));
     const got = await SVC.readImpliedMoveRows([{ ticker: 'TSLA', after: OLD, timing: 'bmo' }]);
     assert.equal(got[0].expiry, NEXT); assert.equal(got[0].impliedMovePct, 8);
   });
@@ -105,8 +105,8 @@ const test = async (name: string, fn: () => any) => { await fn(); passed++; cons
   });
   await test('저장본 읽기를 기다리다 마감되면 지난 최신본 대신 다음 만기 lastgood을 선택', async () => {
     now = Date.parse('2026-10-16T15:59:59-04:00');
-    mem.set('structure:v2:TSLA', { ...structure(), timestamp: now + 1000 });
-    mem.set('structure:lastgood:TSLA:auto', structure(NEXT));
+    mem.set('structure:v3:TSLA', { ...structure(), timestamp: now + 1000 });
+    mem.set('structure:lastgood:v3:TSLA:auto', structure(NEXT));
     onMget = () => { now = Date.parse('2026-10-16T16:00:01-04:00'); };
     try {
       const got = await SVC.readImpliedMoveRows([{ ticker: 'TSLA' }]);
@@ -115,8 +115,8 @@ const test = async (name: string, fn: () => any) => { await fn(); passed++; cons
   });
   await test('묶음 안에서 먼저 채운 행도 프로브 조회 중 마감되면 응답 전에 다시 검사해 비운다', async () => {
     now = Date.parse('2026-10-16T15:59:59-04:00'); mem.clear();
-    mem.set('structure:v2:AAA', structure());                       // 먼저 채워지는 행(10/16 만기 ±0.6%)
-    const noIm: any = structure(); delete noIm.data.impliedMove; mem.set('structure:v2:BBB', noIm);   // impliedMove 키가 없는 옛 저장본 → 프로브 필요
+    mem.set('structure:v3:AAA', structure());                       // 먼저 채워지는 행(10/16 만기 ±0.6%)
+    const noIm: any = structure(); delete noIm.data.impliedMove; mem.set('structure:v3:BBB', noIm);   // impliedMove 키가 없는 옛 저장본 → 프로브 필요
     putProbe('BBB');
     let n = 0; onMget = () => { if (++n === 2) now = Date.parse('2026-10-16T16:00:01-04:00'); };   // 두 번째 mget = 프로브 조회
     try {

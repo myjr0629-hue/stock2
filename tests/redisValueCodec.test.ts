@@ -33,7 +33,7 @@ test('대상 키 판정 — 체인·프로브 본문만, meta·latest-eod·다�
     assert.equal(c('intrinio:chain:NVDA:2026-11-20'), true);
     assert.equal(c('intrinio:chain:latest-eod'), false);
     assert.equal(c('intrinio:options:oi'), false);
-    assert.equal(c('structure:v2:NVDA'), false);
+    assert.equal(c('structure:v3:NVDA'), false);
     assert.equal(c('polygon:snapshot:probe:'), false);
   }
 });
@@ -57,7 +57,7 @@ test('대상 아닌 키·객체 아닌 값은 그대로', () => {
   assert.equal(encodeForKey('polygon:snapshot:probe:NVDA', 'x'), 'x');
   assert.equal(encodeForKey('polygon:snapshot:probe:NVDA', 5), 5);
   assert.equal(encodeForKey('polygon:snapshot:probe:NVDA', null), null);
-  assert.equal(jsCodec.encodeForKey('structure:v2:NVDA', meta), meta);
+  assert.equal(jsCodec.encodeForKey('structure:v3:NVDA', meta), meta);
 });
 
 test('옛 평문 값(표식 없음)은 그대로 — 혼재 기간 하위 호환', () => {
@@ -159,8 +159,8 @@ test('redisClient — get/mget 은 압축·평문 모두 풀어 주고, setInCac
     const meta = { chainDate: '2026-11-13', _ts: 5 };
     assert.equal(await rc.setInCache('polygon:snapshot:probe:meta:W', meta, 600), true);
     assert.deepEqual(JSON.parse(store.get('polygon:snapshot:probe:meta:W')!), meta, '판본표는 평문 그대로');
-    assert.equal(await rc.setInCache('structure:v2:W', { a: 1 }, 600), true);
-    assert.deepEqual(JSON.parse(store.get('structure:v2:W')!), { a: 1 }, '다른 키 무변경');
+    assert.equal(await rc.setInCache('structure:v3:W', { a: 1 }, 600), true);
+    assert.deepEqual(JSON.parse(store.get('structure:v3:W')!), { a: 1 }, '다른 키 무변경');
   } finally {
     process.env = env;
     await new Promise<void>((r) => server.close(() => r()));

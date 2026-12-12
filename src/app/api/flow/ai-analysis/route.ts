@@ -16,6 +16,8 @@
  * POLICY: Observation-only language. No investment advice.
  */
 
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
+import { gammaFacts, gammaPromptRule, gammaStateFromNet } from '@/lib/gammaModel';
 import { NextResponse } from 'next/server';
 import { callBedrock, MODELS } from '@/services/bedrockClient';
 import { getFromCache, setInCache } from '@/services/redisClient';
@@ -212,7 +214,7 @@ async function trustPost(a: { req: Request; ticker: string; locale: string; flow
 
     // ① 캐시 — 정상본이면 쓰고(낡았으면 표기), 많이 낡았으면 재생성 대상, 재료 미완결이면 이전 정상본 유지
     const stage = await resolveTrustCache({
-        key, slotKey: `ai-flow-analysis:regen:${TICKER}`, ticker: TICKER, material, log: 'FlowAI/trust',
+        key, slotKey: `ai-flow-analysis:regen:g${GAMMA_MODEL_VERSION}:${TICKER}`, ticker: TICKER, material, log: 'FlowAI/trust',
         recheck: recheckStoredFlow,
         staleness: (c) => flowStaleness(c.basisState, staleNowFromFlowData(flowData)),
         regenTtlSec: REGEN_SLOT_TTL,
@@ -225,7 +227,7 @@ async function trustPost(a: { req: Request; ticker: string; locale: string; flow
     }
 
     // ③-0 최근에 생성이 실패한 종목은 2분간 다시 부르지 않는다(실패를 사용자 요청마다 두드리면 Bedrock 호출만 쓴다 — 10/7 프로덕션 TSLA 딥 분석 실측)
-    const failKey = `ai-flow-analysis:fail:${TICKER}`;
+    const failKey = `ai-flow-analysis:fail:g${GAMMA_MODEL_VERSION}:${TICKER}`;
     if (await getFromCache<any>(failKey)) {
         return NextResponse.json({ error: 'recently_failed', ticker: TICKER, message: '직전 생성이 검사를 통과하지 못해 잠시 쉽니다(2분).' }, { status: 422 });
     }
@@ -383,7 +385,8 @@ export async function POST(req: Request) {
     <put_floor price="$${position.putFloor || 'N/A'}" distance="${position.distToPut || 'N/A'}" />
     <call_wall price="$${position.callWall || 'N/A'}" distance="${position.distToCall || 'N/A'}" />
     <max_pain price="$${regime.maxPain || 'N/A'}" distance="${regime.maxPainDist || 'N/A'}" />
-    <gamma_flip_level price="$${regime.gammaFlipLevel || 'N/A'}" gamma_zone="${!(Number(regime.gammaFlipLevel) > 0) ? 'UNKNOWN' : d.currentPrice > regime.gammaFlipLevel ? 'LONG_GAMMA' : 'SHORT_GAMMA'}" />
+    <gamma>${JSON.stringify(gammaFacts(regime.netGex, regime.gammaFlipLevel, regime.flipDirection))} ${gammaPromptRule}</gamma>
+    <gamma_flip_level price="$${regime.gammaFlipLevel || 'N/A'}" gamma_zone="${gammaStateFromNet(regime.netGex)}" />
   </position>
   
   <factors note="11_weighted_factors_composite">
@@ -395,13 +398,13 @@ export async function POST(req: Request) {
     <dex value="${factors.dex?.value ?? 'N/A'}" score="${factors.dex?.score ?? 0}" max_weight="10" label="${factors.dex?.label || ''}" interpretation="Delta Exposure Index. Measures net delta positioning across all options. Positive=bullish positioning." />
     <uoa score="${factors.uoa?.score ?? 0}" max_weight="5" label="${factors.uoa?.label || ''}" interpretation="Unusual Options Activity multiplier. High values indicate abnormal institutional positioning." />
     <pc_ratio value="${factors.pcRatio?.value ?? 'N/A'}" score="${factors.pcRatio?.score ?? 0}" max_weight="5" interpretation="Put/Call ratio by volume. >1.3=put_heavy(bearish), <0.75=call_heavy(bullish)." />
-    <gex pin_strength="${factors.gex?.pinStrength ?? 'N/A'}%" score="${factors.gex?.score ?? 0}" max_weight="5" regime="${factors.gex?.regime || 'N/A'}" flip_percentage="${regime.flipPercentage || 'N/A'}%" interpretation="Gamma Exposure regime. High pinning = price stability. Low = volatile moves likely." />
+    <gex pin_strength="${factors.gex?.pinStrength ?? 'N/A'}%" score="${factors.gex?.score ?? 0}" max_weight="5" regime="${gammaStateFromNet(regime.netGex)}" flip_percentage="${regime.flipPercentage || 'N/A'}%" interpretation="Gamma Exposure regime. High pinning = price stability. Low = volatile moves likely." />
   </factors>
   
   <volatility_regime>
     <iv_percentile value="${regime.ivPercentile ?? 'N/A'}%" />
     <implied_move value="${regime.impliedMove || 'N/A'}" definition="(ATM call mid + ATM put mid) / price for the stated expiry — the move options price in by that expiry. NOT the call-wall/put-floor distance." />
-    <gex_regime label="${regime.gexRegime || 'N/A'}" />
+    <gex_regime label="${gammaStateFromNet(regime.netGex)}" />
   </volatility_regime>
 
   <alpha_trade note="largest_single_trade_detected">

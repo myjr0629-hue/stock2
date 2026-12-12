@@ -57,23 +57,12 @@ export { fetchResponseWithDeadline as fetchWithTtfbLimit } from './requestDeadli
 // 감마 레짐(롱/숏) — 플립이 «없을 때»도 맞게  [2026-10-04 후속]
 //   GEX 레짐 미리보기·배지는 `현재가 >= 플립`으로만 롱/숏을 갈랐다. 플립이 없으면(0) 늘 참 → 늘 «LONG GAMMA».
 //   ±15% 안 전 구간이 숏감마인 종목(ALL_SHORT)이면 정반대 문구다. /api/live/ticker 가 이제 판정 유형
-//   flow.gammaFlipType(EXACT·ALL_LONG·ALL_SHORT·NO_DATA — 정의는 optionLevelGate.levelsAt)을 싣는다. 그것을 따른다.
+//   flow.gammaFlipType(EXACT·ALL_LONG·ALL_SHORT·NO_DATA — 정의는 optionLevelGate.levelsAt)을 싣는다. 롱·숏은 순 GEX로 판정하고 이 유형은 플립의 존재 여부만 설명한다.
 // ============================================================================
 
 export type GammaRegimeKind = 'long' | 'short' | 'unknown';
 
-/** 플립이 있으면 현재가와 비교(위 = 롱), 없으면 판정 유형(ALL_LONG/ALL_SHORT). 그 밖(NO_DATA·응답 없음·가격 없음)은 unknown. */
-export function gammaRegimeOf(price: number | null | undefined, flip: number | null | undefined, flipType: unknown): GammaRegimeKind {
-    const f = Number(flip);
-    const p = Number(price);
-    if (Number.isFinite(f) && f > 0) {
-        if (!(Number.isFinite(p) && p > 0)) return 'unknown';
-        return p >= f ? 'long' : 'short';
-    }
-    if (flipType === 'ALL_LONG') return 'long';
-    if (flipType === 'ALL_SHORT') return 'short';
-    return 'unknown';
-}
+export { gammaRegimeFromNet as gammaRegimeOf } from '../gammaModel';
 
 const NO_FLIP_REGIME: Record<Loc, { long: string; short: string }> = {
     ko: { long: 'LONG GAMMA (전 구간)', short: 'SHORT GAMMA (전 구간)' },

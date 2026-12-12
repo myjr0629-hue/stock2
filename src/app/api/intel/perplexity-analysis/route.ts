@@ -10,6 +10,7 @@
  * COMPLIANCE: Observation-only language. No investment advice.
  */
 
+import { gammaFacts, gammaPromptRule, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { NextResponse } from 'next/server';
 import { callBedrock } from '@/services/bedrockClient';
@@ -41,6 +42,8 @@ interface StockData {
     gex: number | null;
     pcr: number | null;
     gammaRegime: string | null;
+    gammaFlipLevel?: number | null;
+    flipDirection?: string | null;
     netPremium: number | null;
     callWall: number | null;
     putFloor: number | null;
@@ -67,7 +70,7 @@ function buildDataBlock(stocks: StockData[], factsMap: Record<string, AiqFacts |
             : 'N/A';
         const sign = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}`;
         return `${s.ticker} ${na(s.price, (n) => `$${n.toFixed(2)}`)} (${na(s.changePct, (n) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`)})
-  GEX: ${na(s.gex, (n) => `${(n / 1e6).toFixed(1)}M`)} | Gamma: ${s.gammaRegime || 'N/A'} | PCR: ${na(s.pcr, (n) => n.toFixed(2))}
+  GEX: ${na(s.gex, (n) => `${(n / 1e6).toFixed(1)}M`)} | Gamma: ${JSON.stringify(gammaFacts(s.gex, s.gammaFlipLevel, s.flipDirection))} ${gammaPromptRule} | PCR: ${na(s.pcr, (n) => n.toFixed(2))}
   Squeeze: ${na(s.squeezeScore, (n) => `${n}%`)} | NetPremium: ${na(s.netPremium, (n) => `$${(n / 1e6).toFixed(1)}M`)}
   CallWall: ${na(lvl(s.callWall), (n) => `$${formatLevelPrice(n)}`)} | PutFloor: ${na(lvl(s.putFloor), (n) => `$${formatLevelPrice(n)}`)} | MaxPain: ${na(lvl(s.maxPain), (n) => `$${formatLevelPrice(n)}`)} (${mpDist})
   Whale: ${s.whaleIndex ?? 'N/A'} | DarkPool: ${na(s.darkPoolPct, (n) => `${n}%`)} | IVSkew: ${na(s.ivSkew, sign)}${s.ivSkew == null ? '' : '%'}
@@ -207,7 +210,7 @@ export async function POST(req: Request) {
 
         for (const s of stocks) {
             try {
-                const key = `cache:intel-analysis:v8:${s.ticker}`;
+                const key = `cache:intel-analysis:v8:g${GAMMA_MODEL_VERSION}:${s.ticker}`;
                 const entry = await getFromCache<{ ko: string; en: string; ja: string; basePrice: number }>(key);
                 if (entry) {
                     // ±1% price invalidation
@@ -349,7 +352,7 @@ CRITICAL:
                 const a = freshAnalyses[s.ticker];
                 if (a) {
                     try {
-                        await setInCache(`cache:intel-analysis:v8:${s.ticker}`, {
+                        await setInCache(`cache:intel-analysis:v8:g${GAMMA_MODEL_VERSION}:${s.ticker}`, {
                             ko: a.ko, en: a.en, ja: a.ja,
                             basePrice: s.price,
                             updatedAt: new Date().toISOString(),

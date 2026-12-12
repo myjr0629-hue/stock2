@@ -247,9 +247,9 @@ const baked = () => [
     { ticker: 'V8OK', alphaScore: 63, grade: 'B' },                          // XS 밖 · 봉투에 잰 옛 값, 분석 캐시엔 새 값 99 S
 ];
 const nowMs = Date.now();
-store.set('cache:analysis:NOXS', { timestamp: nowMs - 20 * 60_000, alphaSnapshot: { score: 55, grade: 'B' } });
-store.set('cache:analysis:OLDX', { timestamp: nowMs - 5 * 86400_000, alphaSnapshot: { score: 70, grade: 'A' } });
-store.set('cache:analysis:V8OK', { timestamp: nowMs, alphaSnapshot: { score: 99, grade: 'S' } });
+store.set('cache:analysis:v3:NOXS', { timestamp: nowMs - 20 * 60_000, alphaSnapshot: { score: 55, grade: 'B' } });
+store.set('cache:analysis:v3:OLDX', { timestamp: nowMs - 5 * 86400_000, alphaSnapshot: { score: 70, grade: 'A' } });
+store.set('cache:analysis:v3:V8OK', { timestamp: nowMs, alphaSnapshot: { score: 99, grade: 'S' } });
 
 test('수리: fast·fast-all 출구 덮기 — 0·«-» 를 XS 게시 점수로, XS 밖은 분석 캐시 마지막 알파, 못 잰 것은 지어내지 않는다', async () => {
     const q = baked();
@@ -280,7 +280,7 @@ test('수리: 세 출구 일치 — 분석 캐시가 낡음으로 빠진 순간 
 });
 
 test('수리: 등급 없는 행은 점수로 등급 · Redis 실패해도 XS 로 · 출구 연결(fast metricsResponse·fast-all)', async () => {
-    store.set('cache:analysis:NOGR', { timestamp: nowMs, alphaSnapshot: { score: 81 } });
+    store.set('cache:analysis:v3:NOGR', { timestamp: nowMs, alphaSnapshot: { score: 81 } });
     const m = await lka.readLastKnownAlpha(['NOGR', 'AMZN']);
     assert.equal(m.get('NOGR').grade, xs.gradeForScore(81));
     assert.notEqual(m.get('NOGR').grade, '-');
@@ -293,8 +293,8 @@ test('수리: 등급 없는 행은 점수로 등급 · Redis 실패해도 XS 로
         assert.deepEqual([q[6].alphaScore, q[6].grade], [63, 'B'], 'XS 밖 잰 값은 못 읽으면 봉투 그대로');
     } finally { mocks['@/services/redisClient'].mgetFromCache = orig; }
     await lka.overlayIntelAlpha([]); await lka.overlayIntelAlpha(null);
-    assert.match(fastSrc, /async function metricsResponse\(body: any\) \{[\s\S]{0,700}await overlayIntelAlpha\(data\);/);
-    assert.match(read('src/app/api/intel/fast-all/route.ts'), /applyOptionMetrics\(q, metrics\.get\(q\.ticker\)\)\);[\s\S]{0,400}await overlayIntelAlpha\(quotes\);/);
+    assert.match(fastSrc, /async function metricsResponse\(body: any\) \{[\s\S]{0,1100}await overlayIntelAlpha\(data\);/);
+    assert.match(read('src/app/api/intel/fast-all/route.ts'), /applyOptionMetrics\(q, m\);[\s\S]{0,700}await overlayIntelAlpha\(quotes\);/);
 });
 
 
@@ -316,7 +316,7 @@ test('관문 보류 1: 워치리스트 price·ssr 캐시 미스(응답에 알파
 });
 
 test('관문 보류 2: XS 밖 종목 — 봉투 55 B · 최신 분석 81 A → fast·fast-all = 스냅샷 = 공통 출구 = 81 A', async () => {
-    store.set('cache:analysis:NEWV', { timestamp: nowMs - 60_000, alphaSnapshot: { score: 81, grade: 'A', action: 'BULLISH' } });
+    store.set('cache:analysis:v3:NEWV', { timestamp: nowMs - 60_000, alphaSnapshot: { score: 81, grade: 'A', action: 'BULLISH' } });
     analysis.NEWV = { alphaSnapshot: { score: 81, grade: 'A', action: 'BULLISH' } };
     try {
         const q = [{ ticker: 'NEWV', alphaScore: 55, grade: 'B' }];

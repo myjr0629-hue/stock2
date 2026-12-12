@@ -8,7 +8,7 @@
  *   프리 배경만 기존 /api/live/quotes로 최대 5종목을 읽고, 선물·뉴스는 캐시를 읽는다.
  *   · 고래   intrinio:options:eod (또는 :lastgood) — 확정 미결제약정 증가(d). 묶음 한 벌 580KB, 읽기 1번.
  *   · 다크풀 finra:offexchange — services/darkPool.getDarkPoolBatchChecked(앱 칩이 읽는 그 읽기). 장외 비중·20일 평균 대비 배수.
- *   · 감마   structure:part:v2:0~7(미리 굽는 조각 8개)로 후보를 좁히고 → structure:v2:{T}(레벨 판본, 정의 게이트 통과분) 몇십 개만 mget.
+ *   · 감마   structure:part:v3:0~7(미리 굽는 조각 8개)로 후보를 좁히고 → structure:v3:{T}(레벨 판본, 정의 게이트 통과분) 몇십 개만 mget.
  *   · 실적   lib/earningsConfirmed(회사 공지 일정) + services/impliedMoveService.readImpliedMoveRows(읽기 전용 · 벤더 0 · 쓰기 0).
  *   AI    TodayPicks 사다리(Haiku 5.5 → terra). 가드 실패·상한이면 규칙 해설로 대신한다.
  *
@@ -74,9 +74,9 @@ export const TP_OFF_TTL_SEC = 90 * 24 * 3600;
 
 const OPT_KEY = 'intrinio:options:eod';
 const OPT_LASTGOOD_KEY = 'intrinio:options:eod:lastgood';
-const PART_KEY = (i: number) => `structure:part:v2:${i}`;
-const STRUCT_KEY = (t: string) => `structure:v2:${t}`;
-const STRUCT_LASTGOOD = (t: string) => `structure:lastgood:${t}:auto`;
+const PART_KEY = (i: number) => `structure:part:v3:${i}`;
+const STRUCT_KEY = (t: string) => `structure:v3:${t}`;
+const STRUCT_LASTGOOD = (t: string) => `structure:lastgood:v3:${t}:auto`;
 const MIN_OPENING_TICKERS = 50;
 const GAMMA_SHORTLIST = 40;
 

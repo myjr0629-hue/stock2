@@ -150,13 +150,10 @@ test('감마 분포가 없는 옛 판본 → NO_DATA · 판본 없음 → null',
 });
 
 // ── ③ 앱 레짐 문구 ─────────────────────────────────────────────────────────
-test('gammaRegimeOf — 플립이 있으면 현재가 비교, 없으면 판정 유형, 모르면 unknown(롱으로 지어내지 않는다)', () => {
-    assert.equal(gammaRegimeOf(105, 100, 'EXACT'), 'long');
-    assert.equal(gammaRegimeOf(95, 100, 'EXACT'), 'short');
-    assert.equal(gammaRegimeOf(95, 0, 'ALL_LONG'), 'long');
-    assert.equal(gammaRegimeOf(95, 0, 'ALL_SHORT'), 'short');
-    assert.equal(gammaRegimeOf(95, 0, 'NO_DATA'), 'unknown');
-    assert.equal(gammaRegimeOf(95, null, undefined), 'unknown');   // 옛 응답(필드 없음) — 예전엔 늘 «LONG GAMMA»
+test('gammaRegimeOf — 순 GEX 부호만 사용한다', () => {
+    assert.equal(gammaRegimeOf(105), 'long');
+    assert.equal(gammaRegimeOf(-95), 'short');
+    for (const x of [0, null, undefined, NaN, Infinity]) assert.equal(gammaRegimeOf(x), 'unknown');
 });
 test('noFlipRegimeText — ko·en·ja 전 구간 롱/숏 · NO_DATA 는 미제공 · 응답 없음은 dash', () => {
     assert.equal(noFlipRegimeText('short', 'ALL_SHORT', 'ko', '—'), 'SHORT GAMMA (전 구간)');

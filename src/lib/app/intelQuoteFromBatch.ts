@@ -6,6 +6,7 @@
  *   · 배치의 GEX·P/C 는 만기 범위가 다른 값(알파 점수 입력용)이라 화면에 쓰지 않는다 — 앱 전용 섹터 응답(DynamoDB 최신 행 한 곳)이 정한다.
  * 웹(appBasis=false)은 예전 그대로.
  */
+import { gammaLabel } from '@/lib/gammaModel';
 import type { IntelQuote } from '@/hooks/useIntelSharedData';
 import type { IntelMissingField } from '@/lib/app/intelMissing';
 
@@ -57,7 +58,8 @@ export function quoteFromBatchResult(batch: any, appBasis = false): IntelQuote |
         putFloor: pickFiniteNumber(rt.putFloor, 0),
         gex,
         pcr: appBasis ? 0 : pickFiniteNumber(rt.pcr, 0),
-        gammaRegime: appBasis ? 'UNKNOWN' : gex > 0 ? 'LONG' : gex < 0 ? 'SHORT' : (rt.gammaRegime || 'NEUTRAL'),
+        gammaRegime: gammaLabel(gex),
+        gammaFlipLevel: appBasis ? null : rt.gammaFlipLevel ?? null, flipDirection: appBasis ? null : rt.flipDirection ?? null,
         sparkline: rt.sparkline?.length > 0 ? rt.sparkline : [],
         netPremium: pickFiniteNumber(rt.netPremium, 0),
         rsi: pickFiniteNumber(rt.rsi, 0),

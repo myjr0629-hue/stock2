@@ -6,7 +6,7 @@
 //              FMP 캘린더(=추정 포함)는 «표에 넣지 않는다». 단, 표에서 빠진 이번 주 예정 종목을 «날짜 확인 전»으로 알리는 데만 쓴다.
 //   · 예상 변동 = lib/impliedMove.ts 정의(ATM 스트래들 ÷ 현물) — services/impliedMoveService.readImpliedMoveRows 가
 //              GET /api/options/implied-move 와 같은 저장본·같은 규칙으로 읽는다(발표 뒤 첫 만기: amc 는 발표일 «다음», bmo 는 당일부터).
-//   · Max Pain·Call Wall·Put Floor = structureService 레벨 판본(structure:v2:{T}) → displayLevels 표시 게이트. 다른 문과 같은 함수·같은 판본.
+//   · Max Pain·Call Wall·Put Floor = structureService 레벨 판본(structure:v3:{T}) → displayLevels 표시 게이트. 다른 문과 같은 함수·같은 판본.
 //
 // 사용자 경로: Redis 읽기(mget 두 번)뿐이다 — 벤더 호출 0 · Redis 쓰기 0 · 구조 재계산 0.
 //   인스턴스 메모 60초(+ 단일 비행) → 낡아도 30분까지는 «마지막 정상본»을 즉시 주고 갱신은 응답 뒤(background) — 읽기가 실패하면 마지막 정상본 유지.
@@ -21,7 +21,7 @@ import { CALENDAR_ONLY_EARNINGS, calendarOnlyEntries, calendarOnlyWeekEntries } 
 import { phaseOf, selectWeekEntries, weekRangeET, type WeekRange } from '@/lib/earningsWeek';
 import { etDateString } from '@/lib/impliedMove';
 import { readImpliedMoveRows, type ImpliedMoveRow, type ImpliedTiming } from '@/services/impliedMoveService';
-import { displayLevels, peekStructureLevelsDetailed, structureV2Key, warmMissingStructure } from '@/services/structureService';
+import { displayLevels, peekStructureLevelsDetailed, structureV3Key, warmMissingStructure } from '@/services/structureService';
 import { postReportMaxPain } from '@/lib/earnings/postReportMaxPain';
 import { EARNINGS_CALENDAR_CACHE_KEY, earningsCalendarUniverse } from '@/services/earningsCalendarService';
 import { getFromCache } from '@/services/redisClient';
@@ -168,7 +168,7 @@ export async function buildEarningsWeek(nowMs: number = Date.now(), list: readon
     readImpliedMoveRows(entries.map((e) => ({ ticker: e.ticker, after: e.date, timing: timingOf(e) })), today).catch((): ImpliedMoveRow[] => entries.map((e) => ({
       ticker: e.ticker, impliedMovePct: null, expiry: null, asOf: null, basis: null, strike: null, straddle: null, spot: null, source: null, session: null, reason: 'read_failed',
     }))),
-    tickers.length ? peekStructureLevelsDetailed(tickers, tickers.map((t) => structureV2Key(t.toUpperCase())), rawStructures, { refresh: false }).catch(() => null) : Promise.resolve(null),
+    tickers.length ? peekStructureLevelsDetailed(tickers, tickers.map((t) => structureV3Key(t.toUpperCase())), rawStructures, { refresh: false }).catch(() => null) : Promise.resolve(null),
     pendingFromCalendar(range, new Set(list.map((c) => c.ticker))),
     readActualRecords(entries),   // 던지지 않는다(실패 = 빈 Map)
     opts.calendarOnly ? calendarOnlyWeekRows(range, today, list, opts.calendarOnlyList ?? CALENDAR_ONLY_EARNINGS) : Promise.resolve({ rows: [] as EarningsWeekRow[], verifiedAt: '' }),

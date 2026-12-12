@@ -159,7 +159,7 @@ async function main() {
     assert.ok(kept.includes('33점') && !kept.includes('99'), kept);
     // 관문 10241132 ④: 감마·순환매 번역은 origin/main 방식 그대로 — «GEX has now fallen to +5» → «GEX는 +5로 하락» 정상 통과
     reset();
-    store.set('guardian:gemini:v2:gamma:en', { text: "[What's different from normal] GEX has now fallen to +5, the lowest in a week.\n[Where this read breaks] Below 6,700 dealers flip to selling.", updatedAt: new Date(clock - 60_000).toISOString(), basis: null });
+    store.set('guardian:gemini:v2:g3:gamma:en', { text: "[What's different from normal] GEX has now fallen to +5, the lowest in a week.\n[Where this read breaks] Below 6,700 dealers flip to selling.", updatedAt: new Date(clock - 60_000).toISOString(), basis: null });
     response = translateTo('[평소와 다른 점] GEX는 이제 +5로 하락해 일주일 중 가장 낮다.\n[이 판단이 깨지는 지점] 6,700 아래에서는 딜러가 매도로 돌아선다.');
     const gammaOut = await N.recoverInsight('gamma', 'ko', { nums: { GEX: 5, RLSI: 33, VIX: 18.4 } });
     assert.ok(!N.isPlaceholderInsight(gammaOut) && gammaOut.includes('+5'), gammaOut);

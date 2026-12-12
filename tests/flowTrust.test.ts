@@ -25,7 +25,7 @@ const EARLY_AFTER = { ticker: 'NVDA', compositeScore: -18, factors: { pcRatio: {
 const FULL = {
     trustLayer: 1, materialPhase: 'complete', ticker: 'NVDA', currentPrice: 239.24, compositeScore: 15, session: 'CLOSED', netPremium: 158_500_000,
     position: { zone: 'INSIDE_RANGE', putFloor: 230, callWall: 245, distToPut: '3.9%', distToCall: '2.4%' },
-    regime: { gammaFlipLevel: 240, maxPain: 230, flipPercentage: '-0.3%', gexRegime: 'LOADED' },
+    regime: { netGex: -15, gammaFlipLevel: 240, maxPain: 230, flipPercentage: '-0.3%', gexRegime: 'LOADED' },
     factors: {
         opi: { value: 47, score: -1, label: '' }, whale: { premium: '$4600K', premiumUsd: 4_600_000, score: 15, bias: 'BULLISH' },
         squeeze: { probability: 6, score: 0, label: '' }, ivSkew: { value: -2, score: 3, label: '' }, smartMoney: { score: -5, label: '' },
@@ -39,7 +39,7 @@ t('신뢰 재료 표식과 캐시 칸 — 웹(표식 없음)은 v3·v4 그대로
     assert.equal(isTrustFlowData(FULL), true);
     assert.equal(isTrustFlowData(EARLY_BEFORE), false);
     assert.equal(isTrustFlowData(undefined), false);
-    assert.equal(flowTrustCacheKey('nvda'), 'ai-flow-analysis:v5:NVDA');
+    assert.equal(flowTrustCacheKey('nvda'), 'ai-flow-analysis:v5:g3:NVDA');
 });
 
 // ── ① 재료 완결 게이트 ──────────────────────────────────────────────────────────
@@ -72,7 +72,7 @@ t('프롬프트 — 자리표 규칙과 현재 화면 값, OPI 는 0~100 눈금(
     assert.match(xml, /\{COMPOSITE\} = \+15/);
     assert.match(xml, /gauge_state="BALANCED"/);
     assert.doesNotMatch(xml, /\+50=extreme_call_dominance/);
-    assert.match(xml, /gamma_zone="SHORT_GAMMA\(price below flip\)"/);
+    assert.match(xml, /gamma_zone="SHORT_GAMMA"/);
     assert.match(TRUST_FLOW_SYSTEM, /never type the number/);
     assert.match(TRUST_FLOW_SYSTEM, /FORBIDDEN in every language/);
 });

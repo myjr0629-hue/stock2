@@ -17,6 +17,7 @@ function compile(source, context = {}, imports = {}) {
     return exports;
 }
 const metrics = compile(read('src/lib/optionMetrics.ts'), {}, {
+    './gammaModel': compile(read('src/lib/gammaModel.ts')),
     './app/intelOptionsBasis': { isFreshOptionsRow: () => false, oiPcrAllExpiries: () => null }, './ivSkew': {},
 });
 const source = read('src/app/api/live/ticker/route.ts');
@@ -25,6 +26,7 @@ const fn = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text 
 assert.ok(fn);
 let current;
 const boundary = compile('export ' + fn.getText(ast), {
+    editionLevels: (_, lv) => lv, flipDirectionOf: () => null,
     dropStaleLiveVwap: x => x,
     applyOptionMetrics: metrics.applyOptionMetrics,
     optionMetricsRowHasOi: () => true,

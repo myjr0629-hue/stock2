@@ -161,7 +161,7 @@ export async function GET(req: NextRequest) {
         const ROTATION_LASTGOOD = `premium:rotation:lastgood:${locale}`;
         const rotationP = (async () => {
             try {
-                const snap = await getFromCache<any>(`guardian:snapshot:${locale}`);
+                const snap = await getFromCache<any>(`guardian:snapshot:v3:${locale}`);
                 if (snap?.rotationIntensity) {
                     timings.rotation = 0;
                     void setInCache(ROTATION_LASTGOOD, snap.rotationIntensity, 72 * 60 * 60).catch(() => {});
@@ -287,7 +287,7 @@ export async function GET(req: NextRequest) {
             console.warn('[premium-metrics] 시장 폭 조회 실패:', e);
         }
 
-        // 3. Sector Rotation Intensity (Fetch from guardian:snapshot:${locale} or dynamic fallback)
+        // 3. Sector Rotation Intensity (Fetch from guardian:snapshot:v3:${locale} or dynamic fallback)
         let rotationScore: number | null = null;
         let rotationDirection: string | null = null;
         let rotationConviction: string | null = null;

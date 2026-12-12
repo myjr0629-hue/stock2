@@ -115,19 +115,19 @@ t('flow/page.tsx: AI 페이로드가 P/C(풋÷콜)와 정의 선언을 보낸다
 t('AI 캐시 키: 정정 선언이 있는 재료(앱)는 v4 · 선언 없는 재료(웹·옛 앱)는 v3 그대로', () => {
   const appPayload = { factors: { pcRatio: { value: 0.62, score: 3, definition: 'put_over_call' } } };
   const webPayload = { factors: { pcRatio: { value: 1.62, score: -3 } } };
-  assert.equal(FLOW_AI_CACHE_LEGACY, 'ai-flow-analysis:v3');
-  assert.equal(FLOW_AI_CACHE_PC_FIXED, 'ai-flow-analysis:v4');
-  assert.equal(flowAiCacheKey('nvda', appPayload), 'ai-flow-analysis:v4:NVDA');
-  assert.equal(flowAiCacheKey('NVDA', webPayload), 'ai-flow-analysis:v3:NVDA');
-  assert.equal(flowAiCacheKey('NVDA', undefined), 'ai-flow-analysis:v3:NVDA');
-  assert.equal(flowAiCacheKey('NVDA', {}), 'ai-flow-analysis:v3:NVDA');
+  assert.equal(FLOW_AI_CACHE_LEGACY, 'ai-flow-analysis:v3:g3');
+  assert.equal(FLOW_AI_CACHE_PC_FIXED, 'ai-flow-analysis:v4:g3');
+  assert.equal(flowAiCacheKey('nvda', appPayload), 'ai-flow-analysis:v4:g3:NVDA');
+  assert.equal(flowAiCacheKey('NVDA', webPayload), 'ai-flow-analysis:v3:g3:NVDA');
+  assert.equal(flowAiCacheKey('NVDA', undefined), 'ai-flow-analysis:v3:g3:NVDA');
+  assert.equal(flowAiCacheKey('NVDA', {}), 'ai-flow-analysis:v3:g3:NVDA');
   assert.equal(flowDataDeclaresPutOverCall({ factors: { pcRatio: { definition: 'call_over_put' } } }), false);
 });
 
 t('라우트는 키를 flowAiCacheKey 로 고르고, 프롬프트의 P/C 정의(풋÷콜·>1.3 put_heavy)는 그대로다', () => {
   const route = read('src/app/api/flow/ai-analysis/route.ts');
   assert.ok(route.includes('const cacheKey = flowAiCacheKey(TICKER, flowData);'));
-  assert.equal(/`ai-flow-analysis:v3:\$\{TICKER\}`/.test(route), false, '하드코딩 키가 남아 있다');
+  assert.equal(/`ai-flow-analysis:v3:g3:\$\{TICKER\}`/.test(route), false, '하드코딩 키가 남아 있다');
   assert.ok(route.includes('Put/Call ratio by volume. >1.3=put_heavy(bearish), <0.75=call_heavy(bullish).'));
 });
 

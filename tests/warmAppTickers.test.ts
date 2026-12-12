@@ -134,7 +134,7 @@ const arrayOf = (src: string, name: string): string[] => {
     for (const [a, b] of [['BRK-B', 'BRK.B'], ['brk-b', 'BRK.B'], ['BRK/B', 'BRK.B'], ['BF-B', 'BF.B'], ['LEN-B', 'LEN.B'], ['BRK.B', 'BRK.B'], ['BRKB', 'BRKB'], ['BAC-PK', 'BAC-PK'], ['NVDA', 'NVDA'], ['  nvda ', 'NVDA'], ['A-B-C', 'A-B-C'], ['BRK-', 'BRK-'], ['', ''], [null, ''], [12, '']] as Array<[any, string]>) assert.equal(T.canonicalShareClass(a), b, String(a));
   });
 
-  // 판본 읽기(Redis 모의) — structure:v2:BRK.B 만 저장돼 있고, BRK-B 로 열어도 같은 판본이 나온다
+  // 판본 읽기(Redis 모의) — structure:v3:BRK.B 만 저장돼 있고, BRK-B 로 열어도 같은 판본이 나온다
   process.env.EC2_REDIS_PROXY_URL = 'http://ec2.test'; process.env.EC2_REDIS_PROXY_KEY = 'k';
   process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.test'; process.env.UPSTASH_REDIS_REST_TOKEN = 't';
   delete require.cache[require.resolve('../src/services/redisClient')];
@@ -157,7 +157,7 @@ const arrayOf = (src: string, name: string): string[] => {
       structure: { strikes: [Math.round(S * 0.9), S, Math.round(S * 1.1)], callsOI: [1, 5, 9], putsOI: [9, 5, 1], gexCum: [1, 2, 3] }, debug: { chainSource: 'vendor-direct' },
     },
   });
-  store.set('structure:v2:BRK.B', ver('BRK.B', 520));
+  store.set('structure:v3:BRK.B', ver('BRK.B', 520));
   const SS = require('../src/services/structureService') as typeof import('../src/services/structureService');
   await t('peekStructureLevelsDetailed — BRK-B 로 물어도 BRK.B 판본의 레벨이 나온다(요청 표기로도 · 정본 표기로도) · 키는 정본 하나만 읽는다', async () => {
     mgets.length = 0;
@@ -167,17 +167,17 @@ const arrayOf = (src: string, name: string): string[] => {
     assert.equal(levels.get('BRK-B')?.levelsTicker, 'BRK-B');
     assert.deepEqual(noSnapshot.sort(), ['NVDA']);
     assert.equal(mgets.length >= 1, true);
-    assert.ok(mgets[0].includes('structure:v2:BRK.B') && !mgets[0].some((k) => k.includes('BRK-B')), '정본 키만 읽는다: ' + mgets[0].join(','));
+    assert.ok(mgets[0].includes('structure:v3:BRK.B') && !mgets[0].some((k) => k.includes('BRK-B')), '정본 키만 읽는다: ' + mgets[0].join(','));
   });
   await t('peekStructureLevelsDetailed — 판본이 없으면 noSnapshot 에 요청한 표기로도 실린다', async () => {
-    store.delete('structure:v2:BRK.B');
+    store.delete('structure:v3:BRK.B');
     const { levels, noSnapshot } = await SS.peekStructureLevelsDetailed(['BRK-B']);
     assert.equal(levels.size, 0);
     assert.ok(noSnapshot.includes('BRK-B') && noSnapshot.includes('BRK.B'), JSON.stringify(noSnapshot));
-    store.set('structure:v2:BRK.B', ver('BRK.B', 520));
+    store.set('structure:v3:BRK.B', ver('BRK.B', 520));
   });
   await t('peekStructureLevelsDetailed — 별칭이 없으면(일반 종목) 예전 경로 그대로', async () => {
-    store.set('structure:v2:NVDA', ver('NVDA', 225));
+    store.set('structure:v3:NVDA', ver('NVDA', 225));
     const { levels } = await SS.peekStructureLevelsDetailed(['NVDA']);
     assert.equal(levels.get('NVDA')?.maxPain, 225);
     assert.equal(levels.size, 1);

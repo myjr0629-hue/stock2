@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { buildLineFacts, checkLineOutput, fitsLine, lineWidthEm, WL_LINE_MAX_EM } from '../src/lib/ai/watchlistLine';
 import { stockFactsOf, quoteSessionValidUntil, quoteSessionLive } from '../src/lib/ai/watchlistStockFacts';
 import { checkWatchlistV3Output, checkWatchlistV3Insight, watchlistMetricReasons, watchlistInternalReasons, buildWatchlistV3Prompt, chipFragments, factChips, quoteLevelClaimReasons, WL_INSIGHT_MAX_EM, WL_V3_SYSTEM, WL_V3_SYSTEM_B, wlV3System } from '../src/lib/ai/watchlistV3';
-const row = { price: 145, changePct: -1.2, session: 'pre', extendedPrice: 146, extendedChangePct: 0.69, maxPain: 155, callWall: 160, putFloor: 135, gammaFlipLevel: 140, levelsChainDate: '2026-10-20', levelsExpiration: '2026-10-30', levelsSource: 'structure', darkPoolPct: 40, darkPoolDate: '2026-10-20', impliedMovePct: 3.2, impliedMoveDef: 'atm-straddle-mid/1', impliedMoveExpiry: '2026-10-30' };
+const row = { netGex: 100, price: 145, changePct: -1.2, session: 'pre', extendedPrice: 146, extendedChangePct: 0.69, maxPain: 155, callWall: 160, putFloor: 135, gammaFlipLevel: 140, levelsChainDate: '2026-10-20', levelsExpiration: '2026-10-30', levelsSource: 'structure', darkPoolPct: 40, darkPoolDate: '2026-10-20', impliedMovePct: 3.2, impliedMoveDef: 'atm-straddle-mid/1', impliedMoveExpiry: '2026-10-30' };
 const now = Date.parse('2026-10-21T12:00:00Z');
 const f = buildLineFacts('NVDA', row, now)!;
 const chips = { ko: 'Put Floor $135 위 {PF}', en: '{PF} above Put Floor $135', ja: 'Put Floor $135の{PF}上' };

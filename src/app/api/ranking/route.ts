@@ -147,7 +147,7 @@ export async function GET(req: NextRequest) {
         try {
             const parts = await Promise.all(
                 Array.from({ length: 8 }, (_, i) =>
-                    getFromCache<{ rows: any[]; ts: number }>(`structure:part:v2:${i}`).catch(() => null)),
+                    getFromCache<{ rows: any[]; ts: number }>(`structure:part:v3:${i}`).catch(() => null)),
             );
             for (const pt of parts) {
                 for (const r of (pt?.rows ?? [])) if (r?.t) structRows[r.t] = r;

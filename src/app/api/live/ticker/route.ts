@@ -1,5 +1,5 @@
 import { latestCollectorGexRow } from '@/lib/app/intelOptionsBasis';
-import { readOptionMetrics } from '@/services/optionMetricsService';
+import { editionLevels, readOptionMetrics } from '@/services/optionMetricsService';
 import { readOptionAlpha } from '@/services/optionAlphaService';
 import { applyOptionMetrics, optionMetricsRowHasOi } from '@/lib/optionMetrics';
 import { readOi35Fallback, readLastGoodOi } from '@/services/oiNear35Fallback';
@@ -20,7 +20,7 @@ import { calculateAlphaScore, calculateWhaleIndex, computeImpliedMovePct, comput
 import { ensureXsScores } from '@/services/xsScores';
 import { CentralDataHub } from "@/services/centralDataHub";
 import { getStructureData, levelsFromStructure, displayLevels, prefetchLevelsWithKeys, type OptionLevels } from "@/services/structureService"; // [SQUEEZE FIX]
-import { gammaFlipTypeOf } from "@/lib/optionLevelGate";
+import { gammaFlipTypeOf, flipDirectionOf } from "@/lib/optionLevelGate";
 import { getMacroSnapshotSSOT } from '@/services/macroHubProvider'; // [V3 PIPELINE]
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { sanitizeMaxPain } from '@/services/centralDataHub'; // [PERF] Redis caching
@@ -185,7 +185,7 @@ const TICKER_CACHE_TTL = 60; // 60 seconds
 // v3' = (㊺ 브랜치) 시간외 필드를 세션·날짜로 고르게 된 2026-09-25 — v2 에는 «정규장 분봉 PRE»·«어제 POST» 가 앉아 있다.
 // v5 = 레벨 판본(09-30) + 시간외 세션·날짜(㊺) 둘 다 — 두 브랜치의 v3·v4 어느 쪽과도 섞이지 않게 한 단계 위.
 // RSI는 병합 뒤 이번 계산값으로 덮는다. 가격 복구용 운영 키는 유지한다.
-const LAST_GOOD_PREFIX = 'flow:ticker:lastgood:v5:';
+const LAST_GOOD_PREFIX = 'flow:ticker:lastgood:v7:';
 function lastGoodKey(ticker: string, skipAlpha: boolean, noChain: boolean): string {
     const shape = skipAlpha ? (noChain ? 'lite-nochain' : 'lite-full') : (noChain ? 'nochain' : 'full');
     return `${LAST_GOOD_PREFIX}${shape}:${ticker}`;
@@ -394,6 +394,7 @@ async function withExitLevels(payload: any, finishLevels: () => Promise<Map<stri
     try { lv = (await finishLevels()).get(ticker); } catch { lv = undefined; }
     const metrics = await (basis ?? readOptionMetrics([ticker]));
     const m = metrics.get(ticker);
+    lv = editionLevels(m, lv) ?? undefined;
     const fallbacks = new Map([[ticker, { ...payload.flow, alphaSnapshot: payload.alpha }]]);
     const alpha = includeAlpha ? (await readOptionAlpha([ticker], metrics, fallbacks)).get(ticker) ?? null : null;
     const flow = applyOptionMetrics({ ...payload.flow }, m);
@@ -438,6 +439,7 @@ async function withExitLevels(payload: any, finishLevels: () => Promise<Map<stri
             maxPain: d.maxPain, callWall: d.callWall, putFloor: d.putFloor, pinZone: d.pinZone, gammaFlipLevel: d.gammaFlipLevel,
             // [2026-10-04] 감마 판정 유형(EXACT·ALL_LONG·ALL_SHORT·NO_DATA·null) — 플립이 없을 때 롱/숏을 화면이 지어내지 않게(추가 필드·기존 필드 그대로)
             gammaFlipType: gammaFlipTypeOf(lv, d, spot),
+            flipDirection: flipDirectionOf(lv?.levelProfile, d.gammaFlipLevel),
             levelsExpiration: d.levelsExpiration, levelsChainDate: d.levelsChainDate, levelsSource: d.levelsSource,
             levelsAsOf: d.levelsAsOf ?? null, levelsDropped: d.levelsDropped, levelsReselected: d.levelsReselected,
             // 가린다면 그 까닭과 기준일(2026-10-03 — 공급사 체인 지연 · 그 밖) — 판본 한 벌의 것 그대로
@@ -487,7 +489,7 @@ function pickAlphaLevels(structureResult: any, flowData: any, spot: number | nul
 //    v6 = 레벨 판본 + 시간외 세션·날짜 둘 다(두 브랜치 통합) — ⚠️ 프리뷰와 운영은 같은 Redis 를 쓴다(올리지 않으면 옛 코드가 쓴 값을 읽는다)
 //    RSI 메타데이터는 필드로 추가한다. 운영 응답 캐시 키는 유지한다.
 function tickerCacheKey(ticker: string): string {
-    return `flow:ticker:v6:${ticker}`;
+    return `flow:ticker:v7:${ticker}`;
 }
 
 /** 계산·캐시·last-good 병합이 끝난 출구에서 전송할 체인만 제외한다. */
@@ -523,8 +525,8 @@ export async function GET(req: NextRequest) {
     // ⚠️ 체인 유무로 응답 «모양»이 달라진다 → 캐시를 반드시 분리한다.
     //    섞이면 Command 가 캐시에 넣은 체인 없는 응답을 Flow 가 받아 차트가 빈다.
     const cacheKey = skipAlpha
-        ? (noChain ? `flow:ticker:lite:nochain:v6:${ticker}` : `flow:ticker:lite:full:v6:${ticker}`)
-        : (noChain ? `flow:ticker:nochain:v6:${ticker}` : tickerCacheKey(ticker));
+        ? (noChain ? `flow:ticker:lite:nochain:v7:${ticker}` : `flow:ticker:lite:full:v7:${ticker}`)
+        : (noChain ? `flow:ticker:nochain:v7:${ticker}` : tickerCacheKey(ticker));
     // 옵션 레벨 판본과 응답 캐시를 Redis 한 번(mget)으로 읽는다 — 출구에서 판본으로 덮는다(캐시 적중·새 계산 모두).
     const optionBasis = readOptionMetrics([ticker]);
     const pre = prefetchLevelsWithKeys([ticker], [cacheKey]);
@@ -1570,7 +1572,7 @@ export async function GET(req: NextRequest) {
                     gatesApplied: result.gatesApplied,
                     sessionAdjusted: result.sessionAdjusted,
                     dataCompleteness: result.dataCompleteness,
-                    engineVersion: result.engineVersion,
+                    engineVersion: result.engineVersion, modelVersion: canonicalOptions?.modelVersion, scoreGex: effectiveGex,
                     calculatedAt: result.calculatedAt,
                 };
             } catch {

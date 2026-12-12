@@ -537,7 +537,7 @@ export async function GET(req: NextRequest) {
     try {
         const parts = await Promise.all(
             Array.from({ length: SHARDS }, (_, i) =>
-                getFromCache<{ rows: any[]; ts: number }>(`structure:part:v2:${i}`).catch(() => null)),
+                getFromCache<{ rows: any[]; ts: number }>(`structure:part:v3:${i}`).catch(() => null)),
         );
         const have = parts.filter((x): x is { rows: any[]; ts: number } => !!x && Array.isArray(x.rows));
         for (const pt of have) structRows.push(...pt.rows);

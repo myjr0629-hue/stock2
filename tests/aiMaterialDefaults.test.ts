@@ -51,7 +51,10 @@ for (const ticker of ['WTFC', 'FITB']) {
 
 test('entirely missing material has no neutral scores, structure zeros or numeric placeholders', () => {
     const s = buildDeepSnapshot(input('MISSING'));
-    for (const group of [s.contextScore, s.conviction, s.smartFlow, s.structure, s.volatility, s.fundamental, s.analyst]) {
+    const { modelVersion, gammaRegime, ...structure } = s.structure;
+    assert.equal(modelVersion, 3);
+    assert.equal(gammaRegime, 'unknown');
+    for (const group of [s.contextScore, s.conviction, s.smartFlow, structure, s.volatility, s.fundamental, s.analyst]) {
         for (const value of Object.values(group)) assert.equal(value, null);
     }
     assert.equal(s.signalCore, null);

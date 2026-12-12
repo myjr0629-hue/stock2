@@ -1,5 +1,6 @@
 // Physical AI Options Pulse - Darker Orange Theme
 'use client';
+import { gammaLabel } from '@/lib/gammaModel';
 import { useEffect, useState } from 'react';
 import { Zap, RefreshCw } from 'lucide-react';
 
@@ -27,9 +28,7 @@ export function PhysicalAIOptionsPulse() {
                     data.results?.forEach((item: any) => {
                         const rt = item.realtime || {};
                         const gex = rt.gex || 0;
-                        let gammaRegime = 'NEUTRAL';
-                        if (gex > 0) gammaRegime = 'LONG';
-                        else if (gex < 0) gammaRegime = 'SHORT';
+                        const gammaRegime = gammaLabel(gex);
 
                         newItems.push({
                             ticker: item.ticker,
@@ -52,12 +51,12 @@ export function PhysicalAIOptionsPulse() {
         return () => clearInterval(interval);
     }, []);
 
+    const totalGex = items.reduce((acc, i) => acc + i.gex, 0);
     const aggregated = {
-        totalGex: items.reduce((acc, i) => acc + i.gex, 0),
+        totalGex,
         avgPcr: items.length > 0 ? items.reduce((acc, i) => acc + i.pcr, 0) / items.length : 1,
         totalNetPremium: items.reduce((acc, i) => acc + i.netPremium, 0),
-        gammaRegime: items.filter(i => i.gammaRegime === 'LONG').length > items.filter(i => i.gammaRegime === 'SHORT').length ? 'LONG' :
-            items.filter(i => i.gammaRegime === 'SHORT').length > items.filter(i => i.gammaRegime === 'LONG').length ? 'SHORT' : 'NEUTRAL'
+        gammaRegime: gammaLabel(totalGex)
     };
 
     const formatGex = (gex: number) => {

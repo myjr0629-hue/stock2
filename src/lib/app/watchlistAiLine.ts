@@ -9,6 +9,7 @@
 //     (새 체인·레벨 변경·가격이 레벨을 건넘) 그 글을 그리지 않고 서버에 «다시 써 달라»고 알린다(aiLineState 'stale').
 // 지어내지 않는다: 이 파일은 글을 만들지 않는다. 숫자를 채우는 것은 «화면이 이미 가진 가격·레벨»뿐이다.
 // ============================================================================
+import { gammaRegimeFromNet, type GammaRegime } from '@/lib/gammaModel';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
 
 export type AiLevelKey = 'mp' | 'cw' | 'pf' | 'gf';
@@ -32,6 +33,7 @@ export interface AiLineEntry {
   insightUntil?: number;
   /** 이 글을 쓴 옵션 체인 날짜(levelsChainDate, YYYY-MM-DD) */
   chain: string;
+  gammaRegime?: GammaRegime;
   /** 이 글을 쓴 레벨 네 값 */
   lv: AiLineLevels;
   /** 이 글을 쓴 가격이 각 레벨의 어느 쪽이었나(값이 있는 레벨만) */
@@ -61,6 +63,7 @@ export function fmtDistPct(x: number): string {
 }
 
 export interface AiLineRow {
+  netGex?: number | null;
   /** 화면 가격(지도와 같은 값 — LevelsVerdict.S) */
   price: number | null | undefined;
   maxPain: number | null | undefined;
@@ -98,6 +101,7 @@ export function aiLineState(entry: AiLineEntry | null | undefined, row: AiLineRo
   if (!entry || typeof entry.text !== 'string' || !entry.text) return 'none';
   const p = pos(row.price);
   if (p == null || !row.chainDate) return 'none';
+  if (entry.gammaRegime && entry.gammaRegime !== gammaRegimeFromNet(row.netGex)) return 'stale';
   if (entry.chain !== row.chainDate) return 'stale';
   const lv = rowLevels(row);
   for (const k of AI_LEVEL_KEYS) if (!sameLevel(entry.lv?.[k], lv[k])) return 'stale';
@@ -166,8 +170,9 @@ export function localChipLine(row: AiLineRow, loc: AiLineLocale, max = 2): strin
     const d = fmtDistPct(distPct(p, l));
     if (s === 'at') { parts.push(loc === 'ko' ? `${name} ${lvl} 부근` : loc === 'ja' ? `${name} ${lvl}付近` : `at ${name} ${lvl}`); continue; }
     const up = s === 'a';
-    const zone = k === 'gf'
-      ? (loc === 'ko' ? (up ? ', 양(+) 감마 구간' : ', 음(−) 감마 구간') : loc === 'ja' ? (up ? '、正ガンマ圏' : '、負ガンマ圏') : (up ? ', positive gamma zone' : ', negative gamma zone'))
+    const regime = gammaRegimeFromNet(row.netGex);
+    const zone = k === 'gf' && regime !== 'unknown'
+      ? (loc === 'ko' ? (regime === 'long' ? ', 양(+) 감마 구간' : ', 음(−) 감마 구간') : loc === 'ja' ? (regime === 'long' ? '、正ガンマ圏' : '、負ガンマ圏') : (regime === 'long' ? ', positive gamma zone' : ', negative gamma zone'))
       : '';
     if (loc === 'ko') parts.push(`${name} ${lvl}${k === 'cw' && !up ? '까지' : up ? ' 위' : ' 아래'} ${d}${zone}`);
     else if (loc === 'ja') parts.push(`${name} ${lvl}${k === 'cw' && !up ? `まで${d}` : `の${d}${up ? '上' : '下'}`}${zone}`);

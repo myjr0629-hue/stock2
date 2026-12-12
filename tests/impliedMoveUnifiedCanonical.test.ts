@@ -19,8 +19,8 @@ stub('../src/services/redisClient', {
   setInCache: forbidden,
 });
 stub('../src/services/structureService', {
-  structureV2Key: (t: string) => `structure:v2:${t}`,
-  structureLastGoodKey: (t: string) => `structure:lastgood:${t}`,
+  structureV3Key: (t: string) => `structure:v3:${t}`,
+  structureLastGoodKey: (t: string) => `structure:lastgood:v3:${t}`,
 });
 stub('../src/services/eodSnapshot', { readEodCloses: async () => null });
 stub('../src/services/xsScores', { ensureXsScores: async () => {}, xsSnapshotOverride: (_t: string, s: any) => s });
@@ -271,22 +271,22 @@ async function main() {
 
   // ⑨ 분석 캐시 입구(getAnalysisCacheForTickers·getAnalysisCache) — 이 캐시를 읽는 화면 전부가 7.9 · 저장본은 그대로(쓰기 0)
   seed();
-  store.set('cache:analysis:AMZN', analysisEntry('AMZN', 7.8));
-  store.set('cache:analysis:MSFT', analysisEntry('MSFT', 5.3, { price: 524.51 }));
-  store.set('cache:analysis:META', analysisEntry('META', 4.4, { price: 642.62 }));
+  store.set('cache:analysis:v3:AMZN', analysisEntry('AMZN', 7.8));
+  store.set('cache:analysis:v3:MSFT', analysisEntry('MSFT', 5.3, { price: 524.51 }));
+  store.set('cache:analysis:v3:META', analysisEntry('META', 4.4, { price: 642.62 }));
   const map = await at(WEEKEND, () => AC.getAnalysisCacheForTickers(['AMZN', 'MSFT', 'META']));
   assert.equal(map.AMZN.impliedMovePct, 7.9, 'unified·intel 이 읽는 분석 캐시 AMZN = 정본 7.9');
   assert.equal((map.AMZN as any).impliedMoveSession, SESSION);
   assert.equal(map.MSFT.impliedMovePct, 5.3);
   assert.equal(map.META.impliedMovePct, 4.4);
-  assert.equal(store.get('cache:analysis:AMZN').impliedMovePct, 7.8, '저장본 불변(쓰기 0 — setInCache 는 호출되면 던진다)');
+  assert.equal(store.get('cache:analysis:v3:AMZN').impliedMovePct, 7.8, '저장본 불변(쓰기 0 — setInCache 는 호출되면 던진다)');
   IMS._resetCanonicalFieldsMemoForTest();
   const one = await at(WEEKEND, () => AC.getAnalysisCache('AMZN'));
   assert.equal(one?.impliedMovePct, 7.9, '단건 입구도 같은 값');
 
   // ⑩ 분석 캐시 — 장중 오늘 live 값은 그대로
   seed();
-  store.set('cache:analysis:AMZN', { ...analysisEntry('AMZN', 8.4), timestamp: INTRADAY - 60_000, ...live });
+  store.set('cache:analysis:v3:AMZN', { ...analysisEntry('AMZN', 8.4), timestamp: INTRADAY - 60_000, ...live });
   const liveMap = await at(INTRADAY, () => AC.getAnalysisCacheForTickers(['AMZN']));
   assert.equal(liveMap.AMZN.impliedMovePct, 8.4, '장중 live 불변');
 

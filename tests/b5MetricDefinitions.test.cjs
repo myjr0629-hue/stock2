@@ -210,7 +210,7 @@ test('dealer gamma uses shared rank and flip denominator; missing rank samples s
     const isolated = harness({}, { fetch: async () => ({ ok: true, json: async () => ({ result: { points } }) }) });
     const result = await isolated('src/services/dealerGamma').getDealerGamma('SPY', 100, 103.04, edition);
     assert.equal(result.samples, 10);
-    assert.equal(result.percentile, 100);
+    assert.equal(result.percentile, 0, 'legacy intrinio points normalize to positive before ranking');
     assert.equal(result.flipDistancePct, 3);
     assert.equal(result.unstable, true, 'spot denominator places 3.04/103.04 inside 3%');
     assert.equal(result.metrics.flipDistance.denominator, 'spot_price_USD');
@@ -956,9 +956,9 @@ test('gate 10191903 ①: the latest edition owns every regime input — IV/conce
     // Edition without IV keeps the documented IV-only recovery value; its concentration still owns the input.
     const noIv = applyUnifiedOptionMetrics(data(), optionMetrics(latest, null), optionRegimeInputs({ ...latest, atmIv: null }));
     assert.equal(noIv.structure.gammaConcentration, 70); assert.equal(noIv.volatility.iv, 20);
-    // The service reads metrics and regime inputs from ONE structure:v2 read.
+    // The service reads metrics and regime inputs from ONE structure:v3 read.
     const svc = fs.readFileSync(path.join(root, 'src/services/optionMetricsService.ts'), 'utf8');
-    assert.match(svc, /metrics: optionMetrics\(usable \? s : null, oiRow, now\), regime: usable \? optionRegimeInputs\(s\) : null/);
+    assert.match(svc, /const metrics = optionMetrics\(usable \? s : null, oiRow, now\);[\s\S]{0,240}metrics, regime: usable \? optionRegimeInputs\(s\) : null/);
     const route = fs.readFileSync(path.join(root, 'src/app/api/command/unified/route.ts'), 'utf8');
     assert.match(route, /applyUnifiedOptionMetrics\(data, edition\?\.metrics, edition\?\.regime \?\? null\)/);
 });

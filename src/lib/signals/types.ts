@@ -169,7 +169,7 @@ export interface DetectedSignal {
 // ── 관측(구조 판본) ────────────────────────────────────────────────────────────
 export type ObsSession = 'PRE' | 'REG' | 'POST' | 'CLOSED';
 
-/** 구조 판본(structure:v2:{T}) 한 장에서 알림에 필요한 것만 — 정의 게이트(lib/optionLevelGate)를 통과한 레벨 */
+/** 구조 판본(structure:v3:{T}) 한 장에서 알림에 필요한 것만 — 정의 게이트(lib/optionLevelGate)를 통과한 레벨 */
 export interface LevelObs {
     ticker: string;
     asOfMs: number;

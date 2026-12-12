@@ -1,5 +1,7 @@
 "use client";
 
+import { gammaRegimeFromNet, noCrossType } from '@/lib/gammaModel';
+import { computeGexStats } from '@/lib/ai/deepSnapshot';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import useSWR from 'swr';
 import dynamic from 'next/dynamic';
@@ -192,85 +194,7 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
         fetch(`/api/history?type=gex&ticker=${ticker}&days=30`)
             .then(r => r.json())
             .then(res => {
-                const raw = res.data || [];
-                if (raw.length < 2) return;
-                // Filter to trading hours + daily aggregation (same logic as GexTimeline)
-                const dayMap = new Map<string, any[]>();
-                raw.forEach((d: any) => {
-                    const dt = new Date(d.timestamp);
-                    const etStr = dt.toLocaleString('en-US', { timeZone: 'America/New_York' });
-                    const et = new Date(etStr);
-                    const day = et.getDay();
-                    if (day === 0 || day === 6) return;
-                    const timeMin = et.getHours() * 60 + et.getMinutes();
-                    if (timeMin < 570 || timeMin > 960) return;
-                    const dayKey = `${et.getFullYear()}-${String(et.getMonth()+1).padStart(2,'0')}-${String(et.getDate()).padStart(2,'0')}`;
-                    if (!dayMap.has(dayKey)) dayMap.set(dayKey, []);
-                    dayMap.get(dayKey)!.push(d);
-                });
-                const chartData = [...dayMap.keys()].sort().map(k => {
-                    const pts = dayMap.get(k)!;
-                    return pts[pts.length - 1];
-                });
-                if (chartData.length < 2) return;
-                const latest = chartData[chartData.length - 1];
-                const gexValues = chartData.map((d: any) => d.gex);
-                const sorted = [...gexValues].sort((a: number, b: number) => a - b);
-                const pctIdx = sorted.findIndex((v: number) => v >= latest.gex);
-                const percentile = Math.round((pctIdx / sorted.length) * 100);
-                // Streak
-                let streak = 0;
-                for (let i = chartData.length - 1; i >= 0; i--) {
-                    if (chartData[i].gammaRegime === latest.gammaRegime) streak++;
-                    else break;
-                }
-                const streakDays = new Set(chartData.slice(chartData.length - streak).map((d: any) => new Date(d.timestamp).toISOString().slice(0, 10))).size;
-                // Regime durations
-                const durations: number[] = [];
-                let rs = 0;
-                for (let i = 1; i < chartData.length; i++) {
-                    if (chartData[i].gammaRegime !== chartData[rs].gammaRegime) {
-                        if (chartData[rs].gammaRegime === latest.gammaRegime) {
-                            durations.push(new Set(chartData.slice(rs, i).map((d: any) => new Date(d.timestamp).toISOString().slice(0, 10))).size);
-                        }
-                        rs = i;
-                    }
-                }
-                if (chartData[rs].gammaRegime === latest.gammaRegime) {
-                    durations.push(new Set(chartData.slice(rs).map((d: any) => new Date(d.timestamp).toISOString().slice(0, 10))).size);
-                }
-                const avgDur = durations.length > 0 ? parseFloat((durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(1)) : 0;
-                // Call wall accuracy
-                let cwR = 0, cwT = 0, cwSR = 0, cwST = 0;
-                chartData.forEach((d: any) => {
-                    if (d.callWall && d.price && d.callWall > 0 && d.callWall < d.price * 5) {
-                        cwT++; if (d.price < d.callWall) cwR++;
-                    }
-                });
-                for (let i = chartData.length - 1; i >= Math.max(0, chartData.length - streak); i--) {
-                    const d = chartData[i];
-                    if (d.callWall && d.price && d.callWall > 0 && d.callWall < d.price * 5) {
-                        cwST++; if (d.price < d.callWall) cwSR++;
-                    }
-                }
-                // Flip events
-                const flips: any[] = [];
-                for (let i = 1; i < chartData.length; i++) {
-                    if (chartData[i].gammaRegime !== chartData[i-1].gammaRegime && chartData[i-1].gammaRegime) {
-                        flips.push({ from: chartData[i-1].gammaRegime, to: chartData[i].gammaRegime, timestamp: chartData[i].timestamp, price: chartData[i].price });
-                    }
-                }
-                setGexStatsForAI({
-                    percentile,
-                    streakDays,
-                    streakMultiple: avgDur > 0 ? parseFloat((streakDays / avgDur).toFixed(1)) : 0,
-                    avgRegimeDuration: avgDur,
-                    callWallAccuracy: cwT > 0 ? Math.round((cwR / cwT) * 100) : null,
-                    cwStreakAccuracy: cwST > 0 ? Math.round((cwSR / cwST) * 100) : null,
-                    flipEvents: flips,
-                    latestRegime: latest.gammaRegime,
-                    totalDays: new Set(chartData.map((d: any) => new Date(d.timestamp).toISOString().slice(0, 10))).size,
-                });
+                setGexStatsForAI(computeGexStats(res.data || []));
             })
             .catch(() => {});
     }, [ticker]);
@@ -697,8 +621,9 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
     const showStructure = structure && structure.structure && structure.structure.strikes?.length > 0;
 
     // === Cross-Card Synergy Glow ===
-    const _gexShort = (structure?.netGex || 0) < 0;
-    const _gexLong = (structure?.netGex || 0) > 0;
+    const gammaKind = gammaRegimeFromNet(structure?.netGex);
+    const _gexShort = gammaKind === 'short';
+    const _gexLong = gammaKind === 'long';
     const _volHot = volatilityData?.regime === 'ERUPTING' || volatilityData?.regime === 'LOADED';
     const _sqzHigh = (volatilityData?.squeezeScore || 0) > 40;
     const _flowBull = (liveQuote?.flow?.netPremium || 0) > 500000;
@@ -1687,8 +1612,8 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                 {effectiveSession === 'REG' && (
                                     <div className="absolute -top-3 right-4 z-20 flex items-center gap-2">
                                         {/* Gamma */}
-                                        <span className={`text-[10px] font-black px-1.5 py-0.5 rounded backdrop-blur-md border ${(structure?.netGex || 0) > 0 ? 'bg-emerald-950/80 border-emerald-500/30 text-emerald-400' : (structure?.netGex || 0) < 0 ? 'bg-rose-950/80 border-rose-500/30 text-rose-400' : 'bg-slate-800/80 border-slate-600/30 text-slate-400'}`}>
-                                            γ {(structure?.netGex || 0) > 0 ? 'LONG' : (structure?.netGex || 0) < 0 ? 'SHORT' : '—'}
+                                        <span className={`text-[10px] font-black px-1.5 py-0.5 rounded backdrop-blur-md border ${_gexLong ? 'bg-emerald-950/80 border-emerald-500/30 text-emerald-400' : _gexShort ? 'bg-rose-950/80 border-rose-500/30 text-rose-400' : 'bg-slate-800/80 border-slate-600/30 text-slate-400'}`}>
+                                            γ {_gexLong ? 'LONG' : _gexShort ? 'SHORT' : '—'}
                                         </span>
                                         {/* Squeeze */}
                                         <span className={`text-[10px] font-black px-1.5 py-0.5 rounded backdrop-blur-md border ${(volatilityData?.squeezeScore || 0) > 50 ? 'bg-rose-950/80 border-rose-500/30 text-rose-400' : (volatilityData?.squeezeScore || 0) > 25 ? 'bg-amber-950/80 border-amber-500/30 text-amber-400' : 'bg-emerald-950/80 border-emerald-500/30 text-emerald-400'}`}>
@@ -2101,7 +2026,7 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                         {/* Header */}
                                         <div className="p-3 border-b border-white/5 flex items-center justify-between bg-white/5">
                                             <h4 className="text-xs font-black text-white uppercase tracking-widest flex items-center gap-2 font-jakarta">
-                                                <Activity size={10} className={structure?.netGex > 0 ? "text-emerald-400" : "text-rose-400"} />
+                                                <Activity size={10} className={_gexLong ? "text-emerald-400" : "text-rose-400"} />
                                                 <CardTooltip tooltip={COMMAND_TOOLTIPS.NET_GAMMA_ENGINE.tooltip} badge={COMMAND_TOOLTIPS.NET_GAMMA_ENGINE.badge}>NET GAMMA ENGINE</CardTooltip>
                                             </h4>
                                             {structure?.expiration && (
@@ -2115,24 +2040,24 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                             <div className="flex items-center justify-between gap-1.5 md:gap-3">
                                                 {/* Left: Reactor Core (GEX Only) */}
                                                 <div className="relative shrink-0">
-                                                    <div className={`w-16 h-16 md:w-20 md:h-20 rounded-full border-4 border-dashed ${structure?.netGex > 0 ? "border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.5)]" : "border-rose-500/40 shadow-[0_0_15px_rgba(244,63,94,0.5)]"} flex items-center justify-center animate-[spin_10s_linear_infinite]`} />
-                                                    <div className={`absolute inset-2 rounded-full bg-slate-900/95 flex flex-col items-center justify-center border ${structure?.netGex > 0 ? "border-emerald-500/50" : "border-rose-500/50"}`}>
+                                                    <div className={`w-16 h-16 md:w-20 md:h-20 rounded-full border-4 border-dashed ${_gexLong ? "border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.5)]" : "border-rose-500/40 shadow-[0_0_15px_rgba(244,63,94,0.5)]"} flex items-center justify-center animate-[spin_10s_linear_infinite]`} />
+                                                    <div className={`absolute inset-2 rounded-full bg-slate-900/95 flex flex-col items-center justify-center border ${_gexLong ? "border-emerald-500/50" : "border-rose-500/50"}`}>
                                                         <div className="text-[12px] text-slate-400 uppercase font-bold font-jakarta">NET GEX</div>
-                                                        <div className={`text-lg font-black ${structure?.netGex > 0 ? "text-emerald-300" : "text-rose-300"}`}>
-                                                            {structure?.netGex ? (structure.netGex / 1000000).toFixed(1) + "M" : "0.0M"}
+                                                        <div className={`text-lg font-black ${_gexLong ? "text-emerald-300" : "text-rose-300"}`}>
+                                                            {Number.isFinite(structure?.netGex) ? (structure.netGex / 1000000).toFixed(1) + "M" : "—"}
                                                         </div>
                                                     </div>
                                                 </div>
 
                                                 {/* Center: Status */}
                                                 <div className="flex-1">
-                                                    <div className={`text-sm font-black ${structure?.netGex > 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                                                        {structure?.netGex > 0 ? "⚡ STABLE" : "⚡ VOLATILE"}
+                                                    <div className={`text-sm font-black ${_gexLong ? "text-emerald-400" : "text-rose-400"}`}>
+                                                        {_gexLong ? "⚡ STABLE" : _gexShort ? "⚡ VOLATILE" : "—"}
                                                     </div>
                                                     <div className="text-[12px] text-white/90 leading-snug mt-0.5">
-                                                        {structure?.netGex > 0
+                                                        {_gexLong
                                                             ? t('netGexStable')
-                                                            : t('netGexVolatile')}
+                                                            : _gexShort ? t('netGexVolatile') : '—'}
                                                     </div>
                                                 </div>
 
@@ -2193,13 +2118,11 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                                                     <span className="text-[12px] bg-purple-500/80 text-white px-1 py-0.5 rounded font-bold font-jakarta">60D</span>
                                                                 )}
                                                             </div>
-                                                            {displayPrice && (
-                                                                <div className={`text-[12px] font-bold font-jakarta ${displayPrice > structure.gammaFlipLevel ? "text-emerald-400" : "text-rose-400"}`}>
-                                                                    {displayPrice > structure.gammaFlipLevel
+                                                            <div className={`text-[12px] font-bold font-jakarta ${_gexLong ? "text-emerald-400" : "text-rose-400"}`}>
+                                                                    {_gexLong
                                                                         ? t('longGammaZone')
-                                                                        : t('shortGammaZone')}
+                                                                        : _gexShort ? t('shortGammaZone') : '—'}
                                                                 </div>
-                                                            )}
                                                         </div>
                                                     </div>
 
@@ -2283,8 +2206,8 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                                     let badgeText = "N/A";
                                                     let badgeColor = "bg-slate-700/80 text-slate-300";
 
-                                                    // [FIX] Use gammaFlipType from API instead of inferring from netGex
-                                                    const gammaFlipType = structure?.gammaFlipType;
+                                                    // Use the same signed total as the Net GEX card.
+                                                    const gammaFlipType = noCrossType(netGex);
 
                                                     if (isLowLiquidity) {
                                                         message = t('lowOptionsLiquidity');
@@ -2387,7 +2310,7 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                         {/* MM Insight Footer (Simplified) */}
                                         <div className="px-3 py-2 border-t border-white/5 bg-slate-950/30">
                                             <p className="text-[12px] text-slate-300 leading-relaxed">
-                                                {structure?.netGex > 0 ? t('longGammaStable') : t('shortGammaWarning')}
+                                                {_gexLong ? t('longGammaStable') : _gexShort ? t('shortGammaWarning') : '—'}
                                             </p>
                                         </div>
                                     </div>

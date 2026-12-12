@@ -18,8 +18,8 @@ stub('../src/services/redisClient', {
   setInCache: forbidden,
 });
 stub('../src/services/structureService', {
-  structureV2Key: (ticker: string) => `structure:v2:${ticker}`,
-  structureLastGoodKey: (ticker: string) => `structure:lastgood:${ticker}`,
+  structureV3Key: (ticker: string) => `structure:v3:${ticker}`,
+  structureLastGoodKey: (ticker: string) => `structure:lastgood:v3:${ticker}`,
   peekStructureLevelsDetailed: async () => ({ levels: new Map(), noSnapshot: [] }),
   displayLevels: forbidden, warmMissingStructure: forbidden,
 });
@@ -78,7 +78,7 @@ const omitEvent = (value: any): any => Array.isArray(value) ? value.map(omitEven
     ];
     for (const failed of failures) { assert.equal(failed.method, 'monthly'); assert.equal(failed.eventMovePct, undefined); }
     for (const [ticker, im] of [['SPLIT', split], ['MONTHLY', failures[1]]] as const) {
-      store.set(`structure:v2:${ticker}`, { timestamp: NOW, data: {
+      store.set(`structure:v3:${ticker}`, { timestamp: NOW, data: {
         options_status: 'OK', expiration: expiry, availableExpirations: [expiry], underlyingPrice: 100, impliedMove: im,
       } });
       // [10/31] 저장본은 공급사 목록으로 확인한 첫 만기(first)를 함께 싣는다(새 저장 모양)

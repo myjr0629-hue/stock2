@@ -144,23 +144,23 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
     const run: any = {};
     const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
     assert.equal(run.stored, true);
-    assert.ok(mem.get('structure:v2:XYZ'));
+    assert.ok(mem.get('structure:v3:XYZ'));
     assert.equal(d.options_status, 'OK');
   });
   await t('noPartialStore: 한 만기가 빠지면 저장하지 않는다 — 있던 정상 판본을 덮지 않는다', async () => {
     mem.clear(); missingExp = E2;
-    mem.set('structure:v2:XYZ', { data: { sentinel: 'good-version', chainDate: '2026-10-08' }, timestamp: 1 });
+    mem.set('structure:v3:XYZ', { data: { sentinel: 'good-version', chainDate: '2026-10-08' }, timestamp: 1 });
     const run: any = { noPartialStore: true };
     await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
     assert.equal(run.stored, false);
-    assert.equal(mem.get('structure:v2:XYZ').data.sentinel, 'good-version');
+    assert.equal(mem.get('structure:v3:XYZ').data.sentinel, 'good-version');
   });
   await t('noPartialStore: 체인이 완전하면 저장한다', async () => {
     mem.clear(); missingExp = null;
     const run: any = { noPartialStore: true };
     const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
     assert.equal(run.stored, true);
-    assert.equal(mem.get('structure:v2:XYZ').data.chainDate, VENDOR_DATE);
+    assert.equal(mem.get('structure:v3:XYZ').data.chainDate, VENDOR_DATE);
     assert.equal(d.partial, false);
   });
 
@@ -173,16 +173,16 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
     assert.ok(/^oi_missing/.test(d.partialReason), d.partialReason);
     assert.equal(d.options_status, 'OK');
     assert.equal(run.stored, true);
-    assert.ok(mem.get('structure:v2:XYZ'));
+    assert.ok(mem.get('structure:v3:XYZ'));
   });
   await t('noPartialStore: OI null 이 20% 이상이면 상태가 OK 가 아니므로 저장하지 않는다', async () => {
     mem.clear(); missingExp = null; nullOiStrikes = 3; // 10개 중 3개 = 30%
-    mem.set('structure:v2:XYZ', { data: { sentinel: 'good-version', chainDate: '2026-10-08' }, timestamp: 1 });
+    mem.set('structure:v3:XYZ', { data: { sentinel: 'good-version', chainDate: '2026-10-08' }, timestamp: 1 });
     const run: any = { noPartialStore: true };
     await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
     nullOiStrikes = 0;
     assert.notEqual(run.stored, true, '상태 PENDING — 성공 분기로 가지 않아 저장하지 않는다');
-    assert.equal(mem.get('structure:v2:XYZ').data.sentinel, 'good-version');
+    assert.equal(mem.get('structure:v3:XYZ').data.sentinel, 'good-version');
   });
 
   await t('[12/12] 월물의 빈 먼 행사가(OI null, 현재가 2배 밖)는 결측 비율에서 빼고 레벨을 낸다 — 근처 계약 결측 0이면 OK', async () => {
@@ -197,13 +197,13 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
   });
   await t('[12/12] 거래·호가가 있는 먼 계약의 OI 결측은 빈 행이 아니다 — 예전처럼 세서 막는다(정상 판본 보호)', async () => {
     mem.clear(); missingExp = null; nullOiStrikes = 0; activeFarNull = [205, 210];   // 10 + 4 중 4 null(29%), 거래 있음
-    mem.set('structure:v2:XYZ', { data: { sentinel: 'good-version', chainDate: '2026-10-08' }, timestamp: 1 });
+    mem.set('structure:v3:XYZ', { data: { sentinel: 'good-version', chainDate: '2026-10-08' }, timestamp: 1 });
     const run: any = { noPartialStore: true };
     const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
     activeFarNull = [];
     assert.notEqual(d.options_status, 'OK');
     assert.notEqual(run.stored, true);
-    assert.equal(mem.get('structure:v2:XYZ').data.sentinel, 'good-version');
+    assert.equal(mem.get('structure:v3:XYZ').data.sentinel, 'good-version');
   });
   await t('[12/12] 수집기 슬림 판본(중간값만, bid·ask 없음)의 OI 결측은 빈 행이 아니다 — 예전처럼 막는다', async () => {
     mem.clear(); missingExp = null; putProbe(null);
@@ -263,8 +263,8 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
   });
   await t('inspectStoredVersions — 판본 정보(체인 날짜·시각·상태·옛 모양)를 계산·갱신 예약 없이 읽는다', async () => {
     mem.clear(); intrinioCalls.length = 0;
-    mem.set('structure:v2:AAA', { data: { chainDate: VENDOR_DATE, options_status: 'OK', expiration: E1, structure: { gexCum: [1, 2] } }, timestamp: 12345 });
-    mem.set('structure:v2:BBB', { data: { chainDate: null, options_status: 'OK', expiration: E1, structure: { strikes: [1] } }, timestamp: 777 }); // gexCum 없음 = 옛 모양
+    mem.set('structure:v3:AAA', { data: { chainDate: VENDOR_DATE, options_status: 'OK', expiration: E1, structure: { gexCum: [1, 2] } }, timestamp: 12345 });
+    mem.set('structure:v3:BBB', { data: { chainDate: null, options_status: 'OK', expiration: E1, structure: { strikes: [1] } }, timestamp: 777 }); // gexCum 없음 = 옛 모양
     const m = await SS.inspectStoredVersions(['AAA', 'BBB', 'CCC']);
     assert.ok(m);
     assert.deepEqual(m!.get('AAA'), { hasVersion: true, chainDate: VENDOR_DATE, timestamp: 12345, status: 'OK', usable: true, legacy: false });

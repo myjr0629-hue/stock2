@@ -1,6 +1,7 @@
 
 // M7 Options Pulse - Aggregated Options Sentiment (Pure White Text)
 'use client';
+import { gammaLabel } from '@/lib/gammaModel';
 import { useMemo } from 'react';
 import { TickerItem } from '@/types/intel';
 import { TrendingUp, TrendingDown, BarChart3, Zap, Shield, Target } from 'lucide-react';
@@ -26,16 +27,14 @@ export function M7OptionsPulse({ items }: M7OptionsPulseProps) {
                     totalPcr += options.pcr;
                     validPcrCount++;
                 }
-                if (options.gammaRegime === 'LONG') gammaLong++;
-                else if (options.gammaRegime === 'SHORT') gammaShort++;
+                if (gammaLabel(options.gex) === 'LONG') gammaLong++;
+                else if (gammaLabel(options.gex) === 'SHORT') gammaShort++;
             }
             if (flow) totalNetPremium += flow.netPremium || 0;
         });
 
         const avgPcr = validPcrCount > 0 ? totalPcr / validPcrCount : 0;
-        let gammaRegime = 'NEUTRAL';
-        if (gammaLong > gammaShort + 2) gammaRegime = 'LONG';
-        else if (gammaShort > gammaLong + 2) gammaRegime = 'SHORT';
+        const gammaRegime = gammaLabel(totalGex);
 
         const sentiment = avgPcr < 0.7 ? 'BULLISH' : avgPcr > 1.2 ? 'BEARISH' : 'NEUTRAL';
 

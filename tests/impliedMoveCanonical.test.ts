@@ -16,8 +16,8 @@ stub('../src/services/redisClient', {
   setInCache: forbidden,
 });
 stub('../src/services/structureService', {
-  structureV2Key: (t: string) => `structure:v2:${t}`,
-  structureLastGoodKey: (t: string) => `structure:lastgood:${t}`,
+  structureV3Key: (t: string) => `structure:v3:${t}`,
+  structureLastGoodKey: (t: string) => `structure:lastgood:v3:${t}`,
 });
 let eod: { date: string; rows: Map<string, { c: number }> } | null = null;
 stub('../src/services/eodSnapshot', { readEodCloses: async () => eod });
@@ -60,17 +60,17 @@ function seedWeekend() {
   store.clear();
   eod = { date: SESSION, rows: new Map([['AMZN', { c: 248 }], ['MSFT', { c: 524.51 }], ['META', { c: 642.62 }], ['AAPL', { c: 347.725 }], ['INTC', { c: 86.96 }]]) };
   const at = Date.parse('2026-10-23T21:00:53Z');
-  // 운영 structure:v2:AMZN — 수집기 FMV(synthetic_price) 콜 10.125 + 풋 9.325, 구조 분모 248.01
-  store.set('structure:v2:AMZN', structure('AMZN', at, 248.01, im({ strike: 247.5, call: 10.125, put: 9.325, spot: 248.01, session: SESSION })));
+  // 운영 structure:v3:AMZN — 수집기 FMV(synthetic_price) 콜 10.125 + 풋 9.325, 구조 분모 248.01
+  store.set('structure:v3:AMZN', structure('AMZN', at, 248.01, im({ strike: 247.5, call: 10.125, put: 9.325, spot: 248.01, session: SESSION })));
   // 운영 earnings:event-probe:v3:AMZN:2026-10-29:next — 공급사 EOD mark 콜 10.0999999 + 풋 9.375, 공식 종가 248
   store.set(obsKey('AMZN', '2026-10-29'), { im: im({ strike: 247.5, call: 10.099999904632568, put: 9.375, spot: 248, session: SESSION, method: 'weekly' }), checkedAt: at + 600_000 });
   // MSFT — 두 원천의 다리가 같다(운영 실측) → 값·출처 모두 불변이어야 한다
-  store.set('structure:v2:MSFT', structure('MSFT', at, 524.47, im({ strike: 525, call: 13.775, put: 13.9, spot: 524.47, session: SESSION })));
+  store.set('structure:v3:MSFT', structure('MSFT', at, 524.47, im({ strike: 525, call: 13.775, put: 13.9, spot: 524.47, session: SESSION })));
   store.set(obsKey('MSFT', '2026-10-28'), { im: im({ strike: 525, call: 13.775, put: 13.9, spot: 524.51, session: SESSION, method: 'weekly' }), checkedAt: at + 600_000 });
   // META — 관측 없음(발표 45일 밖)
-  store.set('structure:v2:META', structure('META', at, 642.33, im({ strike: 642.5, call: 14.175, put: 13.825, spot: 642.33, session: SESSION })));
+  store.set('structure:v3:META', structure('META', at, 642.33, im({ strike: 642.5, call: 14.175, put: 13.825, spot: 642.33, session: SESSION })));
   // AAPL — 관측은 11/04 만기(일반 경로 10/30 과 다른 만기) → 일반 경로는 그대로
-  store.set('structure:v2:AAPL', structure('AAPL', at, 347.66, im({ strike: 347.5, call: 4.475, put: 4.05, spot: 347.66, session: SESSION })));
+  store.set('structure:v3:AAPL', structure('AAPL', at, 347.66, im({ strike: 347.5, call: 4.475, put: 4.05, spot: 347.66, session: SESSION })));
   store.set(obsKey('AAPL', '2026-11-02'), { im: im({ strike: 347.5, call: 8.15, put: 7.625, spot: 347.725, session: SESSION, expiry: '2026-11-04', method: 'weekly' }), checkedAt: at + 600_000 });
 }
 
@@ -115,7 +115,7 @@ async function savePack() {
     assert.equal(by.AMZN.eventMovePct, undefined);
     const after = await withAfter('AMZN', '2026-10-29');
     assert.equal(after.impliedMovePct, 7.9); assert.equal(after.straddle, 19.47); assert.equal(after.method, 'weekly');
-    const shared = await IMS.impliedMoveOfStructure('AMZN', store.get('structure:v2:AMZN').data);
+    const shared = await IMS.impliedMoveOfStructure('AMZN', store.get('structure:v3:AMZN').data);
     assert.equal(shared?.pct, 7.9); assert.equal(shared?.straddle, 19.47);
     console.log('✓ AMZN 주말: 일반 7.9 = after 7.9 = 캘린더 7.9 = 구조 공유 함수 7.9 (19.47/248, 247.5, 10/23 세션)');
     // 기존 정상 값 불변
@@ -136,17 +136,17 @@ async function savePack() {
     // 관문 10250346 ①: 금요일 장중에 저장된 live 값을 토요일에 읽어도 같은 세션의 EOD 관측이 이긴다(두 경로 같은 값)
     seedWeekend();
     const friLive = im({ strike: 247.5, call: 10.125, put: 9.325, spot: 248.01, session: SESSION, basis: 'live', asOf: Date.parse('2026-10-23T19:00:00Z') });
-    store.set('structure:v2:AMZN', structure('AMZN', Date.parse('2026-10-23T19:00:00Z'), 248.01, friLive));
+    store.set('structure:v3:AMZN', structure('AMZN', Date.parse('2026-10-23T19:00:00Z'), 248.01, friLive));
     await savePack();
     const stale = { base: (await base('AMZN'))[0], after: await withAfter('AMZN', '2026-10-29'), cal: await calendarCell('AMZN'),
-      shared: await IMS.impliedMoveOfStructure('AMZN', store.get('structure:v2:AMZN').data) };
+      shared: await IMS.impliedMoveOfStructure('AMZN', store.get('structure:v3:AMZN').data) };
     assert.deepEqual([stale.base.impliedMovePct, stale.base.basis, stale.base.straddle], [7.9, 'eod', 19.47]);
     assert.deepEqual([stale.after.impliedMovePct, stale.cal.pct, stale.shared?.pct, stale.shared?.basis], [7.9, 7.9, 7.9, 'eod']);
     console.log('✓ 관문 10250346①: 지난 세션 live 저장본(금 장중)도 같은 세션 EOD 관측 7.9 — 일반·after·캘린더·공유 함수 같음');
 
     // 관문 10250346 ②: next·same 관측이 서로 다른 세션이면 늦은 세션이 이긴다(비율이 같아도) — after 경로와 같은 관측
     seedWeekend();
-    store.set('structure:v2:SPLT', structure('SPLT', Date.parse('2026-10-23T21:00:00Z'), 100, im({ strike: 100, call: 4.9, put: 4.9, spot: 100, session: '2026-10-22' })));
+    store.set('structure:v3:SPLT', structure('SPLT', Date.parse('2026-10-23T21:00:00Z'), 100, im({ strike: 100, call: 4.9, put: 4.9, spot: 100, session: '2026-10-22' })));
     // 먼저 읽히는 후보(옛 발표일 칸·same 키)가 옛 세션 — 순서가 아니라 세션으로 골라야 한다
     store.set(obsKey('SPLT', '2026-10-28', false), { im: im({ strike: 100, call: 5, put: 5, spot: 100, session: '2026-10-22', method: 'weekly' }), checkedAt: WEEKEND });
     store.set(obsKey('SPLT', '2026-10-29', true), { im: im({ strike: 100, call: 5, put: 5, spot: 100, session: '2026-10-22', method: 'weekly' }), checkedAt: WEEKEND });
@@ -166,7 +166,7 @@ async function savePack() {
     seedWeekend();
     eod = null;
     const live = im({ strike: 247.5, call: 9.9, put: 9.2, spot: 249.1, session: '2026-10-26', basis: 'live', asOf: INTRADAY - 30_000 });
-    store.set('structure:v2:AMZN', structure('AMZN', INTRADAY - 30_000, 249.1, live));
+    store.set('structure:v3:AMZN', structure('AMZN', INTRADAY - 30_000, 249.1, live));
     await savePack();
     reads.length = 0;
     amzn = (await base('AMZN'))[0];
@@ -177,12 +177,12 @@ async function savePack() {
     console.log('✓ 장중 실시간: 일반 7.7 = after 7.7 = 캘린더 7.7, 추가 읽기 0');
 
     // ── ③ 관문 10242321 재현: 장중·구조는 10/23 EOD 분모 41(11.7%), 정상 관측은 공식 종가 40(9.5%) ──────
-    store.set('structure:v2:INTC', structure('INTC', Date.parse('2026-10-23T21:00:00Z'), 41, im({ strike: 40, call: 2.4, put: 2.4, spot: 41, session: SESSION })));
+    store.set('structure:v3:INTC', structure('INTC', Date.parse('2026-10-23T21:00:00Z'), 41, im({ strike: 40, call: 2.4, put: 2.4, spot: 41, session: SESSION })));
     store.set(obsKey('INTC', '2026-10-29'), { im: im({ strike: 40, call: 1.9, put: 1.9, spot: 40, session: SESSION, method: 'weekly' }), checkedAt: Date.parse('2026-10-23T21:10:00Z') });
     await savePack();
-    assert.equal(store.get('structure:v2:INTC').data.impliedMove.pct, 11.7);
+    assert.equal(store.get('structure:v3:INTC').data.impliedMove.pct, 11.7);
     const intc = { base: (await base('INTC'))[0].impliedMovePct, after: (await withAfter('INTC', '2026-10-29')).impliedMovePct,
-      cal: (await calendarCell('INTC')).pct, shared: (await IMS.impliedMoveOfStructure('INTC', store.get('structure:v2:INTC').data))?.pct };
+      cal: (await calendarCell('INTC')).pct, shared: (await IMS.impliedMoveOfStructure('INTC', store.get('structure:v3:INTC').data))?.pct };
     assert.deepEqual(intc, { base: 9.5, after: 9.5, cal: 9.5, shared: 9.5 });
     // 관문 10242216 재현: 수집기 체인이 없거나 호가가 비어도 정상 관측을 버리지 않는다
     store.delete('polygon:snapshot:probe:INTC');
@@ -200,7 +200,7 @@ async function savePack() {
     eod = { date: '2026-10-26', rows: new Map([['AMZN', { c: 250 }]]) };
     const monClose = im({ strike: 250, call: 9.6, put: 9.4, spot: 250, session: '2026-10-26', basis: 'live', asOf: Date.parse('2026-10-26T20:00:30Z') });
     // 정규장 밖에서 받은 «실시간» 호가 = 그 세션 마감 값으로 저장된 모양(basis eod·세션 10/26)
-    store.set('structure:v2:AMZN', structure('AMZN', Date.parse('2026-10-26T20:05:00Z'), 250, { ...monClose, basis: 'eod', asOf: null }));
+    store.set('structure:v3:AMZN', structure('AMZN', Date.parse('2026-10-26T20:05:00Z'), 250, { ...monClose, basis: 'eod', asOf: null }));
     await savePack();
     const post = { base: (await base('AMZN'))[0], after: await withAfter('AMZN', '2026-10-29'), cal: await calendarCell('AMZN') };
     assert.deepEqual([post.base.impliedMovePct, post.base.session], [7.6, '2026-10-26']);
@@ -219,7 +219,7 @@ async function savePack() {
     store.clear();
     IMS._resetImpliedPackMemoForTest();
     eod = { date: SESSION, rows: new Map([['RND', { c: 100 }]]) };
-    store.set('structure:v2:RND', structure('RND', Date.parse('2026-10-23T21:00:00Z'), 100.2, im({ strike: 100, call: 1.2248, put: 1.2248, spot: 100.2, session: SESSION })));
+    store.set('structure:v3:RND', structure('RND', Date.parse('2026-10-23T21:00:00Z'), 100.2, im({ strike: 100, call: 1.2248, put: 1.2248, spot: 100.2, session: SESSION })));
     const rnd = (await base('RND'))[0];
     assert.equal(rnd.spot, 100);
     assert.equal(rnd.impliedMovePct, 2.4, '두 다리 합 2.4496/100 = 2.4496% → 2.4 (반올림된 2.45 로 하면 2.5)');

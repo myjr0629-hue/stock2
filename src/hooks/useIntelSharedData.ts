@@ -5,6 +5,7 @@
 // [FIXED] Keeps existing data during refresh, no page reset
 'use client';
 
+import { gammaLabel } from '@/lib/gammaModel';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { computeOnePipe, type MarketSession } from '@/hooks/useOnePipe';
 import { useRealtimeData } from '@/providers/WebSocketProvider';
@@ -66,6 +67,8 @@ export interface IntelQuote {
     gex: number;
     pcr: number;
     gammaRegime: string;
+    gammaFlipLevel?: number | null;
+    flipDirection?: string | null;
     sparkline: number[];
     netPremium: number;
     rsi: number;
@@ -736,7 +739,8 @@ function mergeFastIntoFull(full: IntelQuote[], fast: IntelQuote[], appBasis = fa
             ...(appBasis ? {
                 gex: updated.gex ?? 0,
                 pcr: updated.pcr ?? 0,
-                gammaRegime: updated.gammaRegime || existing.gammaRegime,
+                gammaRegime: gammaLabel(updated.gex),
+                gammaFlipLevel: updated.gammaFlipLevel ?? null, flipDirection: updated.flipDirection ?? null,
                 optionsAsOf: updated.optionsAsOf ?? null,
                 pcrBasis: updated.pcrBasis ?? null,
             } : {}),
@@ -807,7 +811,9 @@ function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResult
             putFloor: pickFiniteNumber(rt.putFloor, existing.putFloor),
             gex,
             pcr: appBasis ? existing.pcr : pickFiniteNumber(rt.pcr, existing.pcr),
-            gammaRegime: appBasis ? existing.gammaRegime : gex > 0 ? 'LONG' : gex < 0 ? 'SHORT' : existing.gammaRegime,
+            gammaRegime: gammaLabel(gex),
+            gammaFlipLevel: appBasis ? existing.gammaFlipLevel : rt.gammaFlipLevel ?? null,
+            flipDirection: appBasis ? existing.flipDirection : rt.flipDirection ?? null,
             sparkline: rt.sparkline?.length > 0 ? rt.sparkline : existing.sparkline,
             netPremium: pickFiniteNumber(rt.netPremium, existing.netPremium),
             rsi: pickFiniteNumber(rt.rsi, existing.rsi || 0),

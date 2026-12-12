@@ -85,6 +85,7 @@ export interface BriefingData {
 }
 
 export interface SectorSummary {
+    gamma?: ReturnType<typeof import('@/lib/gammaModel').gammaFacts>;
     avg_alpha: number;
     gainers: number;
     losers: number;
@@ -107,6 +108,7 @@ export interface SectorSummary {
 
 export interface SnapshotData {
     meta: {
+        modelVersion?: number;
         snapshot_timestamp: string;   // ISO datetime (ET market close)
         sector: string;
         locked_until: string;         // ISO datetime (next market close)

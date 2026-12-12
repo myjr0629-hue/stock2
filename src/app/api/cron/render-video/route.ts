@@ -347,7 +347,7 @@ async function findTopTicker(): Promise<{
     const results: { ticker: string; name: string; change: number; price: number }[] = [];
 
     await Promise.all(M7_TICKERS.map(async (t) => {
-      const raw = await safeGet(`cache:analysis:${t.ticker}`);
+      const raw = await safeGet(`cache:analysis:v3:${t.ticker}`);
       if (!raw) return;
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
       const change = parsed?.changePercent ?? parsed?.changePct ?? null;

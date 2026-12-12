@@ -1,5 +1,5 @@
 /**
- * 구조 판본 사전 갱신 (2026-10-13) — 새 EOD 레코드가 올라온 직후 상위 종목의 structure:v2 를 미리 다시 계산한다.
+ * 구조 판본 사전 갱신 (2026-10-13) — 새 EOD 레코드가 올라온 직후 상위 종목의 structure:v3 를 미리 다시 계산한다.
  * 실행: node_modules/.bin/ts-node -r tsconfig-paths/register --transpile-only -O '{"module":"commonjs","moduleResolution":"node","esModuleInterop":true,"jsx":"react-jsx"}' tests/structureWarm.test.ts
  *
  * 지키는 것:
@@ -594,8 +594,8 @@ atNow(IN_WINDOW, async () => {
     }
   });
   await t('조각 키가 structure-build 와 같다(인기 순위 입력)', () => {
-    assert.ok(read('src/app/api/cron/structure-build/route.ts').includes('`structure:part:v2:${i}`'));
-    assert.equal(P.WARM_PART_KEY(3), 'structure:part:v2:3');
+    assert.ok(read('src/app/api/cron/structure-build/route.ts').includes('`structure:part:v3:${i}`'));
+    assert.equal(P.WARM_PART_KEY(3), 'structure:part:v3:3');
   });
   await t('호출량 계산 — 초당 2콜·동시 1콜 = 분당 120콜은 계약 2,000콜/분의 6%, 300종목×평균 19콜 = 5,700콜 ≈ 48분', () => {
     const perMin = P.WARM_RATE_PER_SEC * 60;

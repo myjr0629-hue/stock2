@@ -1,5 +1,6 @@
 'use client';
 
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 import React, { useState, useMemo, useEffect, useRef, useCallback, memo } from 'react';
 import { usePortfolio, type EnrichedHolding } from '@/hooks/usePortfolio';
@@ -795,16 +796,16 @@ function GexIndicator({ gexM }: { gexM?: number }) {
         );
     }
 
-    const color = gexM > 0 ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/30'
-        : gexM < 0 ? 'text-rose-400 bg-rose-400/10 border-rose-400/30'
+    const color = gammaRegimeFromNet(gexM) === 'long' ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/30'
+        : gammaRegimeFromNet(gexM) === 'short' ? 'text-rose-400 bg-rose-400/10 border-rose-400/30'
             : 'text-slate-400 bg-slate-400/10 border-slate-400/30';
-    const label = gexM > 0 ? 'LONG' : gexM < 0 ? 'SHORT' : 'N/A';
-    const icon = gexM > 0 ? '🛡️' : gexM < 0 ? '⚡' : '—';
+    const label = gammaRegimeFromNet(gexM) === 'long' ? 'LONG' : gammaRegimeFromNet(gexM) === 'short' ? 'SHORT' : 'N/A';
+    const icon = gammaRegimeFromNet(gexM) === 'long' ? '🛡️' : gammaRegimeFromNet(gexM) === 'short' ? '⚡' : '—';
 
     return (
         <div
             className={`px-1.5 py-0.5 rounded border text-[12px] font-bold ${color}`}
-            title={`${t('gexTooltip')}: ${gexM > 0 ? '+' : ''}${gexM.toFixed(1)}M\n${gexM > 0 ? t('dealerSuppressVolatility') : gexM < 0 ? t('dealerAccelerateVolatility') : 'N/A'}`}
+            title={`${t('gexTooltip')}: ${gammaRegimeFromNet(gexM) === 'long' ? '+' : ''}${gexM.toFixed(1)}M\n${gammaRegimeFromNet(gexM) === 'long' ? t('dealerSuppressVolatility') : gammaRegimeFromNet(gexM) === 'short' ? t('dealerAccelerateVolatility') : 'N/A'}`}
         >
             {icon} {label}
         </div>

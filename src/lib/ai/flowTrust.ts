@@ -5,6 +5,7 @@
  * ★2026-10-07 앱 강화 T5 / 0단계 발견: 화면이 «종목 첫 응답 직후»(P/C·고래·IV 이 아직 안 온 때)의 재료로 AI 를 불러, 종합 점수 −13/−18·P/C 0 으로
  *   쓴 글이 14시간 캐시에 앉았다(같은 시각 화면은 +9~+15). 재료가 완결되기 전에는 생성하지 않고, 이전 정상본을 유지한다.
  */
+import { GAMMA_MODEL_VERSION, gammaFacts, gammaPromptRule, gammaStateFromNet } from '@/lib/gammaModel';
 import {
     FLOW_TOKEN_KEYS, flowTokenRules, flowTokensFromFlowData, fillFlowTokens, tokenizeFlowLiterals, checkFlowLiterals, hasFlowTokens, stripUnknownTokenSentences, scrubUnknownTokens,
     type FlowTokens, type FlowFill,
@@ -22,7 +23,7 @@ export function isTrustFlowData(flowData: any): boolean {
 }
 
 /** 신뢰 레이어 캐시 칸 — 템플릿(자리표 글) + 기준을 저장한다. 웹·옛 앱의 v3·v4 와 섞이지 않는다. */
-export const FLOW_AI_CACHE_TRUST = 'ai-flow-analysis:v5';
+export const FLOW_AI_CACHE_TRUST = `ai-flow-analysis:v5:g${GAMMA_MODEL_VERSION}`;
 export const flowTrustCacheKey = (ticker: string) => `${FLOW_AI_CACHE_TRUST}:${String(ticker).toUpperCase()}`;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -78,7 +79,7 @@ export function buildTrustFlowXml(ticker: string, d: any, enrichment: string, tr
     const opiState = !Number.isFinite(opiVal) ? 'N/A' : opiVal >= 60 ? 'CALL_DOMINANT' : opiVal <= 40 ? 'PUT_DOMINANT' : 'BALANCED';
     const pcVal = Number(factors.pcRatio?.value);
     const pcState = !(Number.isFinite(pcVal) && pcVal > 0) ? 'N/A' : pcVal > 1.3 ? 'PUT_HEAVY' : pcVal < 0.75 ? 'CALL_HEAVY' : 'BALANCED';
-    const gammaZone = !(Number(regime.gammaFlipLevel) > 0) ? 'UNKNOWN' : Number(d.currentPrice) > Number(regime.gammaFlipLevel) ? 'LONG_GAMMA(price above flip)' : 'SHORT_GAMMA(price below flip)';
+
     return `<flow_analysis ticker="${ticker}" price="$${f(d.currentPrice, '0')}" session="${f(d.session, 'CLOSED')}">
   <composite_score value="${f(d.compositeScore, '0')}" range="-100_to_+100" />
 
@@ -86,7 +87,8 @@ export function buildTrustFlowXml(ticker: string, d: any, enrichment: string, tr
     <put_floor price="$${f(position.putFloor)}" distance="${f(position.distToPut)}" />
     <call_wall price="$${f(position.callWall)}" distance="${f(position.distToCall)}" />
     <max_pain price="$${f(regime.maxPain)}" distance="${f(regime.maxPainDist)}" />
-    <gamma_flip_level price="$${f(regime.gammaFlipLevel)}" gamma_zone="${gammaZone}" />
+    <gamma>${JSON.stringify(gammaFacts(regime.netGex, regime.gammaFlipLevel, regime.flipDirection))} ${gammaPromptRule}</gamma>
+    <gamma_flip_level price="$${regime.gammaFlipLevel || 'N/A'}" gamma_zone="${gammaStateFromNet(regime.netGex)}" />
   </position>
 
   <factors note="11_weighted_factors_composite">
@@ -98,13 +100,13 @@ export function buildTrustFlowXml(ticker: string, d: any, enrichment: string, tr
     <dex value="${f(factors.dex?.value)}" score="${f(factors.dex?.score, '0')}" max_weight="10" label="${factors.dex?.label || ''}" interpretation="Delta Exposure Index. Measures net delta positioning across all options. Positive=bullish positioning." />
     <uoa score="${f(factors.uoa?.score, '0')}" max_weight="5" label="${factors.uoa?.label || ''}" interpretation="Unusual Options Activity multiplier. High values indicate abnormal institutional positioning." />
     <pc_ratio value="${f(factors.pcRatio?.value)}" state="${pcState}" score="${f(factors.pcRatio?.score, '0')}" max_weight="5" interpretation="Put/Call ratio = put volume ÷ call volume. state is decided by code (CALL_HEAVY / BALANCED / PUT_HEAVY) — use the state word and do not quote any cutoff numbers." />
-    <gex pin_strength="${f(factors.gex?.pinStrength)}%" score="${f(factors.gex?.score, '0')}" max_weight="5" regime="${factors.gex?.regime || 'N/A'}" flip_percentage="${f(regime.flipPercentage)}%" interpretation="Gamma Exposure regime. High pinning = price stability. Low = volatile moves likely." />
+    <gex pin_strength="${f(factors.gex?.pinStrength)}%" score="${f(factors.gex?.score, '0')}" max_weight="5" regime="${gammaStateFromNet(regime.netGex)}" flip_percentage="${f(regime.flipPercentage)}%" interpretation="Gamma Exposure regime. High pinning = price stability. Low = volatile moves likely." />
   </factors>
 
   <volatility_regime>
     <iv_percentile value="${f(regime.ivPercentile)}%" />
     <implied_move value="${f(regime.impliedMove)}" definition="(ATM call mid + ATM put mid) / price for the stated expiry — the move options price in by that expiry. NOT the call-wall/put-floor distance." />
-    <gex_regime label="${regime.gexRegime || 'N/A'}" />
+    <gex_regime label="${gammaStateFromNet(regime.netGex)}" />
   </volatility_regime>
 
   <alpha_trade note="largest_single_trade_detected">

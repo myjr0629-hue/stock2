@@ -11,6 +11,7 @@ function compile(source, imports = {}, globals = {}) {
     vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
         module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
     } }).outputText, { exports, Date: Clock, ...globals, require: name => {
+        if (name.endsWith('/gammaModel')) return compile(read('src/lib/gammaModel.ts'));
         if (name in imports) return imports[name];
         throw new Error(`Unmocked import: ${name}`);
     } });
@@ -135,7 +136,7 @@ test('gate 2: structure edition date cannot date a volatility IV copied by unifi
     const overlay = gateAst.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'applyLevelsToUnified');
     assert.ok(overlay);
     const result = compile(`${overlay.getText(gateAst)}; exports.run = applyLevelsToUnified;`, {}, {
-        STRUCTURE_PRODUCER: 'structureService', posOrNull: () => null, gammaFlipDistancePct: () => null, gammaFlipTypeOf: () => null,
+        STRUCTURE_PRODUCER: 'structureService', posOrNull: () => null, gammaFlipDistancePct: () => null, gammaFlipTypeOf: () => null, flipDirectionOf: () => null,
         displayLevels: () => ({ levelsChainDate: '2026-10-19' }),
     }).run(finalData, {}); // actual unified exit overwrites the structure edition date.
     assert.equal(result.structure.chainDate, '2026-10-19');
@@ -598,7 +599,7 @@ test('공유 벤더 캐시를 ET 자정 너머 다시 읽어도 IV의 최초 관
 test('NVDA·TSLA·AAPL 정상 합성 응답: 값·날짜·직렬화 바이트 불변', () => {
     for (const ticker of ['NVDA', 'TSLA', 'AAPL']) {
         const m = metrics.optionMetrics({ netGex: 1e8, squeezeScore: 20, squeezeRisk: 'MEDIUM' }, null, now);
-        const structure = { netGex: 1e8, gex: 1e8, gexM: 100, pcr: null, pcRatio: null, gammaRegime: 'LONG_GAMMA',
+        const structure = { netGex: 1e8, gex: 1e8, gexM: 100, pcr: null, pcRatio: null, gammaRegime: 'LONG_GAMMA', modelVersion: 3,
             squeezeScore: 20, squeezeRisk: 'MEDIUM', pcrBasis: 'oi_all_expiries_35d', gammaConcentration: 12, gammaConcentrationLabel: 'LOOSE',
             atmIv: 31, atmIV: .31, ivSourceDate: '2026-10-21', ivObservedAt: null };
         const data = { ticker, structure, options: { pcr: null }, squeeze: { riskScore: 20, status: 'MEDIUM' }, volatility: {

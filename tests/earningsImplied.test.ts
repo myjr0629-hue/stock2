@@ -84,11 +84,11 @@ const put = (k: string, v: unknown) => store.set(k, v);
 const seed = () => {
   store.clear(); writeKeys.length = 0; mgets = 0; gets = []; failReads = false;
   RC._resetEcBreakerForTest();
-  put('structure:v2:JPM', structure('JPM', 333.45, { pct: 3.6 }));
-  put('structure:v2:TSM', structure('TSM', 452.94, { pct: 4.3, strike: 452.5 }));
+  put('structure:v3:JPM', structure('JPM', 333.45, { pct: 3.6 }));
+  put('structure:v3:TSM', structure('TSM', 452.94, { pct: 4.3, strike: 452.5 }));
   put('intrinio:eod:snapshot', { date: '2026-10-09', rows: [['NFLX', 0, 0, 0, 1200, 0, 0, 0]] });
   // NFLX: 10/20 장후 — 주간 만기(10/16)가 아니라 «발표 뒤 첫 만기»(10/23)를 수집기 체인에서 계산하는 경로
-  put('structure:v2:NFLX', structure('NFLX', 1200, { pct: 5.0 }));
+  put('structure:v3:NFLX', structure('NFLX', 1200, { pct: 5.0 }));
   put('polygon:snapshot:probe:NFLX', {
     greeksSource: 'eod', _ts: ms('2026-10-10T04:00:00Z'), chainDate: '2026-10-09',
     probeResults: [
@@ -97,7 +97,7 @@ const seed = () => {
     ],
   });
   // PSA: 만기 목록이 발표일 전에서 끝난다 → no_expiry_after
-  put('structure:v2:PSA', structure('PSA', 280, { pct: 3.0, exps: ['2026-10-16', '2026-10-23'] }));
+  put('structure:v3:PSA', structure('PSA', 280, { pct: 3.0, exps: ['2026-10-16', '2026-10-23'] }));
   // CCI: 저장본 없음
 };
 

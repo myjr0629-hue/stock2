@@ -17,7 +17,13 @@ export async function readOptionAlpha(tickers: string[], metrics: Map<string, Op
             : fallbacks?.get(t)?.alphaSnapshot ? fallbacks.get(t)
             : last.get(String(t).toUpperCase()) ?? fallbacks?.get(t);
         const m = metrics.get(t);
-        return [t, explainAlphaSnapshot(a?.alphaSnapshot, {
+        const snapshot = a?.alphaSnapshot;
+        // Unmarked/XS snapshots keep their published explanation until their own inputs are available.
+        if (!snapshot || snapshot.modelVersion !== m?.modelVersion || !m ||
+            snapshot.scoreGex !== m.gex || String(snapshot.engineVersion).startsWith('XS-')) {
+            return [t, snapshot ?? null];
+        }
+        return [t, explainAlphaSnapshot(snapshot, {
             gex: m?.gex ?? null, squeezeScore: m?.squeezeScore ?? null, pcr: m?.pcr ?? null,
             whaleIndex: a?.whaleIndex ?? null, darkPoolPct: a?.darkPoolPct ?? null,
             shortVolPct: a?.shortVolPct ?? null, relVol: a?.relVol ?? null,

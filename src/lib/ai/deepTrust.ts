@@ -3,12 +3,13 @@
  * 라우트(/api/command/deep-analysis)는 snapshot.trustLayer === 1 인 요청(앱 새 화면)에만 이 경로를 쓴다 — 웹·옛 앱은 그대로.
  * Flow AI INTEL(lib/ai/flowTrust)과 같은 엔진(gateTrustAnalysis)을 쓰고, 글 칸·프롬프트·가격 수준 대조만 딥 분석용이다.
  */
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { gateTrustAnalysis, fillTrustAnalysis, recheckStoredTrust, FL_LOCALES, type FlowGateResult, type MaterialVerdict } from '@/lib/ai/flowTrust';
 import { flowTokenRules, flowTokensFromDeepSnapshot, type FlowTokens } from '@/lib/ai/flowTokens';
 import { checkFlowText, type FlowBasis } from '@/lib/ai/flowNumbers';
 import type { StaleBasis } from '@/lib/ai/trustLayer';
 
-export const DEEP_AI_CACHE_TRUST = 'ai-deep-analysis:v3';
+export const DEEP_AI_CACHE_TRUST = `ai-deep-analysis:v3:g${GAMMA_MODEL_VERSION}`;
 export const deepTrustCacheKey = (ticker: string) => `${DEEP_AI_CACHE_TRUST}:${String(ticker).toUpperCase()}`;
 export const isTrustDeepSnapshot = (s: any): boolean => s?.trustLayer === 1;
 

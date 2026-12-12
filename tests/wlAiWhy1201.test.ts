@@ -205,8 +205,8 @@ test('실제 생성·공개 GET·관리자 GET. 스위치 off/on/만료/오류�
         const old = JSON.stringify(ts.map(t => cache.get(lineKey(t))));
         await generateLines([], { whyTickers: ts });
         for (const t of ts) for (const loc of ['ko','en','ja']) assert.equal(cache.get(whyKey(loc,t,day)).status,'rule');
-        assert.equal(writes.filter(k => k.startsWith('wl-ai:shadow:')).length, 6);
-        assert.ok(!writes.some(k => ts.includes(k.split(':').pop()!) && k.startsWith('wlai:v2:')));
+        assert.equal(writes.filter(k => k.startsWith('wl-ai:shadow:g3:')).length, 6);
+        assert.ok(!writes.some(k => ts.includes(k.split(':').pop()!) && k.startsWith('wlai:v2:g3:')));
         assert.equal(JSON.stringify(ts.map(t => cache.get(lineKey(t)))), old);
         const get = async () => (await route.GET(new Request('http://local/?t=NVDA,AAPL&loc=ko'))).json();
         for (const flag of [undefined, 0, 'true', 2]) {

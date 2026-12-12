@@ -1,6 +1,7 @@
 // Physical AI Tactical Deck - Darker Orange Theme (V3.1)
 // Supports shared data via props OR independent fetching (fallback mode)
 'use client';
+import { gammaLabel } from '@/lib/gammaModel';
 import { useEffect, useState, useCallback } from 'react';
 import { ArrowUpRight, ArrowDownRight, Crosshair, BarChart3, FileText, AlertTriangle, RefreshCw, HardHat } from 'lucide-react';
 import type { IntelQuote } from '@/hooks/useIntelSharedData';
@@ -123,7 +124,7 @@ export function PhysicalAITacticalDeck({ sharedData, sharedRefreshing }: Physica
             putFloor: q.putFloor,
             gex: q.gex,
             pcr: q.pcr,
-            gammaRegime: q.gammaRegime,
+            gammaRegime: gammaLabel(q.gex),
             sparkline: q.sparkline,
             rsi: q.rsi || 0,
             rvol: q.rvol || 0,
@@ -198,9 +199,7 @@ export function PhysicalAITacticalDeck({ sharedData, sharedRefreshing }: Physica
 
                 const rt = wl.realtime || {};
                 const gex = rt.gex || 0;
-                let gammaRegime = 'NEUTRAL';
-                if (gex > 0) gammaRegime = 'LONG';
-                else if (gex < 0) gammaRegime = 'SHORT';
+                const gammaRegime = gammaLabel(gex);
 
                 newItems.push({
                     ticker,

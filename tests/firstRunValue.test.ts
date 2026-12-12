@@ -473,8 +473,8 @@ class MemStorage implements StorageLike {
     assert.deepEqual(r.j, { morning: { body: null, date: null } });
     // 날짜는 «지금(ET)»과 견주므로 시험 시각에 맞춰 오늘 날짜로
     const nowIso = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-    store.set('guardian:morning_briefing:ko', rec(MORNING_KO, { date: nowIso }));
-    store.set('guardian:morning_briefing:en', rec(MORNING_EN, { date: nowIso }));
+    store.set('guardian:morning_briefing:v3:ko', rec(MORNING_KO, { date: nowIso }));
+    store.set('guardian:morning_briefing:v3:en', rec(MORNING_EN, { date: nowIso }));
     r = await callPv('ko');
     assert.ok(r.j.morning.body.startsWith('화요일 개장 전 거래에서'), JSON.stringify(r.j));
     assert.equal(r.j.morning.date, nowIso);
@@ -486,11 +486,11 @@ class MemStorage implements StorageLike {
     r = await callPv('xx');    // 모르는 언어 → en
     assert.ok(r.j.morning.body);
     // ★2026-10-25 당일 키(24시간)가 비었거나 템플릿이면 정상 보존본(lastgood)으로 — 주말·월요일 아침 미리보기 null 수리
-    store.delete('guardian:morning_briefing:ko');
-    store.set('guardian:morning_briefing:lastgood:ko', rec(MORNING_KO, { date: nowIso }));
+    store.delete('guardian:morning_briefing:v3:ko');
+    store.set('guardian:morning_briefing:v3:lastgood:ko', rec(MORNING_KO, { date: nowIso }));
     r = await callPv('ko');
     assert.ok(r.j.morning.body.startsWith('화요일 개장 전 거래에서'), JSON.stringify(r.j));
-    store.set('guardian:morning_briefing:ko', rec(MORNING_KO, { date: nowIso, source: 'template' }));
+    store.set('guardian:morning_briefing:v3:ko', rec(MORNING_KO, { date: nowIso, source: 'template' }));
     r = await callPv('ko');
     assert.ok(r.j.morning.body.startsWith('화요일 개장 전 거래에서'), '템플릿 당일 판 대신 보존본');
   });

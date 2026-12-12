@@ -106,7 +106,7 @@ async function fetchTechnicalIndicators(ticker: string): Promise<{
     relVol: number | null;
 }> {
     try {
-        // [FIX] Use correct cache:analysis: key (not analysis:)
+        // [FIX] Use correct cache:analysis:v3: key (not analysis:)
         const { getAnalysisCache } = await import('@/services/analysisCache');
         const cached = await getAnalysisCache(ticker);
         if (cached) {
@@ -193,7 +193,7 @@ interface CacheEntry {
     timestamp: number;
     isRevalidating?: boolean;
 }
-const CACHE_VERSION = 'v5'; // Bumped: v4→v5 (HTTP loopback fix - invalidate old failed cache)
+const CACHE_VERSION = 'v6:g3'; // Bumped: v4→v5 (HTTP loopback fix - invalidate old failed cache)
 const cache: Map<string, CacheEntry> = new Map();
 const WARM_INTERVAL_MS = 90_000; // 90 seconds — auto-refresh interval for default tickers
 const REDIS_PREFIX = 'dashboard:unified:'; // Redis key prefix

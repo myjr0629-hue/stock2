@@ -17,7 +17,7 @@
 //
 //   field        live source (read-only)                              refresh
 //   ─────────    ──────────────────────────────────────────────────    ────────
-//   price/netGex Upstash `structure:part:v2:{0..7}` — baked by the     5×/day,
+//   price/netGex Upstash `structure:part:v3:{0..7}` — baked by the     5×/day,
 //   pcr/squeeze  Vercel cron /api/cron/structure-build with the very   last bake
 //                function the screen uses (getStructureData). Same    21:05 UTC
 //                netGex sign convention as the retired writer
@@ -79,7 +79,7 @@ const INTRINIO_KEY = (process.env.INTRINIO_API_KEY || '').trim();
 const FINRA_SI_API = 'https://api.finra.org/data/group/otcMarket/name/consolidatedShortInterest';
 
 const STRUCT_PARTS = 8;
-const STRUCT_PART_KEY = (i) => `structure:part:v2:${i}`;
+const STRUCT_PART_KEY = (i) => `structure:part:v3:${i}`;
 const SRC_DATE_KEY = '_SRC_';                 // this adapter's own row in signum-xs-history
 const PATTERN_TABLE = 'signum-pattern-db';
 const ALPHA_TABLE = 'signum-alpha-history';
@@ -178,7 +178,7 @@ async function intrinioGet(path, params) {
  * ★2026-09-22 사고 수리 — «창고가 둘로 갈라져 있었다».
  *   Vercel 크론(`/api/cron/structure-build`)은 **EC2 레디스 프록시**에 굽는데,
  *   여기서는 **Upstash** 만 읽고 있었다. 9/16 프록시 이관 때 이 함수만 남겨졌다.
- *   그 결과 Upstash 에는 `structure:part:v2:*` 가 아예 없어서(실측: DBSIZE 31,596 인데 해당 키는 null)
+ *   그 결과 Upstash 에는 `structure:part:v3:*` 가 아예 없어서(실측: DBSIZE 31,596 인데 해당 키는 null)
  *   rows 가 0 이 되고, 호출부가 **「캐시가 비었다 — 크론이 죽었나?」**라고 «엉뚱한 범인»을 지목했다.
  *   크론은 멀쩡히 21:05 UTC 에 8조각(각 250행)을 구워 두고 있었다.
  *

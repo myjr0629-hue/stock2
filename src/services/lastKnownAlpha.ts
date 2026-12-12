@@ -16,7 +16,7 @@
 import { mgetFromCache } from '@/services/redisClient';
 import { ensureXsScores, xsSnapshotOverride, gradeForScore } from '@/services/xsScores';
 
-const ANALYSIS_PREFIX = 'cache:analysis:';   // services/analysisCache 의 ANALYSIS_CACHE_PREFIX 와 같은 키
+const ANALYSIS_PREFIX = 'cache:analysis:v3:';   // services/analysisCache 의 ANALYSIS_CACHE_PREFIX 와 같은 키
 const LAST_KNOWN_MAX_AGE_MS = 4 * 24 * 60 * 60 * 1000;   // 금요일 값이 월요일 프리마켓 첫 하베스트 전까지 남도록
 
 export type DisplayAlpha = { score: number; grade: string };

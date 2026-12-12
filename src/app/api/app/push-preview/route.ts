@@ -2,7 +2,7 @@
 // GET /api/app/push-preview?loc=ko|en|ja — 첫 실행 알림 단계의 «이런 알림이 옵니다» 미리보기 (2026-10-12)
 // ----------------------------------------------------------------------------
 //   응답: {morning:{body,date}} — body = 모닝 푸시가 실제로 쓰는 «AI 한 줄»(lib/push/aiLine 의 모든 검사 통과본), 없으면 null.
-//   저장본(레디스 guardian:morning_briefing:{ko,en,ja} · 없으면 lastgood 읽기)만 — AI 호출·쓰기 0. CDN 5분.
+//   저장본(레디스 guardian:morning_briefing:v3:{ko,en,ja} · 없으면 lastgood 읽기)만 — AI 호출·쓰기 0. CDN 5분.
 //   기본 푸시 정책·본문 생성은 건드리지 않는다(읽어서 같은 규칙으로 자르기만).
 // ============================================================================
 import { NextRequest, NextResponse } from 'next/server';
@@ -20,8 +20,8 @@ export async function GET(req: NextRequest) {
   const none = { morning: { body: null, date: null } };
   try {
     const got = await Promise.race([
-      mgetFromCache<MorningBriefRecord>(['guardian:morning_briefing:ko', 'guardian:morning_briefing:en', 'guardian:morning_briefing:ja',
-        'guardian:morning_briefing:lastgood:ko', 'guardian:morning_briefing:lastgood:en', 'guardian:morning_briefing:lastgood:ja']),
+      mgetFromCache<MorningBriefRecord>(['guardian:morning_briefing:v3:ko', 'guardian:morning_briefing:v3:en', 'guardian:morning_briefing:v3:ja',
+        'guardian:morning_briefing:v3:lastgood:ko', 'guardian:morning_briefing:v3:lastgood:en', 'guardian:morning_briefing:v3:lastgood:ja']),
       new Promise<null>((r) => setTimeout(() => r(null), READ_BUDGET_MS)),
     ]);
     if (!got) return NextResponse.json(none, { headers: { 'cache-control': 'no-store' } });

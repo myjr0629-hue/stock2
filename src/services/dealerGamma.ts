@@ -20,12 +20,14 @@
  *   숫자 자체(-1.7B ~ +526M)는 사람이 읽을 수 없지만, 「최근 20일 중
  *   가장 강한 롱감마」는 읽을 수 있다.
  *
- *   현재값: structure:v2 판본. `intrinio:gex:bf:<T>` 는 과거 비교 이력만 제공한다.
+ *   현재값: structure:v3 판본. `intrinio:gex:bf:<T>` 는 과거 비교 이력만 제공한다.
  *   실측(SPY 2026-08): -1.70e9 ~ +5.26e8, 최근 5일 67M·11M·-78M·-211M·160M
  *   → 실제로 크게 움직인다. 백분위가 의미를 갖는다.
  * ══════════════════════════════════════════════════════════════════════
  */
 
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
+import { normalizedGex } from '@/lib/gexHistoryModel';
 import { percentile, flipDistance } from '../lib/metrics/percentile';
 import type { Metric } from '../lib/metrics/contract';
 import { optionExpirationFloor } from '../lib/marketCalendar';
@@ -40,7 +42,7 @@ export interface DealerGammaSignal {
     /** 오늘 GEX (달러 감마) */
     gex: number;
     /** 딜러가 롱감마인가 — 롱이면 변동성을 «누르고», 숏이면 «증폭»한다 */
-    polarity: 'long' | 'short';
+    polarity: 'long' | 'short' | 'unknown';
     /** 자기 20일 이력 대비 백분위 0~100 (100 = 최근 중 가장 롱감마) */
     percentile: number | null;
     /** 백분위에 쓴 과거 관측 수 */
@@ -100,7 +102,7 @@ export async function getDealerGamma(
     // Guardian도 공급사를 새로 부르지 않고 저장된 구조 판본만 읽는다.
     const [hist, edition] = await Promise.all([
         readKey<{ ticker: string; points: Array<{ date: string; gex: number }> }>(`intrinio:gex:bf:${symbol}`),
-        current === undefined ? readKey<{ data?: GammaEdition }>(`structure:v2:${symbol}`).then(v => v?.data ?? null) : current,
+        current === undefined ? readKey<{ data?: GammaEdition }>(`structure:v3:${symbol}`).then(v => v?.data ?? null) : current,
     ]);
     // 공통 옵션 지표와 같은 최소 유효 만기. I/O가 마감을 걸쳐도 지난 판본은 현재값이 아니다.
     if (!edition || edition.options_status === 'NO_MARKET'
@@ -112,7 +114,7 @@ export async function getDealerGamma(
 
     // ⚠️ 배열 순서를 «가정»하지 않는다 — 날짜로 최신을 고른다.
     //    같은 이름의 함수가 오름차순/내림차순 두 벌 있어 [0] 의 뜻이 뒤집힌 적이 있다.
-    const sorted = [...points]
+    const sorted = points.flatMap(p => normalizedGex(p, true) ?? [])
         .filter(p => typeof p?.gex === 'number' && Number.isFinite(p.gex) && typeof p?.date === 'string' && p.date < date)
         .sort((a, b) => a.date.localeCompare(b.date));
     // 같은 세션·미래 행은 현재 관측의 백분위 분모에 넣지 않는다.
@@ -124,7 +126,7 @@ export async function getDealerGamma(
     const rankMetric = percentile({ current: gex, history, minimumSamples: MIN_POINTS,
         period: 'stored_prior_EOD_observations', basis: 'ticker_GEX_history_excluding_current' });
 
-    const polarity: 'long' | 'short' = gex >= 0 ? 'long' : 'short';
+    const polarity = gammaRegimeFromNet(gex);
 
     return {
         gex,

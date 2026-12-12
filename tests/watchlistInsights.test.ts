@@ -844,7 +844,7 @@ console.log('━━━ 8. 앱 화면의 «시장 날짜» — UTC·기기 날짜
     const src = fsx.readFileSync('src/components/app/DisclosureBadge.tsx', 'utf8');
     assert.ok(src.includes('daysBetweenYmd(d, etDateOf(Date.now()))') && !src.includes("T00:00:00Z').getTime()) / 86400000"));
   });
-  t('원천 검사 — 세 화면이 실제로 시장 날짜 함수를 쓴다 · 안 틀리는 곳(cmd GEX 통계)은 그대로', () => {
+  t('원천 검사 — 세 화면이 실제로 시장 날짜 함수를 쓴다 · cmd GEX 통계도 거래일별 집계', () => {
     const gex = fsx.readFileSync('src/components/app/AppGexTimeline.tsx', 'utf8');
     assert.ok(!gex.includes('toISOString().slice(0, 10)'), 'AppGexTimeline — UTC 날짜 없음');
     assert.equal((gex.match(/etDateOf\((d|p)\.timestamp\)/g) || []).length, 3);
@@ -855,9 +855,9 @@ console.log('━━━ 8. 앱 화면의 «시장 날짜» — UTC·기기 날짜
     assert.ok(!intel.includes('todayMid'), '기기 자정 없음');
     const earn = fsx.readFileSync('src/app/[locale]/app-view/earnings/page.tsx', 'utf8');
     assert.ok(earn.includes('daysBetweenYmd(todayET, g.date)') && !earn.includes('today.setHours'));
-    // 안 틀리는 곳 — 정규장(09:30~16:00 ET) 기록만 쓰는 cmd GEX 통계는 UTC 날짜 = ET 날짜라 바꾸지 않았다
+    // 장외까지 포함해 ET 거래일별 마지막 기록을 한 번씩 센다
     //   (2026-10-12 — 계산은 lib/ai/deepSnapshot.computeGexStats 로 옮겼다. 화면과 딥 분석 예열이 같은 함수를 쓴다)
-    assert.ok(fsx.readFileSync('src/lib/ai/deepSnapshot.ts', 'utf8').includes('if (tm < 570 || tm > 960) return;'));
+    assert.ok(fsx.readFileSync('src/lib/ai/deepSnapshot.ts', 'utf8').includes('dailyGex<any>(raw)'));
     assert.ok(fsx.readFileSync('src/app/[locale]/app-view/cmd/page.tsx', 'utf8').includes('computeGexStats(res.data || [])'));
   });
 }

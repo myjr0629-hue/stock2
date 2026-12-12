@@ -55,7 +55,7 @@ function seed() {
   RC._resetEcBreakerForTest();
   put('intrinio:eod:snapshot', { date: SESSION, rows: [['AAPL', 0, 0, 0, 344.63, 0, 0, 0]] });
   // 운영 구조 사본과 같은 모양 — 레벨 주간 11/6(4.7%), 목록에 첫 만기 11/4. 수집기 체인 캐시 없음(토요일 체인은 세션 꼬리표가 없다).
-  put('structure:v2:AAPL', { timestamp: clock - 1000, data: {
+  put('structure:v3:AAPL', { timestamp: clock - 1000, data: {
     ticker: 'AAPL', options_status: 'OK', expiration: E2, availableExpirations: LIST, chainDate: SESSION, underlyingPrice: 344.79,
     impliedMove: { def: DEF, pct: 4.7, straddle: 16.35, strike: 345, expiry: E2, callPrice: 8.225, putPrice: 8.125, spot: 344.79,
       basis: 'eod', asOf: null, chainDate: SESSION, session: SESSION },

@@ -15,6 +15,7 @@
  *   · METRICS = 이름(3언어)·값 문자열·읽기 낱말 — 숫자는 이 칸에 있는 것만 쓴다.
  *   출력 JSON {ko,en,ja} · 각 한 문단 5~6문장 · 첫 문장 = 모닝 푸시 본문(lib/push/aiLine 이 첫 문장을 90자로 자른다).
  */
+import { gammaFacts, gammaPromptRule } from '@/lib/gammaModel';
 import type { IndexFact, TacticalSession } from './tacticalIndexFacts';
 import {
     tacticalIndexReasons, tacticalNextReasons, unsupportedEventReasons, internalSourceReasons, localePurityReasons,
@@ -57,6 +58,7 @@ export interface MorningFacts {
     events: string[];
     released: string[];
     disclosures: string[];
+    gamma?: ReturnType<typeof gammaFacts>;
     metrics: MorningMetric[];
 }
 
@@ -436,6 +438,7 @@ DATE_LABELS: ${JSON.stringify(dateLabels)}
 RELEASED_TODAY: ${JSON.stringify(f.released)}
 DISCLOSURES: ${JSON.stringify(f.disclosures)}
 METRICS: ${JSON.stringify(metrics)}
+${gammaPromptRule} ${JSON.stringify(f.gamma ?? gammaFacts(null, null))}
 NEXT_TEST: ${JSON.stringify({ ...nextTestFor(f), systemWrites: nextTestFor(f).kind !== 'event' })}
 STATE_TEXT: ${JSON.stringify({ ko: stateSentence(f, 'ko'), en: stateSentence(f, 'en'), ja: stateSentence(f, 'ja') })}`;
 }

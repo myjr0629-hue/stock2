@@ -64,9 +64,9 @@ async function withoutBadAmounts(locale: 'ko' | 'en' | 'ja', text: string, sourc
         const date = briefingDateKey(sourceDate);
         if (!date) return text;
         const matches = (b: any): boolean => briefingDateKey(b?.date) === date && isBriefingUsableForLocale('en', b?.briefing);
-        let en = await getFromCache<any>('guardian:morning_briefing:en').catch(() => null);
+        let en = await getFromCache<any>('guardian:morning_briefing:v3:en').catch(() => null);
         if (!matches(en)) {
-            en = await getFromCache<any>('guardian:morning_briefing:lastgood:en').catch(() => null);
+            en = await getFromCache<any>('guardian:morning_briefing:v3:lastgood:en').catch(() => null);
             if (!isRealAiBriefing(en)) return text;
         }
         const enText = matches(en) ? en.briefing : '';
@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
         let degradedPayload: Record<string, any> | null = null;
 
         // Try locale-specific key first (V8.0 format)
-        const localeKey = `guardian:morning_briefing:${locale}`;
+        const localeKey = `guardian:morning_briefing:v3:${locale}`;
         const localeBriefing = await getFromCache<any>(localeKey);
 
         if (localeBriefing) {
@@ -144,7 +144,7 @@ export async function GET(req: NextRequest) {
         // must not be served to English/Japanese app pages.
         // 복구하러 들어온 길이면 레거시 키로 새지 않는다 — 거기에도 같은 템플릿이 앉아 있다.
         if (locale === 'ko' && !degradedPayload) {
-            const legacyKey = 'guardian:morning_briefing';
+            const legacyKey = 'guardian:morning_briefing:v3';
             const legacyBriefing = await getFromCache<any>(legacyKey);
 
             if (legacyBriefing) {
@@ -165,7 +165,7 @@ export async function GET(req: NextRequest) {
         }
 
         // 정상본은 주말·연휴에도 보존한다. 날짜를 글 첫머리에 붙여 모든 기존 소비처에 원래 기준일이 보이게 한다.
-        const lastGood = await getFromCache<any>(`guardian:morning_briefing:lastgood:${locale}`);
+        const lastGood = await getFromCache<any>(`guardian:morning_briefing:v3:lastgood:${locale}`);
         const prior = [lastGood, localeBriefing].filter(b => {
             if (!isRealAiBriefing(b) || !isBriefingUsableForLocale(locale, b?.briefing)) return false;
             const at = Date.parse(b?.generatedAt || '');

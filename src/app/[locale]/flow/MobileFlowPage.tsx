@@ -480,7 +480,7 @@ export function MobileFlowPage({ ticker, initialFlowData }: MobileFlowPageProps)
                             ticker={ticker}
                             rawChain={rawChain}
                             allExpiryChain={allExpiryChain}
-                            gammaFlipLevel={gammaFlipLevel}
+                            gammaFlipLevel={gammaFlipLevel} netGex={liveQuote?.flow?.netGex} flipDirection={liveQuote?.flow?.flipDirection}
                             oiPcr={oiPcr}
                             maxPain={levels.maxPain}
                             callWall={levels.callWall}

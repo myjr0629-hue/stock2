@@ -530,6 +530,7 @@ ${JSON.stringify(evidence, null, 1)}
 ## Same-session readings (after-close observations require their full ET date/time when cited)
 ${macroStr || 'not provided'}${levelsSection || ''}
 ## Sector snapshots (check sessionDate; no stale snapshot is included)
+Use gamma.gammaRegime as supplied for aggregate exposure. dominantRegime describes stock counts. Null or unknown has no direction. Never infer a gamma regime from price versus a flip.
 ${JSON.stringify(sectorSummaries, null, 1)}
 ${narrativeDirective()}${nextSessionLine(evidence)}${gammaVariant === 'b' ? '\nFor gammaOptions.insight, name the measured universe first. Explain what its signed GEX implies for hedge responses to a move in that universe. Within the same two lines, identify the next same-universe GEX observation that would weaken this reading. Use PCR only when its supplied basis adds evidence. Never transfer a SPY level to M7 or infer investor intent.' : ''}
 ## OUTPUT FORMAT

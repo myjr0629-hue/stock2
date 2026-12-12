@@ -317,7 +317,7 @@ export async function POST(req: Request) {
         const idxSpx = cashCloses.spx;
         const idxDow = cashCloses.dow;
 
-        // 2c. ★2026-10-11 지수 ETF 옵션 구조 레벨(SPY·QQQ·IWM) — 옵션 구조 «한 문»의 판본(structure:v2)에서만 읽는다(계산 없음, 화면과 같은 값·같은 게이트).
+        // 2c. ★2026-10-11 지수 ETF 옵션 구조 레벨(SPY·QQQ·IWM) — 옵션 구조 «한 문»의 판본(structure:v3)에서만 읽는다(계산 없음, 화면과 같은 값·같은 게이트).
         //   입력에 진짜 레벨이 없어 keyLevels 가 [VIX3M] 한 칸·빈 배열이 되던 것(웹 범위 바 소멸·앱 칩 1개)을 푼다. 못 읽으면 블록을 빼고 예전 규칙 그대로(지어내지 않는다).
         let indexRows: IndexLevelRow[] = [];
         try {
@@ -351,8 +351,9 @@ export async function POST(req: Request) {
                 losers: summary?.losers || 0,
                 avgAlpha: summary?.avg_alpha ?? null,
                 avgPcr: summary?.avg_pcr ?? null,
-                totalGex: summary?.total_gex ?? null,
-                dominantRegime: summary?.dominant_regime || 'NEUTRAL',
+                totalGex: summary?.gamma?.modelVersion === 3 ? summary.gamma.netGex : null,
+                gamma: summary?.gamma?.modelVersion === 3 ? summary.gamma : null,
+                dominantRegime: summary?.gamma?.modelVersion === 3 ? summary.dominant_regime : 'UNKNOWN',
                 leader: leader ? `${leader.ticker} ${leader.change_pct >= 0 ? '+' : ''}${leader.change_pct.toFixed(2)}%` : '-',
                 laggard: laggard ? `${laggard.ticker} ${laggard.change_pct.toFixed(2)}%` : '-',
                 newsSentiment: summary?.newsSentimentOverall || 'NEUTRAL',

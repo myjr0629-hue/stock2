@@ -172,7 +172,9 @@ async function run() {
         let req = { RequestItems: { [TABLE]: { Keys: keys } } };
         for (let attempt = 0; attempt < 4; attempt++) {
             const res = await ddb.send(new BatchGetCommand(req));
-            for (const it of (res.Responses?.[TABLE] || [])) states.set(it.ticker, it);
+            // Only the GEX ring changes sign. Preserve price, analyst, EMA and IC history.
+            // Legacy unmarked GEX observations cannot be mixed into a v3 five-day delta.
+            for (const it of (res.Responses?.[TABLE] || [])) states.set(it.ticker, { ...it, gexes: it.gexesV3 || [] });
             const un = res.UnprocessedKeys?.[TABLE];
             if (!un || !un.Keys?.length) break;
             req = { RequestItems: { [TABLE]: un } };
@@ -471,7 +473,7 @@ async function run() {
         const gexes = [...(st.gexes || []).filter(x => x.d !== today), { d: today, g: s.netGex ?? null }].slice(-GEX_RING);
         const bulls = [...(st.bulls || []).filter(x => x.d !== today), { d: today, b: s.bullishPct ?? null }].slice(-ANALYST_RING);
         const zring = [...(st.zring || []).filter(x => x.d !== today), { d: today, z: compactZ(zOut), raw: round(rawMap.get(t), 5), rawF: round(rawVar.get(t)?.f ?? null, 5), rawA: round(rawVar.get(t)?.a ?? null, 5), rawC: round(rawVar.get(t)?.c ?? null, 5), rawD: round(rawVar.get(t)?.d ?? null, 5), xs: xs.get(t) }].slice(-Z_RING);
-        stateItems.push({ ticker: t, date: '_STATE_', closes, gexes, bulls, zring, ema: round(emaMap.get(t), 5), emaDate: today, updatedAt: nowIso });
+        stateItems.push({ ticker: t, date: '_STATE_', closes, gexesV3: gexes, bulls, zring, ema: round(emaMap.get(t), 5), emaDate: today, updatedAt: nowIso });
     }
 
     const report = {

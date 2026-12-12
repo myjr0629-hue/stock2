@@ -1,4 +1,5 @@
 'use client';
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import React, { memo, useMemo } from 'react';
 import { Link } from '@/i18n/routing';
 import { usePriceFlash, getFlashStyle, tickerDelay } from '@/components/ui/PriceDisplay';
@@ -273,11 +274,11 @@ export const CardItem = memo(function CardItem({ item, i }: { item: EnrichedWatc
                 {hasAccess('elite') ? (
                     <div className="bg-[#080e1a] p-2.5 text-center">
                         <div className="text-[10px] font-bold text-slate-300 tracking-wider mb-1">GEX</div>
-                        {item.gexM != null ? (
+                        {gammaRegimeFromNet(item.gexM) !== 'unknown' ? (
                             <div className="flex items-center justify-center gap-1">
-                                <span className="text-[10px]">{item.gexM > 0 ? '🛡️' : '⚡'}</span>
-                                <span className={`text-[12px] font-black ${item.gexM > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                    {item.gexM > 0 ? 'LONG' : 'SHORT'}
+                                <span className="text-[10px]">{gammaRegimeFromNet(item.gexM) === 'long' ? '🛡️' : '⚡'}</span>
+                                <span className={`text-[12px] font-black ${gammaRegimeFromNet(item.gexM) === 'long' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {gammaRegimeFromNet(item.gexM) === 'long' ? 'LONG' : 'SHORT'}
                                 </span>
                             </div>
                         ) : <span className="text-[14px] text-slate-600 font-black">—</span>}
@@ -397,7 +398,7 @@ export function SignalsContent({ items }: { items: EnrichedWatchlistItem[] }) {
         const list: { ticker: string; type: string; msg: string; color: string }[] = [];
         items.forEach(item => {
             if (item.whaleIndex != null && item.whaleIndex >= 70) list.push({ ticker: item.ticker, type: 'WHALE', msg: `Whale Index ${item.whaleIndex} — Strong Accumulation`, color: 'amber' });
-            if (item.gexM != null && item.gexM < 0) list.push({ ticker: item.ticker, type: 'ALERT', msg: `Short Gamma (GEX ${item.gexM.toFixed(1)}M) — Volatility Zone`, color: 'rose' });
+            if (item.gexM != null && gammaRegimeFromNet(item.gexM) === 'short') list.push({ ticker: item.ticker, type: 'ALERT', msg: `Short Gamma (GEX ${item.gexM.toFixed(1)}M) — Volatility Zone`, color: 'rose' });
             if (item.iv != null && item.iv >= 50) list.push({ ticker: item.ticker, type: 'IV', msg: `Elevated IV ${item.iv.toFixed(0)}% — High Volatility`, color: 'purple' });
             if (item.return3d != null && Math.abs(item.return3d) > 5) list.push({ ticker: item.ticker, type: item.return3d > 0 ? 'BULLISH' : 'BEARISH', msg: `3D Return ${item.return3d > 0 ? '+' : ''}${item.return3d.toFixed(1)}% — Strong Move`, color: item.return3d > 0 ? 'emerald' : 'rose' });
             if (item.maxPainDist != null && Math.abs(item.maxPainDist) < 1.5) list.push({ ticker: item.ticker, type: 'MAGNET', msg: `Near Max Pain ($${formatLevelPrice(item.maxPain ?? NaN)}) — ${item.maxPainDist.toFixed(1)}% away`, color: 'cyan' });

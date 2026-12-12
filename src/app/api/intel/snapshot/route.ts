@@ -4,6 +4,7 @@
 // GET:  Retrieve latest or specific-date snapshot
 // ============================================================================
 
+import { gammaLabel, gammaFacts, gammaPromptRule, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { NextResponse } from 'next/server';
 import { reportDate } from '@/lib/app/reportLink';
@@ -127,7 +128,12 @@ function sanitizeStoredSnapshot(data: any): { data: any; healed: number } {
     let healed = 0;
     const out = tickers.map((t: any) => {
         const noOptions = t?.max_pain === 0 && t?.call_wall === 0 && t?.put_floor === 0;
-        if (!noOptions) return t;
+        if (!noOptions) {
+            // Historical snapshots mixed fast + batch with no row-level provenance.
+            // Preserve all other fields. Their GEX cannot be assigned a sign by date.
+            const gex = data.meta?.modelVersion === GAMMA_MODEL_VERSION ? t.gex : null;
+            return { ...t, gex, gamma_regime: gammaLabel(gex) };
+        }
         healed++;
         return {
             ...t,
@@ -138,7 +144,17 @@ function sanitizeStoredSnapshot(data: any): { data: any; healed: number } {
             _optionsUnavailable: true,
         };
     });
-    return { data: { ...data, tickers: out }, healed };
+    const summary = data.sector_summary && data.meta?.modelVersion !== GAMMA_MODEL_VERSION
+        ? { ...data.sector_summary, total_gex: null, dominant_regime: 'UNKNOWN' } : data.sector_summary;
+    if (summary && summary !== data.sector_summary && (summary.briefing || summary.next_day_briefing_kr)) {
+        const regenerated = generateNextDayBriefing(out, {
+            dominantRegime: 'UNKNOWN', avgPcr: Number(summary.avg_pcr) || 0, totalGex: 0,
+            gainers: summary.gainers, losers: summary.losers, outlook: summary.outlook,
+        });
+        summary.briefing = regenerated.briefing;
+        summary.next_day_briefing_kr = regenerated.legacy;
+    }
+    return { data: { ...data, tickers: out, sector_summary: summary }, healed };
 }
 
 /**
@@ -166,7 +182,7 @@ async function reconcileOfficialCloses(data: any): Promise<any> {
             // 종목 판정·분석 문장도 POST 와 같은 입력 모양으로 다시 만든다(가격·등락만 공식 값으로).
             const q = {
                 ticker: t.ticker, price: close_price, changePct: change_pct, alphaScore: t.alpha_score, gex: t.gex, pcr: t.pcr,
-                gammaRegime: t.gamma_regime, maxPain: t.max_pain, callWall: t.call_wall, putFloor: t.put_floor, rsi: t.rsi, rvol: t.rvol,
+                gammaRegime: gammaLabel(t.gex), maxPain: t.max_pain, callWall: t.call_wall, putFloor: t.put_floor, rsi: t.rsi, rvol: t.rvol,
             };
             const verdict = generateVerdict(q);
             return { ...t, close_price, change_pct, verdict, analysis_kr: generateAnalysisKR(q, verdict) };
@@ -283,7 +299,7 @@ export async function GET(request: Request) {
     ].filter(Boolean)));
 
     try {
-        const cacheKey = `snapshot:${sector}:${date || 'latest'}`;
+        const cacheKey = `snapshot:g${GAMMA_MODEL_VERSION}:${sector}:${date || 'latest'}`;
         const cached = await getFromCache<any>(cacheKey).catch(() => null);
         if (cached && (!date || cached.snapshot_date === date)) {
             const s1 = sanitizeStoredSnapshot(cached.data_json);
@@ -484,6 +500,7 @@ export async function POST(request: Request) {
             }),
         };
 
+        const gammaByTicker = new Map<string, ReturnType<typeof gammaFacts>>();
         const tickerSnapshots: TickerSnapshot[] = liveData.data.map((q: any) => {
             // Merge watchlist/batch data (alpha, RSI, RVOL, options) over fast data
             const batch = batchMap[q.ticker];
@@ -501,7 +518,9 @@ export async function POST(request: Request) {
             const rsi = nz(rt?.rsi ?? q.rsi);
             const rvol = nz(rt?.relVol ?? q.rvol);
             // 우선순위는 「값이 있는 쪽」이다 — 앞이 null 이면 뒤를 본다
-            const gex = nz(rt?.gex) ?? nz(q.gex);
+            const gex = Number.isFinite(rt?.gex) ? rt.gex : Number.isFinite(q.gex) ? q.gex : null;
+            const observation = Number.isFinite(rt?.gex) ? rt : q;
+            gammaByTicker.set(q.ticker, gammaFacts(gex, observation.gammaFlipLevel, observation.flipDirection));
             const pcr = nz(rt?.pcr) ?? nz(q.pcr);
             const maxPain = nz(rt?.maxPain) ?? nz(q.maxPain);
             const callWall = nz(rt?.callWall) ?? nz(q.callWall);
@@ -524,7 +543,7 @@ export async function POST(request: Request) {
                 gex,
                 pcr,
                 // GEX 를 못 잰 종목에 'NEUTRAL' 을 쓰면 「중립이라고 판정했다」가 된다
-                gamma_regime: q.gammaRegime ?? null,
+                gamma_regime: gammaLabel(gex),
                 max_pain: maxPain,
                 call_wall: callWall,
                 put_floor: putFloor,
@@ -556,7 +575,7 @@ export async function POST(request: Request) {
                 regimeCounts[t.gamma_regime as keyof typeof regimeCounts]++;
             }
         });
-        const dominantRegime = regimeCounts.LONG >= regimeCounts.SHORT ? 'LONG' : 'SHORT';
+        const dominantRegime = gammaLabel(regimeCounts.LONG - regimeCounts.SHORT);
 
         const outlook = avgPcr < 0.8 ? 'BULLISH' : avgPcr > 1.2 ? 'BEARISH' : 'NEUTRAL';
 
@@ -621,10 +640,11 @@ export async function POST(request: Request) {
 
                         // 못 잰 값은 N/A 로 — AI 가 0 을 사실로 읽으면 안 된다
                         const tickerContext = tickerSnapshots.map(t =>
-                            `${t.ticker}: ${t.change_pct == null ? 'N/A' : `${t.change_pct >= 0 ? '+' : ''}${t.change_pct.toFixed(2)}%`}, RSI ${t.rsi ?? 'N/A'}, PCR ${t.pcr ?? 'N/A'}, γ ${t.gamma_regime ?? 'N/A'}`
+                            `${t.ticker}: ${t.change_pct == null ? 'N/A' : `${t.change_pct >= 0 ? '+' : ''}${t.change_pct.toFixed(2)}%`}, RSI ${t.rsi ?? 'N/A'}, PCR ${t.pcr ?? 'N/A'}, γ ${JSON.stringify(gammaByTicker.get(t.ticker))}`
                         ).join('; ');
 
                         const userPrompt = `Context: M7 sector today — ${tickerContext}
+${gammaPromptRule}
 Outlook: ${outlook}, Dominant Gamma: ${dominantRegime}
 
 Analyze these ${newsForPrompt.length} news items and provide investment insights:
@@ -720,6 +740,7 @@ Output MUST be valid JSON (no markdown):
             dominant_regime: dominantRegime,
             avg_pcr: Math.round(avgPcr * 100) / 100,
             total_gex: totalGex,
+            gamma: gammaFacts(tickerSnapshots.some(t => Number.isFinite(t.gex)) ? totalGex : null, null),
             outlook,
             next_day_briefing_kr: briefingResult.legacy,
             briefing: briefingResult.briefing,
@@ -730,6 +751,7 @@ Output MUST be valid JSON (no markdown):
 
         const snapshotData: SnapshotData = {
             meta: {
+                modelVersion: GAMMA_MODEL_VERSION,
                 snapshot_timestamp: now.toISOString(),
                 sector,
                 locked_until: nextClose.toISOString(),
@@ -810,7 +832,7 @@ function generateAnalysisKR(q: any, verdict: string): string {
     const t = q.ticker;
     const gex = q.gex || 0;
     const pcr = q.pcr || 1;
-    const regime = q.gammaRegime || 'NEUTRAL';
+    const regime = gammaLabel(q.gex);
     const changePct = (q.changePct || 0).toFixed(2);
     const maxPain = q.maxPain || 0;
     const price = q.price || 0;
@@ -899,21 +921,22 @@ function generateNextDayBriefing(
     const topGainer = sorted[0];
     const topLoser = sorted[sorted.length - 1];
 
-    const regimeKR = summary.dominantRegime === 'LONG' ? 'Long Gamma (변동성 억제)' : 'Short Gamma (변동성 확대 가능)';
-    const regimeEN = summary.dominantRegime === 'LONG' ? 'Long Gamma (volatility suppressed)' : 'Short Gamma (volatility expansion possible)';
-    const regimeJP = summary.dominantRegime === 'LONG' ? 'ロングガンマ（変動性抑制）' : 'ショートガンマ（変動性拡大可能）';
+    const regimeKR = summary.dominantRegime === 'UNKNOWN' ? '—' : summary.dominantRegime === 'LONG' ? 'Long Gamma (변동성 억제)' : 'Short Gamma (변동성 확대 가능)';
+    const regimeEN = summary.dominantRegime === 'UNKNOWN' ? '—' : summary.dominantRegime === 'LONG' ? 'Long Gamma (volatility suppressed)' : 'Short Gamma (volatility expansion possible)';
+    const regimeJP = summary.dominantRegime === 'UNKNOWN' ? '—' : summary.dominantRegime === 'LONG' ? 'ロングガンマ（変動性抑制）' : 'ショートガンマ（変動性拡大可能）';
 
     const outlookKR = summary.outlook === 'BULLISH' ? '강세 편향' : summary.outlook === 'BEARISH' ? '약세 편향' : '중립';
     const outlookEN = summary.outlook === 'BULLISH' ? 'bullish bias' : summary.outlook === 'BEARISH' ? 'bearish bias' : 'neutral';
     const outlookJP = summary.outlook === 'BULLISH' ? '強気偏向' : summary.outlook === 'BEARISH' ? '弱気偏向' : '中立';
 
-    const gammaCount = tickers.filter(t => t.gamma_regime === 'LONG').length;
+    const gammaCount = tickers.filter(t => gammaLabel(t.gex) === 'LONG').length;
+    const shortCount = tickers.filter(t => gammaLabel(t.gex) === 'SHORT').length;
 
     // ── Legacy string (backward compat) ──
     let legacy = `세션 결과: ${summary.gainers}↑ ${summary.losers}↓. `;
     legacy += `주도주 ${topGainer.ticker}(${topGainer.change_pct >= 0 ? '+' : ''}${topGainer.change_pct.toFixed(2)}%), `;
     legacy += `약세 ${topLoser.ticker}(${topLoser.change_pct.toFixed(2)}%). `;
-    legacy += `감마 환경: ${gammaCount}/${tickers.length} ${regimeKR}. `;
+    legacy += `감마 환경: ${summary.dominantRegime === 'SHORT' ? shortCount : gammaCount}/${tickers.length} ${regimeKR}. `;
     legacy += `PCR 평균 ${summary.avgPcr.toFixed(2)} → ${outlookKR}. `;
 
     // ── Structured briefing (3 languages) ──
@@ -959,14 +982,14 @@ function generateNextDayBriefing(
 
     // Bullet 2: Gamma Regime
     const regimeEmoji = summary.dominantRegime === 'LONG' ? '🛡️' : '⚡';
-    if (gammaCount === tickers.length) {
+    if (gammaCount === tickers.length || shortCount === tickers.length) {
         bullets.push(`${regimeEmoji} 감마 환경: 전 종목 <mark>${summary.dominantRegime === 'LONG' ? 'Long Gamma' : 'Short Gamma'}</mark> — ${summary.dominantRegime === 'LONG' ? '변동성 억제 구간' : '변동성 확대 구간'}`);
         bulletsEN.push(`${regimeEmoji} Gamma: All <mark>${summary.dominantRegime === 'LONG' ? 'Long Gamma' : 'Short Gamma'}</mark> — ${summary.dominantRegime === 'LONG' ? 'volatility suppressed' : 'volatility expansion zone'}`);
         bulletsJP.push(`${regimeEmoji} ガンマ: 全銘柄 <mark>${summary.dominantRegime === 'LONG' ? 'ロングガンマ' : 'ショートガンマ'}</mark> — ${summary.dominantRegime === 'LONG' ? '変動性抑制区間' : '変動性拡大区間'}`);
     } else {
-        bullets.push(`${regimeEmoji} 감마 환경: ${gammaCount}/${tickers.length} Long Gamma, <mark>${tickers.length - gammaCount}종 Short Gamma</mark> — 혼조세`);
-        bulletsEN.push(`${regimeEmoji} Gamma: ${gammaCount}/${tickers.length} Long, <mark>${tickers.length - gammaCount} Short Gamma</mark> — mixed`);
-        bulletsJP.push(`${regimeEmoji} ガンマ: ${gammaCount}/${tickers.length} ロング, <mark>${tickers.length - gammaCount}銘柄ショートガンマ</mark> — 混在`);
+        bullets.push(`${regimeEmoji} 감마 환경: ${gammaCount}/${tickers.length} Long Gamma, <mark>${shortCount}종 Short Gamma</mark> — 혼조세`);
+        bulletsEN.push(`${regimeEmoji} Gamma: ${gammaCount}/${tickers.length} Long, <mark>${shortCount} Short Gamma</mark> — mixed`);
+        bulletsJP.push(`${regimeEmoji} ガンマ: ${gammaCount}/${tickers.length} ロング, <mark>${shortCount}銘柄ショートガンマ</mark> — 混在`);
     }
 
     // Bullet 3: PCR & Outlook

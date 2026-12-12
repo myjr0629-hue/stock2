@@ -21,7 +21,7 @@
  *     그 날짜 이후(당일 포함) 첫 금요일 만기.
  *
  * [GEX 산식]  **라이브와 글자 그대로 같아야 한다.**
- *   services/structureService: `gexSum += g * oi * 100 * dir * S`  (dir: 콜 −1, 풋 +1)
+ *   services/structureService: `gexSum += g * oi * 100 * dir * S`  (dir: 콜 +1, 풋 −1)
  *   딜러가 콜을 팔고 풋을 산다고 보는 관례이고, S 는 1승이다.
  *
  *   ⚠️ 처음에 «콜 +, 풋 −» 에 `S² × 0.01` 로 짰다가 실측에서 걸렀다:
@@ -246,9 +246,8 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
             let e = perTicker.get(sym);
             if (!e) { e = { exps: new Set(), rows: [] }; perTicker.set(sym, e); }
             e.exps.add(exp);
-            // dir 은 라이브와 **동일하게** 콜 −1 · 풋 +1
-            //   (structureService: `const dir = c.type === 'call' ? -1 : 1`)
-            e.rows.push([exp, gamma, oi, (f[headerIdx.TYPE] || "").toLowerCase() === "call" ? -1 : 1]);
+            const isCall = (f[headerIdx.TYPE] || "").toLowerCase() === "call";
+            e.rows.push([exp, gamma, oi, isCall]);
         }
 
         // ② 종목마다 «그 날의 주간 만기»만 합산 — 라이브와 같은 범위
@@ -259,15 +258,15 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
             const weekly = pickWeekly(day.date, [...e.exps]);
             if (!weekly) continue;
             let gexSum = 0, n = 0, callOI = 0, putOI = 0;
-            for (const [exp, gamma, oi, dir] of e.rows) {
+            for (const [exp, gamma, oi, isCall] of e.rows) {
                 if (exp !== weekly) continue;
-                gexSum += gamma * oi * 100 * dir * S;   // 라이브와 동일
-                if (dir < 0) callOI += oi; else putOI += oi;   // dir −1 = 콜
+                gexSum += gamma * oi * 100 * (isCall ? 1 : -1) * S;   // 라이브와 동일
+                if (isCall) callOI += oi; else putOI += oi;
                 n++;
             }
             if (n < 10) continue;                     // 표본이 얇으면 만들지 않는다
             out[sym] = {
-                gex: Math.round(gexSum),
+                gex: Math.round(gexSum), modelVersion: 3, signConvention: "CALL_POS_PUT_NEG",
                 expiration: weekly,
                 contracts: n,
                 callOI, putOI,

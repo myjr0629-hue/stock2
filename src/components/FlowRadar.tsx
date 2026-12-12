@@ -1,6 +1,7 @@
 // [S-56.4.5] FlowRadar with optimized date display
 "use client";
 
+import { gammaPinning, gammaRegimeFromNet, gammaFacts, signedGamma } from '@/lib/gammaModel';
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useWhaleTrades, useRealtimeMetrics, useDarkPoolTrades, useIvPercentile, useEnhancedMetrics } from '@/hooks/useFlowData';
 import { Radar, Target, Crosshair, Zap, Layers, Info, TrendingUp, TrendingDown, Activity, Lightbulb, Percent, Lock, Shield, Loader2, AlertTriangle, BarChart3, Banknote, Radio } from 'lucide-react';
@@ -21,6 +22,8 @@ export interface FlowRadarProps {
     ticker: string;
     rawChain: any[];
     allExpiryChain?: any[];  // [GEX REGIME] Multi-expiry probe data
+    netGex?: number | null;
+    flipDirection?: string | null;
     gammaFlipLevel?: number | null;  // [GEX REGIME] Gamma flip price level from structureService
     oiPcr?: number | null;  // [PCR] OI-based Put/Call Ratio from structureService
     currentPrice: number;
@@ -40,7 +43,7 @@ export interface FlowRadarProps {
     levelsChainDate?: string | null;
 }
 
-export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oiPcr, currentPrice, squeezeScore: apiSqueezeScore, squeezeRisk: apiSqueezeRisk, initialFlowData, maxPain: apiMaxPain, callWall: apiCallWall, putFloor: apiPutFloor, levelsExpiration, levelsChainDate }: FlowRadarProps) {
+export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, netGex, flipDirection, oiPcr, currentPrice, squeezeScore: apiSqueezeScore, squeezeRisk: apiSqueezeRisk, initialFlowData, maxPain: apiMaxPain, callWall: apiCallWall, putFloor: apiPutFloor, levelsExpiration, levelsChainDate }: FlowRadarProps) {
     const t = useTranslations('flowRadar');
     const fm = useTranslations('flowRadarMetrics');
     const ui = useTranslations('flowRadarUI');
@@ -637,7 +640,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
         // 1. GEX INTENSITY (0-35 points) - Core Metric
         // ============================================
         // Calculate Net Gamma Exposure across weekly strikes only
-        let totalGex = 0;
+        const totalGex = netGex ?? 0;
         let totalOI = 0;
         let atmGex = 0; // ATM = within 2% of current price
 
@@ -647,12 +650,8 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
             const strike = opt.details?.strike_price || 0;
             const type = opt.details?.contract_type;
 
-            // Dealer perspective: Short calls = negative gamma, Short puts = positive gamma
-            const dealerGex = type === 'call'
-                ? -gamma * oi * 100 * currentPrice  // Call gamma (dealer short)
-                : gamma * oi * 100 * currentPrice;   // Put gamma (dealer short)
+            const dealerGex = signedGamma(type, gamma, oi) * currentPrice;
 
-            totalGex += dealerGex;
             totalOI += oi;
 
             // ATM concentration
@@ -665,14 +664,14 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
         // Normalize GEX by market cap proxy (price * OI as rough proxy)
         const marketProxy = currentPrice * (totalOI || 1);
         const gexIntensity = Math.abs(totalGex) / marketProxy * 10000;
-        const isShortGamma = totalGex < 0;
+        const isShortGamma = gammaRegimeFromNet(netGex) === 'short';
 
         // Short Gamma = Higher squeeze risk (dealers must chase price)
         if (isShortGamma) {
             const gexScore = Math.min(35, Math.round(gexIntensity * 5));
             score += gexScore;
             factors.push({ name: fm('shortGammaFactor', { val: (totalGex / 1e6).toFixed(1) }), contribution: gexScore, active: true });
-        } else {
+        } else if (gammaRegimeFromNet(netGex) === 'long') {
             // Long Gamma = Stability (dealers sell into rallies, buy dips)
             const stabilityPenalty = Math.min(10, Math.round(gexIntensity * 2));
             score += stabilityPenalty;
@@ -754,7 +753,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
             debug: { totalGex, gexIntensity, atmRatio, zeroDteImpact, isShortGamma },
             isLoading: false
         };
-    }, [rawChain, currentPrice, ivSkew, whaleTrades, apiSqueezeScore, apiSqueezeRisk]);
+    }, [rawChain, currentPrice, ivSkew, whaleTrades, apiSqueezeScore, apiSqueezeRisk, netGex]);
 
     // [NEW] DEX (Delta Exposure) - Dealer Delta Hedging Direction
     const dex = useMemo(() => {
@@ -909,14 +908,14 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
             nearestExpiry: '', dte: -1, weeklyExpiry: '', weeklyLabel: '', expiryLabel: '',
             atmConcentration: 0, gammaShare: 0,
             flipLevel: null as number | null, flipDistance: 0, flipDir: '' as string,
-            nearestCount: 0, weeklyContracts: 0, expiryCount: 0, isLongGamma: true
+            nearestCount: 0, weeklyContracts: 0, expiryCount: 0, isLongGamma: gammaRegimeFromNet(netGex) === 'long'
         };
 
         const etNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
         const todayStr = `${etNow.getFullYear()}-${String(etNow.getMonth() + 1).padStart(2, '0')}-${String(etNow.getDate()).padStart(2, '0')}`;
 
         // === PART 1: ATM Concentration from filteredChain (mode-aware: weekly or 35DTE) ===
-        let weeklyTotalGamma = 0, weeklyATMGamma = 0, weeklyNetGEX = 0;
+        let weeklyTotalGamma = 0, weeklyATMGamma = 0;
         let weeklyCallOI = 0, weeklyPutOI = 0;
         let weeklyExpiry = '';
 
@@ -928,13 +927,14 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
             const gExp = Math.abs(gamma * oi * 100);
             weeklyTotalGamma += gExp;
             if (!weeklyExpiry && c.details?.expiration_date) weeklyExpiry = c.details.expiration_date;
-            if (type === 'call') { weeklyNetGEX += gamma * oi * 100; weeklyCallOI += oi; }
-            else if (type === 'put') { weeklyNetGEX -= gamma * oi * 100; weeklyPutOI += oi; }
+            if (type === 'call') { weeklyCallOI += oi; }
+            else if (type === 'put') { weeklyPutOI += oi; }
             if (Math.abs(strike - currentPrice) / currentPrice < 0.02) weeklyATMGamma += gExp;
         });
 
         const atmConcentration = weeklyTotalGamma > 0 ? (weeklyATMGamma / weeklyTotalGamma) * 100 : 0;
-        const isLongGamma = weeklyNetGEX >= 0;
+        const gammaKind = gammaRegimeFromNet(netGex);
+        const isLongGamma = gammaKind === 'long';
 
         // === PART 2: Gamma Share from allExpiryChain ===
         let gammaShare = 100, expiryCount = 1;
@@ -971,33 +971,12 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
 
         // === PART 3: Gamma Flip Integration ===
         const flip = gammaFlipLevel && gammaFlipLevel > 0 ? gammaFlipLevel : null;
-        let flipDistWeight = isLongGamma ? 1.0 : 0.3; // fallback: binary
         let flipDistance = 0;
-        let flipDir = '';
-        let regime: 'STABLE' | 'TRANSITION' | 'FLIP_ZONE' | 'EXPLOSIVE' | 'LOADING' = isLongGamma ? 'STABLE' : 'EXPLOSIVE';
-
         if (flip && currentPrice > 0) {
-            flipDistance = gammaFlipDistancePct(currentPrice, flip) ?? 0; // positive = above flip
-            flipDir = flipDistance > 0 ? '↑' : '↓';
-
-            if (flipDistance > 5) {
-                flipDistWeight = 1.2;  // Deep long gamma - very stable pinning
-                regime = 'STABLE';
-            } else if (flipDistance > 2) {
-                flipDistWeight = 1.0;  // Long gamma - normal pinning
-                regime = 'STABLE';
-            } else if (flipDistance > 0) {
-                flipDistWeight = 0.5;  // Near flip - unstable
-                regime = 'TRANSITION';
-            } else if (flipDistance > -2) {
-                flipDistWeight = 0.3;  // Just below flip
-                regime = 'FLIP_ZONE';
-            } else {
-                flipDistWeight = 0.2;  // Deep short gamma - explosive
-                regime = 'EXPLOSIVE';
-            }
+            flipDistance = gammaFlipDistancePct(currentPrice, flip) ?? 0;
         }
-
+        const flipDir = flipDistance > 0 ? '↑' : '↓';
+        const { regime, weight: flipDistWeight } = gammaPinning(netGex, flip && currentPrice > 0 ? flipDistance : null);
         // === Pin Strength = ATM concentration × flip distance weight × DTE weight ===
         const dteWeight = dte === 0 ? 1.0 : dte === 1 ? 0.7 : dte <= 3 ? 0.4 : 0.2;
         const pinStrength = Math.min(100, Math.round(atmConcentration * flipDistWeight * dteWeight));
@@ -1032,7 +1011,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
             nearestCount: filteredChain.length, weeklyContracts: filteredChain.length,
             expiryCount, isLongGamma, nearestCallOI: weeklyCallOI, nearestPutOI: weeklyPutOI
         };
-    }, [filteredChain, allExpiryChain, currentPrice, gammaFlipLevel]);
+    }, [filteredChain, allExpiryChain, currentPrice, gammaFlipLevel, netGex]);
 
     // [PREMIUM] Implied Move (기대변동폭) - Nearest Weekly Expiry ATM Straddle
     // ★ [2026-09-29] 정의 = src/lib/impliedMove.ts — 가장 가까운 만기 · 현물에 가장 가까운 행사가 «하나»(콜·풋 같은 행사가)
@@ -1915,7 +1894,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
                                             dex: { value: dex.value, score: analysis.factorBreakdown?.find((f: any) => f.key === 'dex')?.score ?? 0, label: dex.label },
                                             uoa: { score: analysis.factorBreakdown?.find((f: any) => f.key === 'uoa')?.score ?? 0, label: uoa.label },
                                             pcRatio: { value: pcRatio.value, score: analysis.factorBreakdown?.find((f: any) => f.key === 'pc')?.score ?? 0 },
-                                            gex: { pinStrength: gexRegime.pinStrength, score: analysis.factorBreakdown?.find((f: any) => f.key === 'zdte')?.score ?? 0, regime: gexRegime.regime },
+                                            gex: { pinStrength: gexRegime.pinStrength, score: analysis.factorBreakdown?.find((f: any) => f.key === 'zdte')?.score ?? 0, regime: gammaRegimeFromNet(netGex) },
                                         },
                                         regime: {
                                             ivPercentile: ivPercentile.value,
@@ -1925,9 +1904,9 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
                                                 : 'N/A',
                                             maxPain: 0,
                                             maxPainDist: 'N/A',
-                                            gammaFlipLevel: gexRegime.flipLevel ?? 0,
+                                            ...gammaFacts(netGex, gexRegime.flipLevel, flipDirection),
                                             flipPercentage: gexRegime.flipDistance ?? 0,
-                                            gexRegime: gexRegime.regime,
+                                            gexRegime: gammaRegimeFromNet(netGex),
                                         },
                                         ruleVerdict: { status: analysis.status || '' },
                                     }}
@@ -2409,7 +2388,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
                                     gexRegime.regime === 'TRANSITION' ? 'bg-amber-500/20 text-amber-400 border-amber-500/30' :
                                         gexRegime.regime === 'FLIP_ZONE' ? 'bg-orange-500/20 text-orange-400 border-orange-500/30' :
                                             'bg-rose-500/20 text-rose-400 border-rose-500/30'
-                                    }`}>{gexRegime.regime === 'STABLE' ? 'STABLE' : gexRegime.regime === 'TRANSITION' ? 'SHIFT' : gexRegime.regime === 'FLIP_ZONE' ? 'FLIP' : 'VOLATILE'}</span>
+                                    }`}>{gexRegime.regime === 'STABLE' ? 'STABLE' : gexRegime.regime === 'TRANSITION' ? 'SHIFT' : gexRegime.regime === 'FLIP_ZONE' ? 'FLIP' : gexRegime.regime === 'EXPLOSIVE' ? 'VOLATILE' : '—'}</span>
                             </div>
                             <span className={`text-xl font-black ${gexRegime.color}`} style={{ textShadow: `0 0 20px currentColor` }}>
                                 {gexRegime.pinStrength}% <span className="text-sm">{gexRegime.label}</span>
@@ -2422,6 +2401,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
                                     ? (() => {
                                         const f = `FLIP $${gexRegime.flipLevel} (${gexRegime.flipDir}${gexRegime.flipDistance}%)`;
                                         const pinZone = Math.round(currentPrice / 5) * 5;
+                                        if (gammaRegimeFromNet(netGex) === 'unknown') return f;
                                         if (gexRegime.regime === 'STABLE') return `${f} | $${pinZone} ${ui('gexPinStable')}`;
                                         if (gexRegime.regime === 'TRANSITION') return `${f} | $${pinZone} ${ui('gexTransition')}`;
                                         if (gexRegime.regime === 'FLIP_ZONE') return `${f} | ${ui('gexFlipNear')}`;
@@ -2430,6 +2410,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, oi
                                     : (() => {
                                         const mp = maxPainDistance.maxPain;
                                         const atm = gexRegime.atmConcentration;
+                                        if (gammaRegimeFromNet(netGex) === 'unknown') return '—';
                                         if (gexRegime.isLongGamma) {
                                             return mp > 0
                                                 ? ui('gexLongGammaWithMp', { atm, mp })

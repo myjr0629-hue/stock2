@@ -4,7 +4,7 @@ import { guardianCashChange, guardianCashObserved, type MarketIndexBasis } from 
  *
  * 출발점 (2026-10-07 운영 장중 실측): 같은 시각 RLSI 가 ko 42.7 · ja 43.4 · en 46.3, GEX 가 −26 · −10 · −16 으로 달랐다.
  * 원인 (2026-10-08 00:2x KST 운영 8회 표본 실측):
- *   ① 언어마다 «전체 컨텍스트»(RLSI·시장·섹터·감마쉴드·참여폭…)를 따로 계산하고 따로 캐시(guardian:snapshot:{locale})했다 —
+ *   ① 언어마다 «전체 컨텍스트»(RLSI·시장·섹터·감마쉴드·참여폭…)를 따로 계산하고 따로 캐시(guardian:snapshot:v3:{locale})했다 —
  *      계산 시각이 언어마다 달랐다.
  *   ② EC2 워커가 30초마다 옛 스냅샷을 그대로 다시 쓰며 _workerTimestamp 만 새로 찍는다. 서버는 «나이 = _workerTimestamp» 로 재서
  *      내용이 6분 묵은 en 스냅샷(ts 15:17:40)을 계속 «신선»으로 냈다(8회 중 7회 RLSI 가 언어마다 달랐다).
@@ -12,7 +12,7 @@ import { guardianCashChange, guardianCashObserved, type MarketIndexBasis } from 
  *
  * 고침:
  *   · 숫자(rlsi·market·sectors·vectors·rotationIntensity·rvol·ma20Breadth·breadth·rlsiHistory·gammaShield)는 «코어»로 한 번만 계산해
- *     Redis(gcore:v1) 에 둔다. 신선도는 코어 «자신의 계산 시각»으로 잰다(워커 도장과 무관).
+ *     Redis(gcore:v3) 에 둔다. 신선도는 코어 «자신의 계산 시각»으로 잰다(워커 도장과 무관).
  *   · 숫자가 박힌 언어별 문장(divergence·tripleA·ruleVerdict)은 코어에서 «순수 함수»(deriveLocaleParts)로 만든다.
  *   · 응답 출구에서 코어의 최신본을 얹는다(overlayCore) — 어느 경로(Redis 스냅샷·메모리·lastgood·새 계산)로 온 언어별 컨텍스트든
  *     숫자는 같은 코어다. AI 글(verdict)은 언어별로 그대로 두고, 글 속 숫자는 기존 출구(자리표 채움)가 그 응답의 화면 값으로 채운다.
@@ -534,7 +534,7 @@ export function withCashIndexBasis(context: GuardianContext, indexBasis: MarketI
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** 접두사 gcore: 는 redisClient 의 Upstash 복제 목록에 없다 → EC2 에만 쓴다(EC2 장애 땐 예전처럼 Upstash 가 받는다) */
-export const CORE_KEY = 'gcore:v1';
+export const CORE_KEY = 'gcore:v3';
 export const CORE_LOCK_KEY = 'gcore:lock';
 /** 코어가 «신선»한 나이(정규·확장장). 기존 스냅샷 FRESH_MS 와 같다 */
 export const CORE_FRESH_MS = 45_000;

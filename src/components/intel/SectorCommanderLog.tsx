@@ -5,6 +5,7 @@
 // ============================================================================
 'use client';
 
+import { gammaLabel } from '@/lib/gammaModel';
 import { useMemo } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { FileText, Shield, BarChart3, Brain, ChevronDown } from 'lucide-react';
@@ -40,7 +41,7 @@ type TranslationFn = (key: string, values?: Record<string, string | number>) => 
 function generateBriefing(q: IntelQuote, ss: TranslationFn): TickerBriefing {
     const gex = q.gex || 0;
     const pcr = q.pcr || 1;
-    const regime = q.gammaRegime || 'NEUTRAL';
+    const regime = gammaLabel(gex);
     const maxPain = q.maxPain || 0;
     const callWall = q.callWall || 0;
     const putFloor = q.putFloor || 0;

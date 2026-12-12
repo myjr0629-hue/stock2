@@ -5,7 +5,7 @@
  * This is the "never expires" data source — unlike Redis which has TTL.
  * 
  * Table: signum-unified-cache
- * Key: pk = "TICKER:LOCALE" (e.g., "NVDA:ko")
+ * Key: pk = "g3:TICKER" (language independent)
  * 
  * Write: Called from warm-command cron after building unified data
  * Read: Called from command/unified route as Tier 2 (after Redis miss)
@@ -27,7 +27,7 @@ export async function putUnifiedCache(ticker: string, locale: string, data: any)
         await client.send(new PutCommand({
             TableName: TABLES.UNIFIED_CACHE,
             Item: {
-                pk: ticker,  // Language-independent key
+                pk: `g3:${ticker}`,  // Language-independent key
                 data: data,
                 locale: locale,
                 timestamp: Date.now(),
@@ -53,19 +53,11 @@ export async function getUnifiedCache(ticker: string, locale: string, maxAgeMs =
     try {
         // [FIX] Use ConsistentRead for freshness-sensitive data (price, changePct)
         // AWS DynamoDB default is eventually consistent — recent writes may not be visible
-        let result = await client.send(new GetCommand({
+        const result = await client.send(new GetCommand({
             TableName: TABLES.UNIFIED_CACHE,
-            Key: { pk: ticker },
+            Key: { pk: `g3:${ticker}` },
             ConsistentRead: true,
         }));
-
-        // Fallback: try old key format (TICKER:locale) for migration
-        if (!result.Item) {
-            result = await client.send(new GetCommand({
-                TableName: TABLES.UNIFIED_CACHE,
-                Key: { pk: `${ticker}:${locale}` },
-            }));
-        }
 
         if (!result.Item) return null;
 
@@ -116,7 +108,7 @@ export async function getUnifiedSnapshot(
     // Tier 1: Redis (~5ms)
     try {
         const { getFromCache } = await import('@/services/redisClient');
-        const cached = await getFromCache<any>(`cmd:data:${ticker}`).catch(() => null);
+        const cached = await getFromCache<any>(`cmd:data:g3:${ticker}`).catch(() => null);
         if (cached && cached.timestamp) {
             const ageSec = Math.round((Date.now() - cached.timestamp) / 1000);
             const fc = CORE_FIELDS.filter(f => !!cached[f]).length;

@@ -12,14 +12,14 @@ const entry: AiLineEntry = {
   text: 'Gamma Flip $120 위 {GF}, 양(+) 감마 구간 · Call Wall $125까지 {CW}',
   chain: '2026-12-02', lv: { mp: 99, cw: 125, pf: 100, gf: 120 }, sides: { mp: 'a', cw: 'b', pf: 'a', gf: 'a' }, at: 1,
 };
-const row: AiLineRow = { price: 119.96 * 0.99, maxPain: 99, callWall: 125, putFloor: 100, gammaFlipLevel: 120, chainDate: '2026-12-02' };
+const row: AiLineRow = { netGex: -1, price: 119.96 * 0.99, maxPain: 99, callWall: 125, putFloor: 100, gammaFlipLevel: 120, chainDate: '2026-12-02' };
 assert.equal(fillAiLine(entry, row), null, '옛 판: 줄 없음');
 const got = aiLineOrLocal(entry, row, 'ko');
 assert.ok(got && got.local, '새 판: 사실 줄');
 assert.equal(got!.text, 'Gamma Flip $120 아래 1.0%, 음(−) 감마 구간 · Call Wall $125까지 5.3%');
 
 // 지형이 맞으면 저장 글 그대로
-const okRow: AiLineRow = { ...row, price: 121 };
+const okRow: AiLineRow = { ...row, netGex: 1, price: 121 };
 const ok = aiLineOrLocal(entry, okRow, 'ko');
 assert.deepEqual(ok, { text: fillAiLine(entry, okRow), local: false });
 
@@ -27,7 +27,7 @@ assert.deepEqual(ok, { text: fillAiLine(entry, okRow), local: false });
 for (const price of [80, 99.5, 100.05, 110, 119.99, 120, 122, 124.99, 130]) {
   const lv = { mp: 99, cw: 125, pf: 100, gf: 120 } as const;
   const order = AI_LEVEL_KEYS.filter(k => lv[k] != null).sort((a, b) => distPct(price, lv[a]) - distPct(price, lv[b]));
-  const f: any = { ticker: 'ANT', lv, sides: sidesFor(price, { ...lv }), order, darkPool: null };
+  const f: any = { ticker: 'ANT', gamma: { gammaRegime: 'unknown' }, lv, sides: sidesFor(price, { ...lv }), order, darkPool: null };
   const fr = chipFragments(f);
   for (const loc of ['ko', 'en', 'ja'] as const) {
     const want = fr[loc].slice(0, 2).join(' · ').replace(/\{(MP|CW|PF|GF)\}/g, (_m, c: string) => fmtDistPct(distPct(price, (lv as any)[c.toLowerCase()])));

@@ -26,7 +26,7 @@
  *      (스크립트가 `oi>0 && gamma!==0` 로 거르므로 계약 수만 다르다)
  */
 
-import { isGuardianSnapshotRow } from '@/lib/app/intelOptionsBasis';
+import { normalizedGex, gexHistoryRows } from './gexHistoryModel';
 
 /** 복원 저장소의 한 점 */
 export interface BackfillPoint {
@@ -41,6 +41,7 @@ export interface BackfillPoint {
 
 /** 병합 결과의 한 점 — 라이브 스키마에 source 만 얹는다 */
 export interface MergedGexPoint {
+    signConvention?: string;
     ticker: string;
     timestamp: number;
     gex: number;
@@ -88,10 +89,6 @@ export function etCloseMs(date: string): number {
     return guess;
 }
 
-/** 감마 레짐 라벨 — 라이브와 같은 기준(부호) */
-function regimeOf(gex: number): string {
-    return gex >= 0 ? "POSITIVE" : "NEGATIVE";
-}
 
 /**
  * 라이브 이력에 복원분을 끼워 넣는다.
@@ -107,14 +104,14 @@ export function mergeGexHistory(
     sinceMs: number
 ): { data: MergedGexPoint[]; filled: number } {
     // 출처를 live로 바꾸거나 복원 제외 날짜를 만들기 전에 단위가 다른 행을 거른다.
-    const out: MergedGexPoint[] = (live || [])
-        .filter(p => !isGuardianSnapshotRow(p))
+    const out: MergedGexPoint[] = gexHistoryRows(live || [])
         .map((p) => ({ ...p, source: "live" as const }));
     // 라이브가 «하루라도» 찍힌 날은 복원하지 않는다
     const liveDays = new Set(out.map((p) => etDateOfMs(Number(p.timestamp))));
 
     let filled = 0;
-    for (const p of bf || []) {
+    for (const raw of bf || []) {
+        const p = normalizedGex(raw, true);
         if (!p?.date || !Number.isFinite(p.gex)) continue;
         if (liveDays.has(p.date)) continue;
         const ts = etCloseMs(p.date);
@@ -127,7 +124,7 @@ export function mergeGexHistory(
             // 다른 입력이 있어야 만들 수 있다 — 없는 것을 지어내지 않는다.
             flipLevel: null, callWall: null, putFloor: null, maxPain: null,
             price: p.price,
-            gammaRegime: regimeOf(p.gex),
+            gammaRegime: p.gammaRegime, signConvention: p.signConvention,
             source: "backfill",
             expiration: p.expiration,
             contracts: p.contracts,

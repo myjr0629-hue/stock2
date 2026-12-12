@@ -129,8 +129,8 @@ async function checkReady(type: 'morning' | 'closing', todayET: string): Promise
       return { ready: false, reason: holiday };
     }
     // Morning brief is generated ~08:00 ET by the EC2 worker (guardian/briefing/generate),
-    // which stamps guardian:morning_briefing.generatedAt.
-    const brief = await getFromCache<{ generatedAt?: string }>('guardian:morning_briefing');
+    // which stamps guardian:morning_briefing:v3.generatedAt.
+    const brief = await getFromCache<{ generatedAt?: string }>('guardian:morning_briefing:v3');
     const genET = brief?.generatedAt
       ? new Date(brief.generatedAt).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
       : null;
@@ -185,7 +185,7 @@ const STATIC_LINES = (reason: string): Record<PushLocale, AiLineResult> =>
 async function composeLines(type: 'morning' | 'closing', date: string): Promise<Record<PushLocale, AiLineResult>> {
   try {
     if (type === 'morning') {
-      const recs = await Promise.all(PUSH_LOCALES.map((l) => getFromCache<MorningBriefRecord>(`guardian:morning_briefing:${l}`)));
+      const recs = await Promise.all(PUSH_LOCALES.map((l) => getFromCache<MorningBriefRecord>(`guardian:morning_briefing:v3:${l}`)));
       return morningAiLines({ ko: recs[0], en: recs[1], ja: recs[2] });
     }
     // 앱 Intel 화면이 실제로 보여 주는 판(v4 가드 통과 → v3 → v2)과 같은 것을 고른다

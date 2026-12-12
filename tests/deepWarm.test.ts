@@ -78,7 +78,7 @@ const TICKER = { ticker: 'NVDA', session: 'REG', price: 229.7, display: { price:
       { timestamp: ms('2026-10-09T19:00:00Z'), gex: 6, gammaRegime: 'POSITIVE', callWall: 250, price: 229 },
       { timestamp: ms('2026-10-10T19:00:00Z'), gex: 9, gammaRegime: 'POSITIVE', callWall: 250, price: 231 },   // 토요일 — 빠진다
     ];
-    const g = DS.computeGexStats(rows)!;
+    const g = DS.computeGexStats(rows.map(row => ({ ...row, producer: 'harvest_lambda' })))!;
     assert.equal(g.totalDays, 3); assert.equal(g.latestRegime, 'POSITIVE'); assert.equal(g.streakDays, 2);
     assert.equal(g.flipEvents.length, 1); assert.equal(g.flipEvents[0].from, 'NEGATIVE');
     assert.equal(g.percentile, 67); assert.equal(g.callWallAccuracy, 100);

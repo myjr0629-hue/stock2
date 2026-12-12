@@ -1,5 +1,6 @@
 "use client";
 
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import { useState, useEffect } from 'react';
 import { OptionData } from "@/services/stockTypes";
 import {
@@ -136,7 +137,7 @@ export function OptionsAnalysis({ data }: OptionsAnalysisProps) {
                             {mmPos.replace("Dealer ", "")}
                         </div>
                         <p className="text-[10px] text-slate-400 font-medium leading-relaxed">
-                            {gex > 0 ? t('dealerStable') : t('dealerVolatile')}
+                            {gammaRegimeFromNet(gex) === 'long' ? t('dealerStable') : gammaRegimeFromNet(gex) === 'short' ? t('dealerVolatile') : '—'}
                         </p>
                         <div className="text-[10px] font-bold text-slate-500 bg-slate-50 px-2 py-1 rounded inline-block">
                             Net GEX: {gex > 0 ? '+' : ''}{(gex / 1000000).toFixed(2)}M

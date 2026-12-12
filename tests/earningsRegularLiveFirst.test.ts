@@ -119,7 +119,7 @@ function seed(opts: { kind: 'full' | 'slim'; spot?: number; probeAgeMs?: number;
   IMS._resetImpliedPackMemoForTest();
   const now = ms(opts.now ?? REG);
   legObsAt = new Date(now - 60_000).toISOString();
-  store.set('structure:v2:NVDA', { data: {
+  store.set('structure:v3:NVDA', { data: {
     ticker: 'NVDA', options_status: 'OK', expiration: WEEKLY, availableExpirations: [WEEKLY, EARN, '2026-11-20'],
     chainDate: PREV, underlyingPrice: opts.spot ?? 149, prevClose: opts.prevClose ?? 173.73, session: opts.structureSession ?? 'REG', impliedMove: weeklyIm,
     structure: { strikes: [150], callsOI: [1], putsOI: [1] },
@@ -218,7 +218,7 @@ const readEarn = (iso = REG) => at(iso, () => IMS.readImpliedMoveRows([{ ticker:
   //   → 후보 아님 → 예전 순서(직접 경로 원본 = strict EOD 99 행사가)
   {
     const now = ms(REG);
-    store.set('structure:v2:ATMX', { data: { ticker: 'ATMX', options_status: 'OK', expiration: WEEKLY, availableExpirations: [WEEKLY, EARN],
+    store.set('structure:v3:ATMX', { data: { ticker: 'ATMX', options_status: 'OK', expiration: WEEKLY, availableExpirations: [WEEKLY, EARN],
       chainDate: PREV, underlyingPrice: 100.1, prevClose: 100, session: 'REG', impliedMove: null, structure: { strikes: [100], callsOI: [1], putsOI: [1] } }, timestamp: now - 30_000 });
     const legs: Array<[number, Leg, Leg]> = [
       [99, { live: 5.484, bid: 2.9, ask: 3.1 }, { live: 4.516, bid: 2.0, ask: 2.2 }],
@@ -246,7 +246,7 @@ const readEarn = (iso = REG) => at(iso, () => IMS.readImpliedMoveRows([{ ticker:
     const legs: Array<[number, Leg, Leg]> = [[K, { live: (sum + diff) / 2, bid: 9, ask: 9.4 }, { live: (sum - diff) / 2, bid: 5, ask: 5.4 }]];
     const rows: any[] = [];
     for (const [k, c, p] of legs) rows.push(fullRow(EARN, k, 'call', c), fullRow(EARN, k, 'put', p));
-    store.set('structure:v2:ATMX', { data: { ticker: 'ATMX', options_status: 'OK', expiration: WEEKLY, availableExpirations: [WEEKLY],
+    store.set('structure:v3:ATMX', { data: { ticker: 'ATMX', options_status: 'OK', expiration: WEEKLY, availableExpirations: [WEEKLY],
       chainDate: PREV, underlyingPrice: S, prevClose: 100, session: 'REG', impliedMove: null, structure: { strikes: [150], callsOI: [1], putsOI: [1] } }, timestamp: now - 30_000 });
     store.set('polygon:snapshot:probe:ATMX', { greeksSource: 'realtime', _ts: now - 60_000, chainDate: PREV, chainDates: { [WEEKLY]: PREV, [EARN]: PREV },
       weeklyExpiry: WEEKLY, expirations: [WEEKLY, EARN], expirationsMissing: [], exactResults: [], probeResults: rows });
@@ -255,7 +255,7 @@ const readEarn = (iso = REG) => at(iso, () => IMS.readImpliedMoveRows([{ ticker:
     assert.ok(exactPp > 0.1, `fixture: exact error must exceed the budget — ${exactPp}`);
     assert.equal(x.impliedMovePct, null, `edge beyond 0.1pp must not ship (origin/main = null here) — got ${x.basis} ${x.impliedMovePct}`);
     // 같은 체인에서 현물을 실제 값으로 두면 증명 → live
-    store.set('structure:v2:ATMX', { data: { ...(store.get('structure:v2:ATMX') as any).data, underlyingPrice: Math.round(Strue * 100) / 100 }, timestamp: now - 30_000 });
+    store.set('structure:v3:ATMX', { data: { ...(store.get('structure:v3:ATMX') as any).data, underlyingPrice: Math.round(Strue * 100) / 100 }, timestamp: now - 30_000 });
     const [y] = await at(REG, () => IMS.readImpliedMoveRows([{ ticker: 'ATMX', after: AFTER, timing: 'unknown' }], '2026-11-12'));
     assert.equal(y.basis, 'live', `true spot → proven live — got ${y.basis} ${y.impliedMovePct}`);
     ok(`② gate 11130829: exact error ${exactPp.toFixed(4)}pp > 0.1 → no value (= origin/main) · true spot → live ${y.impliedMovePct}`);
@@ -345,7 +345,7 @@ const readEarn = (iso = REG) => at(iso, () => IMS.readImpliedMoveRows([{ ticker:
     const now = ms(REG);
     legObsAt = new Date(now - 60_000).toISOString();
     const M1 = '2026-11-20', M2 = '2026-12-18';
-    store.set('structure:v2:MONO', { data: { ticker: 'MONO', options_status: 'OK', expiration: M1, availableExpirations: [M1, M2],
+    store.set('structure:v3:MONO', { data: { ticker: 'MONO', options_status: 'OK', expiration: M1, availableExpirations: [M1, M2],
       chainDate: PREV, underlyingPrice: 149, prevClose: 173.73, session: 'REG', impliedMove: null, structure: { strikes: [150], callsOI: [1], putsOI: [1] } }, timestamp: now - 30_000 });
     store.set('intrinio:eod:snapshot', { date: PREV, rows: [['NVDA', 0, 0, 0, 173.73, 0, 0, 0], ['MONO', 0, 0, 0, 173.73, 0, 0, 0]] });
     const rows: any[] = [];
@@ -383,7 +383,7 @@ const readEarn = (iso = REG) => at(iso, () => IMS.readImpliedMoveRows([{ ticker:
     const seedT = (T: string, o: { spot: number; prevClose: number; exp: string; rows: any[]; chainAgeMs: number; obs?: any; after: string }) => {
       store.clear(); RC._resetEcBreakerForTest(); IMS._resetImpliedPackMemoForTest();
       const now = ms(NOW);
-      store.set(`structure:v2:${T}`, { data: { ticker: T, options_status: 'OK', expiration: o.exp, availableExpirations: [o.exp, W27],
+      store.set(`structure:v3:${T}`, { data: { ticker: T, options_status: 'OK', expiration: o.exp, availableExpirations: [o.exp, W27],
         chainDate: P12, underlyingPrice: o.spot, prevClose: o.prevClose, session: 'REG', impliedMove: null, structure: { strikes: [o.spot], callsOI: [1], putsOI: [1] } }, timestamp: now - 30_000 });
       store.set('intrinio:eod:snapshot', { date: P12, rows: [[T, 0, 0, 0, o.prevClose, 0, 0, 0]] });
       store.set(`polygon:snapshot:probe:${T}`, { greeksSource: 'realtime', _ts: now - o.chainAgeMs, chainDate: P12, chainDates: { [o.exp]: P12, [W27]: P12 },

@@ -11,6 +11,8 @@
  * history is empty we say so honestly instead of drawing a misleading chart.
  */
 
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
+import { dailyGex } from '@/lib/gexHistoryModel';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { MetricInfo } from './MetricInfo';
 import { etDateOf } from '@/lib/marketCalendar';
@@ -121,9 +123,7 @@ export function AppGexTimeline({
       .then((json) => {
         if (!alive) return;
         const raw: GexPoint[] = Array.isArray(json?.data) ? json.data : [];
-        const clean = raw
-          .filter((d) => d && typeof d.gex === 'number' && isFinite(d.gex) && d.timestamp)
-          .sort((a, b) => a.timestamp - b.timestamp);
+        const clean = dailyGex(raw);
         if (clean.length < 2) {
           setStatus('empty');
           setPoints(clean);
@@ -160,7 +160,7 @@ export function AppGexTimeline({
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1].gammaRegime;
       const b = points[i].gammaRegime;
-      if (a && b && a !== b) flipEvents.push({ from: a, to: b, timestamp: points[i].timestamp, price: points[i].price });
+      if (a !== 'NEUTRAL' && b !== 'NEUTRAL' && a !== b) flipEvents.push({ from: a, to: b, timestamp: points[i].timestamp, price: points[i].price });
     }
 
     // Regime streak in unique trading days (mirror web)
@@ -191,7 +191,7 @@ export function AppGexTimeline({
     const avgDuration = durations.length ? +(durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(1) : 0;
     const streakMultiple = avgDuration > 0 ? +(streakDays / avgDuration).toFixed(1) : 0;
 
-    const isPositive = latest.gex >= 0;
+    const isPositive = gammaRegimeFromNet(latest.gex) === 'long';
     return {
       max, min, latest, trend, percentile, flipEvents, streakDays, avgDuration, streakMultiple, isPositive,
     };
@@ -204,10 +204,10 @@ export function AppGexTimeline({
     const gx = fmtGex(latest.gex);
     const pctWord = percentile >= 66 ? T.pctUpper : percentile >= 33 ? T.pctMid : T.pctLower;
 
-    const meaning = isPositive
+    const meaning = latest.gex === 0 ? { ko: '—', en: '—', ja: '—' } : isPositive
       ? { ko: '롱 감마 환경 — 딜러 헤지가 가격 움직임을 흡수하는 구조입니다.', en: 'Long-gamma environment — dealer hedging absorbs price moves.', ja: 'ロングガンマ環境 — ヘッジが値動きを吸収する構造です。' }
       : { ko: '숏 감마 환경 — 딜러 헤지가 가격 움직임을 키우는 구조입니다.', en: 'Short-gamma environment — dealer hedging amplifies price moves.', ja: 'ショートガンマ環境 — ヘッジが値動きを増幅する構造です。' };
-    const behavior = isPositive
+    const behavior = latest.gex === 0 ? { ko: '—', en: '—', ja: '—' } : isPositive
       ? { ko: '변동이 억제되고 박스권·평균회귀 경향이 관찰됩니다.', en: 'Moves tend to be dampened — range-bound, mean-reverting behavior is observed.', ja: '値動きが抑えられ、レンジ・平均回帰の傾向が観測されます。' }
       : { ko: '변동폭이 크고 추세가 이어지는 흐름이 관찰됩니다 (평균회귀보다 추세 추종).', en: 'Wider, trend-extending swings tend to be observed rather than mean-reversion.', ja: '平均回帰よりも、値幅が大きくトレンドが続きやすい動きが観測されます。' };
 

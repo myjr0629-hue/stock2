@@ -2,6 +2,7 @@
 // Cloned from M7 route ??combines price data + watchlist analysis
 // Caching: 15s for realtime data
 
+import { gammaLabel } from '@/lib/gammaModel';
 import { NextRequest, NextResponse } from 'next/server';
 import { overlayLevelsOnQuotes } from '@/services/structureService';
 import { GET as getLiveTicker } from '@/app/api/live/ticker/route'; // [FIX] Direct import
@@ -120,9 +121,7 @@ export async function GET(request: Request) {
                 }
 
                 const gex = analysis.gex || 0;
-                let gammaRegime = 'NEUTRAL';
-                if (gex > 0) gammaRegime = 'LONG';
-                else if (gex < 0) gammaRegime = 'SHORT';
+                const gammaRegime = gammaLabel(gex);
 
                 return {
                     ticker,
@@ -252,9 +251,7 @@ export async function GET(request: Request) {
 
             const rt = wl.realtime || {};
             const gex = rt.gex || 0;
-            let gammaRegime = 'NEUTRAL';
-            if (gex > 0) gammaRegime = 'LONG';
-            else if (gex < 0) gammaRegime = 'SHORT';
+            const gammaRegime = gammaLabel(gex);
 
             quotes.push({
                 ticker,

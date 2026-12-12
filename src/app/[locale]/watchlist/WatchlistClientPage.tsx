@@ -1,6 +1,7 @@
 // Watchlist Premium v2 — 2026-03-15T00:50
 'use client';
 
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 import React, { useState, useMemo, useEffect, memo, useRef, useCallback } from 'react';
 import { useWatchlist, type EnrichedWatchlistItem } from '@/hooks/useWatchlist';
@@ -533,8 +534,8 @@ function RiskSummaryCompact({ items }: { items: EnrichedWatchlistItem[] }) {
     const analytics = useMemo(() => {
         const ivItems = items.filter(i => i.iv !== undefined && i.iv !== null);
         const avgIV = ivItems.length > 0 ? ivItems.reduce((s, i) => s + (i.iv || 0), 0) / ivItems.length : 0;
-        const gexItems = items.filter(i => i.gexM !== undefined && i.gexM !== null);
-        const longGammaRatio = gexItems.length > 0 ? gexItems.filter(i => (i.gexM || 0) > 0).length / gexItems.length : 0;
+        const gexItems = items.filter(i => gammaRegimeFromNet(i.gexM) !== 'unknown');
+        const longGammaRatio = gexItems.length > 0 ? gexItems.filter(i => gammaRegimeFromNet(i.gexM) === 'long').length / gexItems.length : 0;
         const mpItems = items.filter(i => i.maxPainDist !== undefined && i.maxPainDist !== null);
         const nearMPRatio = mpItems.length > 0 ? mpItems.filter(i => Math.abs(i.maxPainDist || 0) < 3).length / mpItems.length : 0;
         return { avgIV, longGammaRatio, nearMPRatio };
@@ -807,8 +808,8 @@ function AnalyticsRow({ items }: { items: EnrichedWatchlistItem[] }) {
         // Risk metrics
         const ivItems = items.filter(i => i.iv !== undefined && i.iv !== null);
         const avgIV = ivItems.length > 0 ? ivItems.reduce((s, i) => s + (i.iv || 0), 0) / ivItems.length : 0;
-        const gexItems = items.filter(i => i.gexM !== undefined && i.gexM !== null);
-        const longGammaRatio = gexItems.length > 0 ? gexItems.filter(i => (i.gexM || 0) > 0).length / gexItems.length : 0;
+        const gexItems = items.filter(i => gammaRegimeFromNet(i.gexM) !== 'unknown');
+        const longGammaRatio = gexItems.length > 0 ? gexItems.filter(i => gammaRegimeFromNet(i.gexM) === 'long').length / gexItems.length : 0;
         const mpItems = items.filter(i => i.maxPainDist !== undefined && i.maxPainDist !== null);
         const nearMPRatio = mpItems.length > 0 ? mpItems.filter(i => Math.abs(i.maxPainDist || 0) < 3).length / mpItems.length : 0;
 
@@ -1425,16 +1426,17 @@ const IVIndicator = memo(function IVIndicator({ value }: { value?: number }) {
 
 const GammaFlipIndicator = memo(function GammaFlipIndicator({ value, price, gexM }: { value?: number; price?: number; gexM?: number }) {
     const tInd = useTranslations('indicators');
+    const regime = gammaRegimeFromNet(gexM);
     if (value !== undefined && value !== null && value > 0) {
         const isAbove = price ? price > value : false;
-        const color = isAbove ? 'text-emerald-400' : 'text-rose-400';
-        const label = isAbove ? tInd('longGamma') : tInd('shortGamma');
+        const color = regime === 'unknown' ? 'text-slate-400' : regime === 'long' ? 'text-emerald-400' : 'text-rose-400';
+        const label = regime === 'unknown' ? '—' : regime === 'long' ? tInd('longGamma') : tInd('shortGamma');
         const flipTooltip = {
             ko: `감마 플립: $${formatLevelPrice(value)} — ${label}\n현재가가 플립 레벨 ${isAbove ? '위' : '아래'}에 위치`,
             en: `Gamma Flip: $${formatLevelPrice(value)} — ${label}\nPrice is ${isAbove ? 'above' : 'below'} the flip level`,
             ja: `ガンマフリップ: $${formatLevelPrice(value)} — ${label}\n現在価格がフリップレベル${isAbove ? '上' : '下'}に位置`,
         };
-        const flipBadge = isAbove
+        const flipBadge = regime === 'unknown' ? { ko: '—', en: '—', ja: '—' } : regime === 'long'
             ? { ko: '🛡️ 딜러 헤지 안정', en: '🛡️ Dealer Hedge Stable', ja: '🛡️ ディーラーヘッジ安定' }
             : { ko: '⚡ 변동성 증폭 구간', en: '⚡ Volatility Amplified', ja: '⚡ ボラティリティ増幅区間' };
         return (
@@ -1446,14 +1448,14 @@ const GammaFlipIndicator = memo(function GammaFlipIndicator({ value, price, gexM
             </CardTooltip>
         );
     }
-    if (gexM !== undefined && gexM !== null) {
-        const gexTooltip = gexM < 0
+    if (regime !== 'unknown') {
+        const gexTooltip = gammaRegimeFromNet(gexM) === 'short'
             ? { ko: 'GEX 숏 감마 — 변동성 증폭 구간', en: 'GEX Short Gamma — Volatility amplified zone', ja: 'GEXショートガンマ — ボラティリティ増幅区間' }
             : { ko: 'GEX 롱 감마 — 딜러 헤지가 시장 안정화', en: 'GEX Long Gamma — Dealer hedging stabilizes market', ja: 'GEXロングガンマ — ディーラーヘッジが市場安定化' };
-        const gexBadge = gexM < 0
+        const gexBadge = gammaRegimeFromNet(gexM) === 'short'
             ? { ko: '⚡ 숏 감마', en: '⚡ Short Gamma', ja: '⚡ ショートガンマ' }
             : { ko: '🛡️ 롱 감마', en: '🛡️ Long Gamma', ja: '🛡️ ロングガンマ' };
-        const badge = gexM < 0
+        const badge = gammaRegimeFromNet(gexM) === 'short'
             ? <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-rose-600/70 text-white">SHORT</span>
             : <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-emerald-600/70 text-white">LONG</span>;
         return (
@@ -1503,16 +1505,16 @@ const GexIndicator = memo(function GexIndicator({ gexM }: { gexM?: number }) {
             </div>
         );
     }
-    const color = gexM > 0
+    const color = gammaRegimeFromNet(gexM) === 'long'
         ? 'text-emerald-400 bg-emerald-400/10 border-emerald-500/20'
-        : gexM < 0
+        : gammaRegimeFromNet(gexM) === 'short'
             ? 'text-rose-400 bg-rose-400/10 border-rose-500/20'
             : 'text-slate-400 bg-slate-400/10 border-slate-400/20';
-    const label = gexM > 0 ? 'LONG' : gexM < 0 ? 'SHORT' : 'FLAT';
+    const label = gammaRegimeFromNet(gexM) === 'long' ? 'LONG' : gammaRegimeFromNet(gexM) === 'short' ? 'SHORT' : 'FLAT';
     const val = Math.abs(gexM) >= 1 ? `${gexM.toFixed(1)}M` : `${Math.abs(gexM * 1000).toFixed(0)}K`;
     return (
         <div className={`flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-bold ${color}`} title={`GEX: ${gexM}M`}>
-            {gexM > 0 ? <Shield className="w-3 h-3" /> : gexM < 0 ? <Zap className="w-3 h-3" /> : null}
+            {gammaRegimeFromNet(gexM) === 'long' ? <Shield className="w-3 h-3" /> : gammaRegimeFromNet(gexM) === 'short' ? <Zap className="w-3 h-3" /> : null}
             <span>{label}</span>
             <span className="tabular-nums opacity-90">{val}</span>
         </div>
@@ -1812,7 +1814,7 @@ const ConditionBadge = memo(function ConditionBadge({ item }: { item: EnrichedWa
     if (item.whaleIndex !== undefined && item.whaleIndex >= 70) {
         badges.push({ label: '🐋', color: 'text-amber-300', bg: 'bg-amber-500/15' });
     }
-    if (item.gexM !== undefined && item.gexM > 0) {
+    if (item.gexM !== undefined && gammaRegimeFromNet(item.gexM) === 'long') {
         badges.push({ label: '🛡️', color: 'text-emerald-300', bg: 'bg-emerald-500/15' });
     }
     if (badges.length === 0) return null;

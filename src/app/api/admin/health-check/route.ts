@@ -151,7 +151,7 @@ export async function GET(req: NextRequest) {
 
     // ═══ 1. LAMBDA PIPELINE — cache hit로 작동 여부 확인 ═══
     const commandCache = await checkCacheKeys('cache:command:unified:', SAMPLE_TICKERS);
-    const analysisCache = await checkCacheKeys('cache:analysis:', SAMPLE_TICKERS);
+    const analysisCache = await checkCacheKeys('cache:analysis:v3:', SAMPLE_TICKERS);
     const flowCache = await checkCacheKeys('cache:flow:unified:', SAMPLE_TICKERS);
     const probeCache = await checkCacheKeys('polygon:snapshot:probe:', SAMPLE_TICKERS);
 
@@ -192,10 +192,10 @@ export async function GET(req: NextRequest) {
     // ═══ 3. CONTENT PIPELINE — 실제 존재하는 키만 체크 ═══
 
     // 모닝 브리핑: EC2 Guardian Worker → ElastiCache 직접 저장 (ioredis)
-    const briefingKo = await checkElastiCache('guardian:morning_briefing:ko');
-    const briefingEn = await checkElastiCache('guardian:morning_briefing:en');
-    const briefingJa = await checkElastiCache('guardian:morning_briefing:ja');
-    const briefingLegacy = await checkElastiCache('guardian:morning_briefing');
+    const briefingKo = await checkElastiCache('guardian:morning_briefing:v3:ko');
+    const briefingEn = await checkElastiCache('guardian:morning_briefing:v3:en');
+    const briefingJa = await checkElastiCache('guardian:morning_briefing:v3:ja');
+    const briefingLegacy = await checkElastiCache('guardian:morning_briefing:v3');
 
     // 크로스 섹터 브리프: Lambda cross-sector → 키 패턴 = postmarket:cross-brief-v3:{날짜}
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
@@ -376,7 +376,7 @@ export async function GET(req: NextRequest) {
     const integrityResults: any[] = [];
     let integrityMatches = 0;
     for (const t of INTEGRITY_TICKERS) {
-      const analysis = await getFromCache<any>(`cache:analysis:${t}`);
+      const analysis = await getFromCache<any>(`cache:analysis:v3:${t}`);
       const command = await getFromCache<any>(`cache:command:unified:${t}`);
       const rtData = await checkElastiCache(`rt-metrics:${t}`);
       // cache:analysis fields
@@ -648,7 +648,7 @@ export async function GET(req: NextRequest) {
           dependency: 'cache:flow:unified + polygon:snapshot:probe (signum-flow-harvest)',
         },
         intel: { status: crossSectorExists ? 'OK' : (et.isPostMarket ? 'PENDING' : 'OK'), dependency: 'postmarket:cross-brief-v3 (Lambda cross-sector)' },
-        guardian: { status: briefingExists ? 'OK' : (et.isMarketHours ? 'DEGRADED' : 'PENDING'), dependency: 'guardian:morning_briefing (EC2 Worker)' },
+        guardian: { status: briefingExists ? 'OK' : (et.isMarketHours ? 'DEGRADED' : 'PENDING'), dependency: 'guardian:morning_briefing:v3 (EC2 Worker)' },
         watchlist: { status: analysisCache.hitRate >= (et.isMarketHours ? 80 : 30) || analysisCache.hitCount > 0 ? 'OK' : 'DEGRADED', dependency: 'cache:analysis (signum-harvest)' },
       },
 

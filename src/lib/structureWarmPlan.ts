@@ -1,7 +1,7 @@
 // ============================================================================
 // 구조 판본 «사전 갱신» 계획 — 순수 함수(네트워크·Redis 없음). 시험: tests/structureWarm.test.ts
 // ----------------------------------------------------------------------------
-// 무엇을: 공급사(Intrinio)가 새 옵션 EOD 레코드(장 마감 약 45분 뒤)를 내보낸 뒤, 상위 종목의 `structure:v2:{T}` 판본을 미리 다시 계산한다.
+// 무엇을: 공급사(Intrinio)가 새 옵션 EOD 레코드(장 마감 약 45분 뒤)를 내보낸 뒤, 상위 종목의 `structure:v3:{T}` 판본을 미리 다시 계산한다.
 //   (실측 10/12 12시 ET 첫 요청: 인기 57종목 중 17%·무작위 68종목 중 71%가 12시간 넘게 낡은 판본, 12%·31%는 공급사 최신보다 한 레코드 뒤 — 보고서 LEVELS-AUDIT-2026-10-13 §4 D1)
 // 왜 이 모양인가:
 //   · 사용자 경로는 건드리지 않는다 — 크론이 «응답 뒤 갱신과 같은 계산»을 미리 돌릴 뿐이다(동기 계산 없음).
@@ -20,11 +20,11 @@ export const WARM_OFF_KEY = 'structure-warm:off';
 /** 마지막 실행 요약(상태 확인·측정용, 3일) */
 export const WARM_LAST_KEY = 'structure-warm:last';
 /** 공급사 날짜별 상태 { tries: { [ticker]: 시도 횟수 } } (3일) */
-export const warmStateKey = (vendorEod: string) => `structure-warm:state:${vendorEod}`;
+export const warmStateKey = (vendorEod: string) => `structure-warm:state:v3:${vendorEod}`;
 export const WARM_STATE_TTL_SEC = 3 * 24 * 3600;
 
 /** structure-build 가 굽는 조각(종목별 총 미결제약정 oi 포함) — 인기 순위의 한 입력. app/api/cron/structure-build 의 partKey 와 같은 키여야 한다(시험이 대조). */
-export const WARM_PART_KEY = (i: number) => `structure:part:v2:${i}`;
+export const WARM_PART_KEY = (i: number) => `structure:part:v3:${i}`;
 export const WARM_PARTS = 8;
 
 export const WARM_TARGETS = 300;

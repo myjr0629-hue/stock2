@@ -3,6 +3,7 @@
 // Tier 1: Redis (0ms) → Tier 2: DynamoDB Unified Cache (~50ms) → Tier 3: DynamoDB Snapshots (~200ms) → Tier 4: Safe fallback
 // LiveTickerDashboard uses useFlowData (SWR) internally for all price data.
 
+import { editionLevels } from '@/services/optionMetricsService';
 import { TickerPageClient } from "./TickerPageClient";
 import { TerminalGateWrapper } from '@/components/gate/TerminalGateWrapper';
 import { getFromCache, setInCache } from '@/services/redisClient';
@@ -47,7 +48,7 @@ export default async function TickerPage({ params, searchParams }: Props) {
 
     const [initialStockData, rawUnifiedData, rawOverviewData, initialChartData] = await Promise.all([
         getStockDataLight(ticker).catch(() => null),
-        getFromCache<any>(`cache:command:unified:${ticker}`).catch(() => null),         // Language-independent data
+        getFromCache<any>(`cache:command:unified:v5:${ticker}`).catch(() => null),         // Language-independent data
         getFromCache<any>(`cache:command:overview:${ticker}:${locale}`).catch(() => null), // Language-specific overview
         chartWithTimeout,
     ]);
@@ -68,7 +69,7 @@ export default async function TickerPage({ params, searchParams }: Props) {
                 const { overview: _discard, ...dynData } = dynamoUnified;
                 const dynOverview = rawOverviewData || await getFromCache<any>(`cache:command:overview:${ticker}:${locale}`).catch(() => null);
                 initialUnifiedData = { ...dynData, overview: dynOverview || null };
-                setInCache(`cache:command:unified:${ticker}`, dynData, 1800).catch(() => {});
+                setInCache(`cache:command:unified:v5:${ticker}`, dynData, 1800).catch(() => {});
             }
         } catch { /* DynamoDB Unified Cache unavailable */ }
     }
@@ -178,11 +179,12 @@ export default async function TickerPage({ params, searchParams }: Props) {
     if (initialUnifiedData?.structure) {
         try {
             const { levelsForExit, applyLevelsToUnified } = await import('@/services/structureService');
-            const lv = (await levelsForExit([ticker])).get(ticker.toUpperCase());
-            // 관문 10200735 ①: API 출구와 같은 판본 — 최신 판본(structure:v2)의 현물로 레벨 위·아래를 판정하고 그 판본의 GEX·IV·집중도를 얹는다.
+            const prefetched = (await levelsForExit([ticker])).get(ticker.toUpperCase());
+            // 관문 10200735 ①: API 출구와 같은 판본 — 최신 판본(structure:v3)의 현물로 레벨 위·아래를 판정하고 그 판본의 GEX·IV·집중도를 얹는다.
             //   판본을 못 읽으면 예전 그대로(캐시 값 + 레벨만).
             const edition = await import('@/services/optionMetricsService')
                 .then(m => m.readOptionEditions([ticker.toUpperCase()])).then(e => e.get(ticker.toUpperCase())).catch(() => undefined);
+            const lv = editionLevels(edition?.metrics, prefetched);
             // [2026-09-29] 저장본이 없으면 null(원래 값 아님) + 정의 게이트 — API 출구와 같은 함수.
             initialUnifiedData = applyLevelsToUnified(initialUnifiedData, lv, edition?.regime?.underlyingPrice ?? undefined, 'ticker-ssr');
             if (edition) {

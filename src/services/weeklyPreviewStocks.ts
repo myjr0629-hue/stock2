@@ -60,7 +60,7 @@ export async function readWeeklyStocks(week: ReturnType<typeof nextPreviewWeek>,
     return { ...event, pct, expiry: first, source: 'observation', sourceKey: earningsObservationKey(row.ticker, row.date, sameDay) };
   }));
   const stocks = readings.filter(s => s !== null);
-  const keys = stocks.flatMap(s => [FUNDAMENTALS_SWR_KEY(s.ticker), `cache:command:unified:v4:${s.ticker}`]);
+  const keys = stocks.flatMap(s => [FUNDAMENTALS_SWR_KEY(s.ticker), `cache:command:unified:v5:${s.ticker}`]);
   const copies = await mgetFromCache<CapCopy>(keys);
   return topWeeklyStocks(stocks.map((stock, i) => {
     const direct = copies[2 * i];

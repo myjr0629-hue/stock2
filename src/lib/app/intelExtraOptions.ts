@@ -9,6 +9,7 @@
  *
  * 시험: tests/intelExtraOptions.test.ts
  */
+import { gammaLabel } from '@/lib/gammaModel';
 import { gexFromRow, isFreshOptionsRow, oiPcrAllExpiries } from '@/lib/app/intelOptionsBasis';
 
 export interface ExtraOptions {
@@ -30,7 +31,7 @@ export function optionsFromRow(row: any, nowMs: number = Date.now()): ExtraOptio
     return {
         gex,
         pcr,
-        gammaRegime: gex == null ? 'UNKNOWN' : gex > 0 ? 'LONG' : gex < 0 ? 'SHORT' : 'NEUTRAL',
+        gammaRegime: gammaLabel(gex),
         optionsAsOf: use && Number.isFinite(ts) && ts > 0 ? ts : null,
     };
 }
@@ -47,7 +48,7 @@ export function mergeExtraOptions<Q extends QuoteLike>(extras: readonly Q[], row
             ...q,
             gex: typeof o.gex === 'number' && Number.isFinite(o.gex) ? o.gex : 0,
             pcr: typeof o.pcr === 'number' && Number.isFinite(o.pcr) && o.pcr > 0 ? o.pcr : 0,
-            gammaRegime: o.gammaRegime,
+            gammaRegime: gammaLabel(o.gex),
             optionsAsOf: o.optionsAsOf ?? null,
             pcrBasis: o.pcr != null ? 'oi_all_expiries_35d' : (q.pcrBasis ?? null),
         };

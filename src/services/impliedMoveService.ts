@@ -9,7 +9,7 @@
  * ⛔ 벤더 호출 0 · Redis 쓰기 0. 인스턴스 메모 60초(같은 종목을 한 요청 묶음에서 되풀이해 읽지 않게).
  */
 import { getFromCache, mgetFromCache } from '@/services/redisClient';
-import { structureV2Key, structureLastGoodKey } from '@/services/structureService';
+import { structureV3Key, structureLastGoodKey } from '@/services/structureService';
 import { atmStraddleImpliedMove, eodQuoteRows, etDateString, IMPLIED_MOVE_DEF, impliedMoveFields, readImpliedMoveFields as impliedMoveFieldsOfRow, type ImpliedMove, type ImpliedMoveBasis, type ImpliedMoveFields } from '@/lib/impliedMove';
 import { readEodCloses } from '@/services/eodSnapshot';
 import { etDateOf, etMinutesOf, isNonTradingDay, sessionCloseMinutes, shownRegularSessionDate } from '@/lib/marketCalendar';
@@ -69,10 +69,10 @@ export async function peekStoredStructure(ticker: string): Promise<any | null> {
     const T = String(ticker || '').toUpperCase();
     if (!T) return null;
     try {
-        // [통합 9/30] 레벨 판본은 main 9/30 설계로 종목당 structure:v2:{T} 하나다(옛 structure:v1:{T}:auto 는 더 안 쓴다).
-        //   판본을 먼저, 옛 마지막 정상본(structure:lastgood:{T}:auto)은 전환기 대체로만 — structureService.readStoredStructures 와 같은 순서.
+        // [통합 9/30] 레벨 판본은 main 9/30 설계로 종목당 structure:v3:{T} 하나다(옛 structure:exp:v3:{T}:auto 는 더 안 쓴다).
+        //   판본을 먼저, 옛 마지막 정상본(structure:lastgood:v3:{T}:auto)은 전환기 대체로만 — structureService.readStoredStructures 와 같은 순서.
         const [fresh, lastGood] = await mgetFromCache<{ data: any; timestamp: number }>([
-            structureV2Key(T), structureLastGoodKey(`${T}:auto`),
+            structureV3Key(T), structureLastGoodKey(`${T}:auto`),
         ]);
         const today = optionExpirationFloor();
         const cands = [fresh, lastGood]
@@ -332,7 +332,7 @@ async function applyClosingObservations(reqs: ImpliedMoveRequest[], results: Res
 //
 // [사고] 10/25 운영: /api/dashboard/unified?tickers=AMZN = 7.8(eod·10/23·_status analysis-cache-hit) — T26 정본(마감 관측) 7.9 밖.
 //   unified 는 구조 사본을 직접 읽지 않는다. 값은 세 갈래로 «이미 계산된 필드»로 온다:
-//     ① 분석 캐시 cache:analysis:{T} — 배치가 쓴 값, TTL 3일·장외엔 직전 세션 값이 그대로 유효(배치는 캐시 적중이면 다시 안 씀)
+//     ① 분석 캐시 cache:analysis:v3:{T} — 배치가 쓴 값, TTL 3일·장외엔 직전 세션 값이 그대로 유효(배치는 캐시 적중이면 다시 안 씀)
 //     ② unified 응답 캐시(인스턴스 메모리 장외 1시간·Redis dashboard:unified:* 장외 12시간) — ①·③으로 만든 응답의 이월
 //     ③ 전체 경로 — /api/live/ticker 체인으로 atmStraddleImpliedMove 직접 계산(수집기 FMV, 공급사 마감 호가 아님)
 //   그래서 T26 이 resolveImpliedMoves 에 넣은 규칙(applyClosingObservations)이 닿지 않았다.
@@ -475,7 +475,7 @@ export async function readImpliedMoveRows(requests: ImpliedMoveRequest[], today:
     const failed = () => reqs.map(r => impliedRowOf(r.ticker, null, null, 'read_failed', !!r.after));
     let structureVals: any[] = [];
     try {
-        structureVals = await withinImpliedDeadline(() => mgetFromCache<any>(reqs.flatMap((r) => [structureV2Key(r.ticker), structureLastGoodKey(`${r.ticker}:auto`)])), deadlineMs);
+        structureVals = await withinImpliedDeadline(() => mgetFromCache<any>(reqs.flatMap((r) => [structureV3Key(r.ticker), structureLastGoodKey(`${r.ticker}:auto`)])), deadlineMs);
     } catch {
         structureVals = [];
     }

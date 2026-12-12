@@ -228,7 +228,7 @@ test('출력 검사: U+FFFD·제어문자·미완성 surrogate·다른 언어 �
     assert.ok(checkTacticalOutput(text + 'に', 'ko', buildTacticalPrompt(facts, 'ko')).includes('language:mixed-script'));
 });
 
-const row = { price: 145, maxPain: 155, callWall: 160, putFloor: 135, gammaFlipLevel: 140, levelsChainDate: '2026-10-20', levelsExpiration: '2026-10-23', levelsSource: 'structure', darkPoolPct: 40, darkPoolDate: '2026-10-20' };
+const row = { netGex: 1e6, price: 145, maxPain: 155, callWall: 160, putFloor: 135, gammaFlipLevel: 140, levelsChainDate: '2026-10-20', levelsExpiration: '2026-10-23', levelsSource: 'structure', darkPoolPct: 40, darkPoolDate: '2026-10-20' };
 const f = buildLineFacts('NVDA', row)!;
 const chips = { ko: 'Put Floor $135 위 {PF} · Max Pain $155 아래 {MP}', en: '{PF} above Put Floor $135 · {MP} below Max Pain $155', ja: 'Put Floor $135の{PF}上 · Max Pain $155の{MP}下' };
 const insight = { ko: '장외 비중은 방향 미확정, 감마 방어가 변수', en: 'Off-exchange share cannot confirm gamma support', ja: '場外比率だけでは方向不明、ガンマ防御の維持が焦点' };
@@ -507,7 +507,7 @@ test('v2 ③ 상대 날짜: 생성 검사는 «내일 08:30 ET»를 받지 않�
     for (const want of ['tactical:orphan-number:-0.74%', 'tactical:direction-sign:+0.19%', 'schedule:relative-day']) assert.ok(r.includes(want), `${want} :: ${r.join(',')}`);
 });
 
-const tslaRow = { price: 370, maxPain: 365, callWall: 400, putFloor: 340, gammaFlipLevel: 375, levelsChainDate: '2026-10-19', levelsExpiration: '2026-10-23', levelsSource: 'structure', darkPoolPct: 47.5, darkPoolDate: '2026-10-19', impliedMovePct: 6.4, impliedMoveExpiry: '2026-10-23', impliedMoveDef: 'atm-straddle-mid/1' };
+const tslaRow = { netGex: -1e6, price: 370, maxPain: 365, callWall: 400, putFloor: 340, gammaFlipLevel: 375, levelsChainDate: '2026-10-19', levelsExpiration: '2026-10-23', levelsSource: 'structure', darkPoolPct: 47.5, darkPoolDate: '2026-10-19', impliedMovePct: 6.4, impliedMoveExpiry: '2026-10-23', impliedMoveDef: 'atm-straddle-mid/1' };
 const tslaEarn = '[earnings calendar; 2026-10-21; AMC timing boundary 16:00 ET; exact release time unknown] TSLA (confirmed; scheduled; not a released result)';
 const genAt = Date.parse('2026-10-20T03:26:00Z');   // ET 10/19 23:26
 test('v2 ④ 내 종목 근거 우선순위: 실적 D-n ≤5 > 종목 뉴스 > 이례 흐름 > 내부자 > 감마', () => {

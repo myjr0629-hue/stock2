@@ -13,8 +13,8 @@ const SYNTHETIC = new Set(['AI_PWR', 'SAFE_HAVEN']);
 export async function GET() {
   try {
     const tickers = [...new Set(Object.values(SECTOR_MAP).flatMap(s => s.tickers))];
-    const keys = ['gcore:v1', 'guardian:snapshot:lastgood:ko', 'intel:ai_headlines:v1', EARNINGS_CALENDAR_CACHE_KEY,
-      EARNINGS_IMPLIED_KEY, 'fmp:econ-calendar', ...tickers.map(t => `cache:analysis:${t}`), ...tickers.map(t => `structure:v2:${t}`)];
+    const keys = ['gcore:v3', 'guardian:snapshot:v3:lastgood:ko', 'intel:ai_headlines:v1', EARNINGS_CALENDAR_CACHE_KEY,
+      EARNINGS_IMPLIED_KEY, 'fmp:econ-calendar', ...tickers.map(t => `cache:analysis:v3:${t}`), ...tickers.map(t => `structure:v3:${t}`)];
     const rows = await mgetFromCache<any>(keys);
     const [core, last, ai, calendar, implied, economic] = rows;
     const snapshot = core?.sectors?.length ? core : last;

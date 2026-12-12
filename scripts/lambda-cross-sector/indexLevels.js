@@ -1,6 +1,6 @@
 // ★2026-10-11 크로스섹터 브리프 입력의 «지수 ETF 옵션 구조 레벨» — Lambda 판(CommonJS). 규칙·문구는 src/lib/ai/crossSectorLevels.ts 와 같다.
 //
-// 읽는 곳: 옵션 구조 «한 문»의 저장본 structure:v2:{T}({ data, timestamp }, 72시간) — 앱·웹의 Command·Flow·워치리스트가 읽는 바로 그 판본.
+// 읽는 곳: 옵션 구조 «한 문»의 저장본 structure:v3:{T}({ data, timestamp }, 72시간) — 앱·웹의 Command·Flow·워치리스트가 읽는 바로 그 판본.
 //   계산하지 않는다. 판본이 없거나 96시간보다 오래됐거나 기준가가 없으면 그 ETF 는 빼고(블록 없음 → 예전 규칙 그대로, 지어내지 않는다).
 // 매핑 = src/lib/optionLevelGate.ts levelsFromStructure 의 복제(정의 게이트: 콜월 (S,1.2S] · 풋플로어 [0.8S,S) · 감마플립 ±15% · 맥스페인 ±35%, 감마플립은 누적 GEX 교차점만).
 //   TS 판과 어긋나지 않게 tests/crossSectorLevels.test.ts 가 같은 저장본으로 두 구현을 대조한다.

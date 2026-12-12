@@ -38,10 +38,10 @@ const mocks = {
     '@/services/darkPool': { getDarkPoolBatch: async () => ({}) },
     '@/services/eodSnapshot': { readEodCloses: async () => eod },
     '@/services/structureService': {
-        structureV2Key: t => `structure:v2:${t}`, structureLastGoodKey: t => `structure:lastgood:${t}`,
+        structureV3Key: t => `structure:v3:${t}`, structureLastGoodKey: t => `structure:lastgood:v3:${t}`,
         levelsForExit: async () => new Map(), applyLevelsToRealtime: () => {},
     },
-    '@/services/optionMetricsService': { readOptionMetrics: async () => new Map() },
+    '@/services/optionMetricsService': { editionLevels: () => null, readOptionMetrics: async () => new Map() },
     '@/lib/optionMetrics': { applyOptionMetrics: () => {} },
     '@/services/massiveClient': { CACHE_POLICY: { LIVE: 'live' }, fetchMassive: async () => {
         snapshotCalls++;
@@ -107,7 +107,7 @@ function seed() {
     now = Date.parse('2026-10-20T17:00:00-04:00');
     mem.clear(); keysRead = []; writes = snapshotCalls = warmCalls = network = 0; bgAfter = []; tripped = false; holdRead = null; eod = null;
     snapshotOverride = {}; marketSession = 'post';
-    for (const t of tickers) mem.set('cache:analysis:' + t, analysis());
+    for (const t of tickers) mem.set('cache:analysis:v3:' + t, analysis());
 }
 async function get(app = false) {
     const ctx = BG.newBgCtx('격리 시험'); ctx.tripped = tripped;
@@ -126,34 +126,34 @@ async function test(name, run) {
 (async () => {
     await test('v2 키만 읽을 때 결측이던 현재 full·nochain 점수 복구 (웹·앱)', async () => {
         for (const app of [false, true]) {
-            mem.delete('cache:analysis:AMZN'); mem.delete('cache:analysis:GOOGL');
-            mem.set('flow:ticker:v6:AMZN', tickerRow(66)); mem.set('flow:ticker:nochain:v6:GOOGL', tickerRow(77));
+            mem.delete('cache:analysis:v3:AMZN'); mem.delete('cache:analysis:v3:GOOGL');
+            mem.set('flow:ticker:v7:AMZN', tickerRow(66)); mem.set('flow:ticker:nochain:v7:GOOGL', tickerRow(77));
             const body = await get(app);
             assert.equal(row(body, 'AMZN').alphaScore, 66); assert.equal(row(body, 'GOOGL').alphaScore, 77);
             assert.ok(!row(body, 'AMZN').missingFields?.includes('alphaScore'));
         }
     });
     await test('17시 ET 15분 초과 분석·누락 분석도 저장 구조로 예상 변동 복구 (웹·앱)', async () => {
-        mem.set('cache:analysis:AMZN', { ...analysis(), timestamp: now - 16 * 60000 }); mem.delete('cache:analysis:GOOGL');
-        for (const t of ['AMZN', 'GOOGL']) mem.set('structure:v2:' + t, structure());
-        const raw = structuredClone(mem.get('cache:analysis:AMZN'));
+        mem.set('cache:analysis:v3:AMZN', { ...analysis(), timestamp: now - 16 * 60000 }); mem.delete('cache:analysis:v3:GOOGL');
+        for (const t of ['AMZN', 'GOOGL']) mem.set('structure:v3:' + t, structure());
+        const raw = structuredClone(mem.get('cache:analysis:v3:AMZN'));
         assert.equal((await AC.getAnalysisCacheForTickers(tickers)).AMZN, undefined, '분석 만료는 유지');
         for (const app of [false, true]) {
             const body = await get(app);
             for (const t of ['AMZN', 'GOOGL']) assert.equal(row(body, t).impliedMovePct, 4);
         }
-        assert.deepEqual(mem.get('cache:analysis:AMZN'), raw);
+        assert.deepEqual(mem.get('cache:analysis:v3:AMZN'), raw);
     });
     await test('명시적 null 구조는 Intel에서만 같은 만기·세션 체인으로 재계산', async () => {
-        mem.delete('cache:analysis:AMZN'); mem.set('structure:v2:AMZN', structure(null)); mem.set('polygon:snapshot:probe:AMZN', probe());
+        mem.delete('cache:analysis:v3:AMZN'); mem.set('structure:v3:AMZN', structure(null)); mem.set('polygon:snapshot:probe:AMZN', probe());
         assert.equal(await IMS.impliedMoveOfStructure('AMZN', structure(null).data), null, '기존 단건 동작 보존');
         assert.equal((await IMS.readImpliedMoveRows([{ ticker: 'AMZN' }]))[0].impliedMovePct, null, '기존 묶음 동작 보존');
         assert.equal(row(await get(), 'AMZN').impliedMovePct, 4);
     });
     await test('관문 재현: 분석 누락·명시적 null·저장 가격 100에서도 같은 세션 종가 104의 ATM으로 3.8% (웹·앱)', async () => {
-        mem.delete('cache:analysis:AMZN');
+        mem.delete('cache:analysis:v3:AMZN');
         const stored = structure(null), before = structuredClone(stored);
-        mem.set('structure:v2:AMZN', stored); mem.set('polygon:snapshot:probe:AMZN', closingProbe());
+        mem.set('structure:v3:AMZN', stored); mem.set('polygon:snapshot:probe:AMZN', closingProbe());
         eod = { date: session, rows: new Map([['AMZN', { c: 104 }]]) };
         const retry = await IMS.impliedMoveOfStructure('AMZN', stored.data, null, { retryNull: true });
         assert.equal(retry?.pct, 3.8);
@@ -177,9 +177,9 @@ async function test(name, run) {
         await test(`2차 관문 재현: ${regular ? '정규장' : '장후'} × ${app ? '앱' : '웹'} · 전일 벌크 EOD에서도 3.8%`, async () => {
             now = Date.parse(`2026-10-20T${regular ? '13' : '17'}:00:00-04:00`);
             marketSession = regular ? 'regular' : 'post';
-            mem.delete('cache:analysis:AMZN');
+            mem.delete('cache:analysis:v3:AMZN');
             const stored = structure(null), before = structuredClone(stored);
-            mem.set('structure:v2:AMZN', stored); mem.set('polygon:snapshot:probe:AMZN', closingProbe());
+            mem.set('structure:v3:AMZN', stored); mem.set('polygon:snapshot:probe:AMZN', closingProbe());
             // 정규장에는 lastTrade, 장후에는 같은 세션 day.c. 시간외 체결 110은 분모가 아니다.
             snapshotOverride.AMZN = { day: { c: regular ? 100 : 104, v: 10 },
                 lastTrade: { p: regular ? 104 : 110, t: now * 1e6 } };
@@ -192,7 +192,7 @@ async function test(name, run) {
         });
     }
     await test('원천 시각·정규장 날짜 미확정/전일/미래 가격은 저장 가격으로 메우지 않는다 (웹·앱)', async () => {
-        mem.delete('cache:analysis:AMZN'); mem.set('structure:v2:AMZN', structure(null));
+        mem.delete('cache:analysis:v3:AMZN'); mem.set('structure:v3:AMZN', structure(null));
         mem.set('polygon:snapshot:probe:AMZN', closingProbe());
         eod = { date: '2026-10-19', rows: new Map([['AMZN', { c: 104 }]]) };
         for (const regular of [true, false]) {
@@ -207,7 +207,7 @@ async function test(name, run) {
     });
     await test('정규장 가격 우선순위: 같은 세션 체결 → 분봉 → 일봉, 전일 체결은 제외', async () => {
         now = Date.parse('2026-10-20T13:00:00-04:00');
-        mem.set('structure:v2:AMZN', structure(null)); mem.set('polygon:snapshot:probe:AMZN', closingProbe());
+        mem.set('structure:v3:AMZN', structure(null)); mem.set('polygon:snapshot:probe:AMZN', closingProbe());
         const day = { c: 104 }, _intrinio = { regularDate: session };
         for (const sn of [
             { lastTrade: { p: 104, t: now * 1e6 }, min: { c: 100, t: now }, day: { c: 100 }, _intrinio },
@@ -220,7 +220,7 @@ async function test(name, run) {
         assert.equal(snapshotCalls + warmCalls + writes, 0);
     });
     await test('스냅샷 누락은 같은 세션 EOD로만 보충, 체인 세션도 일치해야 한다', async () => {
-        mem.set('structure:v2:AMZN', structure(null)); mem.set('polygon:snapshot:probe:AMZN', closingProbe());
+        mem.set('structure:v3:AMZN', structure(null)); mem.set('polygon:snapshot:probe:AMZN', closingProbe());
         eod = { date: session, rows: new Map([['AMZN', { c: 104 }]]) };
         assert.equal((await helper.readIntelImpliedMoves(['AMZN'], {})).AMZN?.impliedMovePct, 3.8);
         mem.set('polygon:snapshot:probe:AMZN', { ...closingProbe(), chainDate: '2026-10-19' });
@@ -258,26 +258,26 @@ async function test(name, run) {
         }
         assert.equal(snapshotCalls + warmCalls + writes, 0);
     });
-    await test('현재 키에 점수 없으면 nochain, 그 뒤에만 v2; 실측 0 유지', async () => {
-        mem.set('flow:ticker:v6:AMZN', { ...tickerRow(), alpha: null }); mem.set('flow:ticker:nochain:v6:AMZN', tickerRow(0));
+    await test('현재 키에 점수 없으면 nochain, 구 v2 제외; 실측 0 유지', async () => {
+        mem.set('flow:ticker:v7:AMZN', { ...tickerRow(), alpha: null }); mem.set('flow:ticker:nochain:v7:AMZN', tickerRow(0));
         mem.set('flow:ticker:v2:AMZN', tickerRow(99));
         assert.equal((await helper.readIntelTickerCache('AMZN')).alpha.score, 0);
-        mem.delete('flow:ticker:nochain:v6:AMZN'); assert.equal((await helper.readIntelTickerCache('AMZN')).alpha.score, 99);
-        mem.delete('flow:ticker:v6:AMZN'); assert.equal((await helper.readIntelTickerCache('AMZN')).alpha.score, 99);
+        mem.delete('flow:ticker:nochain:v7:AMZN'); assert.equal((await helper.readIntelTickerCache('AMZN')).alpha, null);
+        mem.delete('flow:ticker:v7:AMZN'); assert.equal(await helper.readIntelTickerCache('AMZN'), null);
         assert.equal(writes, 0);
     });
     await test('다른 거래일 점수·정의 없는 폭·다른 세션·다른 만기 체인 제외', async () => {
         const old = tickerRow(); old.alpha.calculatedAt = '2026-10-19T21:00:00Z';
-        mem.set('flow:ticker:v2:AMZN', old); assert.equal((await helper.readIntelTickerCache('AMZN')).alpha, null);
-        mem.delete('cache:analysis:AMZN'); mem.set('structure:v2:AMZN', structure({ ...move(), def: 'wall-range' }));
+        mem.set('flow:ticker:v7:AMZN', old); assert.equal((await helper.readIntelTickerCache('AMZN')).alpha, null);
+        mem.delete('cache:analysis:v3:AMZN'); mem.set('structure:v3:AMZN', structure({ ...move(), def: 'wall-range' }));
         mem.set('polygon:snapshot:probe:AMZN', probe());
         assert.equal((await helper.readIntelImpliedMoves(['AMZN'], {})).AMZN, undefined);
-        mem.set('structure:v2:AMZN', structure(null));
+        mem.set('structure:v3:AMZN', structure(null));
         mem.set('polygon:snapshot:probe:AMZN', probe(expiry, '2026-10-19'));
         assert.equal((await helper.readIntelImpliedMoves(['AMZN'], {})).AMZN, undefined);
         mem.set('polygon:snapshot:probe:AMZN', probe('2026-10-30'));
         assert.equal((await helper.readIntelImpliedMoves(['AMZN'], {})).AMZN, undefined);
-        mem.set('structure:v2:AMZN', structure({ ...move(), chainDate: '2026-10-19', session: '2026-10-19' }));
+        mem.set('structure:v3:AMZN', structure({ ...move(), chainDate: '2026-10-19', session: '2026-10-19' }));
         assert.equal((await helper.readIntelImpliedMoves(['AMZN'], {})).AMZN, undefined);
     });
     await test('정상 종목 값·메타데이터 무변경, 보충 읽기·공급사 호출·쓰기 0', async () => {
@@ -291,11 +291,11 @@ async function test(name, run) {
         assert.equal(warmCalls, 0); assert.equal(snapshotCalls, 1);
     });
     await test('skip_alpha 데우기가 현재 캐시 점수를 null로 덮지 않음', async () => {
-        mem.delete('cache:analysis:AMZN'); mem.set('flow:ticker:v6:AMZN', { ...tickerRow(66), flow: {} });
+        mem.delete('cache:analysis:v3:AMZN'); mem.set('flow:ticker:v7:AMZN', { ...tickerRow(66), flow: {} });
         const body = await get(); assert.equal(warmCalls, 1); assert.equal(row(body, 'AMZN').alphaScore, 66);
     });
     await test('전 종목 결측에도 기존 데우기 상한 유지·429 관문 닫히면 0', async () => {
-        for (const t of tickers) { mem.delete('cache:analysis:' + t); mem.set('structure:v2:' + t, structure(null)); mem.set('polygon:snapshot:probe:' + t, probe()); }
+        for (const t of tickers) { mem.delete('cache:analysis:v3:' + t); mem.set('structure:v3:' + t, structure(null)); mem.set('polygon:snapshot:probe:' + t, probe()); }
         await get(); assert.equal(warmCalls, tickers.length); assert.ok(warmCalls <= 12); assert.equal(snapshotCalls, 1);
         warmCalls = 0; tripped = true; await get(); assert.equal(warmCalls, 0);
         writes = 0; warmCalls = snapshotCalls = 0;
@@ -311,7 +311,7 @@ async function test(name, run) {
     });
     await test('700ms 종료 뒤 맵 변경·체인 추가 조회 없음', async () => {
         let release; holdRead = new Promise(resolve => { release = resolve; });
-        mem.set('structure:v2:AMZN', structure(null)); mem.set('polygon:snapshot:probe:AMZN', probe());
+        mem.set('structure:v3:AMZN', structure(null)); mem.set('polygon:snapshot:probe:AMZN', probe());
         const began = performance.now(); const result = await helper.readIntelImpliedMoves(['AMZN'], {});
         assert.ok(performance.now() - began < 1100); assert.deepEqual(result, {});
         now += 701; release(); await new Promise(resolve => realTimer(resolve, 20));

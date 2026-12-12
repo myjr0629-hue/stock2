@@ -1,3 +1,6 @@
+import { gammaStateFromNet } from '@/lib/gammaModel';
+import { editionLevels } from '@/services/optionMetricsService';
+import { dailyGex } from '@/lib/gexHistoryModel';
 import { isUsExtendedWindowAt } from '@/lib/usExtendedWindow';
 import { etDateOf, etMinutesOf, etWeekdayOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { latestCollectorGexRow } from '@/lib/app/intelOptionsBasis';
@@ -43,7 +46,7 @@ export const maxDuration = 30;
 //   안 그러면 이미 캐시에 앉은 껍데기(sma label:'오류' · structure NO_MARKET)가
 //   TTL 동안 그대로 나가고, 「고쳤는데 화면이 안 바뀐다」로 오진하게 된다.
 //   v3 = sma·volatility·fundamentals·structure 판정 강화 (2026-09-04)
-const CACHE_KEY_PREFIX = 'cache:command:unified:v4:';  // Language-independent data
+const CACHE_KEY_PREFIX = 'cache:command:unified:v5:';  // Language-independent data
 const OVERVIEW_KEY_PREFIX = 'cache:command:overview:'; // Language-specific overview
 const CACHE_TTL_MARKET = 1800; // [극강] 30 minutes during market hours (was 5 min)
 const CACHE_TTL_OFFHOURS = 259200; // 72 hours off-hours (covers Friday→Monday)
@@ -364,7 +367,7 @@ function isFieldUsable(field: string, data: any): boolean {
 async function fetchGexHistoryData(ticker: string): Promise<any> {
     try {
         const { getGexHistory } = await import('@/lib/aws/historyStore');
-        const history = await getGexHistory(ticker, 30);
+        const history = dailyGex(await getGexHistory(ticker, 30));
         if (!history || history.length === 0) return null;
 
         // ★ 정렬을 «가정»하지 않는다.
@@ -374,7 +377,7 @@ async function fetchGexHistoryData(ticker: string): Promise<any> {
         //   예전엔 `gexValues[0]` 을 «현재 GEX» 로 썼는데 그건 **30일 전 값**이라
         //   백분위가 통째로 어긋났다. timestamp 로 최신을 고른다.
         const sorted = [...history].sort((a: any, b: any) => Number(a.timestamp) - Number(b.timestamp));
-        const gexValues = sorted.map((h: any) => h.gex).filter((v: number) => v !== 0);
+        const gexValues = sorted.map((h: any) => h.gex);
         const currentGex = gexValues.length ? gexValues[gexValues.length - 1] : 0;
         const belowCount = gexValues.filter((v: number) => v < currentGex).length;
         const gexPercentile = gexValues.length > 0 ? Math.round((belowCount / gexValues.length) * 100) : null;
@@ -388,7 +391,7 @@ async function fetchGexHistoryData(ticker: string): Promise<any> {
             const prev = sorted[i - 1];
             if (curr.flipLevel && prev.flipLevel && Math.abs(curr.flipLevel - prev.flipLevel) > curr.flipLevel * 0.02) {
                 flipEvents.push({
-                    date: new Date(curr.timestamp).toISOString().slice(0, 10),
+                    date: etDateOf(curr.timestamp),
                     from: prev.flipLevel,
                     to: curr.flipLevel,
                     direction: curr.flipLevel > prev.flipLevel ? 'UP' : 'DOWN',
@@ -399,7 +402,7 @@ async function fetchGexHistoryData(ticker: string): Promise<any> {
         // Max Pain movement tracking (last 5 entries)
         const maxPainHistory = history.slice(0, 5)
             .filter((h: any) => h.maxPain)
-            .map((h: any) => ({ date: new Date(h.timestamp).toISOString().slice(0, 10), maxPain: h.maxPain, price: h.price }));
+            .map((h: any) => ({ date: etDateOf(h.timestamp), maxPain: h.maxPain, price: h.price }));
 
         // GEX regime distribution (30-day)
         const regimeCounts = { POSITIVE: 0, NEGATIVE: 0, NEUTRAL: 0 };
@@ -492,14 +495,7 @@ function normalizeShape(data: any): any {
     if (st && typeof st === 'object') {
         if (st.pcRatio == null && st.pcr != null) st.pcRatio = st.pcr;
         if (st.pcr == null && st.pcRatio != null) st.pcr = st.pcRatio;
-        if (st.gammaRegime == null) {
-            const lbl = data.volatility?.gexLabel;
-            st.gammaRegime = lbl === 'SHORT' ? 'SHORT_GAMMA'
-                : lbl === 'LONG' ? 'LONG_GAMMA'
-                    : (typeof st.netGex === 'number'
-                        ? (st.netGex < 0 ? 'SHORT_GAMMA' : 'LONG_GAMMA')
-                        : null);   // 근거가 없으면 «없음»으로 둔다. NEUTRAL 로 지어내지 않는다.
-        }
+        st.gammaRegime = gammaStateFromNet(st.netGex);
         if (data.options == null && (st.pcRatio != null || data.volatility?.iv != null)) {
             data.options = { pcr: st.pcRatio ?? null, iv: data.volatility?.iv ?? st.atmIV ?? null };
         }
@@ -522,14 +518,15 @@ async function overlayStructureLevels(data: any, ticker?: string | null): Promis
     //   예전엔 ticker 가 없으면 덮기를 건너뛰어 그 모양의 레벨이 그대로 나갔다.
     const t = ticker || st?.ticker;
     if (!t) return applyLevelsToUnified(data, null);   // 누구 것인지 모르면 레벨은 «없음»
-    const lv = (await levelsForExit([t]).catch(() => new Map()))?.get(String(t).toUpperCase());
+    const prefetched = (await levelsForExit([t]).catch(() => new Map()))?.get(String(t).toUpperCase());
     const edition = (await readOptionEditions([String(t).toUpperCase()])).get(String(t).toUpperCase());
+    const lv = editionLevels(edition?.metrics, prefetched);
     // 관문 10200719 ①: GEX·IV·집중도를 최신 판본에서 가져오면 플립 위·아래 판정의 기준가도 그 판본의 현물이다
     //   (캐시된 응답의 옛 현물 100 과 최신 판본 110 이 섞이면 플립 105 의 위·아래가 뒤집힌다). 판본이 없으면 예전 그대로.
     data = applyLevelsToUnified(data, lv, edition?.regime?.underlyingPrice ?? null);   // 새 객체를 돌려준다 — 반환값을 버리면 레벨이 응답에서 빠진다
     // structure 없이 카드만 있는 응답도 같은 판본 현물·레벨 한 벌로(관문 10200752 ①).
     if (edition?.regime) data = applyLevelsToVolatilityCard(data, lv, edition.regime.underlyingPrice);
-    // GEX·squeeze·IV·gamma concentration all from the same structure:v2 edition (gate 10191903 #1).
+    // GEX·squeeze·IV·gamma concentration all from the same structure:v3 edition (gate 10191903 #1).
     applyUnifiedOptionMetrics(data, edition?.metrics, edition?.regime ?? null);
     const metrics = new Map(edition ? [[String(t).toUpperCase(), edition.metrics]] : []);
     const fallbacks = new Map([[String(t).toUpperCase(), {
@@ -1551,14 +1548,7 @@ export async function GET(request: NextRequest) {
             if (freshData.structure) {
                 const st: any = freshData.structure;
                 if (st.pcRatio == null && st.pcr != null) st.pcRatio = st.pcr;
-                if (st.gammaRegime == null) {
-                    const lbl = freshData.volatility?.gexLabel;
-                    st.gammaRegime = lbl === 'SHORT' ? 'SHORT_GAMMA'
-                        : lbl === 'LONG' ? 'LONG_GAMMA'
-                            : (typeof st.netGex === 'number'
-                                ? (st.netGex < 0 ? 'SHORT_GAMMA' : 'LONG_GAMMA')
-                                : 'NEUTRAL');
-                }
+                st.gammaRegime = gammaStateFromNet(st.netGex);
                 // 다른 경로가 내보내는 파생 묶음. 화면의 두 번째 폴백이 여기를 본다.
                 if (!freshData.options) {
                     freshData.options = {

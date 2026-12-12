@@ -53,7 +53,7 @@ function seed() {
   RC._resetEcBreakerForTest();
   store.set('intrinio:eod:snapshot', { date: session, rows: tickers.map(t => [t, 0, 0, 0, 100, 0, 0, 0]) });
   for (const ticker of tickers) {
-    store.set(`structure:v2:${ticker}`, { timestamp: NOW - 1000, data: {
+    store.set(`structure:v3:${ticker}`, { timestamp: NOW - 1000, data: {
       ticker, options_status: 'OK', expiration: pre, availableExpirations: [pre, post], chainDate: session,
       underlyingPrice: 100, impliedMove: null,
     } });
@@ -113,7 +113,7 @@ function seed() {
     });
     const latest = observation(7.8, 'live', '2026-10-20', liveNow);
     const compare = async (existing: EarningsMove | null, cached: EarningsMove | null) => {
-      store.set('structure:v2:FRESH', { timestamp: liveNow, data: {
+      store.set('structure:v3:FRESH', { timestamp: liveNow, data: {
         ticker: 'FRESH', options_status: 'OK', expiration: existing?.expiry ?? expiry,
         availableExpirations: [existing?.expiry ?? expiry], underlyingPrice: 100, impliedMove: existing,
       } });

@@ -1,4 +1,5 @@
-import { readOptionMetrics } from '@/services/optionMetricsService';
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
+import { editionLevels, readOptionMetrics } from '@/services/optionMetricsService';
 import { readOptionAlpha } from '@/services/optionAlphaService';
 import { applyOptionMetrics } from '@/lib/optionMetrics';
 // Portfolio Batch API - Optimized multi-ticker analysis
@@ -97,8 +98,22 @@ async function getStockDataLight(symbol: string) {
  *   예상 변동 = 정의 표식이 있는 값만 · wallRangePct = 나가는 콜월·풋플로어·가격으로.
  */
 export async function processPortfolioBatch(tickers: string[], mode: 'full' | 'price' | 'ssr' = 'full') {
+    const finishLevels = prefetchLevelsForExit(tickers);
     const payload = await processPortfolioBatchCore(tickers, mode);
     const metrics = await readOptionMetrics(tickers);
+    // ★★ [2026-09-25] 옵션 레벨은 나가기 직전에 «구조 한 벌»로 덮는다 — watchlist/batch 와 같은 규칙
+    //   (structureService.peekStructureLevels 설명). 저장본만 한 번에 읽는다.
+    // ★★ [2026-09-29] 없으면 «원래 값»이 아니라 null + 정의 게이트 + 저장본 없는 종목은 응답 뒤 계산(watchlist/batch 와 같다).
+    const levelsWaitStart = Date.now();   // 출구에서 저장본 읽기를 기다린 시간(지연 감시용, watchlist/batch 와 같다)
+    try {
+        const lvMap = await finishLevels();
+        payload.results.forEach((r: any) => applyLevelsToRealtime(r?.realtime, editionLevels(metrics.get(r.ticker), lvMap.get(String(r?.ticker || '').toUpperCase())), 'portfolio/batch'));
+    } catch (e: any) {
+        console.warn('[portfolio/batch] 옵션 레벨 한 벌 덮기 실패(레벨 비움):', e?.message);
+        payload.results.forEach((r: any) => applyLevelsToRealtime(r?.realtime, null));
+    }
+
+    Object.assign(payload.meta, { levelsWaitMs: Date.now() - levelsWaitStart });
     const fallbacks = new Map((payload.results as any[]).map(r => [r.ticker, { ...r.realtime, alphaSnapshot: r.alphaSnapshot }]));
     const alpha = await readOptionAlpha(tickers, metrics, fallbacks);
     for (const r of payload.results as any[]) {
@@ -121,7 +136,6 @@ async function processPortfolioBatchCore(tickers: string[], mode: 'full' | 'pric
 
     // 1. Fetch Cache for all requested tickers
     // 옵션 레벨(구조 한 벌) 저장본 읽기를 지금 걸어 둔다 — 출구에서 받는다(structureService.prefetchLevelsForExit).
-    const finishLevels = prefetchLevelsForExit(tickers);
     const cached = await getAnalysisCacheForTickers(tickers).catch(() => ({} as Record<string, any>));
     const missingTickers = tickers.filter(t => !cached[t]);
 
@@ -254,7 +268,7 @@ async function processPortfolioBatchCore(tickers: string[], mode: 'full' | 'pric
                         actionKR: alphaResult.actionKR,
                         confidence: Math.round(alphaResult.dataCompleteness),
                         triggers: alphaResult.triggerCodes,
-                        engineVersion: alphaResult.engineVersion,
+                        engineVersion: alphaResult.engineVersion, modelVersion: GAMMA_MODEL_VERSION, scoreGex: analysis.gex ?? null,
                         capturedAt: new Date().toISOString(),
                     };
                 } catch (e) {
@@ -412,7 +426,7 @@ async function processPortfolioBatchCore(tickers: string[], mode: 'full' | 'pric
 
             const fullObj = {
                 ticker,
-                alphaSnapshot: { score, grade, action, confidence: Math.round(confidence), triggers, engineVersion: alphaResult.engineVersion, capturedAt: new Date().toISOString() },
+                alphaSnapshot: { score, grade, action, confidence: Math.round(confidence), triggers, engineVersion: alphaResult.engineVersion, modelVersion: GAMMA_MODEL_VERSION, scoreGex: alphaGex, capturedAt: new Date().toISOString() },
                 realtime: {
                     price: stockData.price || 0, change: stockData.change || 0, changePct, session: stockData.session || 'reg',
                     extPrice: stockData.extPrice, extChangePercent: stockData.extChangePercent, isExtended: stockData.isExtended,
@@ -485,18 +499,5 @@ async function processPortfolioBatchCore(tickers: string[], mode: 'full' | 'pric
         }
     }));
 
-    // ★★ [2026-09-25] 옵션 레벨은 나가기 직전에 «구조 한 벌»로 덮는다 — watchlist/batch 와 같은 규칙
-    //   (structureService.peekStructureLevels 설명). 저장본만 한 번에 읽는다.
-    // ★★ [2026-09-29] 없으면 «원래 값»이 아니라 null + 정의 게이트 + 저장본 없는 종목은 응답 뒤 계산(watchlist/batch 와 같다).
-    const levelsWaitStart = Date.now();   // 출구에서 저장본 읽기를 기다린 시간(지연 감시용, watchlist/batch 와 같다)
-    try {
-        const lvMap = await finishLevels();
-        results.forEach((r: any) => applyLevelsToRealtime(r?.realtime, lvMap.get(String(r?.ticker || '').toUpperCase()), 'portfolio/batch'));
-    } catch (e: any) {
-        console.warn('[portfolio/batch] 옵션 레벨 한 벌 덮기 실패(레벨 비움):', e?.message);
-        results.forEach((r: any) => applyLevelsToRealtime(r?.realtime, null));
-    }
-
-    const levelsWaitMs = Date.now() - levelsWaitStart;
-    return { results, meta: { count: tickers.length, elapsed: Date.now() - startTime, source: missingTickers.length === 0 ? 'analysis_cache' : 'hybrid_compute', cached: missingTickers.length === 0, levelsWaitMs } };
+    return { results, meta: { count: tickers.length, elapsed: Date.now() - startTime, source: missingTickers.length === 0 ? 'analysis_cache' : 'hybrid_compute', cached: missingTickers.length === 0 } };
 }

@@ -431,9 +431,9 @@ function stubWorld() {
   // 구조 조각 + 레벨 판본(AMZN: 감마 플립 $260 아래 0.12%)
   const parts = Array.from({ length: 8 }, () => ({ rows: [] as any[], ts: NOW_PM }));
   parts[0].rows.push({ t: 'AMZN', px: 259.7, mp: 250, fl: 260, cw: 300, pf: 250 });
-  for (let i = 0; i < 8; i++) store.set(`structure:part:v2:${i}`, parts[i]);
+  for (let i = 0; i < 8; i++) store.set(`structure:part:v3:${i}`, parts[i]);
   const stored = { timestamp: NOW_PM, data: { ticker: 'AMZN', levelsProducer: 'structureService', expiration: '2026-10-16', chainDate: '2026-10-12', underlyingPrice: 259.7, maxPain: 250, gammaFlipLevel: 260, gammaFlipType: 'zero', levels: { callWall: 300, putFloor: 250 }, options_status: 'OK', structure: {} } };
-  store.set('structure:v2:AMZN', stored);
+  store.set('structure:v3:AMZN', stored);
 }
 const GOOD = (kind: 'whale' | 'dark' | 'gamma' | 'earn') => ({
   whale: J('한 행사가의 미결제약정이 하루 만에 크게 늘어 새 포지션이 열렸습니다', "One strike's open interest jumped in a session, so new positions were opened", 'ある行使価格の建玉が一日で大きく増え、新規ポジションが開かれました'),

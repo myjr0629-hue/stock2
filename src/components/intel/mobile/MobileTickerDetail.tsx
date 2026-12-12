@@ -1,5 +1,6 @@
 'use client';
 
+import { gammaLabel } from '@/lib/gammaModel';
 import React, { useState, useEffect } from 'react';
 import { type IntelQuote } from '@/hooks/useIntelSharedData';
 import { extBadgeFromQuote } from '@/utils/calcPriceDisplay';
@@ -44,7 +45,8 @@ function MC({ label, value, color, bg, border }: { label: string; value: string;
 
 // ── AI Analysis Generator (mobile, rule-based) ──
 function generateMobileAnalysis(q: IntelQuote): string {
-    const { price, maxPain, callWall, putFloor, gex, pcr, gammaRegime, changePct, netPremium } = q;
+    const { price, maxPain, callWall, putFloor, gex, pcr, changePct, netPremium } = q;
+    const gammaRegime = gammaLabel(gex);
     if (!price || price === 0) return 'Waiting for market data...';
 
     const squeeze = q.squeezeScore || 0;
@@ -143,7 +145,7 @@ export function MobileTickerDetail({ quote: q, sectorLabel, onBack }: MobileTick
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ stocks: [{
                 ticker: q.ticker, price: q.price || 0, changePct: q.changePct || 0,
-                gex: q.gex || 0, pcr: q.pcr || 0, gammaRegime: q.gammaRegime || 'NEUTRAL',
+                gex: q.gex || 0, pcr: q.pcr || 0, gammaRegime: gammaLabel(q.gex), gammaFlipLevel: q.gammaFlipLevel, flipDirection: q.flipDirection,
                 netPremium: q.netPremium || 0, callWall: q.callWall || 0, putFloor: q.putFloor || 0,
                 maxPain: q.maxPain || 0, whaleIndex: q.whaleIndex || 0, darkPoolPct: q.darkPoolPct || 0,
                 ivSkew: q.ivSkew || 0, impliedMovePct: q.impliedMovePct || 0,
@@ -198,8 +200,8 @@ export function MobileTickerDetail({ quote: q, sectorLabel, onBack }: MobileTick
     }
 
     // Regime
-    const regimeColor = q.gammaRegime === 'LONG' ? '#06b6d4' : q.gammaRegime === 'SHORT' ? '#f59e0b' : '#64748b';
-    const regimeLabel = q.gammaRegime === 'LONG' ? 'Long Gamma · Stable' : q.gammaRegime === 'SHORT' ? 'Short Gamma · Volatile' : 'Neutral';
+    const regimeColor = gammaLabel(q.gex) === 'LONG' ? '#06b6d4' : gammaLabel(q.gex) === 'SHORT' ? '#f59e0b' : '#64748b';
+    const regimeLabel = gammaLabel(q.gex) === 'LONG' ? 'Long Gamma · Stable' : gammaLabel(q.gex) === 'SHORT' ? 'Short Gamma · Volatile' : 'Neutral';
 
     // Extended session — 시간외 배지는 공용 규칙(calcPriceDisplay — 세션으로 고른다): 정규장엔 그날 프리 종가를 «PRE CLOSE» 로. 라벨만 보고 «PRE» 로 그리면 정규장 내내 «지금 프리마켓 가격»처럼 보였다(9/30 운영 실측 ARM 288.645)
     const extBadge = extBadgeFromQuote(q, q.session);
@@ -409,7 +411,7 @@ export function MobileTickerDetail({ quote: q, sectorLabel, onBack }: MobileTick
                         </p>
                     )}
                     <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-white/[0.06]">
-                        {q.gammaRegime === 'SHORT' && (
+                        {gammaLabel(q.gex) === 'SHORT' && (
                             <span className="text-[10px] font-semibold px-2 py-1 rounded-full bg-rose-500/15 text-rose-400">● Volatility expansion</span>
                         )}
                         {q.darkPoolPct >= 40 && (

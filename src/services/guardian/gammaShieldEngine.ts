@@ -1,3 +1,4 @@
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import { latestCollectorGexRow } from '@/lib/app/intelOptionsBasis';
 // src/services/guardian/gammaShieldEngine.ts
 // GAMMA SHIELD™ — Market-Wide Volatility Intelligence Engine
@@ -13,6 +14,8 @@ const PRICE_BASIS = { status: 'proxy', source: 'SPY', target: 'SP500', multiplie
 // === Types ===
 export interface GammaShieldData {
     // Core Indices
+    netGex?: number | null;
+    flipDirection?: string | null;
     gexIndex: number;           // -100 ~ +100 (normalized market GEX)
     gexLevel: 'LONG_GAMMA' | 'NEUTRAL' | 'SHORT_GAMMA';
     gexLabel: string;           // Human-readable label
@@ -49,8 +52,8 @@ export interface GammaShieldData {
 }
 
 // === Constants ===
-const REDIS_KEY = 'guardian:gammaShield';
-const REDIS_PREV_KEY = 'guardian:gammaShield:prev';
+const REDIS_KEY = 'guardian:gammaShield:v3';
+const REDIS_PREV_KEY = 'guardian:gammaShield:v3:prev';
 const CACHE_TTL_SEC = 5 * 60; // 5 minutes (matches Guardian polling)
 const OFF_HOURS_TTL_SEC = 12 * 60 * 60; // 12 hours
 
@@ -104,10 +107,9 @@ function normalizeEtfGex(rawGex: number, etf: 'SPY' | 'QQQ'): number {
     }
 }
 
-function getGexLevel(index: number): 'LONG_GAMMA' | 'NEUTRAL' | 'SHORT_GAMMA' {
-    if (index >= 20) return 'LONG_GAMMA';
-    if (index <= -20) return 'SHORT_GAMMA';
-    return 'NEUTRAL';
+function getGexLevel(netGex: number): 'LONG_GAMMA' | 'NEUTRAL' | 'SHORT_GAMMA' {
+    const regime = gammaRegimeFromNet(netGex);
+    return regime === 'long' ? 'LONG_GAMMA' : regime === 'short' ? 'SHORT_GAMMA' : 'NEUTRAL';
 }
 
 function getGexLabel(index: number, level: string): string {
@@ -145,6 +147,7 @@ function getGexLabel(index: number, level: string): string {
 //    그때는 그 티커만 라이브로 내려간다 — 읽는 쪽만 만들면 조용히 0 이 된다.
 // ============================================================================
 type StructLite = {
+    flipDirection?: string | null;
     netGex: number | null;
     squeezeScore: number | null;
     underlyingPrice: number | null;
@@ -175,7 +178,7 @@ async function readShared(ticker: string): Promise<StructLite | null> {
         if (shard === null) return null;
         const redis = getRedis();
         if (!redis) return null;
-        const raw = await redis.get<any>(`structure:part:v2:${shard}`);
+        const raw = await redis.get<any>(`structure:part:v3:${shard}`);
         if (!raw) return null;
         const part = typeof raw === 'string' ? JSON.parse(raw) : raw;
         const row = (part?.rows ?? []).find((r: any) => r?.t === ticker);
@@ -183,7 +186,7 @@ async function readShared(ticker: string): Promise<StructLite | null> {
         // 0 으로 메우면 화면이 「스퀴즈 없음」이라고 거짓말한다.
         if (!row || typeof row.gex !== 'number' || typeof row.sq !== 'number') return null;
         return {
-            netGex: row.gex,
+            netGex: row.gex, flipDirection: row.flipDirection ?? null,
             squeezeScore: row.sq,
             underlyingPrice: typeof row.px === 'number' ? row.px : null,
             callWall: typeof row.cw === 'number' ? row.cw : null,
@@ -207,7 +210,7 @@ async function loadStruct(ticker: string): Promise<StructLite | null> {
         if (!d) return null;
         const num = (v: any) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
         return {
-            netGex: num(d.netGex),
+            netGex: num(d.netGex), flipDirection: d.flipDirection ?? null,
             squeezeScore: num(d.squeezeScore),
             underlyingPrice: num(d.underlyingPrice),
             callWall: num(d.levels?.callWall),
@@ -272,7 +275,7 @@ export async function calculateGammaShield(): Promise<GammaShieldData> {
         const qqqGex = qqqData?.netGex ?? null;
         const combinedGex = (spyGex ?? 0) + (qqqGex ?? 0);
         const gexIndex = normalizeGexToIndex(combinedGex);
-        const gexLevel = getGexLevel(gexIndex);
+        const gexLevel = getGexLevel(combinedGex);
         const gexLabel = getGexLabel(gexIndex, gexLevel);
 
         // v2: Individual ETF GEX indices
@@ -324,6 +327,8 @@ export async function calculateGammaShield(): Promise<GammaShieldData> {
         const result: GammaShieldData = {
             gexIndex,
             gexLevel,
+            netGex: hasSpyGex || hasQqqGex ? combinedGex : null,
+            flipDirection: spyData?.flipDirection ?? null,
             gexLabel,
             squeezeRisk: combinedSqueeze,
             squeezeLevel,

@@ -1,3 +1,4 @@
+import { GAMMA_MODEL_VERSION, GAMMA_SIGN } from '@/lib/gammaModel';
 import { NextRequest, NextResponse } from 'next/server';
 import { getStructureData } from '@/services/structureService';
 import { setInCache, getFromCache } from '@/services/redisClient';
@@ -65,7 +66,7 @@ const QUOTE_CHUNK = 250;
 const PART_TTL = 72 * 3600;
 const ORIGIN = 'https://www.signumhq.com';
 
-export const partKey = (i: number) => `structure:part:v2:${i}`;
+export const partKey = (i: number) => `structure:part:v3:${i}`;
 
 const UNIVERSE: string[] = ((UNIVERSE_FILE as any)?.symbols ?? []) as string[];
 
@@ -91,6 +92,7 @@ export type StructRow = {
     fl: number | null;   // 감마플립
     cw: number | null;   // 콜월
     pf: number | null;   // 풋플로어
+    flipDirection?: string | null;
     gex: number | null;
     pcr: number | null;
     // 스퀴즈 점수 — 랭킹은 안 쓰지만 **가디언 감마쉴드**가 쓴다(2026-09-03 추가).
@@ -185,7 +187,7 @@ export async function GET(req: NextRequest) {
                 fl: num(d?.gammaFlipLevel),
                 cw: num(d?.levels?.callWall),
                 pf: num(d?.levels?.putFloor),
-                gex: num(d?.netGex),
+                gex: num(d?.netGex), flipDirection: d?.flipDirection ?? null,
                 pcr: num(d?.pcr),
                 sq: num(d?.squeezeScore),
                 cOI, pOI, oi,
@@ -274,7 +276,7 @@ export async function GET(req: NextRequest) {
             totalCallOI: r.cOI, totalPutOI: r.pOI,
             maxPain: r.mp, gammaFlipLevel: r.fl, callWall: r.cw, putFloor: r.pf,
             netGex: r.gex, price: r.px,
-            _source: 'structure-build',
+            _source: 'structure-build', modelVersion: GAMMA_MODEL_VERSION, signConvention: GAMMA_SIGN,
         }));
         for (let i = 0; i < items.length; i += 25) {
             const ok = await batchPutItems(TABLES.FLOW_HISTORY, items.slice(i, i + 25));

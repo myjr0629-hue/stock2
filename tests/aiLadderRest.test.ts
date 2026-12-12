@@ -118,7 +118,7 @@ t('가디언: 입력 줄 3곳(자금 흐름·5일 유입/유출·STEALTH/EXIT)�
     assert.match(rot, /name: sectorLabelForAi\(it\.sector\)/);
     assert.match(rot, /sector: sectorLabelForAi\(r\.name\)/);
     assert.equal((uds.match(/sectorLabelForAi\(/g) || []).length, 3, 'formatTopFlows 1 + stealth 1 + exit 1');
-    assert.match(node, /return restoreSectorLabels\(parseTriJson\(result\.text \|\| ''\)\)/);
+    assert.match(node, /const parsed = restoreSectorLabels\(parseTriJson\(result\.text \|\| ''\)\)/);
     assert.match(node, /restoreSectorLabelsIn\(locale, result\.text\?\.trim\(\) \?\? ''\)/);
 });
 
@@ -144,7 +144,8 @@ t('가드 배선: 크로스섹터·스냅샷은 구조(필수 키) + 언어 혼�
     assert.match(cross, /multiLangJsonGate\('CrossSector', prompt, \{ keys: \['marketOverview', 'sectorRotation', 'outlook', 'closingNarrative'\], structured: true \}\)/);
     // 2026-10-24: 서사 세부 검사는 사다리 재생성 대신 «고침 요청»(사유 제시, 최대 2회) — 사다리 출구는 다섯 칸×3언어 모양만
     assert.match(cross, /narrativeShapeOk\(JSON\.parse\(text\)\?\.closingNarrative\)/);
-    assert.match(cross, /closingReportProblems\(\{ structured, reportEvidence, date: todayDate \}\)/);
+    assert.match(cross, /const b = \{ structured: st, reportEvidence, date: todayDate \}/);
+    assert.match(cross, /closingReportProblems\(b\).*closingWordingProblems\(b\)/);
     assert.match(cross, /CLOSING\.narrativeRepairPrompt\(/);
     assert.match(cross, /providers\.includes\('legacy'\) \? 'legacy'/);
     const snap = read('src/app/api/intel/snapshot/route.ts');

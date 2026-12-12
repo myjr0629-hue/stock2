@@ -2,6 +2,7 @@
 // NO 50-point clustering - Layer-based scoring with null for incomplete
 // Top3 Gate: Incomplete items cannot be promoted
 
+import { gammaRegimeFromNet } from '../lib/gammaModel';
 import {
     QUALITY_TIER_CONFIG,
     POWER_SCORE_CONFIG,
@@ -185,8 +186,8 @@ function calculateLayerScores(evidence: any): ScoreResult {
         // Gamma Regime
         // Long Gamma = Stability/Support (Good for Hold) -> +20
         // Short Gamma = Volatility (Good for Squeeze) -> +10
-        if (o.gammaRegime === 'Long Gamma') score += 20;
-        else if (o.gammaRegime === 'Short Gamma') score += 10;
+        if (gammaRegimeFromNet(o.gex) === 'long') score += 20;
+        else if (gammaRegimeFromNet(o.gex) === 'short') score += 10;
 
         // OI Support
         if (o.callWall > evidence.price.last) score += 10; // Room to grow

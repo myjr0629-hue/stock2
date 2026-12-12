@@ -4,6 +4,7 @@
 // ============================================================================
 'use client';
 
+import { gammaLabel } from '@/lib/gammaModel';
 import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useEffect, useCallback } from 'react';
@@ -137,12 +138,12 @@ interface AnalysisContext {
 }
 
 function deriveContext(q: IntelQuote): AnalysisContext {
-    const { price, maxPain, callWall, putFloor, pcr, gammaRegime } = q;
+    const { price, maxPain, callWall, putFloor, pcr } = q;
     const np = q.netPremium || 0;
     const npM = np / 1e6;
     const range = (callWall > 0 && putFloor > 0) ? callWall - putFloor : 1;
     return {
-        gammaRegime: gammaRegime || 'NEUTRAL',
+        gammaRegime: gammaLabel(q.gex),
         pcr: pcr || 1,
         squeeze: (q as any).squeezeScore || 0,
         npM,
@@ -208,11 +209,11 @@ function resolveConclusion(ctx: AnalysisContext): ConclusionCode {
 
     // R7 — 변동성 응축 (C4)
     if ((coiling && Math.abs(ctx.maxPainDist) < 3 && !strongCall && !strongPut) ||
-        (ctx.squeeze >= 50 && ctx.gammaRegime !== 'NEUTRAL') ||
+        (ctx.squeeze >= 50 && (isSG || isLG)) ||
         (ctx.distToCall < 2.5 && ctx.distToPut < 2.5)) return 'C4';
 
     // R8 — 지표 상충 (C5)
-    if (ctx.gammaRegime === 'NEUTRAL' ||
+    if ((!isSG && !isLG) ||
         (strongPut && nearCW) ||
         (strongCall && nearPF) ||
         (heavyInst && ctx.npDir === 'flat' && !coiling)) return 'C5';
@@ -251,8 +252,8 @@ function generateAnalysis(q: IntelQuote, ss: any, histType: 'toShort' | 'toLong'
     const darkPool = (q as any).darkPoolPct || 0;
     const skew = q.ivSkew || 0;
     const im = q.impliedMovePct || 0;
-    const isShortGamma = gammaRegime === 'SHORT';
-    const isLongGamma = gammaRegime === 'LONG';
+    const isShortGamma = gammaLabel(gex) === 'SHORT';
+    const isLongGamma = gammaLabel(gex) === 'LONG';
 
     // ── 거리 계산 ──
     const maxPainDist = maxPain > 0 ? ((price - maxPain) / maxPain * 100) : 0;
@@ -263,8 +264,8 @@ function generateAnalysis(q: IntelQuote, ss: any, histType: 'toShort' | 'toLong'
     // BLOCK 1 — PRIORITY SIGNAL (headline)
     // ════════════════════════════════════════════════
     let prioritySignal = '';
-    const gammaCtxCW = isShortGamma ? ss('shortGammaCallSqueeze') : ss('longGammaCallStable');
-    const gammaCtxPF = isShortGamma ? ss('shortGammaPutRisk') : ss('longGammaPutHedge');
+    const gammaCtxCW = isShortGamma ? ss('shortGammaCallSqueeze') : isLongGamma ? ss('longGammaCallStable') : '—';
+    const gammaCtxPF = isShortGamma ? ss('shortGammaPutRisk') : isLongGamma ? ss('longGammaPutHedge') : '—';
 
     if (isShortGamma && pcr < 0.7 && squeeze >= 60 && callWall > 0) {   // 콜월이 없으면 «돌파 목표 $X» 문구를 고르지 않는다
         prioritySignal = ss('synthSqueezeImminent', { pcr: pcr.toFixed(2), squeeze: Math.round(squeeze).toString(), cw: `$${formatLevelPrice(callWall)}` });
@@ -509,7 +510,7 @@ export function SectorSessionGrid({ config, quotes, loading, refreshing, lockedT
     useEffect(() => {
         if (sorted.length === 0) return;
         const tickers = sorted.map(q => q.ticker).join(',');
-        const regimes = sorted.map(q => q.gammaRegime || 'NEUTRAL').join(',');
+        const regimes = sorted.map(q => gammaLabel(q.gex)).join(',');
         const controller = new AbortController();
         fetch(`/api/intel/gex-history?tickers=${tickers}&regimes=${regimes}`, { signal: controller.signal })
             .then(r => r.ok ? r.json() : null)
@@ -525,7 +526,7 @@ export function SectorSessionGrid({ config, quotes, loading, refreshing, lockedT
             })
             .catch(() => {}); // silent fail — history is supplementary
         return () => controller.abort();
-    }, [sorted.map(q => q.ticker + q.gammaRegime).join(',')]);  // eslint-disable-line react-hooks/exhaustive-deps
+    }, [sorted.map(q => q.ticker + gammaLabel(q.gex)).join(',')]);  // eslint-disable-line react-hooks/exhaustive-deps
     const SessionIcon = sInfo.icon;
     const sessionLabel = SESSION_LABELS[session];
 
@@ -544,7 +545,7 @@ export function SectorSessionGrid({ config, quotes, loading, refreshing, lockedT
             changePct: q.changePct || 0,
             gex: q.gex || 0,
             pcr: q.pcr || 0,
-            gammaRegime: q.gammaRegime || 'NEUTRAL',
+            gammaRegime: gammaLabel(q.gex), gammaFlipLevel: q.gammaFlipLevel, flipDirection: q.flipDirection,
             netPremium: q.netPremium || 0,
             callWall: q.callWall || 0,
             putFloor: q.putFloor || 0,
@@ -585,8 +586,8 @@ export function SectorSessionGrid({ config, quotes, loading, refreshing, lockedT
         if (sorted.length === 0) return null;
         const totalGex = sorted.reduce((s, q) => s + (q.gex || 0), 0);
         const avgPcr = sorted.reduce((s, q) => s + (q.pcr || 0), 0) / sorted.length;
-        const gammaLong = sorted.filter(q => q.gammaRegime === 'LONG').length;
-        const gammaShort = sorted.filter(q => q.gammaRegime === 'SHORT').length;
+        const gammaLong = sorted.filter(q => gammaLabel(q.gex) === 'LONG').length;
+        const gammaShort = sorted.filter(q => gammaLabel(q.gex) === 'SHORT').length;
         const callDom = sorted.filter(q => {
             const fs = (1 - Math.min(q.pcr || 1, 2)) + (q.changePct / 5);
             return fs > 0.2;
@@ -711,10 +712,10 @@ export function SectorSessionGrid({ config, quotes, loading, refreshing, lockedT
             <div className="grid grid-cols-4 gap-3 mb-4 relative z-10">
                 {sorted.map((q, idx) => {
                     const isUp = q.changePct >= 0;
-                    const regimeColor = q.gammaRegime === 'LONG' ? '#06b6d4' :
-                        q.gammaRegime === 'SHORT' ? '#f59e0b' : '#64748b';
-                    const regimeLabel = q.gammaRegime === 'LONG' ? ss('stableFlow') :
-                        q.gammaRegime === 'SHORT' ? ss('volExpansion') : ss('searchingDirection');
+                    const regimeColor = gammaLabel(q.gex) === 'LONG' ? '#06b6d4' :
+                        gammaLabel(q.gex) === 'SHORT' ? '#f59e0b' : '#64748b';
+                    const regimeLabel = gammaLabel(q.gex) === 'LONG' ? ss('stableFlow') :
+                        gammaLabel(q.gex) === 'SHORT' ? ss('volExpansion') : ss('searchingDirection');
                     const sparkColor = isUp ? '#10b981' : '#f43f5e';
                     const histType = historyTypes[q.ticker] || 'none';
                     const analysis = generateAnalysis(q, ss, histType);

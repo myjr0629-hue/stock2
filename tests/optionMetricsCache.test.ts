@@ -27,7 +27,7 @@ stub('../src/services/redisClient', {
             // The real Redis helper resolves null entries on failure; it does not reject.
             if (redisFails) return keys.map(() => null);
             return keys.map(k => {
-                const ticker = k.slice('structure:v2:'.length);
+                const ticker = k.slice('structure:v3:'.length);
                 return structures.has(ticker) ? structuredClone({ data: structures.get(ticker) }) : null;
             });
         }

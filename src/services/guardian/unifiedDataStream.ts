@@ -192,7 +192,7 @@ async function claimPlaceholderRecompute(locale: Locale, now: number): Promise<'
     }
     if (!_placeholderClaimRedis) return 'local';
     try {
-        const ok = await _placeholderClaimRedis.set(`guardian:snapshot:phrecompute:${locale}`, now, { nx: true, ex: Math.ceil(PLACEHOLDER_RECOMPUTE_MS / 1000) });
+        const ok = await _placeholderClaimRedis.set(`guardian:snapshot:v3:phrecompute:${locale}`, now, { nx: true, ex: Math.ceil(PLACEHOLDER_RECOMPUTE_MS / 1000) });
         // 다른 인스턴스가 예약 중이면 이 인스턴스는 30초 뒤 다시 묻는다(공유 예약 만료 뒤 최대 5분 늦어지지 않게 — 관문 10310221 ③)
         if (ok !== 'OK') _placeholderRecomputeAt[locale] = now - PLACEHOLDER_RECOMPUTE_MS + PLACEHOLDER_CLAIM_RETRY_MS;
         return ok === 'OK' ? 'exclusive' : false;
@@ -244,7 +244,7 @@ const getAiVerdictKey = (locale: Locale) => `guardian:ai_verdict:${locale}`;
 const AI_VERDICT_TTL = 24 * 60 * 60; // 24 hours
 
 // [V12.0] Redis-first Guardian Snapshot keys (EC2 Worker writes these)
-const GUARDIAN_SNAPSHOT_PREFIX = 'guardian:snapshot:';
+const GUARDIAN_SNAPSHOT_PREFIX = 'guardian:snapshot:v3:';
 
 // [V9.0] RLSI Intraday History — Redis-based for Vercel persistence
 interface RlsiHistoryEntry { time: string; score: number; }
@@ -491,7 +491,7 @@ function offHoursRotationContext(core: GuardianCore, locale: Locale, now = Date.
         oilChangePct: macro?.factors?.oil?.chgPct ?? undefined,
         btcChangePct: macro?.factors?.btc?.chgPct ?? undefined,
         tltChangePct: macro?.tltChangePct ?? undefined,
-        gexIndex: g?.gexIndex ?? undefined, gexLevel: g?.gexLevel ?? undefined, squeezeRisk: g?.squeezeRisk ?? undefined,
+        netGex: g?.netGex, flipDirection: g?.flipDirection, gexIndex: g?.gexIndex ?? undefined, gexLevel: g?.gexLevel ?? undefined, squeezeRisk: g?.squeezeRisk ?? undefined,
         triggerSupport: g?.supportWall ?? undefined, triggerResistance: g?.resistanceWall ?? undefined,
         marketNewsHeadlines: core.news?.length ? core.news : undefined, scheduledEvents: core.scheduledEvents, asOf: core.timestamp,
         // ★2026-10-31 Tactical «왜» 재료 — 장후 선물 변동 재생성도 같은 재료(순환매 프롬프트는 이 칸을 읽지 않는다)
@@ -869,6 +869,7 @@ export class GuardianDataHub {
                         btcChangePct: macro?.factors?.btc?.chgPct ?? undefined,
                         tltChangePct: macro?.tltChangePct ?? undefined,
                         // [V10.0] GAMMA SHIELD — Options-based volatility intelligence
+                        netGex: gammaShieldData?.netGex, flipDirection: gammaShieldData?.flipDirection,
                         gexIndex: gammaShieldData?.gexIndex ?? undefined,
                         gexLevel: gammaShieldData?.gexLevel ?? undefined,
                         squeezeRisk: gammaShieldData?.squeezeRisk ?? undefined,

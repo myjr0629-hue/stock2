@@ -53,7 +53,7 @@ export interface SigKv {
 export interface OptionsBundle { date?: string; prevDate?: string; tickers?: Record<string, OptionsEodTicker> }
 
 export interface SigReaders {
-    /** structure:v2:{T} 와 lastgood 중 더 최근 것 */
+    /** structure:v3:{T} 와 lastgood 중 더 최근 것 */
     structure(tickers: string[]): Promise<Map<string, { data?: any; timestamp?: number } | null>>;
     maxPainStats(ticker: string, today: string): Promise<{ p90: number; n: number } | null>;
     darkRows(tickers: string[]): Promise<{ ok: boolean; rows: Map<string, DarkRow> }>;

@@ -1,3 +1,4 @@
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 // ============================================================================
 // intelSectorFacts — 앱 Intel 섹터 카드의 «감마 펄스»와 «관찰 한 줄»을 «그 섹터 실제 지표»로만 만든다(순수 함수).
 //
@@ -76,7 +77,8 @@ export function sectorGammaPulse(quotes: readonly FactsQuote[] | null | undefine
     if (!isMeasuredGex(g)) continue;
     sum += g;
     abs += Math.abs(g);
-    if (g > 0) long += 1; else short += 1;
+    const regime = gammaRegimeFromNet(g);
+    if (regime === 'long') long += 1; else if (regime === 'short') short += 1;
   }
   const measured = long + short;
   if (measured < GAMMA_PULSE_MIN_NAMES || measured * 2 < total || !(abs > 0)) return null;

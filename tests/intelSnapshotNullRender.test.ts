@@ -3,6 +3,7 @@
  * 선택 인자에 과거 MobileSectorReport.tsx 경로를 주면 동일 입력으로 수정 전 오류를 재현한다.
  * 서비스·API 모듈은 로드하지 않고 순수 계산부만 AST에서 실행한다.
  */
+import { gammaFacts, gammaLabel, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +23,7 @@ function find(root: ts.Node, pred: (n: ts.Node) => boolean): ts.Node {
 const fn = (sf: ts.SourceFile, name: string) => find(sf, n => ts.isFunctionDeclaration(n) && n.name?.text === name).getText(sf).replace(/^export\s+/, '');
 const decl = (sf: ts.SourceFile, name: string) => find(sf, n => ts.isVariableDeclaration(n) && n.name.getText(sf) === name) as ts.VariableDeclaration;
 const compile = (source: string) => ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
-const run = (source: string, deps: Record<string, any>) => new Function(...Object.keys(deps), compile(source))(...Object.values(deps));
+const run = (source: string, deps: Record<string, any>) => new Function('gammaByTicker', 'gammaFacts', 'gammaLabel', 'GAMMA_MODEL_VERSION', ...Object.keys(deps), compile(source))(new Map(), gammaFacts, gammaLabel, GAMMA_MODEL_VERSION, ...Object.values(deps));
 const route = parse('src/app/api/intel/snapshot/route.ts');
 const save = (quotes: any[]) => JSON.parse(JSON.stringify(run(`${fn(route, 'nz')}\nreturn ${decl(route, 'tickerSnapshots').initializer!.getText(route)};`, {
     liveData: { data: quotes }, batchMap: {}, generateVerdict: () => 'HOLD', generateAnalysisKR: () => '',

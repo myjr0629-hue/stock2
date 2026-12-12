@@ -1,3 +1,4 @@
+import { gammaFacts, gammaPromptRule } from '@/lib/gammaModel';
 import { buildStockQuote, type StockQuoteFact } from './watchlistStockFacts';
 import { languageStats } from './outputGate';
 import { WATCHLIST_DEPTH_RULES, checkDepthLine, fitDepthLine } from './watchlistDepth';
@@ -16,7 +17,7 @@ import { textIntegrityReasons } from './textIntegrity';
  * 뺀 재료와 까닭:
  *   · P/C — 같은 이름에 범위가 다른 값이 화면마다 있다(미결제약정 P/C 만기 범위 W/T 불일치, 대표 결정 대기 — 메모리 pcr-field-names-and-oi-scope).
  *     정의가 정해지기 전 AI 글에 싣지 않는다.
- *   · GEX 크기 — 분석 캐시의 gex 와 구조(Flow) 값이 원천이 다르다. 감마 구간은 Gamma Flip 대비 «가격의 쪽»으로만 말한다(같은 구조 한 벌에서 나온다).
+ * 감마 방향은 순 GEX로, 플립 위치는 가격으로 따로 검증한다.
  */
 import { checkNumberGrounding } from '@/lib/ai/depthNumbers';
 import { restoreCommonTermNames } from '@/lib/ai/commonTerms';
@@ -43,6 +44,7 @@ const pos = (x: unknown): number | null => (typeof x === 'number' && Number.isFi
 const LEVEL_NAME: Record<AiLevelKey, string> = { mp: 'Max Pain', cw: 'Call Wall', pf: 'Put Floor', gf: 'Gamma Flip' };
 
 export interface LineFacts {
+    gamma: ReturnType<typeof gammaFacts>;
     ticker: string;
     /** 해석 판(12/4) — 'b' = «근거→의미» 세 줄 판(레디스 wlai:insight:b 스위치). 없으면 옛 판(두 줄). */
     insightVariant?: 'b';
@@ -89,7 +91,7 @@ export function buildLineFacts(ticker: string, rt: any, nowMs: number = Date.now
     const implied = imPct != null && rt.impliedMoveDef === IMPLIED_MOVE_DEF && typeof rt.impliedMoveExpiry === 'string' && YMD.test(rt.impliedMoveExpiry)
         ? { pct: Math.round(imPct * 10) / 10, expiry: rt.impliedMoveExpiry } : null;
 
-    const f: LineFacts = { ticker: T, quote: buildStockQuote(T, rt, nowMs), spot, chain, expiry, lv, sides, order, darkPool, implied, factsText: '' };
+    const f: LineFacts = { gamma: gammaFacts(rt.netGex ?? rt.gex, lv.gf, rt.flipDirection), ticker: T, quote: buildStockQuote(T, rt, nowMs), spot, chain, expiry, lv, sides, order, darkPool, implied, factsText: '' };
     f.factsText = factsTextOf(f);
     return f;
 }
@@ -101,13 +103,14 @@ function sideText(k: AiLevelKey, s: AiSide | undefined): string {
         case 'mp': return above ? 'price is ABOVE Max Pain' : 'price is BELOW Max Pain';
         case 'cw': return above ? 'price is ABOVE the Call Wall (outside the range)' : 'the Call Wall is above the price';
         case 'pf': return above ? 'the Put Floor is below the price' : 'price is BELOW the Put Floor (outside the range)';
-        case 'gf': return above ? 'price is ABOVE the Gamma Flip → positive gamma zone' : 'price is BELOW the Gamma Flip → negative gamma zone';
+        case 'gf': return above ? 'price is ABOVE the Gamma Flip' : 'price is BELOW the Gamma Flip';
     }
 }
 
 function factsTextOf(f: LineFacts): string {
     const head = `FACTS — ${f.ticker} (options open interest as of the ${md(f.chain)} close${f.expiry ? `; levels for the ${md(f.expiry)} expiry` : ''})`;
-    const lines: string[] = [head, 'Levels, nearest to the price first:'];
+    const lines: string[] = [head, JSON.stringify(f.gamma), gammaPromptRule,
+        f.gamma.gammaRegime === 'long' ? 'positive gamma zone' : f.gamma.gammaRegime === 'short' ? 'negative gamma zone' : 'gamma direction unavailable', 'Levels, nearest to the price first:'];
     for (const k of f.order) {
         const s = f.sides[k];
         const ph = s === 'at' ? '' : ` — distance placeholder ${AI_PLACEHOLDER[k]}`;
@@ -142,8 +145,8 @@ Rules:
 7. Style: Korean as short noun-ending fragments (… 위 · … 아래 · …까지 · … 구간), Japanese in 体言止め, English as a terse fragment. Plain text: no emoji, no quotes, no markdown, no line breaks.
 
 Style examples (numbers here are only an illustration — never copy them):
-{"ko":"Max Pain $180 위 {MP} · Call Wall $195까지 {CW} · 장외 비중 41.2%","en":"{MP} above Max Pain $180 · {CW} below Call Wall $195 · off-exchange 41.2%","ja":"Max Pain $180の{MP}上 · Call Wall $195まで{CW} · 場外比率41.2%"}
-{"ko":"Gamma Flip $90 아래 {GF}, 음(−) 감마 구간 · Put Floor $85 위 {PF}","en":"{GF} below Gamma Flip $90, negative gamma zone · {PF} above Put Floor $85","ja":"Gamma Flip $90の{GF}下、負ガンマ圏 · Put Floor $85の{PF}上"}`;
+{"ko":"Max Pain $180 위 {MP} · Call Wall $195까지 {CW} · 장외 비중 41.2%","en":"{MP} above Max Pain $180 · {CW} below Call Wall $195 · off-exchange 41.2%","ja":"Max Pain $180の{MP}上 · Call Wall $195まで{CW} · 場外比率41.2%"}`;
+
 
 export const WL_LINE_SYSTEM = OPTIONS_MAP_SYSTEM + '\n\n' + WATCHLIST_DEPTH_RULES;
 
@@ -215,7 +218,7 @@ const PRICE = '\\$\\s?[\\d,]+(?:\\.\\d+)?';
 const PH = '(?:\\{(?:MP|CW|PF|GF)\\})?';
 /**
  * 글이 말한 «가격이 레벨의 어느 쪽인가» — 사실(f.sides)과 대조한다. 위·上·above = 가격이 레벨 위('a') · 아래·下·below·까지·まで = 가격이 레벨 아래('b').
- * 감마 구간: 양(+)·正·positive = Gamma Flip 위 · 음(−)·負·negative = 아래.
+ * 감마 방향은 순 GEX로, 플립 위치는 가격으로 따로 검증한다.
  * 실측(10/12 운영 표본): AMZN 한국어 «Put Floor $250 아래 {PF}» — 사실은 가격이 Put Floor 위(숫자 대조·자리표 검사로는 못 잡는다).
  */
 export function sideClaims(t: string, loc: AiLineLocale): Array<{ k: AiLevelKey; side: 'a' | 'b'; raw: string }> {
@@ -239,12 +242,14 @@ export function sideClaims(t: string, loc: AiLineLocale): Array<{ k: AiLevelKey;
         for (const m of t.matchAll(new RegExp(`\\b(above|below)\\s+(?:the\\s+)?(${NAMES})\\s*${PRICE}`, 'gi'))) push(m[2], m[1], m[0]);
         for (const m of t.matchAll(new RegExp(`(${NAMES})\\s*${PRICE}\\s+(above|below)\\b`, 'gi'))) push(m[1], m[2], m[0]);
     }
+    return out;
+}
+
+export function gammaClaimMismatch(t: string, loc: AiLineLocale, f: LineFacts): boolean {
     const zonePos = loc === 'ko' ? /양\s?\(\+\)|양\s?감마/ : loc === 'ja' ? /正ガンマ/ : /positive gamma/i;
     const zoneNeg = loc === 'ko' ? /음\s?\([−-]\)|음\s?감마/ : loc === 'ja' ? /負ガンマ/ : /negative gamma/i;
-    const zp = t.match(zonePos), zn = t.match(zoneNeg);
-    if (zp) out.push({ k: 'gf', side: 'a', raw: zp[0] });
-    if (zn) out.push({ k: 'gf', side: 'b', raw: zn[0] });
-    return out;
+    return ((zonePos.test(t) || /long gamma|롱\s?감마|ロングガンマ/i.test(t)) && f.gamma.gammaRegime !== 'long')
+        || ((zoneNeg.test(t) || /short gamma|숏\s?감마|ショートガンマ/i.test(t)) && f.gamma.gammaRegime !== 'short');
 }
 
 /** 모델 글 한 칸 정리 — 공백 접기·따옴표/마침표 떼기·음차 지표 이름 되돌리기(콜월 → Call Wall) */
@@ -331,6 +336,7 @@ export function checkLineOutput(raw: string, f: LineFacts): LineCheck {
         }
         if (/[{}]/.test(t.replace(/\{[^{}]*\}/g, ''))) r.push(`${loc}:stray-brace`);
         if (/…|\.\.\./.test(t)) r.push(`${loc}:ellipsis`);
+        if (gammaClaimMismatch(t, loc, f)) r.push(`${loc}:gamma`);
         for (const c of sideClaims(t, loc)) if (f.sides[c.k] !== c.side) r.push(`${loc}:side:${c.raw}`);
         const g = checkNumberGrounding(t, f.factsText);
         for (const u of g.ungrounded) r.push(`${loc}:number:${u.raw}`);

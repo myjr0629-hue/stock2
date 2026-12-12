@@ -1,4 +1,5 @@
 "use client";
+import { gammaPinning, gammaRegimeFromNet } from '@/lib/gammaModel';
 import React from "react";
 import { useDashboardStore } from "@/stores/dashboardStore";
 import { useTranslations, useLocale } from "next-intl";
@@ -37,13 +38,13 @@ export function MobileMetricsGrid() {
                 {/* 1. NET GEX */}
                 {co.includes("netGex") && <ProGate title="Net GEX" mode="peek" compact tooltipPosition="above" description={gt("descNetGamma")}>
                     {(() => { const g = data?.netGex || 0; const d = g > 0 ? `+${(g/1e9).toFixed(2)}B` : `${(g/1e9).toFixed(2)}B`; const pct = Math.min(Math.abs(g)/5e9*50, 50); const alert = g < 0 ? "bg-rose-500/10 border-rose-400/40 shadow-[0_0_20px_rgba(244,63,94,0.15)]" : g > 0 ? "bg-emerald-500/10 border-emerald-400/30" : undefined;
-                    return <MobileMetricCard title="NET GEX" icon={<Activity className="w-3 h-3 text-amber-400"/>} value={g ? d : "—"} valueColor={g > 0 ? "#4ade80" : "#f87171"} sub={g > 0 ? td("gexStableInterpret") : td("gexVolatileInterpret")} alertStyle={alert}><CenteredBar pct={g >= 0 ? pct : -pct} color={g >= 0 ? "#4ade80" : "#f87171"}/><div className="flex justify-between mt-0.5"><span className="text-[9px] text-slate-400">-5B</span><span className="text-[9px] text-slate-400">0</span><span className="text-[9px] text-slate-400">+5B</span></div></MobileMetricCard>;
+                    return <MobileMetricCard title="NET GEX" icon={<Activity className="w-3 h-3 text-amber-400"/>} value={Number.isFinite(data?.netGex) ? d : "—"} valueColor={g > 0 ? "#4ade80" : "#f87171"} sub={gammaRegimeFromNet(g) === 'long' ? td("gexStableInterpret") : gammaRegimeFromNet(g) === 'short' ? td("gexVolatileInterpret") : "—"} alertStyle={alert}><CenteredBar pct={g >= 0 ? pct : -pct} color={g >= 0 ? "#4ade80" : "#f87171"}/><div className="flex justify-between mt-0.5"><span className="text-[9px] text-slate-400">-5B</span><span className="text-[9px] text-slate-400">0</span><span className="text-[9px] text-slate-400">+5B</span></div></MobileMetricCard>;
                     })()}
                 </ProGate>}
                 {/* 2. GAMMA FLIP */}
                 {co.includes("gammaFlip") && <ProGate title="Gamma Flip" mode="blur" compact tooltipPosition="above" description={gt("descGexRegime")}>
-                    {(() => { const fl = data?.gammaFlipLevel; const isLong = fl && price > 0 && price > fl; const alert = fl && price > 0 ? (isLong ? "bg-emerald-500/10 border-emerald-400/30" : "bg-rose-500/10 border-rose-400/40") : undefined;
-                    return <MobileMetricCard title="GAMMA FLIP" icon={<Radio className="w-3 h-3 text-cyan-400"/>} value={fl ? `$${formatLevelPrice(fl)}` : "—"} badge={fl && price > 0 ? (isLong ? "LONG" : "SHORT") : undefined} badgeColor={isLong ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"} sub={fl && price > 0 ? (isLong ? "Above Flip" : "Below Flip") : undefined} alertStyle={alert}><div className="flex justify-between mt-1"><span className="text-[9px] text-rose-300">SHORT</span><span className="text-[9px] text-cyan-300">FLIP</span><span className="text-[9px] text-emerald-300">LONG</span></div></MobileMetricCard>;
+                    {(() => { const fl = data?.gammaFlipLevel; const kind = gammaRegimeFromNet(data?.netGex); const isLong = kind === 'long'; const alert = kind !== 'unknown' ? (isLong ? "bg-emerald-500/10 border-emerald-400/30" : "bg-rose-500/10 border-rose-400/40") : undefined;
+                    return <MobileMetricCard title="GAMMA FLIP" icon={<Radio className="w-3 h-3 text-cyan-400"/>} value={fl ? `$${formatLevelPrice(fl)}` : "—"} badge={kind !== 'unknown' ? (isLong ? "LONG" : "SHORT") : undefined} badgeColor={isLong ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"} sub={fl && price > 0 ? (price > fl ? "Above Flip" : "Below Flip") : undefined} alertStyle={alert}><div className="flex justify-between mt-1"><span className="text-[9px] text-rose-300">SHORT</span><span className="text-[9px] text-cyan-300">FLIP</span><span className="text-[9px] text-emerald-300">LONG</span></div></MobileMetricCard>;
                     })()}
                 </ProGate>}
                 {/* 3. SQUEEZE */}
@@ -98,14 +99,17 @@ export function MobileMetricsGrid() {
                     {(() => { // ⚠️ 같은 이유 — `|| 0` 이 「집중도 0%」라는 주장을 만든다.
                     const _ok = (v: any) => v !== null && v !== undefined && Number.isFinite(Number(v));
                     const hasGex = _ok(data?.netGex) || _ok(data?.gammaConcentration);
-                    const gex = data?.netGex || 0; const flip = data?.gammaFlipLevel || 0; const conc = data?.gammaConcentration || 0; const isLong = gex >= 0;
-                    let regime = isLong ? "STABLE" : "EXPLOSIVE"; let flipDist = 0; let fw = isLong ? 1.0 : 0.3;
-                    if (flip > 0 && price > 0) { flipDist = gammaFlipDistancePct(price, flip) ?? 0; if (flipDist > 5) { fw = 1.2; regime = "STABLE"; } else if (flipDist > 2) { fw = 1.0; regime = "STABLE"; } else if (flipDist > 0) { fw = 0.5; regime = "TRANSITION"; } else if (flipDist > -2) { fw = 0.3; regime = "FLIP_ZONE"; } else { fw = 0.2; regime = "EXPLOSIVE"; } }
+                    const gex = data?.netGex || 0; const flip = data?.gammaFlipLevel || 0; const conc = data?.gammaConcentration || 0; const kind = gammaRegimeFromNet(gex);
+                    let flipDist = 0;
+                    if (flip > 0 && price > 0) {
+                        flipDist = gammaFlipDistancePct(price, flip) ?? 0;
+                    }
+                    const { regime, weight: fw } = gammaPinning(gex, flip > 0 && price > 0 ? flipDist : null);
                     const exp = data?.expiration; let dte = -1; if (exp) { const et = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" })); const ts = `${et.getFullYear()}-${String(et.getMonth()+1).padStart(2,"0")}-${String(et.getDate()).padStart(2,"0")}`; dte = Math.max(0, Math.round((new Date(exp+"T16:00:00").getTime()-new Date(ts+"T09:30:00").getTime())/86400000)); }
                     const dw = dte === 0 ? 1.0 : dte === 1 ? 0.7 : dte <= 3 ? 0.4 : 0.2;
                     const ps = Math.min(100, Math.round(conc * fw * dw));
                     const colors: Record<string, string> = { STABLE: "#4ade80", TRANSITION: "#fbbf24", FLIP_ZONE: "#fb923c", EXPLOSIVE: "#f87171" };
-                    return <MobileMetricCard title="GEX REGIME" icon={<Zap className="w-3 h-3 text-amber-400"/>} value={hasGex ? `${ps}%` : "—"} valueColor={colors[regime]} badge={exp?.slice(5)} badgeColor="bg-slate-700/50 text-slate-300" sub={flip > 0 ? `FLIP $${formatLevelPrice(flip)} (${flipDist > 0 ? "↑" : "↓"}${Math.abs(flipDist).toFixed(1)}%)` : isLong ? td("gexLongGamma") : td("gexShortGamma")} barPct={hasGex ? ps : 0} barColor={colors[regime]}/>;
+                    return <MobileMetricCard title="GEX REGIME" icon={<Zap className="w-3 h-3 text-amber-400"/>} value={hasGex ? `${ps}%` : "—"} valueColor={colors[regime]} badge={exp?.slice(5)} badgeColor="bg-slate-700/50 text-slate-300" sub={flip > 0 ? `FLIP $${formatLevelPrice(flip)} (${flipDist > 0 ? "↑" : "↓"}${Math.abs(flipDist).toFixed(1)}%)` : kind === 'long' ? td('gexLongGamma') : kind === 'short' ? td('gexShortGamma') : '—'} barPct={hasGex ? ps : 0} barColor={colors[regime]}/>;
                     })()}
                 </EliteGate>}
                 {/* 12. IMPLIED MOVE */}

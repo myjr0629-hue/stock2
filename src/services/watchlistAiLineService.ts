@@ -1,3 +1,4 @@
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
 import { getSectorForTicker } from '@/services/universePolicy';
 import { generateWhy, shadowView, WHY_SWITCH, whyKey, type WhyShadow } from './watchlistWhyShadow';
@@ -43,10 +44,10 @@ const GEN_CONCURRENCY = 4;
 const SAME_INPUT_RETRY_MS = 30 * 60_000;
 const BATCH_CHUNK = 30;              // 묶음 서비스: 30개 이하만 종목별 실시간 스냅샷(useWatchlistData BATCH_MAX 와 같다)
 
-export const lineKey = (t: string) => `wlai:v2:${t}`;
-export const legacyLineKey = (t: string) => `wlai:v1:${t}`;
+export const lineKey = (t: string) => `wlai:v2:g${GAMMA_MODEL_VERSION}:${t}`;
+export const legacyLineKey = (t: string) => `wlai:v1:g${GAMMA_MODEL_VERSION}:${t}`;
 const lockKey = (t: string) => `wlai:lock:${t}`;
-export const failKey = (t: string) => `wlai:fail:v2:${t}`;
+export const failKey = (t: string) => `wlai:fail:v2:g${GAMMA_MODEL_VERSION}:${t}`;
 const dayKey = (d: string) => `wlai:n:${d}`;
 /** 끄기 스위치 — 값이 있으면 읽기는 빈 응답, 생성은 0(재배포 없이) */
 export const OFF_KEY = 'wlai:off';
@@ -107,7 +108,7 @@ export function entryOf(s: StoredLine | null | undefined, loc: AiLineLocale, now
     if (textIntegrityReasons(s.text[loc]).length || lineLocaleReasons(s.text[loc], loc).length) return null;
     const insight = insightLiveAt(s, loc, nowMs);
     const until = insight ? Math.min(evidenceValidUntil(s.source!.split('\n'), s.at, { dayEnd: false }), s.revision === 3 && s.facts?.quote ? quoteSessionValidUntil(s.facts.quote, s.at) : Infinity) : Infinity;
-    return { text: s.text[loc], insight, ...(insight && Number.isFinite(until) ? { insightUntil: until } : {}), chain: s.chain, lv: s.lv, sides: s.sides, at: s.at };
+    return { text: s.text[loc], insight, ...(insight && Number.isFinite(until) ? { insightUntil: until } : {}), chain: s.chain, gammaRegime: s.facts?.gamma?.gammaRegime, lv: s.lv, sides: s.sides, at: s.at };
 }
 
 /** 저장본에 해석이 있었는데 지금은 못 내보낸다(예정 시각 경과 등) — 다시 만들 대상. */
@@ -131,7 +132,7 @@ export function insightRecheckDue(s: StoredLine | null | undefined, nowMs: numbe
 export function storedMatchesFacts(s: StoredLine | null | undefined, f: LineFacts): boolean {
     if (!WL_LINE_LOCALES.every(loc => entryOf(s, loc))) return false;
     const e = entryOf(s, 'en');
-    return aiLineState(e, { price: f.spot, maxPain: f.lv.mp, callWall: f.lv.cw, putFloor: f.lv.pf, gammaFlipLevel: f.lv.gf, chainDate: f.chain }) === 'ok';
+    return aiLineState(e, { netGex: f.gamma.netGex, price: f.spot, maxPain: f.lv.mp, callWall: f.lv.cw, putFloor: f.lv.pf, gammaFlipLevel: f.lv.gf, chainDate: f.chain }) === 'ok';
 }
 
 export interface ReadResult { lines: Record<string, StoredLine | null>; failed: Set<string>; off: boolean; whyOn: boolean; shadows: Record<string, WhyShadow | null> }

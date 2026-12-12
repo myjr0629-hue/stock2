@@ -6,6 +6,7 @@
  *   서버 스냅샷의 analysis_kr(마감 시각 값 · «하방 지지 예상»·«돌파 시 감마스퀴즈 가능»)은 앱에 쓰지 않는다.
  * 시험: tests/intelSectorBrief.test.ts (한·일·영 모든 분기를 trustLayer 예측어 사전 + 엄격 사전으로 검사 — 0건 고정)
  */
+import { gammaLabel } from '@/lib/gammaModel';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
 import { impliedMoveSessionNote } from '@/lib/impliedMove';
 
@@ -70,10 +71,7 @@ export function getStockAnalyticalBrief(stock: StockBriefRow, appLocale: StockBr
   const putFloor = stock.putFloor ?? 0;
   // ⚠️ GEX 를 못 잰 종목에 «NEUTRAL» 이라고 쓰면 «중립이라고 판정했다» 가 된다.
   //    벤더가 준 레짐이 없고 GEX 도 없으면 레짐을 말하지 않는다.
-  const regime = stock.gammaRegime
-    ? String(stock.gammaRegime).toUpperCase()
-    : stock.gex == null ? 'UNKNOWN'
-      : stock.gex > 0 ? 'LONG' : stock.gex < 0 ? 'SHORT' : 'NEUTRAL';
+  const regime = gammaLabel(stock.gex);
 
   const pcrText = pcr > 0 ? pcr.toFixed(2) : '-';
   const rsiText = rsi > 0 ? Math.round(rsi).toString() : '-';

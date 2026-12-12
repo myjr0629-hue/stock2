@@ -29,7 +29,7 @@ import { checkAiqSlot, hasAsOfMarker, hasRealNumber, sanitizeFieldsAiq, measureA
 import { patchFlowDataWithAiq, aiqGateWrap, aiqCorrective } from '../src/lib/ai/aiqTrust';
 import { intelAnalysesGate } from '../src/lib/ai/intelBatch';
 import { flowTextSlots } from '../src/lib/ai/flowTrust';
-import { structureV2Key, structureLastGoodKey } from '../src/services/structureService';
+import { structureV3Key, structureLastGoodKey } from '../src/services/structureService';
 import { rankingCacheKey } from '../src/lib/rankings/cacheKey';
 
 let passed = 0;
@@ -252,7 +252,7 @@ const rankBlob = {
     await t('읽기 서비스: 끄기 스위치(Upstash 키·환경변수) → null, 켜면 사실 · 끄는 동안 레디스 읽기 0', async () => {
         const svc = await import('../src/services/aiqContextService');
         store.clear(); upstash.clear(); svc._resetAiqMemoForTest();
-        store.set('structure:v2:NVDA', { data: { chainDate: '2026-10-09', expiration: '2099-10-16', maxPain: 215, impliedMove: imRow }, timestamp: 2 });
+        store.set('structure:v3:NVDA', { data: { chainDate: '2026-10-09', expiration: '2099-10-16', maxPain: 215, impliedMove: imRow }, timestamp: 2 });
         store.set('cache:13f:cusip:67066G104', holders13f);
         store.set(svc.AIQ_RANK_KEY, rankBlob);
         // 랭킹 키는 /api/ranking 이 굽는 키와 같다(판본 문자열 복제 금지)
@@ -271,9 +271,9 @@ const rankBlob = {
         delete process.env.AIQ55_OFF; svc._resetAiqMemoForTest();
         assert.equal(await svc.aiqOff(), false);
         // 구조 사본 키는 structureService 와 같다
-        assert.equal(svc.AIQ_STRUCTURE_V2('NVDA'), structureV2Key('NVDA')); assert.equal(svc.AIQ_STRUCTURE_LASTGOOD('NVDA'), structureLastGoodKey('NVDA:auto'));
+        assert.equal(svc.AIQ_STRUCTURE_V3('NVDA'), structureV3Key('NVDA')); assert.equal(svc.AIQ_STRUCTURE_LASTGOOD('NVDA'), structureLastGoodKey('NVDA:auto'));
         // 만기가 지난 구조 사본은 쓰지 않는다
-        svc._resetAiqMemoForTest(); store.set('structure:v2:TSLA', { data: { chainDate: '2026-10-01', expiration: '2026-10-02', maxPain: 400, impliedMove: imRow }, timestamp: 1 });
+        svc._resetAiqMemoForTest(); store.set('structure:v3:TSLA', { data: { chainDate: '2026-10-01', expiration: '2026-10-02', maxPain: 400, impliedMove: imRow }, timestamp: 1 });
         const stale = await svc.loadAiqFacts('TSLA', { offEx: dpRow, now: Date.UTC(2026, 9, 12, 12) });
         assert.equal(stale?.implied, undefined);
     });

@@ -288,7 +288,7 @@ export async function GET() {
             const todayUS = new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York' });
             const stale: string[] = [];
             for (const loc of ['ko', 'en', 'ja']) {
-                const b = await getFromCache<any>(`guardian:morning_briefing:${loc}`);
+                const b = await getFromCache<any>(`guardian:morning_briefing:v3:${loc}`);
                 if (!b) { stale.push(`${loc}:없음`); continue; }
                 const isToday = b.date === todayET || b.date === todayUS;
                 if (!isToday) { stale.push(`${loc}:날짜 ${b.date}`); continue; }

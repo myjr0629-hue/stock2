@@ -147,8 +147,8 @@ const et = (y: number, m: number, d: number, h = 0, mi = 0) => {
   Date.now = () => NOW;
   try {
     store.set(VENDOR_EOD_KEY, { date: '2026-09-29', seenAt: et(2026, 9, 29, 17, 40), ticker: 'MU' });
-    store.set('structure:v2:SNDK', version('SNDK', '2026-09-25', 1500, et(2026, 9, 30, 10)));
-    store.set('structure:v2:MU', version('MU', '2026-09-29', 1050, et(2026, 9, 30, 10, 20)));
+    store.set('structure:v3:SNDK', version('SNDK', '2026-09-25', 1500, et(2026, 9, 30, 10)));
+    store.set('structure:v3:MU', version('MU', '2026-09-29', 1050, et(2026, 9, 30, 10, 20)));
     await t('한 종목 지연 — SNDK supplier-delay·9/25 · MU null · 판본 읽기는 mget 한 번(공급사 최신 날짜 키 포함)', async () => {
       mgetKeys.length = 0;
       const { levels } = await S.peekStructureLevelsDetailed(['SNDK', 'MU']);

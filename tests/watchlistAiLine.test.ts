@@ -82,7 +82,7 @@ const t = (name: string, fn: () => unknown) => tests.push([name, fn]);
 // 운영 실측 행(2026-10-12 프리마켓, /api/watchlist/batch?mode=price&tickers=NVDA) — 프리장이라 화면 현물은 시간외 가격 229.75
 const NVDA = {
   price: 229.28, session: 'pre', extendedPrice: 229.75,
-  maxPain: 215, callWall: 250, putFloor: 220, gammaFlipLevel: 220,
+  netGex: 1e6, maxPain: 215, callWall: 250, putFloor: 220, gammaFlipLevel: 220,
   levelsChainDate: '2026-10-09', levelsExpiration: '2026-10-16', levelsSource: 'structure', levelsStaleReason: null, levelsRefPrice: 229.75,
   darkPoolPct: 43.8, darkPoolDate: '2026-10-09',
   impliedMovePct: 3.2, impliedMoveDef: 'atm-straddle-mid/1', impliedMoveExpiry: '2026-10-16',
@@ -208,8 +208,8 @@ t('가드: 가격의 쪽(위/아래)이 사실과 다르면 실패 — 운영 �
   assert.ok(mk('Max Pain $215 위 {MP} · Put Floor $220 아래 {PF}').reasons.includes('ko:side:Put Floor $220 아래'));
   assert.ok(mk('Max Pain $215 위 {MP}', '{MP} below Max Pain $215').reasons.includes('en:side:below Max Pain $215'));
   assert.ok(mk('Max Pain $215 위 {MP}', '{MP} above Max Pain $215', 'Max Pain $215の{MP}下').reasons.some((r) => r.startsWith('ja:side:')));
-  assert.ok(mk('Max Pain $215 위 {MP} · 음(−) 감마 구간').reasons.includes('ko:side:음(−)'));
-  assert.ok(mk('Max Pain $215 위 {MP}', '{MP} above Max Pain $215 · negative gamma zone').reasons.includes('en:side:negative gamma'));
+  assert.ok(mk('Max Pain $215 위 {MP} · 음(−) 감마 구간').reasons.includes('ko:gamma'));
+  assert.ok(mk('Max Pain $215 위 {MP}', '{MP} above Max Pain $215 · negative gamma zone').reasons.includes('en:gamma'));
   assert.equal(mk('Call Wall $250까지 {CW} · Gamma Flip $220 위 {GF}, 양(+) 감마 구간', '{CW} below Call Wall $250 · positive gamma zone', 'Call Wall $250まで{CW} · 正ガンマ圏').ok, true);
   assert.ok(mk('Call Wall $250 위 {CW}').reasons.includes('ko:side:Call Wall $250 위'));
   assert.ok(mk('Max Pain $215 위 {MP} · Put Floor $250 아래 {PF}…').reasons.includes('ko:ellipsis'));
@@ -325,7 +325,7 @@ async function asyncTests() {
 
   await at('v3 캐시: 키 분리·v1 읽기 폴백·생성 실패 보존·성공한 판본만 v2 전환', async () => {
     const legacy = { v: 1, t: 'NVDA', at: Date.now() - 1000, chain: '2026-10-09', lv: { mp: 215, cw: 250, pf: 220, gf: 220 }, sides: { mp: 'a', cw: 'b', pf: 'a', gf: 'a' }, spot: 229.75, text: JSON.parse(GOOD), ms: 1 };
-    assert.equal(lineKey('NVDA'), 'wlai:v2:NVDA');
+    assert.equal(lineKey('NVDA'), 'wlai:v2:g3:NVDA');
     store.set(legacyLineKey('NVDA'), legacy);
     assert.deepEqual((await readLines(['NVDA'])).lines.NVDA, legacy);
     script.push({ text: JSON.stringify({ ...JSON.parse(SERVICE_GOOD), insight: null }) });

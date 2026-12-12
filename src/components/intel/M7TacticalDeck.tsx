@@ -1,6 +1,7 @@
 // M7 Tactical Deck - Independent Post-Market Report (V3.1)
 // Supports shared data via props OR independent fetching (fallback mode)
 'use client';
+import { gammaLabel } from '@/lib/gammaModel';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { ArrowUpRight, ArrowDownRight, Crosshair, BarChart3, FileText, AlertTriangle, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -129,7 +130,7 @@ export function M7TacticalDeck({ sharedData, sharedRefreshing, lockedTickers }: 
             putFloor: q.putFloor,
             gex: q.gex,
             pcr: q.pcr,
-            gammaRegime: q.gammaRegime,
+            gammaRegime: gammaLabel(q.gex),
             sparkline: q.sparkline,
             rsi: q.rsi || 0,
             rvol: q.rvol || 0,
@@ -209,9 +210,7 @@ export function M7TacticalDeck({ sharedData, sharedRefreshing, lockedTickers }: 
                 // Options data from watchlist batch
                 const rt = wl.realtime || {};
                 const gex = rt.gex || 0;
-                let gammaRegime = 'NEUTRAL';
-                if (gex > 0) gammaRegime = 'LONG';
-                else if (gex < 0) gammaRegime = 'SHORT';
+                const gammaRegime = gammaLabel(gex);
 
                 newItems.push({
                     ticker,

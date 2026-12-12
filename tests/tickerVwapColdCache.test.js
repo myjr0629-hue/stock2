@@ -23,6 +23,8 @@ const compiledCache = new Map();
 function load(source, mocks, extra = '', runtime = {}) {
     const module = { exports: {} };
     const requireMock = id => {
+        if (id === '@/lib/impliedMove') return load(read('src/lib/impliedMove.ts'), { './marketCalendar': calendar });
+        if (['@/lib/vendorTime', '@/lib/gammaModel','./gammaModel'].includes(id)) return load(read('src/lib/' + id.split('/').pop() + '.ts'), mocks);
         assert.ok(Object.hasOwn(mocks, id), `모형이 없는 의존성: ${id}`);
         return mocks[id];
     };
@@ -66,7 +68,7 @@ function harness(source, snapshot, mode = 'miss', skipAlpha = false, opts = {}) 
     const mocks = {
         '@/lib/app/intelOptionsBasis': { latestCollectorGexRow: async () => null },
         'next/server': { after: fn => deferred.push(fn) },
-        '@/services/optionMetricsService': { readOptionMetrics: async () => new Map([[snapshot.ticker, metrics]]) },
+        '@/services/optionMetricsService': { editionLevels: (_, lv) => lv, readOptionMetrics: async () => new Map([[snapshot.ticker, metrics]]) },
         '@/services/oiNear35Fallback': { readOi35Fallback: async () => null },
         '@/services/optionAlphaService': { readOptionAlpha: async () => new Map([[snapshot.ticker, snapshot.alpha]]) },
         '@/lib/optionMetrics': { applyOptionMetrics: (target, m) => Object.assign(target, { netGex: m?.gex ?? null }), optionMetricsRowHasOi: () => true },
@@ -124,7 +126,7 @@ function harness(source, snapshot, mode = 'miss', skipAlpha = false, opts = {}) 
                 return { extras: Promise.resolve(rows), finish: async () => levels };
             },
         },
-        '@/lib/optionLevelGate': { gammaFlipTypeOf: () => flow.gammaFlipType ?? null },
+        '@/lib/optionLevelGate': { flipDirectionOf: () => null, gammaFlipTypeOf: () => flow.gammaFlipType ?? null },
         '@/services/macroHubProvider': { getMacroSnapshotSSOT: async () => ({}) },
         '@/services/redisClient': {
             getFromCache: async key => {
@@ -325,6 +327,7 @@ test('워밍 종목 NVDA: 감마 별칭·H1 RSI 외 본문 동일', async () => 
         const fresh = harness(current, snapshot, mode, skipAlpha, opts());
         const a = await old.get(query), b = await fresh.get(query);
         assert.equal(b.body.flow.gamma, b.body.flow.netGex ?? null, 'L9: structure dollar GEX alias');
+        assert.equal(b.body.flow.flipDirection, null); delete b.body.flow.flipDirection;
         delete a.body.flow.gamma; delete b.body.flow.gamma;
         const withoutRsi = body => { const out = copy(body); delete out.display.rsi14; delete out.display.rsi14Date; return out; };
         assert.deepEqual(withoutRsi(b.body), withoutRsi(a.body), `${mode}/${skipAlpha}/${query}`);
@@ -545,10 +548,10 @@ test('H1 last-good 병합: 결측은 null, 실제 RSI 0은 0', async () => {
     const stale = fixture('MSFT', date);
     stale.display = { rsi14: 88, rsi14Date: date };
     for (const rows of [[], Array.from({ length: 40 }, (_, i) => ({ t: end - (39-i)*86400000, c: 100-i, adjustedClose: 100-i }))]) {
-        const store = new Map([['flow:ticker:lastgood:v5:lite-nochain:MSFT', copy(stale)]]);
+        const store = new Map([['flow:ticker:lastgood:v7:lite-nochain:MSFT', copy(stale)]]);
         const h = harness(current, stale, 'miss', true, { store, dailyRows: rows });
         assert.equal((await h.get('')).body.display.rsi14, rows.length ? 0 : null);
-        assert.ok(h.calls.lastGoodKeys.includes('flow:ticker:lastgood:v5:lite-nochain:MSFT'));
+        assert.ok(h.calls.lastGoodKeys.includes('flow:ticker:lastgood:v7:lite-nochain:MSFT'));
         assert.equal((await h.get('')).body.display.rsi14, rows.length ? 0 : null);
     }
 });
@@ -607,7 +610,7 @@ test('P1 실제 GET 분할 조정: raw 종가로 계산하지 않음·조정 종
             assert.equal(result.body.display.rsi14,missing ? null : expected);
             if (!skip) assert.deepEqual(h.calls.alphaRsi,[missing ? null : expected]);
             assert.equal(h.calls.urls.filter(u => u.includes('/range/1/day/')).length,1);
-            assert.ok(h.calls.responseKeys.every(k => k.includes(':v6:')));
+            assert.ok(h.calls.responseKeys.every(k => k.includes(':v7:')));
         }
     }
 });
@@ -624,10 +627,10 @@ test('운영 v5 last-good: PRE regularCloseToday 복구·네 응답 모양·RSI�
         stale.display = {rsi14:88}; // 운영 저장본에는 새 RSI 날짜가 없다.
         stale.prices.regularCloseToday = 242;
         const shape = skip ? (query ? 'lite-full' : 'lite-nochain') : (query ? 'full' : 'nochain');
-        const key = `flow:ticker:lastgood:v5:${shape}:MSFT`;
+        const key = `flow:ticker:lastgood:v7:${shape}:MSFT`;
         const original = copy(stale);
         const options = () => ({session:'pre',dailyRows:dailyRows.slice().reverse(),store:new Map([[key,copy(stale)]])});
-        const old = harness(before,stale,'miss',skip,options());
+        const old = harness(before,stale,'miss',skip,{ ...options(), store: new Map([[key.replace(':v7:', ':v5:'),copy(stale)]]) });
         const h = harness(current,stale,'miss',skip,options());
         const a = await old.get(query), b = await h.get(query);
         assert.equal(a.body.prices.regularCloseToday,242,'운영 키에 있는 종가가 실제로 복구되는 재현');
@@ -636,7 +639,7 @@ test('운영 v5 last-good: PRE regularCloseToday 복구·네 응답 모양·RSI�
         assert.equal(b.body.display.rsi14,dailyRows.length ? 0 : null,'구 RSI 88을 병합으로 되살리지 않는다');
         assert.deepEqual(h.calls.lastGoodKeys,[key]);
         assert.ok(h.io.writes.some(write => write.key === key));
-        assert.ok(h.calls.responseKeys.every(key => key.includes(':v6:')));
+        assert.ok(h.calls.responseKeys.every(key => key.includes(':v7:')));
         const count = h.calls.urls.length;
         const hit = await h.get(query);
         assert.equal(hit.cache,'HIT');
@@ -717,7 +720,7 @@ for (const [iso, prev] of [
         const old = harness(before, snapshot, mode, skipAlpha, opts());
         const fresh = harness(current, snapshot, mode, skipAlpha, opts());
         // RSI 수리(fix/ticker-rsi14)가 의도적으로 바꾼 display.rsi14·rsi14Date 만 빼고 나머지 응답은 바이트 동일.
-        const withoutRsi = text => { const j = JSON.parse(text); if (j && j.display) { delete j.display.rsi14; delete j.display.rsi14Date; } return JSON.stringify(j); };
+        const withoutRsi = text => { const j = JSON.parse(text); if (j?.flow) { assert.ok(j.flow.flipDirection == null); delete j.flow.flipDirection; } if (j && j.display) { delete j.display.rsi14; delete j.display.rsi14Date; } return JSON.stringify(j); };
         assert.equal(withoutRsi((await fresh.get(query)).text), withoutRsi((await old.get(query)).text), `${iso}/${mode}/${available}/${skipAlpha}/${query}`);
     }
 });

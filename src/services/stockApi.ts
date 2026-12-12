@@ -1,5 +1,6 @@
 // import YahooFinance from 'yahoo-finance2'; // Lazy import instead
 
+import { signedGamma, gammaStateFromNet, gammaRegimeFromNet } from '@/lib/gammaModel';
 import { isTradeInExtSession } from './extendedSessionClose';
 import { etDateOf, isNonTradingDay, sessionCloseMinutes, shownRegularSessionDate } from '@/lib/marketCalendar';
 import { StockData, OptionData, Range, GemsTicker, Tier01Data, MacroData, NewsItem, analyzeGemsTicker } from "@/services/stockTypes";
@@ -478,9 +479,7 @@ function calculateGemsGreeks(contracts: any[], spot: number, targetDate?: string
   contracts.forEach((c: any) => {
     const gamma = c.greeks?.gamma || 0;
     const OI = Number(c.open_interest) || 0;
-    const val = (gamma * OI * 100);
-    // [SPOTGAMMA STANDARD] Dealer Perspective: Call=-1, Put=+1
-    const flow = c.contract_type === 'call' ? -val : val;
+    const flow = signedGamma(c.contract_type, gamma, OI);
     const strike = Number(c.strike_price) || 0;
 
     totalGex += flow;
@@ -518,8 +517,9 @@ function calculateGemsGreeks(contracts: any[], spot: number, targetDate?: string
 
   const gexZeroDteRatio = totalGex !== 0 ? Math.abs(gexZeroDte / totalGex) : 0;
 
-  const mmPos = totalGex > 0 ? "Dealer Long Gamma" : "Dealer Short Gamma";
-  const edge = totalGex > 0 ? "Range-friendly (Vol Crush)" : "Breakout/Risk (Vol Expand)";
+  const regime = gammaRegimeFromNet(totalGex);
+  const mmPos = regime === 'unknown' ? '—' : regime === 'long' ? "Dealer Long Gamma" : "Dealer Short Gamma";
+  const edge = regime === 'unknown' ? '—' : regime === 'long' ? "Range-friendly (Vol Crush)" : "Breakout/Risk (Vol Expand)";
 
   // Put/Call Ratio
   const totalCallsOI = contracts.filter((c: any) => c.contract_type === 'call')
@@ -532,7 +532,7 @@ function calculateGemsGreeks(contracts: any[], spot: number, targetDate?: string
   const comment = `[Options] NetGEX ${totalGex > 0 ? "+" : ""}${(totalGex / 1000000).toFixed(1)}M. Flip $${gammaFlipLevel || 'N/A'}. 0DTE: ${(gexZeroDteRatio * 100).toFixed(0)}%.`;
 
   // Determine Gamma State for current spot
-  const gammaState = gammaFlipLevel ? (spot > gammaFlipLevel ? "SHORT_GAMMA" : "LONG_GAMMA") : (totalGex > 0 ? "LONG_GAMMA" : "SHORT_GAMMA");
+  const gammaState = gammaStateFromNet(totalGex);
 
   console.log(`[DEBUG] CalcGemsGreeks: ${gammaFlipLevel} / ${gammaState} / GEX=${totalGex}`);
 

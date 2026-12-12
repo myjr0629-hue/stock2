@@ -1,6 +1,9 @@
 // DynamoDB History Query Utility for Session Grid Phase B
 // Provides GEX regime change detection + M7 relative comparison
 
+import { etDateOf } from '@/lib/marketCalendar';
+import { gammaLabel } from '@/lib/gammaModel';
+import { gexHistoryRows } from '@/lib/gexHistoryModel';
 import { getGexHistory } from '@/lib/aws/dynamoDataProvider';
 
 export interface GexSnapshot {
@@ -34,7 +37,9 @@ export interface HistoryContext {
 async function getRecentHistory(ticker: string, limit: number = 3): Promise<GexSnapshot[]> {
     try {
         // 직접 조회로 단위 필터를 우회하지 않는다. 옵션 행만 받은 뒤 이전값·차이를 계산한다.
-        return await getGexHistory(ticker, limit);
+        return gexHistoryRows(await getGexHistory(ticker, limit)).map(row => ({
+            ...row, gex: row.gex!, gammaRegime: gammaLabel(row.gex),
+        }));
     } catch {
         return [];
     }
@@ -74,16 +79,16 @@ export async function buildHistoryContext(
             // [FIX] Regime change detection — compare by TRADING DAY, not intraday snapshots
             // Intraday snapshots frequently oscillate between regimes, causing false "regime changed" signals
             // Only flag a regime change when the PREVIOUS DAY's dominant regime differs from current
-            const currentDay = new Date(history[0].timestamp).toISOString().slice(0, 10);
+            const currentDay = etDateOf(history[0].timestamp);
             const prevDaySnapshots = history.filter(h => {
-                const d = new Date(h.timestamp).toISOString().slice(0, 10);
+                const d = etDateOf(h.timestamp);
                 return d !== currentDay;
             });
             if (prevDaySnapshots.length > 0) {
                 // Use the most recent snapshot from the previous trading day
                 const prevDayRegime = prevDaySnapshots[0].gammaRegime;
                 ctx.prevRegime = prevDayRegime;
-                ctx.regimeChanged = prevDayRegime !== currentRegime;
+                ctx.regimeChanged = ['LONG', 'SHORT'].includes(prevDayRegime) && ['LONG', 'SHORT'].includes(currentRegime) && prevDayRegime !== currentRegime;
             } else {
                 // All snapshots are from the same day — no cross-day comparison possible
                 ctx.regimeChanged = false;

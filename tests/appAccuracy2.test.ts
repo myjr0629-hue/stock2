@@ -116,8 +116,8 @@ t('intel/fast 앱 전용 응답(?app=1): GEX·PCR 을 DynamoDB 행에서만 · �
 });
 
 t('저장 키·허용 나이: 앱 전용 응답은 별도 키(웹 저장본과 섞이지 않는다) · 장외 허용 나이 30분(12시간 상한 폐지)', () => {
-  assert.equal(intelFastKey('m7'), 'perf:intel-fast:v1:m7');
-  assert.equal(intelFastKey('m7', true), 'perf:intel-fast:app1:m7');
+  assert.equal(intelFastKey('m7'), 'perf:intel-fast:v1:g3:m7');
+  assert.equal(intelFastKey('m7', true), 'perf:intel-fast:app1:g3:m7');
   assert.deepEqual(intelFastWindow(false), { fresh: 5 * 60_000, maxStale: 12 * 3600_000 });   // 웹·옛 경로 그대로
   assert.deepEqual(intelFastWindow(true), { fresh: 20_000, maxStale: 10 * 60_000 });
   assert.deepEqual(intelFastWindow(false, true), { fresh: 5 * 60_000, maxStale: 30 * 60_000 });

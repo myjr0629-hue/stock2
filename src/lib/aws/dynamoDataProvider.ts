@@ -1,3 +1,4 @@
+import { normalizedGex } from '../gexHistoryModel';
 import { isGuardianSnapshotRow, firstCollectorRow, COLLECTOR_ROW_LOOKBACK } from '@/lib/app/intelOptionsBasis';
 /**
  * [AWS Phase 2] DynamoDB Data Provider
@@ -80,7 +81,7 @@ export async function getPriceHistory(ticker: string, days: number = 30): Promis
 export interface DynamoGexData {
   ticker: string;
   timestamp: number;
-  gex: number;
+  gex: number | null;
   flipLevel: number | null;
   callWall: number | null;
   putFloor: number | null;
@@ -97,6 +98,11 @@ export interface DynamoGexData {
  * 종목의 최신 옵션 GEX. 같은 표의 guardian 정규화 지수는 반환하지 않는다.
  * Lambda calculates full options chain for 50 tickers
  */
+// Unknown GEX must not discard otherwise usable PCR, IV and OI observations.
+function collectorMetrics(row: DynamoGexData): DynamoGexData {
+  return normalizedGex(row) ?? { ...row, gex: null, gammaRegime: 'NEUTRAL' };
+}
+
 export async function getLatestGex(ticker: string): Promise<DynamoGexData | null> {
   try {
     const items = await queryItems<DynamoGexData>(
@@ -106,7 +112,7 @@ export async function getLatestGex(ticker: string): Promise<DynamoGexData | null
       { limit: 1, scanForward: false }
     );
     const row = items[0];
-    if (!isGuardianSnapshotRow(row)) return row || null;
+    if (!isGuardianSnapshotRow(row)) return row ? collectorMetrics(row) : null;
     return firstCollectorRow(await getGexHistory(ticker, COLLECTOR_ROW_LOOKBACK));
   } catch (e) {
     console.error(`[DynamoDB] getLatestGex(${ticker}) failed:`, e);
@@ -124,7 +130,7 @@ export async function getGexHistory(ticker: string, limit: number = 30): Promise
     { ':tk': ticker },
     { limit, scanForward: false }
   );
-  return rows.filter(row => !isGuardianSnapshotRow(row));
+  return rows.filter(row => !isGuardianSnapshotRow(row)).map(collectorMetrics);
 }
 
 // ====== Flow Data (signum-flow-history) ======

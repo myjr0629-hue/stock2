@@ -87,7 +87,7 @@ const GOOD = { success: true, briefing: { ko: KO, en: EN, ja: JA }, newsCount: 1
 // ④ 같은 키·같은 모양 — 앱·푸시·자가복구(GET /api/guardian/briefing · signum-warm · push cron)가 읽는 것
 {
     for (const needle of [
-        '`guardian:morning_briefing:${locale}`', '"guardian:morning_briefing"', 'source: "claude"', 'degraded: false',
+        '`guardian:morning_briefing:v3:${locale}`', '"guardian:morning_briefing:v3"', 'source: "claude"', 'degraded: false',
         'newsCount,', 'calendarCount,', 'generatedAt', 'date: etDateStr', 'type: "morning_briefing"', 'CONFIG.UPDATE_CHANNEL',
         '24 * 60 * 60',
     ]) assert.ok(code.includes(needle), `저장·알림 모양이 사라졌다: ${needle}`);
@@ -106,11 +106,11 @@ const GOOD = { success: true, briefing: { ko: KO, en: EN, ja: JA }, newsCount: 1
     const route = read('src/app/api/guardian/briefing/generate/route.ts');
     assert.ok(/savedToRedis: true,\s*source: 'template-validation',[\s\S]{0,200}?degraded: true,/.test(route), 'template-validation 응답에도 degraded:true');
     assert.ok(/source: 'template-error'/.test(route) && /degraded: true,\s+\/\/ ← 부르는 쪽은 이걸 보고 다시 시도한다/.test(route), 'template-error 응답 degraded:true');
-    assert.ok(route.includes("`guardian:morning_briefing:${loc}`") && route.includes("'guardian:morning_briefing'"), '라우트가 같은 키에 저장한다');
+    assert.ok(route.includes("`guardian:morning_briefing:v3:${loc}`") && route.includes("'guardian:morning_briefing:v3'"), '라우트가 같은 키에 저장한다');
     assert.ok(/const isFallback = meta\.source !== 'claude';/.test(route) && /degraded: isFallback/.test(route), 'claude 가 아니면 degraded');
     assert.ok(route.includes('depthSuffixFor') && route.includes("purpose: 'MorningBriefing'") && route.includes('dateAnchor() + financeTermsRule()'), '사다리·날짜 앵커·금융 공통어');
     const get = read('src/app/api/guardian/briefing/route.ts');
-    assert.ok(get.includes('`guardian:morning_briefing:${locale}`') && get.includes("'guardian:morning_briefing'") && get.includes('/api/guardian/briefing/generate'), 'GET 자가복구가 같은 키·같은 라우트');
+    assert.ok(get.includes('`guardian:morning_briefing:v3:${locale}`') && get.includes("'guardian:morning_briefing:v3'") && get.includes('/api/guardian/briefing/generate'), 'GET 자가복구가 같은 키·같은 라우트');
 }
 // ⑤-2 흐름 시뮬레이션 — 워커의 generateMorningBriefing 을 그대로 떼어 와(메모리 레디스·가짜 postJSON·즉시 타이머) 시나리오별로 돌린다
 //      (내일 08:00 ET 를 기다리지 않고 «라우트 호출 → 판독 → 같은 키 저장 → 웹소켓 알림 → 실패 시 재시도·템플릿» 을 증명한다)
@@ -130,7 +130,7 @@ const GOOD = { success: true, briefing: { ko: KO, en: EN, ja: JA }, newsCount: 1
             console: { log: (...x) => logs.push(x.join(' ')), warn: (...x) => logs.push(x.join(' ')), error: (...x) => logs.push(x.join(' ')) },
             setTimeout: (fn) => { fn(); return 0; },
             Date, JSON, Number, String, Array, Object, Error, Promise, Math, RegExp,
-            CONFIG: { LOCALES: ['ko', 'en', 'ja'], SNAPSHOT_KEY_PREFIX: 'guardian:snapshot:', RLSI_HISTORY_KEY: 'guardian:rlsi_history', UPDATE_CHANNEL: 'guardian:updates', VERCEL_API_URL: 'https://www.signumhq.com' },
+            CONFIG: { LOCALES: ['ko', 'en', 'ja'], SNAPSHOT_KEY_PREFIX: 'guardian:snapshot:v3:', RLSI_HISTORY_KEY: 'guardian:rlsi_history', UPDATE_CHANNEL: 'guardian:updates', VERCEL_API_URL: 'https://www.signumhq.com' },
             getETNow: () => ({ hour, isWeekend: weekend }),
             redis: {
                 get: async (k) => (store.has(k) ? store.get(k) : null),
@@ -154,7 +154,7 @@ const GOOD = { success: true, briefing: { ko: KO, en: EN, ja: JA }, newsCount: 1
     const degraded = () => async () => ({ success: true, degraded: true, source: 'template-error', briefing: { ko: KO, en: EN, ja: JA }, warning: 'Claude timeout 60s' });
     const SNAP = JSON.stringify({ rlsi: { score: 37, components: { vix: 15.4 } }, gammaShield: { gexIndex: -5 } });
     const HIST = JSON.stringify([{ score: 36 }, { score: 37 }]);
-    const PRE = { 'guardian:snapshot:ko': SNAP, 'guardian:rlsi_history': HIST };
+    const PRE = { 'guardian:snapshot:v3:ko': SNAP, 'guardian:rlsi_history': HIST };
     const aiRec = (l) => JSON.stringify({ date: etDate(), generatedAt: new Date().toISOString(), briefing: GOOD.briefing[l], source: 'claude', degraded: false });
     const ko_en_ja = ['ko', 'en', 'ja'];
 
@@ -169,13 +169,13 @@ const GOOD = { success: true, briefing: { ko: KO, en: EN, ja: JA }, newsCount: 1
         assert.equal(r.calls[0].body.snapshot.rlsi.score, 37, '워커가 레디스의 스냅샷을 라우트에 넘긴다');
         assert.equal(r.calls[0].body.rlsiHistory.length, 2);
         for (const l of ko_en_ja) {
-            const b = r.rec(`guardian:morning_briefing:${l}`);
+            const b = r.rec(`guardian:morning_briefing:v3:${l}`);
             assert.equal(b.source, 'claude'); assert.equal(b.degraded, false); assert.equal(b.date, etDate());
             assert.equal(b.briefing, GOOD.briefing[l]); assert.equal(b.newsCount, 10); assert.equal(b.calendarCount, 2);
             assert.ok(Date.parse(b.generatedAt) > 0);
-            assert.equal(r.ttl[`guardian:morning_briefing:${l}`], 86400);
+            assert.equal(r.ttl[`guardian:morning_briefing:v3:${l}`], 86400);
         }
-        const legacy = r.rec('guardian:morning_briefing');
+        const legacy = r.rec('guardian:morning_briefing:v3');
         assert.equal(legacy.text, KO); assert.equal(legacy.briefing, KO); assert.equal(legacy.source, 'claude'); assert.equal(legacy.degraded, false);
         assert.equal(legacy.preMarket.preMarketRlsi, 37); assert.equal(legacy.preMarket.gexIndex, -5); assert.equal(legacy.preMarket.vix, 15.4);
         assert.deepEqual(r.published.map(([ch, m]) => [ch, m.locale, m.type, m.briefing]), ko_en_ja.map((l) => ['guardian:updates', l, 'morning_briefing', GOOD.briefing[l]]));
@@ -189,38 +189,38 @@ const GOOD = { success: true, briefing: { ko: KO, en: EN, ja: JA }, newsCount: 1
         assert.equal(r.calls.length, 3);
         assert.ok(r.logs.some((x) => /Attempt 1\/3 failed: route saved a degraded template/.test(x)));
         assert.ok(r.logs.some((x) => /generated on attempt 3\/3/.test(x)));
-        for (const l of ko_en_ja) assert.equal(r.rec(`guardian:morning_briefing:${l}`).source, 'claude');
+        for (const l of ko_en_ja) assert.equal(r.rec(`guardian:morning_briefing:v3:${l}`).source, 'claude');
     })());
     // S3 — 세 번 다 실패 → 데이터 기반 템플릿(degraded) 저장, 앱은 비지 않는다
     flows.push((async () => {
         const r = await run({ posts: [degraded(), async () => { throw new Error('Request timeout'); }, async () => ({ success: false })], preset: PRE });
         assert.equal(r.calls.length, 3);
-        for (const l of ko_en_ja) { const b = r.rec(`guardian:morning_briefing:${l}`); assert.equal(b.source, 'template'); assert.equal(b.degraded, true); assert.ok(b.briefing.length > 30); }
-        assert.equal(r.rec('guardian:morning_briefing').degraded, true);
+        for (const l of ko_en_ja) { const b = r.rec(`guardian:morning_briefing:v3:${l}`); assert.equal(b.source, 'template'); assert.equal(b.degraded, true); assert.ok(b.briefing.length > 30); }
+        assert.equal(r.rec('guardian:morning_briefing:v3').degraded, true);
         assert.equal(r.published.length, 0, '템플릿은 웹소켓으로 알리지 않는다(예전과 같다)');
         assert.ok(r.logs.some((x) => /All 3 attempts failed.*Last error: API returned success=false/.test(x)));
     })());
     // S4 — 라우트는 저장을 끝냈는데 응답만 놓침(타임아웃) → 다시 부르지도, 템플릿으로 덮지도 않는다
     flows.push((async () => {
-        const saved = async ({ store }) => { for (const l of ko_en_ja) store.set(`guardian:morning_briefing:${l}`, aiRec(l)); throw new Error('Request timeout'); };
+        const saved = async ({ store }) => { for (const l of ko_en_ja) store.set(`guardian:morning_briefing:v3:${l}`, aiRec(l)); throw new Error('Request timeout'); };
         const r = await run({ posts: [saved], preset: PRE });
         assert.equal(r.calls.length, 1, '저장된 걸 보고 재시도를 멈춘다');
-        for (const l of ko_en_ja) assert.equal(r.rec(`guardian:morning_briefing:${l}`).source, 'claude', '템플릿으로 덮이면 안 된다');
+        for (const l of ko_en_ja) assert.equal(r.rec(`guardian:morning_briefing:v3:${l}`).source, 'claude', '템플릿으로 덮이면 안 된다');
         assert.ok(r.logs.some((x) => /라우트가 이미 오늘 AI 브리핑/.test(x)));
         // 세 번 다 응답을 놓친 경우에도(마지막 시도 뒤 템플릿 직전 확인) 덮지 않는다
-        const late = async ({ store }) => { for (const l of ko_en_ja) store.set(`guardian:morning_briefing:${l}`, aiRec(l)); throw new Error('Request timeout'); };
+        const late = async ({ store }) => { for (const l of ko_en_ja) store.set(`guardian:morning_briefing:v3:${l}`, aiRec(l)); throw new Error('Request timeout'); };
         let n = 0;
         const r2 = await run({ posts: [async () => { n++; throw new Error('Request timeout'); }, async () => { n++; throw new Error('Request timeout'); }, async (c) => { n++; return late(c); }], preset: PRE });
         assert.equal(n, 3);
-        for (const l of ko_en_ja) assert.equal(r2.rec(`guardian:morning_briefing:${l}`).source, 'claude', '마지막 시도에서 저장된 AI 글을 템플릿이 덮었다');
+        for (const l of ko_en_ja) assert.equal(r2.rec(`guardian:morning_briefing:v3:${l}`).source, 'claude', '마지막 시도에서 저장된 AI 글을 템플릿이 덮었다');
     })());
     // S5 — 이미 오늘 진짜 AI 가 있으면 부르지 않는다 · 오늘 것이 아니거나 템플릿이면 부른다 · 창(08~15 ET)·주말 밖이면 아무것도 안 한다
     flows.push((async () => {
-        const have = Object.fromEntries(ko_en_ja.map((l) => [`guardian:morning_briefing:${l}`, aiRec(l)]));
+        const have = Object.fromEntries(ko_en_ja.map((l) => [`guardian:morning_briefing:v3:${l}`, aiRec(l)]));
         assert.equal((await run({ posts: [ok()], preset: { ...PRE, ...have } })).calls.length, 0);
-        const tpl = { ...have, 'guardian:morning_briefing:ja': JSON.stringify({ date: etDate(), briefing: JA, source: 'template', degraded: true }) };
+        const tpl = { ...have, 'guardian:morning_briefing:v3:ja': JSON.stringify({ date: etDate(), briefing: JA, source: 'template', degraded: true }) };
         assert.equal((await run({ posts: [ok()], preset: { ...PRE, ...tpl } })).calls.length, 1, '템플릿이 앉아 있으면 교체하러 간다');
-        const old = { ...have, 'guardian:morning_briefing:ko': JSON.stringify({ date: '1/1/2020', briefing: KO, source: 'claude', degraded: false }) };
+        const old = { ...have, 'guardian:morning_briefing:v3:ko': JSON.stringify({ date: '1/1/2020', briefing: KO, source: 'claude', degraded: false }) };
         assert.equal((await run({ posts: [ok()], preset: { ...PRE, ...old } })).calls.length, 1, '어제 것이면 만든다');
         assert.equal((await run({ posts: [ok()], preset: PRE, hour: 7 })).calls.length, 0);
         assert.equal((await run({ posts: [ok()], preset: PRE, hour: 16 })).calls.length, 0);

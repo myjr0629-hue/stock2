@@ -223,7 +223,7 @@ function buildRows(
     const locked = lock ? plan.locked : null;
     // AI 한 줄 — 지도와 같은 가격·레벨(levels.S·mp·cw·pf·gf)로만 채운다. 지도가 안 서면 줄도 없다(무료·PRO 같음)
     const aiE = levels.ok ? aiOf(t) : null;
-    const aiRow = levels.ok ? { price: levels.S, maxPain: levels.mp, callWall: levels.cw, putFloor: levels.pf, gammaFlipLevel: levels.gf, chainDate: levels.chainDate } : null;
+    const aiRow = levels.ok ? { netGex: rt?.netGex, price: levels.S, maxPain: levels.mp, callWall: levels.cw, putFloor: levels.pf, gammaFlipLevel: levels.gf, chainDate: levels.chainDate } : null;
     const candidate = whyOf?.(t);
     const session = rt?.session === 'pre' || rt?.session === 'post' ? (rt.ext ? rt.session : 'closed') : rt?.session;
     const why = candidate && candidate.until > Date.now() && session === candidate.session &&

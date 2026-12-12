@@ -3,6 +3,7 @@
  *   · 읽기만 한다(외부 API·Redis 읽기). 저장·생성 없음.
  *   · v2 사실은 lib/ai/morningBriefingV2 의 순수 함수로 만든다 — 드라이런·시험이 같은 함수를 쓴다.
  */
+import { gammaFacts } from '@/lib/gammaModel';
 import { fmpFetch } from '@/lib/fmpClient';
 import { fetchMassive } from '@/services/massiveClient';
 import { getFromCache } from '@/services/redisClient';
@@ -122,5 +123,5 @@ export function morningFactsFromRaw(raw: MorningRaw, opts: { sim?: MorningSim; a
         putFloor: g.supportWall, callWall: g.resistanceWall, gammaFlip: g.gammaFlipPoint,
         us10y, dxy: asset(f.dxy), oil: asset(f.oil), gold: asset(f.gold), btc: asset(f.btc),
     });
-    return { v: 2, asOf: new Date(asOfMs).toISOString(), session, indexFacts, news, events: cal.upcoming, released: cal.released, disclosures, metrics };
+    return { v: 2, asOf: new Date(asOfMs).toISOString(), session, indexFacts, news, events: cal.upcoming, released: cal.released, disclosures, metrics, gamma: gammaFacts(g.netGex, g.gammaFlipPoint, g.flipDirection) };
 }

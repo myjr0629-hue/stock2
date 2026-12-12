@@ -236,10 +236,10 @@ test('report PRE measurement extract replay: semiconductor bounce and NQ-relativ
 test('money-map reader: all 16 canonical sectors, cached analysis fills empty instFlow, no writes/AI', async () => {
   const definitions = sectorDefinitions(), requests = [];
   const redis = new Map([
-    ['gcore:v1', { timestamp: '2026-10-19T11:00:00Z', sectors: [{ id: 'SMH', change: 2.4 }], rotationIntensity: { fiveDayData: { SMH: { cumReturn: -10.07, asOf: '2026-10-16', isBounce: true } } } }],
-    ['guardian:snapshot:lastgood:ko', { timestamp: '2026-10-16T20:05:00Z', sectors: [{ id: 'XLE', instFlow: { totalNetPremium: -12, tickerCount: 3 } }] }],
-    ['cache:analysis:NVDA', { timestamp: at('2026-10-16T19:00:00Z'), netPremium: 10 }],
-    ['cache:analysis:AMD', { timestamp: at('2026-10-16T19:00:00Z'), netPremium: -4 }],
+    ['gcore:v3', { timestamp: '2026-10-19T11:00:00Z', sectors: [{ id: 'SMH', change: 2.4 }], rotationIntensity: { fiveDayData: { SMH: { cumReturn: -10.07, asOf: '2026-10-16', isBounce: true } } } }],
+    ['guardian:snapshot:v3:lastgood:ko', { timestamp: '2026-10-16T20:05:00Z', sectors: [{ id: 'XLE', instFlow: { totalNetPremium: -12, tickerCount: 3 } }] }],
+    ['cache:analysis:v3:NVDA', { timestamp: at('2026-10-16T19:00:00Z'), netPremium: 10 }],
+    ['cache:analysis:v3:AMD', { timestamp: at('2026-10-16T19:00:00Z'), netPremium: -4 }],
     ['intel:ai_headlines:v1', { generatedAt: '2026-10-19T11:00:00Z', sectors: { silicon_core: { headline: '기존 반도체 문장', headlineEN: 'Existing semiconductor sentence', headlineJP: '既存の半導体の文' } } }],
     ['market:earnings-calendar:v4', { ok: true, generatedAt: '2026-10-19T10:00:00Z', rows: [{ ticker: 'NVDA', date: '2026-10-21', hour: 'amc' }] }],
     ['fmp:econ-calendar', { updatedAt: '2026-10-19T10:00:00Z', events: [{ date: '2026-10-19', time: '12:30', event: 'CPI', impact: 'HIGH' }, { impact: 'MEDIUM' }] }],
@@ -366,7 +366,7 @@ test('archived full Guardian response replay: all 16 actual five-day values reac
   const definitions = sectorDefinitions(); let reads = 0;
   const route = isolatedModule('src/app/api/intel/money-map/route.ts', {
     'next/server': { NextResponse: { json: body => body } },
-    '@/services/redisClient': { mgetFromCache: async keys => { reads++; return keys.map(k => k === 'gcore:v1' ? snapshot : null); } },
+    '@/services/redisClient': { mgetFromCache: async keys => { reads++; return keys.map(k => k === 'gcore:v3' ? snapshot : null); } },
     '@/services/universePolicy': { SECTOR_MAP: definitions },
     '@/services/earningsCalendarService': { EARNINGS_CALENDAR_CACHE_KEY: 'market:earnings-calendar:v4', withConfirmedDates: () => { throw new Error('No calendar in this historical response'); } },
     '@/lib/earnings/earningsImplied': { EARNINGS_IMPLIED_KEY: 'earnings:implied:v1', impliedForRow: () => null, moneyMapImpliedField: () => ({}) },
@@ -410,10 +410,10 @@ for (const [label, now, date, print] of [
 test('gate 2: analysis fallback groups by actual structure.chainDate, not the cache capture date or inference flag', async () => {
   const definitions = sectorDefinitions(), captured = at('2026-10-19T15:00:00Z');
   const redis = new Map([
-    ['cache:analysis:NVDA', { netPremium: 10, timestamp: captured }],
-    ['structure:v2:NVDA', { data: { netPremium: 10, chainDate: '2026-10-15', debug: { chainDateInferred: true } } }],
-    ['cache:analysis:AMD', { netPremium: -4, timestamp: captured }],
-    ['structure:v2:AMD', { data: { netPremium: -4, chainDate: '2026-10-16', debug: { chainDateInferred: false } } }],
+    ['cache:analysis:v3:NVDA', { netPremium: 10, timestamp: captured }],
+    ['structure:v3:NVDA', { data: { netPremium: 10, chainDate: '2026-10-15', debug: { chainDateInferred: true } } }],
+    ['cache:analysis:v3:AMD', { netPremium: -4, timestamp: captured }],
+    ['structure:v3:AMD', { data: { netPremium: -4, chainDate: '2026-10-16', debug: { chainDateInferred: false } } }],
   ]);
   const route = isolatedModule('src/app/api/intel/money-map/route.ts', {
     'next/server': { NextResponse: { json: body => body } },
@@ -429,7 +429,7 @@ test('gate 2: analysis fallback groups by actual structure.chainDate, not the ca
   const html = renderToStaticMarkup(React.createElement(MoneyMapCards, { data, copy: copies.en, locale: 'en', selectedId: 'SMH', onSelect() {}, now }));
   assert.ok(html.includes('2026-10-16')); assert.ok(!html.includes(copies.en.captured));
   // A structure for a different measured premium must not donate its trade date.
-  redis.set('structure:v2:AMD', { data: { netPremium: 999, chainDate: '2026-10-16' } });
+  redis.set('structure:v3:AMD', { data: { netPremium: 999, chainDate: '2026-10-16' } });
   const mismatch = await route.GET();
   assert.deepEqual(mismatch.sources.sectors.find(s => s.id === 'SMH').premium,
     { value: -4, date: '2026-10-19', count: 1, source: 'analysis', captured: true });

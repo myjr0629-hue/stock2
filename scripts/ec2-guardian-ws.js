@@ -27,7 +27,7 @@ const url = require("url");
 const PORT = parseInt(process.env.WS_PORT || "8082");
 const ELASTICACHE_HOST = process.env.ELASTICACHE_HOST || "signum-redis.dhzfzt.0001.use1.cache.amazonaws.com";
 const ELASTICACHE_PORT = parseInt(process.env.ELASTICACHE_PORT || "6379");
-const SNAPSHOT_KEY_PREFIX = "guardian:snapshot:";
+const SNAPSHOT_KEY_PREFIX = "guardian:snapshot:v3:";
 
 // ══════════════════════════════════════════════════════════════
 // REDIS CONNECTIONS

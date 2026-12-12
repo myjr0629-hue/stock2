@@ -21,7 +21,7 @@ const structures = {
 };
 const rows = Object.fromEntries(Object.entries({MSFT: 0.9, NVDA: 0.73, MU: 0.81, PLTR: 1.10, AMZN: 0.9, META: 0.9}).map(([t,pcr]) => [t, {pcr, timestamp: NOW - 3600000}]));
 const snapshot = {score:33.9, grade:'D', action:'WATCH', actionKR:'관심 등록', whyKR:'GEX안전지대(+$5M) + 기관매집 = 매수적합'};
-const cached = Object.fromEntries(Object.keys(structures).map(t => [t, {gex:t==='MSFT'?-9239212:5e6,gexM:-9.24,pcr:1.4018361,squeezeScore:40,netPremium:1e6,sparkline:[100,101],ivSkew:0.1,alphaSnapshot:snapshot}]));
+const cached = Object.fromEntries(Object.keys(structures).map(t => [t, {gex:t==='MSFT'?-9239212:5e6,gexM:-9.24,pcr:1.4018361,squeezeScore:40,netPremium:1e6,sparkline:[100,101],ivSkew:0.1,alphaSnapshot:{...snapshot,modelVersion:3,scoreGex:structures[t].netGex}}]));
 const level = {maxPain:100,callWall:110,putFloor:90};
 const levels = new Map(Object.keys(structures).map(t=>[t,level]));
 const mods = new Map();
@@ -30,11 +30,11 @@ const envelope = {at:NOW,phase:'test',body:{success:true,data:[{ticker:'MSFT',ge
 let testScope = 0;
 const mocks = {
   '@/lib/cache/intelFastCache': { INTEL_FAST_SECTORS:['m7'],intelFastKey:()=> 'intel-test',etPhase:()=>({key:'test-'+testScope,open:false}),intelFastWindow:()=>({fresh:1000,maxStale:10000}),usableEnvelope:()=>({age:0}) },
-  '@/services/redisClient': {getFromCache:async k=>k==='intel-test'?structuredClone(envelope):null,setInCache:async()=>true,mgetFromCache:async keys=>keys.map(k=> k==='intel-test'?structuredClone(envelope):k.startsWith('structure:v2:') ? {data:{...structures[k.slice(13)],expiration:structures[k.slice(13)]?.expiration ?? '2026-10-23',options_status:'OK'},timestamp:NOW-1000}:null)},
+  '@/services/redisClient': {getFromCache:async k=>k==='intel-test'?structuredClone(envelope):null,setInCache:async()=>true,mgetFromCache:async keys=>keys.map(k=> k==='intel-test'?structuredClone(envelope):k.startsWith('structure:v3:') ? {data:{...structures[k.slice(13)],expiration:structures[k.slice(13)]?.expiration ?? '2026-10-23',options_status:'OK'},timestamp:NOW-1000}:null)},
   '@/lib/aws/dynamoDataProvider': {getLatestGex:async t=>rows[t],getLatestFlow:async()=>null},
   '@/services/analysisCache': {getAnalysisCache:async t=>cached[t],getAnalysisCacheForTickers:async()=>cached,patchAnalysisCache:async()=>true,writeAnalysisCache:async()=>true},
   '@/lib/cache/redisSWR': {swrFetch:async()=>({data:{siData:{siPercent:4,daysToCover:2,siPercentChange:1,settlementDate:'2026-10-15'},svData:{shortVolPercent:40}}})},
-  '@/services/structureService': {getStructureData:async t=>({...structures[t],underlyingPrice:100,atmIv:30}),prefetchLevelsForExit:()=>async()=>levels, levelsForExit:async()=>levels,displayLevels:x=>x||{},levelsFromStructure:x=>x,applyLevelsToRealtime:()=>{},applyLevelsToUnified:x=>x,applyLevelsToVolatilityCard:(...args)=>load('src/lib/optionLevelGate.ts').applyLevelsToVolatilityCard(...args),structureV2Key:t=>'structure:v2:'+t},
+  '@/services/structureService': {getStructureData:async t=>({...structures[t],underlyingPrice:100,atmIv:30}),prefetchLevelsForExit:()=>async()=>levels, levelsForExit:async()=>levels,displayLevels:x=>x||{},levelsFromStructure:x=>x,applyLevelsToRealtime:()=>{},applyLevelsToUnified:x=>x,applyLevelsToVolatilityCard:(...args)=>load('src/lib/optionLevelGate.ts').applyLevelsToVolatilityCard(...args),structureV3Key:t=>'structure:v3:'+t},
   '@/services/macroHubProvider': {getMacroSnapshotSSOT:async()=>({})},
   '@/services/impliedMoveService': {impliedMoveOfStructure:async()=>null,peekStoredStructure:async()=>null},
   '@/services/massiveClient': {fetchMassive:async()=>({tickers:[]})},
@@ -57,7 +57,7 @@ function load(file, extra='') {
     if(id==='next/server') return {NextResponse:{json:x=>x},after:()=>{}};
     if(id.startsWith('@/')) {
       const rel=id.slice(2);
-      if(/^(lib\/(dailyRsi|gammaFlipDistance|optionMetrics|impliedMove|putCall|ai\/(ucNumbers|fieldLeak|amountGuard)|app\/(intelOptionsBasis|intelExtraOptions)|marketCalendar|tickerSymbol|seo\/flowTicker|optionLevelGate|metrics\/observation)|services\/(optionMetricsService|optionAlphaService|alphaEngine|alphaEngineV2|volatilityRegime))$/.test(rel)) return load('src/'+rel+'.ts');
+      if(/^(lib\/(dailyRsi|gammaFlipDistance|gammaModel|optionLevelGate|optionMetrics|impliedMove|putCall|ai\/(ucNumbers|fieldLeak|amountGuard)|app\/(intelOptionsBasis|intelExtraOptions)|marketCalendar|tickerSymbol|seo\/flowTicker|optionLevelGate|metrics\/observation)|services\/(optionMetricsService|optionAlphaService|alphaEngine|alphaEngineV2|volatilityRegime))$/.test(rel)) return load('src/'+rel+'.ts');
       return new Proxy({}, {get:()=>()=>null});
     }
     if(id.startsWith('.')) {
@@ -122,7 +122,7 @@ async function test(name,fn){testScope++;try{await fn();passes++;console.log('PA
   const keep=rows.PLTR;rows.PLTR={pcr:1.1,timestamp:NOW-6*86400000};
   try {const l=await live.withExitLevels({flow:{oiPcr:1.4018361}},async()=>levels,'PLTR');assert.equal(l.flow.oiPcr,null);}finally{rows.PLTR=keep;}
   const metrics=load('src/lib/optionMetrics.ts').optionMetrics({netGex:0,squeezeScore:0,squeezeRisk:'LOW'},null);
-  assert.equal(metrics.gex,0);assert.equal(metrics.gexM,0);assert.equal(metrics.squeezeScore,0);assert.equal(metrics.gammaRegime,'NEUTRAL');
+  assert.equal(metrics.gex,0);assert.equal(metrics.gexM,0);assert.equal(metrics.squeezeScore,0);assert.equal(metrics.gammaRegime,'UNKNOWN');
  });
  await test('expired structure never emits last-expiry GEX or squeeze',async()=>{
   structures.MSFT.expiration='2026-10-16';
@@ -179,7 +179,7 @@ async function test(name,fn){testScope++;try{await fn();passes++;console.log('PA
  });
  await test('gate 1: numeric regime 12/15 never invents market weakness in any alpha response',async()=>{
   const old=cached.MSFT.alphaSnapshot;
-  cached.MSFT.alphaSnapshot={...snapshot,score:80,action:'BULLISH',pillars:{momentum:20,structure:15,flow:15,regime:12,catalyst:5},triggers:[]};
+  cached.MSFT.alphaSnapshot={...snapshot,modelVersion:3,scoreGex:structures.MSFT.netGex,score:80,action:'BULLISH',pillars:{momentum:20,structure:15,flow:15,regime:12,catalyst:5},triggers:[]};
   try {
    const outputs=[
     (await batch.processWatchlistBatch(['MSFT'],'price')).results[0].alphaSnapshot,
@@ -226,14 +226,26 @@ async function test(name,fn){testScope++;try{await fn();passes++;console.log('PA
  });
  for(const route of ['live','command']) await test(`gate 3: ${route} preserves computed 80 BULLISH when analysis cache is absent`,async()=>{
   const old=cached.NVDA;delete cached.NVDA;
-  const fresh={score:80,grade:'A',action:'BULLISH',whyKR:'old',pillars:{regime:{score:12,max:15}}};
+  const fresh={modelVersion:3,scoreGex:structures.NVDA.netGex,score:80,grade:'A',action:'BULLISH',whyKR:'old',pillars:{regime:{score:12,max:15}}};
   try {const r=route==='live'?await live.withExitLevels({flow:{},alpha:fresh},async()=>levels,'NVDA'):await command.overlayStructureLevels({structure:{},alpha:fresh},'NVDA');
    assert.equal(r.alpha.score,80);assert.equal(r.alpha.action,'BULLISH');assert.match(r.alpha.whyKR,/GEX음성\(-\$14M\)/);assert.doesNotMatch(r.alpha.whyKR,/시장 약세/);
   }finally{cached.NVDA=old;}
  });
+ await test('gate 3: 다른 GEX·무표식·XS는 게시 당시 점수와 설명을 함께 유지한다', async()=>{
+  const service=load('src/services/optionAlphaService.ts');
+  const metrics=await load('src/services/optionMetricsService.ts').readOptionMetrics(['MSFT']);
+  const old=cached.MSFT;
+  try {
+   for(const meta of [{},{modelVersion:3,scoreGex:123},{modelVersion:3,scoreGex:structures.MSFT.netGex,engineVersion:'XS-v1'}]) {
+    const alphaSnapshot={...meta,score:77,action:'BULLISH',whyKR:'published'};
+    cached.MSFT={alphaSnapshot};
+    assert.deepEqual((await service.readOptionAlpha(['MSFT'],metrics)).get('MSFT'),alphaSnapshot);
+   }
+  } finally {cached.MSFT=old;}
+ });
  await test('gate 3: read failure keeps fallback alpha; published cache still wins when present',async()=>{
   const service=load('src/services/optionAlphaService.ts'),metrics=await load('src/services/optionMetricsService.ts').readOptionMetrics(['MSFT']);
-  const fallbacks=new Map([['MSFT',{alphaSnapshot:{score:80,action:'BULLISH'},whaleIndex:80}]]);
+  const fallbacks=new Map([['MSFT',{alphaSnapshot:{modelVersion:3,scoreGex:structures.MSFT.netGex,score:80,action:'BULLISH'},whaleIndex:80}]]);
   assert.equal((await service.readOptionAlpha(['MSFT'],metrics,fallbacks)).get('MSFT').action,'WATCH');
   const cache=mocks['@/services/analysisCache'],old=cache.getAnalysisCacheForTickers;cache.getAnalysisCacheForTickers=async()=>{throw new Error('offline')};
   try {const a=(await service.readOptionAlpha(['MSFT'],metrics,fallbacks)).get('MSFT');assert.equal(a.score,80);assert.match(a.whyKR,/기관매집/);}
@@ -282,7 +294,7 @@ async function test(name,fn){testScope++;try{await fn();passes++;console.log('PA
  await test('gate 3: cache read errors retain route alpha and Command numeric smartFlow context',async()=>{
   const cache=mocks['@/services/analysisCache'],old=cache.getAnalysisCacheForTickers;cache.getAnalysisCacheForTickers=async()=>{throw new Error('offline')};
   try {
-   const alpha={score:80,grade:'A',action:'BULLISH'};
+   const alpha={modelVersion:3,scoreGex:structures.MSFT.netGex,score:80,grade:'A',action:'BULLISH'};
    const l=await live.withExitLevels({flow:{darkPoolPct:60},alpha},async()=>levels,'MSFT');
    const c=await command.overlayStructureLevels({structure:{},alpha,smartFlow:80},'MSFT');
    assert.equal(l.alpha.score,80);assert.match(l.alpha.whyKR,/기관매집\(DP 60%\)/);assert.equal(c.alpha.score,80);assert.ok(c.alpha.triggerCodes.includes('WHALE_IN'));

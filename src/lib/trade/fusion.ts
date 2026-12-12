@@ -6,6 +6,7 @@
 // rate). Every number here is from our stores — nothing invented.
 // ============================================================================
 
+import { gammaRegimeFromNet, type GammaRegime } from '@/lib/gammaModel';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { getFromCache } from '@/services/redisClient';
@@ -25,7 +26,7 @@ export interface UnifiedMetrics {
 
 export async function getUnifiedMetrics(symbol: string): Promise<UnifiedMetrics | null> {
   try {
-    const r = await ddb.send(new GetCommand({ TableName: 'signum-unified-cache', Key: { pk: symbol } }));
+    const r = await ddb.send(new GetCommand({ TableName: 'signum-unified-cache', Key: { pk: `g3:${symbol}` } }));
     const raw = r.Item?.data;
     const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!d) return null;
@@ -94,14 +95,15 @@ export function expectFromScore(score: number | null, rep: XsReport | null): { d
 // ── structural readout (transparent rules — no black box) ───────────────────
 export interface StructRead {
   maxPainGapPct: number | null;   // (price-maxPain)/maxPain
-  flipSide: 'above' | 'below' | null; // dealer long/short gamma side
+  gammaRegime?: GammaRegime;
+  flipSide: 'above' | 'below' | null;
   toCallWallPct: number | null;
   toPutFloorPct: number | null;
   flags: string[];                 // factual flags computed from our data
 }
 
 export function readStructure(px: number | null, m: UnifiedMetrics | null): StructRead {
-  const out: StructRead = { maxPainGapPct: null, flipSide: null, toCallWallPct: null, toPutFloorPct: null, flags: [] };
+  const out: StructRead = { gammaRegime: gammaRegimeFromNet(m?.netGex), maxPainGapPct: null, flipSide: null, toCallWallPct: null, toPutFloorPct: null, flags: [] };
   if (!m) return out;
   const p = px ?? m.price;
   if (p == null || p <= 0) return out;
@@ -110,7 +112,7 @@ export function readStructure(px: number | null, m: UnifiedMetrics | null): Stru
   if (m.callWall) out.toCallWallPct = ((m.callWall - p) / p) * 100;
   if (m.putFloor) out.toPutFloorPct = ((m.putFloor - p) / p) * 100;
   if (out.maxPainGapPct != null && Math.abs(out.maxPainGapPct) >= 10) out.flags.push(`맥스페인 괴리 ${out.maxPainGapPct.toFixed(1)}%`);
-  if (out.flipSide === 'below') out.flags.push('감마플립 하단 (딜러 숏감마 — 변동 증폭 구간)');
+  if (out.flipSide === 'below' && out.gammaRegime === 'short') out.flags.push('감마플립 하단 (딜러 숏감마 — 변동 증폭 구간)');
   if (m.squeeze != null && m.squeeze >= 70) out.flags.push(`스퀴즈 스코어 ${m.squeeze}`);
   if (m.shortVol != null && m.shortVol >= 45) out.flags.push(`숏볼륨 ${m.shortVol}%`);
   if (m.darkPool != null && m.darkPool >= 45) out.flags.push(`다크풀 ${m.darkPool}%`);
@@ -142,7 +144,7 @@ export function verdictLabel(
   }
   if (s.maxPainGapPct != null && s.maxPainGapPct > 12) pts -= 1; // far above pin
   if (s.maxPainGapPct != null && s.maxPainGapPct < -8) pts += 1; // far below pin
-  if (s.flipSide === 'below') pts -= 1;
+  if (s.gammaRegime === 'short') pts -= 1;
   if (pts >= 4) return 'STRONG_EDGE';
   if (pts >= 2) return 'EDGE';
   if (pts <= -3) return 'STRONG_AGAINST';

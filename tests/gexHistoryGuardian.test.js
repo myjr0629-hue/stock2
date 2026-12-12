@@ -82,8 +82,8 @@ const commandFile = 'src/app/api/command/unified/route.ts';
 const tree = ts.createSourceFile(commandFile, fs.readFileSync(path.join(root, commandFile), 'utf8'), ts.ScriptTarget.Latest, true);
 const statsNode = tree.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'fetchGexHistoryData');
 assert.ok(statsNode);
-const commandStats = vm.runInNewContext(compile(statsNode.getText(tree) + '\nfetchGexHistoryData;'), context());
-const collector = ticker => ({ ticker, timestamp: NOW - 60_000, gex: -300_000_000,
+const commandStats = vm.runInNewContext(compile(statsNode.getText(tree) + '\nfetchGexHistoryData;'), { ...context(), dailyGex: load('src/lib/gexHistoryModel.ts').dailyGex });
+const collector = ticker => ({ producer: 'harvest_lambda', ticker, timestamp: NOW - 60_000, gex: -300_000_000,
     price: ticker === 'SPX' ? 7655 : ticker === 'SPY' ? 766.48 : 650,
     callWall: 790, putFloor: 745, flipLevel: 770, maxPain: 760,
     gammaRegime: 'NEGATIVE', totalContracts: 1000, totalCallOI: 600, totalPutOI: 400 });
@@ -144,7 +144,7 @@ async function test(name, fn) {
             if (route === api) { assert.equal(result.liveCount, 2); assert.equal(result.backfilled, 0); }
         }
         const stats = await commandStats(ticker);
-        assert.equal(stats.gex30dCount, 2); assert.equal(stats.gex30dHigh, -300_000_000);
+        assert.equal(stats.gex30dCount, 1); assert.equal(stats.gex30dHigh, 0);
         const ctx = (await intelApi.GET({ url: `http://localhost/api/intel/gex-history?tickers=${ticker}&regimes=LONG` }))[ticker];
         assert.equal(ctx.prevGex, -300_000_000); assert.equal(ctx.gexDelta, 300_000_000);
         assert.equal((await provider.getLatestGex(ticker)).gex, 0);
@@ -228,7 +228,7 @@ async function test(name, fn) {
         const raw = [{ ...written, timestamp: etCloseMs(date) }, { ...legacy('SPX'), timestamp: etCloseMs(date) - 1000 }];
         const result = mergeGexHistory('SPX', raw, [bf], NOW - 30 * 86400_000);
         assert.equal(result.data.length, 1); assert.equal(result.filled, 1);
-        assert.equal(result.data[0].source, 'backfill'); assert.equal(result.data[0].gex, bf.gex);
+        assert.equal(result.data[0].source, 'backfill'); assert.equal(result.data[0].gex, -bf.gex);
         assert.equal(raw[0].source, 'ec2-guardian', '입력 원시 행은 보존');
         const actual = collector('SPX');
         const live = mergeGexHistory('SPX', [actual, written], [{ ...bf, date: '2026-10-20' }], NOW - 30 * 86400_000);
@@ -240,7 +240,7 @@ async function test(name, fn) {
         backfill = [{ date: '2026-10-20', gex: -12_000_000, price: 7650, expiration: '2026-10-23', contracts: 1000 }];
         const result = await api.GET(request('SPX'));
         assert.equal(result.count, 1); assert.equal(result.liveCount, 0); assert.equal(result.backfilled, 1);
-        assert.equal(result.data[0].gex, -12_000_000); assert.equal(result.data[0].source, 'backfill');
+        assert.equal(result.data[0].gex, 12_000_000); assert.equal(result.data[0].source, 'backfill');
     });
     console.log(`결과: ${passed} 통과 · ${failed} 실패`);
     process.exitCode = failed ? 1 : 0;

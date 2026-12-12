@@ -61,7 +61,7 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const OPEN_MIN = 9 * 60 + 30;
 
 export function sessionArchiveKey(kind: SessionArchiveKind, scope: string, sessionDate: string): string {
-    return `${SESSION_ARCHIVE_PREFIX}${kind}:${String(scope || 'ALL').toUpperCase()}:${sessionDate}`;
+    return `${SESSION_ARCHIVE_PREFIX}${kind === 'levels' ? 'levels:v3' : kind}:${String(scope || 'ALL').toUpperCase()}:${sessionDate}`;
 }
 
 /** 거래일인가(주말·휴장 아님, 모양 맞음) */

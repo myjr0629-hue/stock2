@@ -37,14 +37,14 @@ function load(relative) {
     if (modules.has(file)) return modules.get(file);
     const exports = {};
     modules.set(file, exports);
-    const allowed = /src\/(lib\/(gammaFlipDistance|optionLevelGate|marketCalendar|putCall|app\/intelOptionsBasis|metrics\/\w+|commandVolatilityObservation)|services\/(volatilityRegime|dealerGamma)|app\/api\/live\/(volatility-regime|premium-metrics)\/route)\.ts$/;
+    const allowed = /src\/(lib\/(gammaFlipDistance|gammaModel|gexHistoryModel|optionLevelGate|marketCalendar|putCall|app\/intelOptionsBasis|metrics\/\w+|commandVolatilityObservation)|services\/(volatilityRegime|dealerGamma)|app\/api\/live\/(volatility-regime|premium-metrics)\/route)\.ts$/;
     assert.match(file, allowed, 'only pure modules and the mocked route may load');
     vm.runInNewContext(compile(fs.readFileSync(file, 'utf8')), {
         exports, Date, console, process: { env: {} }, AbortController,
         setTimeout, clearTimeout,
         fetch: async url => {
             assert.match(file, /services\/dealerGamma\.ts$/);
-            if (url.endsWith('/get?key=structure%3Av2%3ASPY')) return { ok: true, json: async () => ({ result: { data: structure } }) };
+            if (url.endsWith('/get?key=structure%3Av3%3ASPY')) return { ok: true, json: async () => ({ result: { data: structure } }) };
             assert.ok(url.endsWith('/get?key=intrinio%3Agex%3Abf%3ASPY'));
             return { ok: true, json: async () => ({ result: { points: dealerPoints } }) };
         },
@@ -73,7 +73,7 @@ function extract(file, predicate) {
     return matches[0];
 }
 function run(code, context = {}) {
-    return vm.runInNewContext(compile(code), { gammaFlipDistancePct, Date, ...context });
+    return vm.runInNewContext(compile(code), { gammaFlipDistancePct, editionLevels: (_, lv) => lv, Date, ...context });
 }
 function seed(spot = 105.10, flip = 100) {
     structure = { options_status: 'OK', levelsProducer: gate.STRUCTURE_PRODUCER,
@@ -100,7 +100,7 @@ test('105.10/100 and below/at flip agree across service, unified API exit and SS
     for (const [spot, expected] of [[105.10, 4.9], [94.90, -5.4], [100, 0]]) {
         const lv = seed(spot);
         const service = { ...gate, levelsForExit: async () => new Map([['TEST', lv]]),
-            readOptionMetrics: async () => new Map(), readOptionEditions: async () => new Map(), applyUnifiedOptionMetrics: d => d,
+            editionLevels: (_, lv) => lv, readOptionMetrics: async () => new Map(), readOptionEditions: async () => new Map(), applyUnifiedOptionMetrics: d => d,
             readOptionAlpha: async () => new Map() };
         const context = { ...service, require: id => { assert.equal(id, '@/services/structureService'); return service; } };
         const apiExit = run(`${overlay}\noverlayStructureLevels`, context);
@@ -293,13 +293,14 @@ test('web/mobile dashboard and FlowRadar proximity decisions use unrounded spot 
     ]) {
         const branch = extract(file, (n, ast) => ts.isIfStatement(n)
             && n.expression.getText(ast) === condition);
-        for (const [spot, expectedWeight, expectedRegime] of [
+        const pinning = extract(file, n => ts.isVariableDeclaration(n) && n.initializer?.getText().startsWith('gammaPinning('));
+        for (const [spot, expectedWeight, expectedRegime, net = spot > 100 ? 1 : -1] of [
             [105.10, 1, 'STABLE'], [102.03, 0.5, 'TRANSITION'],
-            [98.02, 0.2, 'EXPLOSIVE'], [100, 0.3, 'FLIP_ZONE'],
+            [98.02, 0.2, 'EXPLOSIVE'], [100, 0.3, 'FLIP_ZONE'], [105.10, 0.2, 'EXPLOSIVE', -1], [94.90, 1.2, 'STABLE', 1], [100, 0, 'LOADING', 0],
         ]) {
-            const out = run(`let ${variable} = 0, ${weight} = 0, flipDir = '', regime = '';
-                ${branch}; ({ distance: ${variable}, weight: ${weight}, regime })`,
-                { flip: 100, price: spot, currentPrice: spot });
+            const out = run(`let ${variable} = 0;
+                ${branch}; const ${pinning}; ({ distance: ${variable}, weight: ${weight}, regime })`,
+                { flip: 100, price: spot, currentPrice: spot, netGex: net, gex: net, gammaPinning: load('src/lib/gammaModel.ts').gammaPinning });
             assert.equal(out.distance, gammaFlipDistancePct(spot, 100), file);
             assert.equal(out.weight, expectedWeight, file);
             assert.equal(out.regime, expectedRegime, file);

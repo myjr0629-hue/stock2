@@ -531,7 +531,7 @@ function isMojibake(value: unknown): boolean {
 /** 장애 때 없으면 화면이 비거나 상태를 잃는 키 — Upstash 복제를 유지한다. */
 const REPLICATE_PREFIXES: readonly RegExp[] = [
     /^trade:/, /^mkt:/, /^push:/, /^guardian:/, /^yahoo:/, /^vix:/, /^cnn:/,
-    /^market:movers:last_good/, /^structure:lastgood:/, /^intrinio:options:eod/,
+    /^market:movers:last_good/, /^structure:lastgood:v3:/, /^intrinio:options:eod/,
     /^intrinio:snap:lastgood:/, /^flow:ticker:lastgood:/,
     // [2026-11-05] 장마감 리포트 v4(postmarket:cross-brief-v4:{ET날짜}, 하루 1회 쓰기·TTL 72h) — EC2 에만 쓰여 volatile-lru 축출(T56)로
     //   11/3 리포트가 다음 날 낮에 사라졌다(GET ?date=2026-11-03 → 404, 마감 푸시 탭 = 빈 리포트). 11/4 읽기 폴백(UPSTASH_ONLY)은
@@ -548,7 +548,8 @@ const THROTTLED_REPLICATE: readonly { re: RegExp; windowMs: number }[] = [
     { re: /^flow:ticker:lastgood:/, windowMs: 5 * 60 * 1000 },   // 257KB — 대역폭의 주범
     { re: /^intrinio:snap:lastgood:/, windowMs: 60 * 1000 },      // 호출마다 쓰이던 것
     // 옵션 레벨 판본(2026-09-30, 예전 structure:lastgood 가 매 계산 Upstash 복제되던 것) — EC2 장애 때의 사본이면 되므로 5분에 한 번
-    { re: /^structure:v2:/, windowMs: 5 * 60 * 1000 },
+    { re: /^structure:part:v3:/, windowMs: 5 * 60 * 1000 },
+    { re: /^structure:v3:/, windowMs: 5 * 60 * 1000 },
 ];
 /**
  * EC2 에만 쓰는 키 [2026-10-03] — EC2 쓰기가 실패해도 Upstash 로 복제하지 않는다(Upstash 쓰기 0).

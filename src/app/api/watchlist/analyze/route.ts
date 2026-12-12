@@ -1,6 +1,7 @@
 // Watchlist Analyze API - Extended alpha analysis with premium indicators
 // Returns Alpha score, Whale Index, RSI, RVOL for watchlist items
 
+import { gammaLabel } from '@/lib/gammaModel';
 import { NextResponse } from 'next/server';
 import { getStockData, getOptionsData } from '@/services/stockApi';
 import { ensureXsScores, xsSnapshotOverride } from '@/services/xsScores';
@@ -88,8 +89,7 @@ export async function GET(request: Request) {
             ? Number(((maxPain - currentPrice) / currentPrice * 100).toFixed(2))
             : null;
 
-        const rawGex = opts?.gems?.gex || opts?.gex;
-        const gex = hasOptionsData ? (rawGex || null) : null;
+        const gex = structureRes?.netGex ?? null;
         const gexM = gex !== null ? Number((gex / 1000000).toFixed(2)) : null;
 
         // === WHALE INDEX (Fixed - based on GEX and Put/Call Ratio) ===
@@ -98,7 +98,6 @@ export async function GET(request: Request) {
         let whaleConfidence: 'HIGH' | 'MED' | 'LOW' | 'NONE' = 'NONE';
 
         const pcr = opts?.putCallRatio || 1;
-        const gexDirection = gex ? (gex > 0 ? 'LONG' : 'SHORT') : null;
 
         // WHALE scoring based on GEX + PCR
         if (gex !== null && gex !== undefined) {
@@ -131,8 +130,6 @@ export async function GET(request: Request) {
         // [FIX] Removed fallback to stockApi's all-expiries aggregation - now matches Command exactly
         const gammaFlipLevel = structureRes?.gammaFlipLevel ?? null;
 
-        // === NET GEX from Structure API (for consistent gamma state display) ===
-        const structureGexM = structureRes?.netGex ? Number((structureRes.netGex / 1000000).toFixed(2)) : null;
 
         // === IV (Implied Volatility) - Use average from options if available ===
         const iv = opts?.gems?.iv || opts?.iv || null;
@@ -161,7 +158,7 @@ export async function GET(request: Request) {
                 maxPain,
                 maxPainDist,
                 gex,
-                gexM: structureGexM ?? gexM,  // [FIX] Prioritize structure API for consistency
+                gexM, gammaRegime: gammaLabel(gex),
                 pcr: opts?.putCallRatio || null,
                 whaleIndex: Math.round(whaleIndex),
                 whaleConfidence,

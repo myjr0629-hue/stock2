@@ -5,6 +5,8 @@
  *   9/10 첫 예열은 빈 재료로 불러 «데이터 부재» 글이 캐시에 앉았다(그 사고로 예열을 꺼 두었다 — ai-warm 머리말).
  *   앱·웹·모바일·예열이 같은 관측 판정과 재료 조립 함수를 쓴다. 화면 라벨과 표시 방식은 바꾸지 않는다.
  */
+import { gammaFacts } from '@/lib/gammaModel';
+import { dailyGex } from '../gexHistoryModel';
 import { earningsDaysOrNull } from '@/lib/earningsDate';
 import { computeUnifiedVolatilityRegime } from '@/lib/metrics/volatilityRegime';
 import { selectVwap, vwapDistancePct } from '@/lib/vwap';
@@ -47,7 +49,8 @@ export interface DeepSnapshotInput {
 
 type Source = { asOf: string; historical: boolean };
 /** asOf = display form (ISO); order = the source time at its own precision (a date-only value stays a day). */
-type SavedField = { value: number | string; asOf: string | null; order: string | null; label?: string | null };
+type SavedValue = number | string | ReturnType<typeof gammaFacts>;
+type SavedField = { value: SavedValue; asOf: string | null; order: string | null; label?: string | null };
 // Process/session-local only. No Redis, localStorage or external writes. Bounded by ticker.
 const lastGood = new Map<string, Map<string, SavedField>>();
 // Conviction inputs selected by the same function as every card (lib/commandConviction retainConvictionInputs).
@@ -115,7 +118,7 @@ export function buildDeepSnapshot(x: DeepSnapshotInput) {
   // Shared selection rule (lib/metrics/observation): the newer SOURCE time wins (an older observation
   // arriving later never replaces it); unknown times use arrival order; a missing value keeps the
   // previous real value with its own date (null when the source never gave one); measured 0 is a value.
-  function field<T extends number | string>(path: string, value: T | null, source: any): T | null {
+  function field<T extends SavedValue>(path: string, value: T | null, source: any): T | null {
     const asOf = dateOf(source), order = orderOf(source);
     const prior = saved.get(path);
     const older = value !== null && prior !== undefined && (compareSourceTime(order, prior.order) ?? 0) < 0;
@@ -200,6 +203,13 @@ export function buildDeepSnapshot(x: DeepSnapshotInput) {
   const [concentration, concentrationLabel] = paired('structure.gammaConcentration', 'structure.gammaConcentrationLabel', currentConcentration,
     currentConcentration !== null ? text(s.gammaConcentrationLabel) : null, s);
   const [fundScore, fundGrade] = paired('fundamental.score', 'fundamental.grade', finite(fund.score), finite(fund.score) !== null ? text(fund.grade) : null, fund);
+  // Carry a missing observation atomically. A new no-cross must retire the old flip.
+  const liveGamma = gammaFacts(s.netGex, s.gammaFlipLevel, s.flipDirection);
+  const gamma = field('structure.gamma', liveGamma.netGex !== null || liveGamma.gammaFlipLevel !== null
+    || s.modelVersion === liveGamma.modelVersion ? liveGamma : null, s) ?? liveGamma;
+  const gammaSource = sources['structure.gamma'];
+  if (gammaSource && gamma.netGex !== null) sources['structure.netGex'] = gammaSource;
+  if (gammaSource && gamma.gammaFlipLevel !== null) sources['structure.gammaFlipLevel'] = gammaSource;
   const result = {
     trustLayer: 1,
     materialPhase: 'complete',
@@ -211,7 +221,7 @@ export function buildDeepSnapshot(x: DeepSnapshotInput) {
     vwap: aiVwap, vwapDistance: aiVwapDistance !== null ? `${aiVwapDistance.toFixed(1)}%` : 'N/A',
     conviction: { score: convictionScore, grade: convictionScore !== null ? text(scores.cGrade) : null },
     structure: {
-      netGex: num('structure.netGex', s.netGex, s), gammaFlipLevel: pos('structure.gammaFlipLevel', s.gammaFlipLevel, s),
+      ...gamma,
       squeezeRisk, squeezeScore,
       pcRatio: num('structure.pcRatio', finite(s.pcRatio) !== null && s.pcRatio >= 0 ? s.pcRatio : null, s),
       callWall: pos('structure.callWall', s.levels?.callWall, s), putFloor: pos('structure.putFloor', s.levels?.putFloor, s), maxPain: pos('structure.maxPain', s.maxPain, s),
@@ -247,21 +257,10 @@ export interface GexStats {
   latestRegime: string; totalDays: number;
 }
 
-/** /api/history?type=gex&days=30 의 data → 딥 분석 GEX 30일 통계(정규장 마지막 기록 하루 1개). 하루치가 2개 미만이면 null. */
+/** /api/history?type=gex&days=30 의 data → 딥 분석 GEX 30일 통계(ET 거래일별 마지막 유효 기록). 하루치가 2개 미만이면 null. */
 export function computeGexStats(raw: any[]): GexStats | null {
   if (!Array.isArray(raw) || raw.length < 2) return null;
-  const dayMap = new Map<string, any[]>();
-  raw.forEach((d: any) => {
-    const dt = new Date(d.timestamp);
-    const et = new Date(dt.toLocaleString('en-US', { timeZone: 'America/New_York' }));
-    if (et.getDay() === 0 || et.getDay() === 6) return;
-    const tm = et.getHours() * 60 + et.getMinutes();
-    if (tm < 570 || tm > 960) return;
-    const k = `${et.getFullYear()}-${String(et.getMonth()+1).padStart(2,'0')}-${String(et.getDate()).padStart(2,'0')}`;
-    if (!dayMap.has(k)) dayMap.set(k, []);
-    dayMap.get(k)!.push(d);
-  });
-  const cd = [...dayMap.keys()].sort().map(k => dayMap.get(k)!.at(-1)!);
+  const cd = dailyGex<any>(raw);
   if (cd.length < 2) return null;
   const latest = cd[cd.length - 1];
   const vals = cd.map((d: any) => d.gex);
@@ -270,26 +269,26 @@ export function computeGexStats(raw: any[]): GexStats | null {
   const pct = Math.round((pctIdx / sorted.length) * 100);
   let streak = 0;
   for (let i = cd.length - 1; i >= 0; i--) { if (cd[i].gammaRegime === latest.gammaRegime) streak++; else break; }
-  const sDays = new Set(cd.slice(cd.length - streak).map((d: any) => new Date(d.timestamp).toISOString().slice(0, 10))).size;
+  const sDays = streak;
   const durs: number[] = []; let rs2 = 0;
   for (let i = 1; i < cd.length; i++) {
     if (cd[i].gammaRegime !== cd[rs2].gammaRegime) {
-      if (cd[rs2].gammaRegime === latest.gammaRegime) durs.push(new Set(cd.slice(rs2, i).map((d: any) => new Date(d.timestamp).toISOString().slice(0, 10))).size);
+      if (cd[rs2].gammaRegime === latest.gammaRegime) durs.push(i - rs2);
       rs2 = i;
     }
   }
-  if (cd[rs2].gammaRegime === latest.gammaRegime) durs.push(new Set(cd.slice(rs2).map((d: any) => new Date(d.timestamp).toISOString().slice(0, 10))).size);
+  if (cd[rs2].gammaRegime === latest.gammaRegime) durs.push(cd.length - rs2);
   const avg = durs.length > 0 ? parseFloat((durs.reduce((a, b) => a + b, 0) / durs.length).toFixed(1)) : 0;
   let cwR = 0, cwT = 0, cwSR = 0, cwST = 0;
   cd.forEach((d: any) => { if (d.callWall && d.price && d.callWall > 0 && d.callWall < d.price * 5) { cwT++; if (d.price < d.callWall) cwR++; } });
   for (let i = cd.length - 1; i >= Math.max(0, cd.length - streak); i--) { const d = cd[i]; if (d.callWall && d.price && d.callWall > 0 && d.callWall < d.price * 5) { cwST++; if (d.price < d.callWall) cwSR++; } }
   const flips: any[] = [];
-  for (let i = 1; i < cd.length; i++) { if (cd[i].gammaRegime !== cd[i-1].gammaRegime && cd[i-1].gammaRegime) flips.push({ from: cd[i-1].gammaRegime, to: cd[i].gammaRegime, timestamp: cd[i].timestamp, price: cd[i].price }); }
+  for (let i = 1; i < cd.length; i++) { if (cd[i].gammaRegime !== cd[i-1].gammaRegime && cd[i-1].gammaRegime !== 'NEUTRAL' && cd[i].gammaRegime !== 'NEUTRAL') flips.push({ from: cd[i-1].gammaRegime, to: cd[i].gammaRegime, timestamp: cd[i].timestamp, price: cd[i].price }); }
   return {
     percentile: pct, streakDays: sDays, streakMultiple: avg > 0 ? parseFloat((sDays / avg).toFixed(1)) : 0,
     avgRegimeDuration: avg, callWallAccuracy: cwT > 0 ? Math.round((cwR / cwT) * 100) : null,
     cwStreakAccuracy: cwST > 0 ? Math.round((cwSR / cwST) * 100) : null,
     flipEvents: flips, latestRegime: latest.gammaRegime,
-    totalDays: new Set(cd.map((d: any) => new Date(d.timestamp).toISOString().slice(0, 10))).size,
+    totalDays: cd.length,
   };
 }

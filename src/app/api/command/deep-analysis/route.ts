@@ -1,3 +1,4 @@
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { deepMetricXml } from '@/lib/ai/deepMaterialPrompt';
 /**
  * POST /api/command/deep-analysis
@@ -223,7 +224,7 @@ export async function POST(req: Request) {
         const material = trust ? deepMaterialIssues(snapshot) : null;
         // ★2026-10-12 «실제 열람» 계측 — 재료가 완결된 사용자 요청만(예열 WARM·재료 미완결 탐침은 세지 않는다). 응답 뒤에 쓴다(lib/ai/deepDemand). 예열 대상 선정에 쓴다.
         if (trust && material?.ok && !warmReq) { const etDay = etDateOf(Date.now()); after(() => noteDeepView(TICKER, etDay)); }
-        const cacheKey = trust ? deepTrustCacheKey(TICKER) : `ai-deep-analysis:v2:${ticker}`;
+        const cacheKey = trust ? deepTrustCacheKey(TICKER) : `ai-deep-analysis:v2:g${GAMMA_MODEL_VERSION}:${ticker}`;
         // ★2026-10-04 기준(basis) — 저장값에 같이 두고, 나갈 때 글 속 가격을 대조한다(lib/ai/deepNumbers).
         const reqBasis = hasEnoughSnapshot(snapshot) ? basisFromDeepSnapshot(TICKER, snapshot) : null;
 
@@ -233,7 +234,7 @@ export async function POST(req: Request) {
         if (trust) {
             // 신뢰 경로 ① 캐시 — 정상본이면 쓰고(낡았으면 «생성 시각» 표기), 많이 낡았으면 재생성(종목당 5분에 1회), 재료 미완결이면 이전 정상본 유지
             const stage = await resolveTrustCache({
-                key: cacheKey, slotKey: `ai-deep-analysis:regen:${TICKER}`, ticker: TICKER, material: material!, log: 'DeepAnalysis/trust',
+                key: cacheKey, slotKey: `ai-deep-analysis:regen:g${GAMMA_MODEL_VERSION}:${TICKER}`, ticker: TICKER, material: material!, log: 'DeepAnalysis/trust',
                 recheck: recheckStoredDeep,
                 staleness: (c) => flowStaleness(c.basisState, staleNowFromDeepSnapshot(snapshot)),
             });
@@ -243,7 +244,7 @@ export async function POST(req: Request) {
             }
             // ② 재료가 완결되지 않았으면 생성하지 않는다 — 이전 정상본이 있었다면 위에서 이미 나갔다
             // 최근(2분) 생성이 실패한 종목은 다시 부르지 않는다 — 실패를 요청마다 두드리면 뉴스·공시 수집과 Bedrock 호출만 쓴다(10/7 프로덕션 TSLA 실측: 같은 종목이 계속 재생성)
-            if (material!.ok && await getFromCache<any>(`ai-deep-analysis:fail:${TICKER}`)) {
+            if (material!.ok && await getFromCache<any>(`ai-deep-analysis:fail:g${GAMMA_MODEL_VERSION}:${TICKER}`)) {
                 throw new Error('recently_failed');
             }
             if (!material!.ok) {
@@ -634,7 +635,7 @@ All text fields use { "ko": "...", "en": "...", "ja": "..." } trilingual structu
                 }
             }
             if (!gate.ok) {
-                await setInCache(`ai-deep-analysis:fail:${TICKER}`, { at: Date.now(), reasons: gate.reasons.slice(0, 4) }, 120);
+                await setInCache(`ai-deep-analysis:fail:g${GAMMA_MODEL_VERSION}:${TICKER}`, { at: Date.now(), reasons: gate.reasons.slice(0, 4) }, 120);
                 throw new Error(`gate_failed: ${gate.reasons.slice(0, 6).join(' | ')}`);   // 아래 catch 의 «기본 관측» 응답(캐시 안 함)
             }
             const nArts = newsArticles.length;
@@ -764,11 +765,11 @@ All text fields use { "ko": "...", "en": "...", "ja": "..." } trilingual structu
             // Cache fallback briefly (3 min) so repeated errors don't hammer Bedrock
             //   ★ 신뢰 경로(앱 새 화면) 요청의 실패 폴백은 웹이 읽는 v2 칸에 쓰지 않는다 — 앱 요청이 웹 화면에 폴백 문구를 3분간 내보내지 않게.
             if (!isTrustDeepSnapshot(body?.snapshot)) {
-                const cacheKey = `ai-deep-analysis:v2:${t}`;
+                const cacheKey = `ai-deep-analysis:v2:g${GAMMA_MODEL_VERSION}:${t}`;
                 await setInCache(cacheKey, fallback, 180).catch(() => {});
             } else if (!/recently_failed|material_incomplete/.test(String(e?.message))) {
                 // 신뢰 경로의 오류(Bedrock 스로틀·시간 초과 등)도 2분간 쉰다 — v2(웹) 칸에는 쓰지 않는다
-                await setInCache(`ai-deep-analysis:fail:${String(t).toUpperCase()}`, { at: Date.now(), err: String(e?.message).slice(0, 120) }, 120).catch(() => {});
+                await setInCache(`ai-deep-analysis:fail:g${GAMMA_MODEL_VERSION}:${String(t).toUpperCase()}`, { at: Date.now(), err: String(e?.message).slice(0, 120) }, 120).catch(() => {});
             }
             return NextResponse.json(fallback);
         } catch {

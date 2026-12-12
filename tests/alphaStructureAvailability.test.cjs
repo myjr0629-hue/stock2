@@ -13,7 +13,7 @@ const modules = new Map();
 const allowed = new Set([
     'src/services/alphaEngine.ts', 'src/services/alphaEngineV2.ts',
     'src/lib/optionLevelGate.ts', 'src/lib/impliedMove.ts', 'src/lib/marketCalendar.ts',
-    'src/lib/gammaFlipDistance.ts', 'src/lib/metrics/observation.ts',
+    'src/lib/earningsWeek.ts', 'src/lib/gammaModel.ts', 'src/lib/gammaFlipDistance.ts', 'src/lib/metrics/observation.ts',
     'src/lib/quoteBasis.ts', 'src/lib/ivSkew.ts', 'src/lib/ivRank.ts',
     'src/lib/tickerSymbol.ts', 'src/lib/levelsSupplierDelay.ts',
     'src/lib/app/watchlistInsights.ts', 'src/utils/calcPriceDisplay.ts',
@@ -93,7 +93,7 @@ function mappedInput(source, pcr, gex, context = {}) {
         compilerOptions: { target: ts.ScriptTarget.ES2020 },
     }).outputText, {
         exports: {}, canonicalOptions: metrics, effectiveGex: gex, alphaRawChain: [],
-        analysis: metrics, dynamoAnalysis: metrics,
+        analysis: metrics, dynamoAnalysis: metrics, metrics: new Map([[base.ticker, metrics]]), ticker: base.ticker,
         data: { ...metrics, netGex: gex, _rawChain: [], options_status: 'PENDING' },
         evidence: { options: { ...metrics, rawChain: [], complete: true, status: 'OK' } },
         gex, alphaPcr: pcr, alphaGex: gex, rawContracts: [], opts: null,
@@ -215,7 +215,7 @@ test('quick/batch callers inherit the same availability decision', () => {
 const structureCode = ts.transpileModule(read('src/services/structureService.ts'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
-async function structureResponse({ missingOi = 6, price = 100 } = {}) {
+async function structureResponse({ missingOi = 6, price = 100, putOi = 600 } = {}) {
     const now = Date.parse('2026-10-19T15:00:00Z'), expiration = '2026-11-06';
     class ClockDate extends Date {
         constructor(...args) { super(...(args.length ? args : [now])); }
@@ -223,10 +223,10 @@ async function structureResponse({ missingOi = 6, price = 100 } = {}) {
     }
     const contracts = [90, 100, 110].flatMap(strike => ['call', 'put'].map(type => ({
         details: { strike_price: strike, contract_type: type, expiration_date: expiration },
-        open_interest: type === 'call' ? 1000 : 600,
+        open_interest: type === 'call' ? 1000 : putOi,
         greeks: { gamma: 0.02 },
     })));
-    contracts.slice(0, missingOi).forEach(c => { c.open_interest = null; });
+    contracts.slice(0, missingOi).forEach(c => { c.day = { volume: 1 }; c.open_interest = null; });
     const writes = [];
     const probe = { exactResults: contracts, weeklyExpiry: expiration, expirations: [expiration],
         chainDate: '2026-10-16', _ts: now };
@@ -464,4 +464,21 @@ test('portfolio: option metrics are read after the core computes (gate-3 regress
     const core = body.indexOf('processPortfolioBatchCore('), metrics = body.indexOf('readOptionMetrics(');
     assert.ok(core >= 0 && metrics > core, 'readOptionMetrics must follow processPortfolioBatchCore');
     assert.match(body, /processPortfolioBatchCore\(tickers, mode\)/);
+});
+
+test('표준 부호에서 숏 감마의 Alpha 방향 가점이 롱 감마보다 크다', () => {
+    const factor = gex => engine.calculateAlphaScore({ ...base, gex, rawChain: [] })
+        .pillars.structure.factors.find(f => f.name === 'gammaSetup').value;
+    assert.equal(factor(-1e8) - factor(1e8), 2);
+});
+
+test('구조 서비스 실제 계산의 콜·풋 부호와 균형 체인', async () => {
+    for (const [putOi, net, type] of [[600,240000,'ALL_LONG'],[1400,-240000,'ALL_SHORT'],[1000,0,'NO_DATA']]) {
+        const { response } = await structureResponse({ missingOi: 0, putOi });
+        assert.equal(response.netGex, net);
+        assert.equal(response.structure.gexCum.at(-1), net / 100);
+        assert.equal(response.gammaFlipType, type);
+        assert.equal(response.modelVersion, 3);
+        assert.equal(response.signConvention, 'CALL_POS_PUT_NEG');
+    }
 });

@@ -12,6 +12,7 @@
  * POLICY: Observation-only language. No investment advice.
  */
 
+import { gammaFacts, gammaPromptRule, gammaRegimeFromNet } from '@/lib/gammaModel';
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { NextResponse } from 'next/server';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
@@ -93,6 +94,7 @@ type BriefingTexts = Record<'ko' | 'en' | 'ja', string>;
 function buildTemplateBriefing(snapshot: any, dateStr: string): BriefingTexts {
     const rlsi = Number(snapshot?.rlsi?.score ?? NaN);
     const vix = Number(snapshot?.rlsi?.components?.vix ?? NaN);
+    const gammaKind = gammaRegimeFromNet(snapshot?.gammaShield?.netGex);
     const gex = Number(snapshot?.gammaShield?.gexIndex ?? NaN);
     const breadth = Number(snapshot?.breadth?.breadthPct ?? NaN);
     const sectors = (snapshot?.sectors || [])
@@ -103,7 +105,7 @@ function buildTemplateBriefing(snapshot: any, dateStr: string): BriefingTexts {
 
     const rlsiEn = Number.isFinite(rlsi) ? `Market health (RLSI) is ${rlsi.toFixed(0)}.` : 'Market health data is limited.';
     const vixEn = Number.isFinite(vix) ? `VIX is ${vix.toFixed(1)}, defining the current volatility backdrop.` : 'Volatility data is limited.';
-    const gexEn = Number.isFinite(gex) ? `Gamma positioning is ${gex >= 0 ? 'long gamma' : 'short gamma'} with GEX ${gex.toFixed(0)}.` : 'Gamma positioning is not available.';
+    const gexEn = Number.isFinite(gex) && gammaKind !== 'unknown' ? `Gamma positioning is ${gammaKind === 'long' ? 'long gamma' : 'short gamma'} with GEX ${gex.toFixed(0)}.` : 'Gamma positioning is not available.';
     const breadthEn = Number.isFinite(breadth) ? `Market breadth is ${breadth.toFixed(0)}%, showing ${breadth >= 60 ? 'broad participation' : breadth >= 45 ? 'mixed participation' : 'weak participation'}.` : 'Breadth data is limited.';
     const sectorsEn = sectors ? `Notable sector moves: ${sectors}.` : 'No notable sector move is available.';
 
@@ -112,7 +114,7 @@ function buildTemplateBriefing(snapshot: any, dateStr: string): BriefingTexts {
             `${dateStr} 프리마켓 브리핑입니다.`,
             Number.isFinite(rlsi) ? `시장 건강도(RLSI)는 ${rlsi.toFixed(0)}로 관찰됩니다.` : '시장 건강도 데이터는 제한적입니다.',
             Number.isFinite(vix) ? `VIX는 ${vix.toFixed(1)}로 현재 변동성 배경을 형성합니다.` : '변동성 데이터는 제한적입니다.',
-            Number.isFinite(gex) ? `감마 환경은 ${gex >= 0 ? '롱 감마' : '숏 감마'}이며 GEX는 ${gex.toFixed(0)}입니다.` : '감마 데이터는 아직 제한적입니다.',
+            Number.isFinite(gex) && gammaKind !== 'unknown' ? `감마 환경은 ${gammaKind === 'long' ? '롱 감마' : '숏 감마'}이며 GEX는 ${gex.toFixed(0)}입니다.` : '감마 데이터는 아직 제한적입니다.',
             Number.isFinite(breadth) ? `시장 참여도는 ${breadth.toFixed(0)}%로 ${breadth >= 60 ? '넓은 참여' : breadth >= 45 ? '혼조 참여' : '약한 참여'}가 관찰됩니다.` : '시장 참여도 데이터는 제한적입니다.',
             sectors ? `주요 섹터 움직임: ${sectors}.` : '뚜렷한 섹터 움직임은 아직 확인되지 않습니다.',
         ].join(' '),
@@ -121,7 +123,7 @@ function buildTemplateBriefing(snapshot: any, dateStr: string): BriefingTexts {
             `${dateStr}のプレマーケットブリーフィングです。`,
             Number.isFinite(rlsi) ? `市場健全性(RLSI)は${rlsi.toFixed(0)}として観測されています。` : '市場健全性データは限定的です。',
             Number.isFinite(vix) ? `VIXは${vix.toFixed(1)}で、現在のボラティリティ環境を示しています。` : 'ボラティリティデータは限定的です。',
-            Number.isFinite(gex) ? `ガンマ環境は${gex >= 0 ? 'ロングガンマ' : 'ショートガンマ'}で、GEXは${gex.toFixed(0)}です。` : 'ガンマデータはまだ限定的です。',
+            Number.isFinite(gex) && gammaKind !== 'unknown' ? `ガンマ環境は${gammaKind === 'long' ? 'ロングガンマ' : 'ショートガンマ'}で、GEXは${gex.toFixed(0)}です。` : 'ガンマデータはまだ限定的です。',
             Number.isFinite(breadth) ? `市場参加度は${breadth.toFixed(0)}%で、${breadth >= 60 ? '広い参加' : breadth >= 45 ? 'まちまちな参加' : '弱い参加'}が観測されています。` : '市場参加度データは限定的です。',
             sectors ? `主なセクターの動き: ${sectors}.` : '明確なセクターの動きはまだ確認されていません。',
         ].join(' '),
@@ -168,11 +170,11 @@ async function saveBriefingTexts(briefing: BriefingTexts, meta: {
             calendarCount: meta.calendarCount || 0,
             ...(meta.contract ? { contract: meta.contract, session: meta.session } : {}),
         };
-        await setInCache(`guardian:morning_briefing:${loc}`, payload, ttl);
-        if (!isFallback) await setInCache(`guardian:morning_briefing:lastgood:${loc}`, payload, 7 * 24 * 3600);
+        await setInCache(`guardian:morning_briefing:v3:${loc}`, payload, ttl);
+        if (!isFallback) await setInCache(`guardian:morning_briefing:v3:lastgood:${loc}`, payload, 7 * 24 * 3600);
     }
 
-    await setInCache('guardian:morning_briefing', {
+    await setInCache('guardian:morning_briefing:v3', {
         date: meta.date,
         generatedAt,
         text: briefing.ko || briefing.en,
@@ -260,7 +262,7 @@ function legacyPrompts(raw: MorningRaw, sec8kSection: string, nowMs: number): { 
     const breadth = snapshot?.breadth?.breadthPct ?? 'N/A';
     const triggerHigh = snapshot?.gammaShield?.triggerHigh ?? 'N/A';
     const triggerLow = snapshot?.gammaShield?.triggerLow ?? 'N/A';
-    const flipPoint = snapshot?.gammaShield?.flipPoint ?? 'N/A';
+    const flipPoint = snapshot?.gammaShield?.gammaFlipPoint ?? 'N/A';
     const regime = snapshot?.tripleA?.regime ?? 'N/A';
     const sectors = [...(snapshot?.sectors || [])]
         .sort((a: any, b: any) => Math.abs(b.change || 0) - Math.abs(a.change || 0))
@@ -316,6 +318,7 @@ PART 3 (2-3 sentences): Risk Assessment
 - RLSI: ${rlsi} | Recent Trend: ${historyStr || 'N/A'}
 - VIX: ${vix} | GEX: ${gex} | Squeeze Risk: ${squeeze}%
 - Breadth: ${breadth}% | Regime: ${regime}
+${gammaPromptRule} ${JSON.stringify(gammaFacts(snapshot?.gammaShield?.netGex, flipPoint, snapshot?.gammaShield?.flipDirection))}
 - Gamma: Resistance ${triggerHigh}, Support ${triggerLow}, Flip ${flipPoint}
 - Top Sectors: ${sectors || 'N/A'}
 </market_snapshot>

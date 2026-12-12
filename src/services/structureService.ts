@@ -1,3 +1,4 @@
+import { noCrossType, signedGamma, GAMMA_MODEL_VERSION, GAMMA_SIGN, gammaStateFromNet } from '@/lib/gammaModel';
 import { regularReferencePrice } from '@/lib/quoteBasis';
 import { sourceDate, observationTime } from '@/lib/ivSkew';
 import { isFreshIvObservation } from '@/lib/ivRank';
@@ -10,7 +11,7 @@ import { getETComponents } from "@/services/marketDaySSOT";
 import { findWeeklyExpiration } from "@/services/holidayCache";
 import { getFromCache, setInCache, mgetFromCache } from "@/services/redisClient";
 import {
-    STRUCTURE_PRODUCER, LEVEL_BANDS, levelsFromStructure, displayLevels, applyLevelsToRealtime, levelsAt, setLevelEventSink, conformStructure,
+    STRUCTURE_PRODUCER, LEVEL_BANDS, levelsFromStructure, displayLevels, applyLevelsToRealtime, levelsAt, flipDirectionOf, setLevelEventSink, conformStructure,
     type OptionLevels, type GammaFlipType,
 } from "@/lib/optionLevelGate";
 import { isTooStaleLevels } from "@/lib/app/watchlistInsights";
@@ -81,8 +82,8 @@ const CACHE_TTL_OFFHOURS_MS = 72 * 60 * 60 * 1000; // 72 hours off-hours (covers
  *   주말 내내 같은 값을 다시 계산할 이유가 없다(72시간).
  *   나이는 응답의 `cached`·`_redisAgeSec` 로 드러내므로 «오래된 걸 숨기지» 않는다.
  */
-const STRUCTURE_REDIS_PREFIX = "structure:v1:";
-const STRUCTURE_LASTGOOD_PREFIX = "structure:lastgood:";
+const STRUCTURE_REDIS_PREFIX = "structure:exp:v3:";
+const STRUCTURE_LASTGOOD_PREFIX = "structure:lastgood:v3:";
 // [2026-09-29] 읽기 전용 소비처(/api/options/implied-move)가 같은 키를 쓰도록 내보낸다 — 키 문자열을 복제하지 않게
 export const structureRedisKey = (cacheKey: string) => `${STRUCTURE_REDIS_PREFIX}${cacheKey}`;
 export const structureLastGoodKey = (cacheKey: string) => `${STRUCTURE_LASTGOOD_PREFIX}${cacheKey}`;
@@ -96,16 +97,16 @@ export const structureLastGoodKey = (cacheKey: string) => `${STRUCTURE_LASTGOOD_
 //     그 사이 현재가가 움직여 벽을 넘으면 게이트가 «—» 로 가렸다(CRWD 감마플립 220 @259.2).
 //   · 인스턴스마다 메모리 사본(60초)이 달라 같은 순간 문마다 다른 판본이 나갔다(AMD 572.5 vs 577.5, LMT 545 vs 525).
 //   · 저장본이 두 벌(structure:v1 60초 + structure:lastgood 72시간)이었다 — 같은 값을 두 번 쓰고 두 번 읽었다.
-// [규칙] 레벨 판본(auto 만기)은 종목당 키 하나(structure:v2:{T}, 72시간). 구조 API 와 모든 문이 같은 읽기
+// [규칙] 레벨 판본(auto 만기)은 종목당 키 하나(structure:v3:{T}, 72시간). 구조 API 와 모든 문이 같은 읽기
 //   (readStoredStructures, 메모리 사본 없음)로 가장 최근 판본을 받는다. 판본이 낡았으면(장중 60초·분포 없는 옛 판본·
 //   체인 판본 뒤처짐) «그 판본을 즉시 주고» 갱신은 응답 뒤(`after`)에 — 인스턴스 간 잠금으로 종목당 한 번만.
 //   체인 판본은 뒤로 가지 않는다: 새 계산의 chainDate 가 지금 판본보다 이르거나 없으면 저장하지 않는다.
-//   (만기를 고른 요청 ?exp= 는 레벨 문이 아니다 — 예전 키 structure:v1:{T}:{exp} 그대로.)
+//   (만기를 고른 요청 ?exp= 는 레벨 문이 아니다 — 예전 키 structure:exp:v3:{T}:{exp} 그대로.)
 // ════════════════════════════════════════════════════════════════════════════
-const STRUCTURE_V2_PREFIX = "structure:v2:";
+const STRUCTURE_V3_PREFIX = "structure:v3:";
 // [통합 9/30] 예상 변동 읽기 전용 문(impliedMoveService·/api/options/implied-move)이 같은 판본 키를 읽도록 내보낸다
-export const structureV2Key = (ticker: string) => `${STRUCTURE_V2_PREFIX}${ticker}`;
-const STRUCTURE_V2_TTL_SEC = 72 * 60 * 60;
+export const structureV3Key = (ticker: string) => `${STRUCTURE_V3_PREFIX}${ticker}`;
+const STRUCTURE_V3_TTL_SEC = 72 * 60 * 60;
 /**
  * 옵션이 없는 종목(NO_MARKET)도 저장한다 — 매 요청 벤더를 다시 부르지 않게(30분, 3분마다 다시 확인).
  * ⚠️ 벤더가 잠깐 빈 체인을 주면 옵션 있는 종목도 NO_MARKET 이 된다(9/30 03:20 프리뷰 실측: IONQ 정상 판본 → 갱신 결과 NO_MARKET).
@@ -265,7 +266,7 @@ function scheduleRefresh(ticker: string, opts: { reason: string; prevChainDate?:
         if (typeof lockedAt === 'number' && Date.now() - lockedAt < minMs) return;
         await setInCache(lockKey, Date.now(), Math.max(10, Math.ceil(minMs / 1000))).catch(() => false);
         // 지금 저장된 판본(응답 뒤라 사용자 경로 밖) — 체인 날짜·OI 합이 «판본 되돌림 방지»와 «판본 추정»의 기준이다.
-        const cur = await getFromCache<StoredVersion>(structureV2Key(t)).catch(() => null);
+        const cur = await getFromCache<StoredVersion>(structureV3Key(t)).catch(() => null);
         const run: ComputeOpts = {
             prevChainDate: cur?.data?.chainDate ?? opts.prevChainDate ?? null,
             prevOiSum: Number.isFinite(Number(cur?.data?.debug?.todayOI)) ? Number(cur!.data.debug.todayOI) : null,
@@ -303,7 +304,7 @@ type StoredRead = { v: StoredVersion | null; meta: ProbeMeta | null; legacy: boo
 
 /**
  * 판본 읽기 — 구조 API 와 모든 문이 쓰는 «하나». 한 번의 mget 으로 [판본, 판본표] × 종목 + 공급사 최신 체인 날짜(작은 키 하나).
- * 판본이 없는 종목만 옛 저장본(structure:lastgood:{T}:auto)을 한 번 더 본다 — 배포 직후 전환기(최대 72시간)에 빈칸을 막는다.
+ * 판본이 없는 종목만 옛 저장본(structure:lastgood:v3:{T}:auto)을 한 번 더 본다 — 배포 직후 전환기(최대 72시간)에 빈칸을 막는다.
  * Redis 를 못 읽었으면 null(«없다»가 아니라 «모른다» — 계산 후보로 올리지 않는다, 장애 때 벤더로 몰리지 않게).
  */
 async function readStoredStructures(tickers: string[], extraKeys: string[] = [], extrasOut?: any[]): Promise<Map<string, StoredRead> | null> {
@@ -314,7 +315,7 @@ async function readStoredStructures(tickers: string[], extraKeys: string[] = [],
     let vendorEod: string | null = null;
     try {
         // 부르는 쪽의 다른 키(예: live/ticker 응답 캐시)도 같은 mget 에 — Redis 왕복 한 번
-        const all = await mgetFromCache<any>([...extraKeys, VENDOR_EOD_KEY, ...syms.flatMap((t) => [structureV2Key(t), `polygon:snapshot:probe:meta:${t}`])]);
+        const all = await mgetFromCache<any>([...extraKeys, VENDOR_EOD_KEY, ...syms.flatMap((t) => [structureV3Key(t), `polygon:snapshot:probe:meta:${t}`])]);
         if (extrasOut) extrasOut.push(...all.slice(0, extraKeys.length));
         vendorEod = noteVendorEodRead(all[extraKeys.length]);
         vals = all.slice(extraKeys.length + 1);
@@ -421,20 +422,20 @@ function staleOfVersion(v: StoredVersion, vendorEod: string | null, now = Date.n
 }
 
 /** 계산 결과를 판본으로 저장(await — 응답 뒤 갱신에서도 쓰기가 끝나야 한다). 체인 판본이 뒤로 가면 저장하지 않는다. */
-async function storeVersion(ticker: string, data: any, timestamp: number, prevChainDate: string | null | undefined, ttlSec = STRUCTURE_V2_TTL_SEC): Promise<boolean> {
+async function storeVersion(ticker: string, data: any, timestamp: number, prevChainDate: string | null | undefined, ttlSec = STRUCTURE_V3_TTL_SEC): Promise<boolean> {
     if (prevChainDate && !(typeof data?.chainDate === 'string' && data.chainDate >= prevChainDate)) {
         console.warn(`[structure] ${ticker}: 새 계산의 체인 ${data?.chainDate ?? '없음'} < 지금 판본 ${prevChainDate} — 저장하지 않는다(판본은 뒤로 가지 않는다)`);
         return false;
     }
-    const ok = await setInCache(structureV2Key(String(ticker).toUpperCase()), { data, timestamp }, ttlSec).catch(() => false);
+    const ok = await setInCache(structureV3Key(String(ticker).toUpperCase()), { data, timestamp }, ttlSec).catch(() => false);
     if (ok) await archiveLevels(ticker, data, timestamp);
     return ok;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// ★ [2026-10-19 묶음 3] 레벨 «완료 세션 보관본» — session:levels:{T}:{체인 EOD 날짜}(8일, lib/sessionArchive)
+// ★ [2026-10-19 묶음 3] 레벨 «완료 세션 보관본» — session:levels:v3:{T}:{체인 EOD 날짜}(8일, lib/sessionArchive)
 //
-// [왜] 판본(structure:v2:{T})은 72시간 TTL 하나뿐이다. 판본은 평일 크론·요청으로만 다시 써지므로
+// [왜] 판본(structure:v3:{T})은 72시간 TTL 하나뿐이다. 판본은 평일 크론·요청으로만 다시 써지므로
 //   월요일 휴일 → 화요일 PRE(84시간)·조용한 종목의 주말엔 판본이 사라지고, 문(peek)은 계산을 부르지 않으니
 //   응답 뒤 계산(요청당 3종목·5분 간격)이 돌 때까지 맥스페인·콜월·풋플로어가 «—»였다.
 // [규칙] 판본을 저장할 때 레벨을 고르는 데 필요한 것만(레벨·만기·체인 날짜·기준가·행사가 분포) 체인 날짜 키에 같이 저장한다.
@@ -456,6 +457,7 @@ export function slimForLevelsArchive(data: any): any | null {
         gammaFlipLevel: data.gammaFlipLevel ?? null,
         gammaFlipType: data.gammaFlipType ?? null,
         netGex: data.netGex ?? null,
+        modelVersion: data.modelVersion, signConvention: data.signConvention, flipDirection: data.flipDirection ?? null,
         expiration: data.expiration ?? null,
         chainDate: data.chainDate,
         underlyingPrice: data.underlyingPrice ?? null,
@@ -1073,8 +1075,7 @@ async function getStructureDataImpl(
         cleanContracts.forEach(c => {
             const g = c.greeks?.gamma;
             if (typeof g === 'number' && isFinite(g) && g !== 0) {
-                const dir = c.type === 'call' ? -1 : 1;
-                gexByStrike.set(c.k, (gexByStrike.get(c.k) || 0) + g * c.oi * 100 * dir);
+                gexByStrike.set(c.k, (gexByStrike.get(c.k) || 0) + signedGamma(c.type, g, c.oi));
             }
         });
         let cum = 0, prev = 0, seen = false;
@@ -1082,7 +1083,8 @@ async function getStructureDataImpl(
             const gx = gexByStrike.get(k);
             if (gx === undefined) return;
             cum += gx;
-            const rounded = Math.round(cum);
+            // Mirror the old rounding at half-integers too, preserving every crossing.
+            const rounded = -Math.round(-cum) || 0;
             gexCum[i] = rounded;
             if (seen && ((prev < 0 && rounded >= 0) || (prev > 0 && rounded <= 0))) gammaFlipCrossings.push(k);
             prev = rounded; seen = true;
@@ -1128,8 +1130,7 @@ async function getStructureDataImpl(
         cleanContracts.forEach(c => {
             const g = c.greeks?.gamma;
             if (typeof g === 'number' && isFinite(g)) {
-                const dir = c.type === 'call' ? -1 : 1;
-                gexSum += (g * c.oi * 100 * dir * underlyingPrice);
+                gexSum += signedGamma(c.type, g, c.oi) * underlyingPrice;
                 gammaCount++;
             }
             // [RANKING] Accumulate premium volume (volume × lastPrice × 100 shares)
@@ -1151,7 +1152,9 @@ async function getStructureDataImpl(
         // [V45.17] Always calculate GEX with confidence level for Alpha Score accuracy
         // Previously: null if coverage < 80% (caused fallback in Alpha Engine)
         // Now: Always return value with confidence indicator
-        netGex = gexSum;
+        netGex = gammaCount && Number.isFinite(gexSum) ? gexSum : null;
+        // Keep the rounded strike crossing, but use the unrounded total for no-cross names.
+        if (gammaFlipType !== 'EXACT' && gexCum.some(x => x !== null)) gammaFlipType = noCrossType(netGex);
 
         let gexConfidence: 'HIGH' | 'MEDIUM' | 'LOW' = 'LOW';
         if (gammaCoverage >= 0.80) {
@@ -1209,8 +1212,7 @@ async function getStructureDataImpl(
 
         // 1. GEX Intensity (0-35 points) - Short Gamma = High squeeze risk
         // netGex < 0 means dealers are short gamma (must chase price)
-        const isShortGamma = netGex !== null && netGex < 0;
-        if (isShortGamma) {
+        if (netGex !== null && netGex < 0) {
             const gexMillions = Math.abs(netGex) / 1_000_000;
             const gexIntensity = Math.min(35, Math.round(gexMillions / 10)); // 10M per point
             squeezeScore += gexIntensity;
@@ -1413,6 +1415,9 @@ async function getStructureDataImpl(
             ticker,
             // 출구(applyLevelsToUnified)가 «이 파일의 결과»인지 알아보는 표식 — 레벨 정의가 같다는 보증.
             levelsProducer: STRUCTURE_PRODUCER,
+            modelVersion: GAMMA_MODEL_VERSION, signConvention: GAMMA_SIGN,
+            gammaRegime: gammaStateFromNet(netGex),
+            flipDirection: flipDirectionOf({ strikes: sortedStrikes, callsOI, putsOI, gexCum }, gammaFlipLevel),
             expiration: targetExpiry,
             // ★ 미결제약정의 EOD 날짜. 맥스페인·콜월·풋플로어·핀존·OI 분포는 전부 «이 날짜 × 이 만기» 값이다.
             //   화면은 만기와 함께 이 날짜를 보여 줄 수 있고, 캐시는 이걸로 판본을 판정한다.
@@ -1500,7 +1505,7 @@ async function getStructureDataImpl(
 
         const now = Date.now();
         if (requestedExp) {
-            // 만기를 고른 요청 — 예전 키(인메모리 + structure:v1:{T}:{exp}). 레벨 판본과 섞지 않는다.
+            // 만기를 고른 요청 — 예전 키(인메모리 + structure:exp:v3:{T}:{exp}). 레벨 판본과 섞지 않는다.
             structureCache.set(cacheKey, { data: successResponse, timestamp: now });
             void setInCache(structureRedisKey(cacheKey), { data: successResponse, timestamp: now }, Math.round(getStructureCacheTtl() / 1000))
                 .catch(() => { /* 저장 실패는 조용히 — 다음 호출이 다시 계산할 뿐이다 */ });
@@ -1529,7 +1534,7 @@ async function getStructureDataImpl(
         const nextSession = (impliedMove as any)?.session ?? null;
         const mayRegress = !impliedMove || !nextSession || nextSession < shownRegularSessionDate(now);
         if (mayRegress || computeOpts.prevImpliedMove !== undefined) {
-            const cur = await getFromCache<StoredVersion>(structureV2Key(String(ticker).toUpperCase())).catch(() => null);
+            const cur = await getFromCache<StoredVersion>(structureV3Key(String(ticker).toUpperCase())).catch(() => null);
             const held = holdSessionLiveMove(cur?.data?.impliedMove ?? null, impliedMove, targetExpiry || null, now);
             if (held !== impliedMove) {
                 console.log(`[structure] ${ticker}: 예상폭 ${impliedMove ? `${impliedMove.pct}(${impliedMove.basis} ${nextSession})` : '없음'} 대신 같은 만기 실시간 ${held!.pct}(${held!.session}) 유지`);
@@ -1615,7 +1620,7 @@ async function getStructureDataImpl(
 // [9/25 사고] 운영 MU 맥스페인이 문마다 달랐다(구조 1020 · live/ticker 1000 · command/unified 1000 · watchlist 970) —
 //   생산자가 다섯이었다(이 파일 · CentralDataHub 체인 · DynamoDB GEX 이력 · stockApi · 브라우저 재계산).
 // [9/30 사고] 생산자는 하나가 됐지만 «판본»이 문마다 달랐다 — 저장본 두 벌·인스턴스 메모리 사본·갱신 안 되는 peek.
-// [규칙] 화면으로 나가는 레벨은 이 파일의 판본(structure:v2:{T}) 한 벌이고, 모든 문은 아래 한 경로로 받는다:
+// [규칙] 화면으로 나가는 레벨은 이 파일의 판본(structure:v3:{T}) 한 벌이고, 모든 문은 아래 한 경로로 받는다:
 //   levelsForExit / prefetchLevelsForExit(요청 시작 때 읽기) → lib/optionLevelGate 의 apply*/displayLevels(표시 가격).
 //   계산을 부르지 않는다 — 판본이 낡았으면 응답 뒤 갱신(scheduleRefresh), 없으면 응답 뒤 계산(warmMissingStructure).
 // ════════════════════════════════════════════════════════════════════════════
@@ -1849,7 +1854,7 @@ export async function refreshStructureForWarm(ticker: string, opts: { expectChai
         const lockedAt = await getFromCache<number>(lockKey).catch(() => null);
         if (typeof lockedAt === 'number' && Date.now() - lockedAt < minLockMs) return { ...base, outcome: 'skipped-lock', ms: Date.now() - t0 };
         await setInCache(lockKey, Date.now(), Math.max(10, Math.ceil(minLockMs / 1000))).catch(() => false);
-        const cur = await getFromCache<StoredVersion>(structureV2Key(t)).catch(() => null);
+        const cur = await getFromCache<StoredVersion>(structureV3Key(t)).catch(() => null);
         const run: ComputeOpts = {
             prevChainDate: cur?.data?.chainDate ?? null,
             prevOiSum: Number.isFinite(Number(cur?.data?.debug?.todayOI)) ? Number(cur!.data.debug.todayOI) : null,

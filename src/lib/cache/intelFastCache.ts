@@ -3,6 +3,7 @@
 // «같은 규칙»으로 읽고 쓰도록 키·세션 칸·신선도를 한곳에 둔다. 서버 전용이지만 import 는 없다(순수 함수) —
 // 가벼운 라우트의 콜드스타트가 무거운 모듈(벤더·AWS·티커 라우트)을 끌어오지 않게 하려는 분리다.
 // ============================================================================
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 
 export const INTEL_FAST_SECTORS = [
@@ -16,7 +17,7 @@ export const INTEL_FAST_STORE_TTL_SEC = 12 * 3600;
  * 저장 키. app=true(앱 전용 응답: GEX·P/C 를 DynamoDB 최신 행 한 곳에서 읽는다 — 아래 route 주석)는 «별도 키»다 —
  * 웹 SSR·옛 앱 경로(app 없음)의 저장본과 모양·의미가 달라 같은 키를 쓰면 서로의 값을 읽는다(프리뷰와 운영은 Redis 하나).
  */
-export const intelFastKey = (sector: string, app = false): string => (app ? `perf:intel-fast:app1:${sector}` : `perf:intel-fast:v1:${sector}`);
+export const intelFastKey = (sector: string, app = false): string => (app ? `perf:intel-fast:app1:g${GAMMA_MODEL_VERSION}:${sector}` : `perf:intel-fast:v1:g${GAMMA_MODEL_VERSION}:${sector}`);
 
 /** ET «세션 칸» — 시각만으로 정한다(벤더 호출 없음). 칸이 바뀌면 저장본은 쓰지 않는다. */
 export function etPhase(now = Date.now()): { key: string; open: boolean } {

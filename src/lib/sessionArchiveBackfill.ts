@@ -2,7 +2,7 @@
  * 완료 세션 보관본 채우기 (2026-10-19 묶음 3) — 배포 직후 1회, 또는 보관본이 빈 종목이 보일 때.
  *
  * 새 공급사 호출 0: 이미 Redis 에 있는 «같은 원천의 계산 결과»에서만 옮긴다.
- *   · 레벨  structure:v2:{T}(판본) → session:levels:{T}:{체인 EOD 날짜}
+ *   · 레벨  structure:v3:{T}(판본) → session:levels:v3:{T}:{체인 EOD 날짜}
  *   · VWAP  chart:v5:{T}:1d(차트가 캐시한 1분봉) → session:vwap:{T}:{봉 날짜}  (봉 캐시 생성 시각이 있어야 — 확정 판정에 쓴다)
  *   · 고래  whale:{T}(라우트 5분 캐시)의 sessionAggregate → session:whale:{T}:{EOD 날짜}
  *   · breadth 는 guardian/breadthEngine.backfillBreadthArchive (옛 lastreg 키 → 보관본, 스냅샷은 명시할 때만)
@@ -29,7 +29,7 @@ export async function backfillSessionArchives(tickersIn: string[], opts: { nowMs
     };
     for (let i = 0; i < tickers.length; i += 50) {
         const chunk = tickers.slice(i, i + 50);
-        const vals = await mgetFromCache<any>(chunk.flatMap((t) => [`structure:v2:${t}`, `chart:v5:${t}:1d`, `whale:${t}`])).catch(() => null);
+        const vals = await mgetFromCache<any>(chunk.flatMap((t) => [`structure:v3:${t}`, `chart:v5:${t}:1d`, `whale:${t}`])).catch(() => null);
         if (!vals) { chunk.forEach(() => { bump(rep.levels, 'read-error'); }); continue; }
         for (let j = 0; j < chunk.length; j++) {
             const t = chunk[j];

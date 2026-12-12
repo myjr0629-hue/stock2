@@ -57,7 +57,7 @@ const CONFIG = {
     HISTORY_INTERVAL_MS: 5 * 60 * 1000, // 5min for DynamoDB writes
 
     // Redis keys
-    SNAPSHOT_KEY_PREFIX: "guardian:snapshot:",
+    SNAPSHOT_KEY_PREFIX: "guardian:snapshot:v3:",
     ALERT_CHANNEL: "guardian:alert",
     UPDATE_CHANNEL: "guardian:update",
     RLSI_HISTORY_KEY: "guardian:rlsi_history",
@@ -732,7 +732,7 @@ async function appendRlsiHistory(snapshot) {
 async function briefingMissingLocales(etDateStr) {
     const missingLocales = [];
     for (const locale of CONFIG.LOCALES) {
-        const existingRaw = await redis.get(`guardian:morning_briefing:${locale}`);
+        const existingRaw = await redis.get(`guardian:morning_briefing:v3:${locale}`);
         let existing = null;
         if (existingRaw) {
             try {
@@ -850,7 +850,7 @@ async function generateMorningBriefing() {
             const apiUrl = `${CONFIG.VERCEL_API_URL}/api/guardian/briefing/generate`;
 
             // 1. Vercel 라우트가 생성한다 — 크레딧 Haiku 5.5 → Bedrock Haiku 4.5 사다리, 날짜 앵커, 금융 공통어, 출구 가드.
-            //    라우트는 같은 Redis 키(guardian:morning_briefing:{ko,en,ja} · guardian:morning_briefing)에 직접 저장도 한다.
+            //    라우트는 같은 Redis 키(guardian:morning_briefing:v3:{ko,en,ja} · guardian:morning_briefing:v3)에 직접 저장도 한다.
             //    (예전: 프롬프트만 받아 이 머신에서 Bedrock 을 불렀는데 Node 16 이라 SDK 가 없어 매 시도 실패했다.)
             const result = await postJSON(apiUrl, { snapshot, rlsiHistory }, BRIEFING_ROUTE_TIMEOUT_MS);
 
@@ -869,12 +869,12 @@ async function generateMorningBriefing() {
                     newsCount,
                     calendarCount,
                 };
-                await redis.setex(`guardian:morning_briefing:${locale}`, 24 * 60 * 60, JSON.stringify(briefing));
-                await redis.setex(`guardian:morning_briefing:lastgood:${locale}`, 7 * 24 * 60 * 60, JSON.stringify(briefing));
+                await redis.setex(`guardian:morning_briefing:v3:${locale}`, 24 * 60 * 60, JSON.stringify(briefing));
+                await redis.setex(`guardian:morning_briefing:v3:lastgood:${locale}`, 7 * 24 * 60 * 60, JSON.stringify(briefing));
             }
 
             // Also store default key (backward compat)
-            await redis.setex("guardian:morning_briefing", 24 * 60 * 60, JSON.stringify({
+            await redis.setex("guardian:morning_briefing:v3", 24 * 60 * 60, JSON.stringify({
                 date: etDateStr,
                 generatedAt,
                 text: briefingTexts.ko || briefingTexts.en,
@@ -918,7 +918,7 @@ async function generateMorningBriefing() {
     try {
         const fallbackTexts = generateFallbackBriefing(snapshot, etDateStr);
         for (const locale of CONFIG.LOCALES) {
-            await redis.setex(`guardian:morning_briefing:${locale}`, 24 * 60 * 60, JSON.stringify({
+            await redis.setex(`guardian:morning_briefing:v3:${locale}`, 24 * 60 * 60, JSON.stringify({
                 date: etDateStr,
                 generatedAt: new Date().toISOString(),
                 briefing: fallbackTexts[locale] || fallbackTexts.en,
@@ -927,7 +927,7 @@ async function generateMorningBriefing() {
                 degraded: true,
             }));
         }
-        await redis.setex("guardian:morning_briefing", 24 * 60 * 60, JSON.stringify({
+        await redis.setex("guardian:morning_briefing:v3", 24 * 60 * 60, JSON.stringify({
             date: etDateStr,
             generatedAt: new Date().toISOString(),
             text: fallbackTexts.ko || fallbackTexts.en,

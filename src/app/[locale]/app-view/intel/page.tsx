@@ -1,5 +1,6 @@
 'use client';
 
+import { gammaLabel } from '@/lib/gammaModel';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { reportDate, crossBriefUrl, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { ClosingNarrative } from '@/components/intel/ClosingNarrative';
@@ -395,7 +396,7 @@ function pickText(...values: Array<string | null | undefined>): string | undefin
 
 /** 시세 한 줄 → 종목 행(서버 리포트에 없는 설정 종목 — 예: RGTI·QBTS — 을 시세로 만든다). 못 쟀으면 null(«—») */
 function quoteToKeyStock(q: IntelQuote): KeyStockPremiumData {
-  const gexOk = Number.isFinite(q.gex) && q.gex !== 0;
+  const gexOk = Number.isFinite(q.gex);
   return {
     sym: q.ticker,
     grade: q.grade || ((q.alphaScore || 0) > 0 ? (q.alphaScore >= 75 ? 'A' : q.alphaScore >= 55 ? 'B' : 'C') : null),
@@ -406,7 +407,7 @@ function quoteToKeyStock(q: IntelQuote): KeyStockPremiumData {
     closePrice: q.price || q.regularCloseToday || q.prevClose || 0,
     gex: gexOk ? q.gex : null,
     pcr: q.pcr > 0 ? q.pcr : null,
-    gammaRegime: gexOk ? (q.gammaRegime || 'NEUTRAL') : null,
+    gammaRegime: gammaLabel(q.gex),
     maxPain: q.maxPain || 0,
     callWall: q.callWall || 0,
     putFloor: q.putFloor || 0,
@@ -519,11 +520,11 @@ function mergeStockWithQuote(stock: KeyStockPremiumData, quote?: IntelQuote): Ke
     // Prioritize it so the main price tracks live during regular hours instead of freezing on
     // regularCloseToday (which stays pinned to the first poll and left the price frozen while changePct moved).
     closePrice: pickNumber(quote.price, quote.regularCloseToday, quote.prevClose, stock.closePrice) ?? stock.closePrice,
-    // ★ [2026-10-07 정확성 2차] GEX·PCR·감마 구도는 «시세(앱 전용 응답 — DynamoDB 최신 행 한 곳)»에서만 — 못 쟀으면(0) null(«—»).
+    // ★ [2026-10-07 정확성 2차] GEX·PCR·감마 구도는 «시세(앱 전용 응답 — DynamoDB 최신 행 한 곳)»에서만 — 못 쟀으면 null(«—»).
     //   예전엔 시세가 못 재면 일일 리포트(스냅샷)의 값으로 메웠다(만기 범위가 다른 값이 한 칸에 섞였다).
-    gex: quote.gex !== 0 && Number.isFinite(quote.gex) ? quote.gex : null,
+    gex: Number.isFinite(quote.gex) ? quote.gex : null,
     pcr: quote.pcr > 0 ? quote.pcr : null,
-    gammaRegime: quote.gex !== 0 && Number.isFinite(quote.gex) ? (quote.gammaRegime || stock.gammaRegime) : null,
+    gammaRegime: gammaLabel(quote.gex),
     maxPain: liveLevel(quote, 'maxPain', stock.maxPain),
     callWall: liveLevel(quote, 'callWall', stock.callWall),
     putFloor: liveLevel(quote, 'putFloor', stock.putFloor),
@@ -946,7 +947,7 @@ function mapGlobalReportItemToStock(item: any): KeyStockPremiumData {
     closePrice: pickFiniteNumber(price.last, price.price, price.close, item.price, item.closePrice, item.close_price, v71.price) ?? 0,
     gex: gex ?? 0,
     pcr: pickFiniteNumber(options.pcr, item.pcr, v71.pcr, snapshot.pcr) ?? 0,
-    gammaRegime: String(options.gammaRegime || options.regime || item.gammaRegime || item.regime || v71.gammaRegime || (gex && gex < 0 ? 'SHORT' : gex && gex > 0 ? 'LONG' : 'NEUTRAL')),
+    gammaRegime: gammaLabel(gex),
     maxPain: pickFiniteNumber(options.maxPain, item.maxPain, item.max_pain, v71.maxPain) ?? 0,
     callWall: pickFiniteNumber(options.callWall, item.callWall, item.call_wall, v71.callWall) ?? 0,
     putFloor: pickFiniteNumber(options.putFloor, item.putFloor, item.put_floor, v71.putFloor) ?? 0,
@@ -1718,7 +1719,7 @@ function AppIntelContent() {
             closePrice: num(tick.close_price ?? tick.closePrice),
             gex: num(tick.gex),
             pcr: num(tick.pcr),
-            gammaRegime: tick.gamma_regime ?? tick.gammaRegime ?? null,
+            gammaRegime: gammaLabel(tick.gex),
             maxPain: num(tick.max_pain ?? tick.maxPain),
             callWall: num(tick.call_wall ?? tick.callWall),
             putFloor: num(tick.put_floor ?? tick.putFloor),
@@ -1845,7 +1846,7 @@ function AppIntelContent() {
           changePct: stock.changePct ?? null,
           gex: stock.gex ?? null,
           pcr: stock.pcr ?? null,
-          gammaRegime: stock.gammaRegime ?? null,
+          gammaRegime: gammaLabel(stock.gex),
           netPremium: stock.netPremium ?? null,
           callWall: stock.callWall ?? null,
           putFloor: stock.putFloor ?? null,
@@ -1998,8 +1999,8 @@ function AppIntelContent() {
     const avgLiquidity = safeAverage(keyStocksData.map(stock => (stock as any).liquidityScore || 0).filter(value => value > 0));
     const avgWhale = safeAverage(keyStocksData.map(stock => stock.whaleIndex || 0).filter(value => value > 0));
     const avgSqueeze = averageMeasured(keyStocksData.map(stock => stock.squeezeScore));   // [10/19 N3] 실제 0 포함 · 결측(null) 제외
-    const gammaLong = keyStocksData.filter(stock => String(stock.gammaRegime || '').toUpperCase().includes('LONG')).length;
-    const gammaShort = keyStocksData.filter(stock => String(stock.gammaRegime || '').toUpperCase().includes('SHORT')).length;
+    const gammaLong = keyStocksData.filter(stock => gammaLabel(stock.gex) === 'LONG').length;
+    const gammaShort = keyStocksData.filter(stock => gammaLabel(stock.gex) === 'SHORT').length;
     const dominantRegime = gammaLong > gammaShort ? 'LONG' : gammaShort > gammaLong ? 'SHORT' : 'NEUTRAL';
     const lead = keyStocksData[0];
 
@@ -2265,8 +2266,8 @@ function AppIntelContent() {
     const avgLiquidity = safeAverage(quotes.map(q => (q as any).liquidityScore || 0).filter(v => v > 0));
     const avgWhale = safeAverage(quotes.map(q => q.whaleIndex || 0).filter(v => v > 0));
     const avgSqueeze = averageMeasured(quotes.map(q => measuredOrNull(q, 'squeezeScore')));   // [10/19 N3] 실제 0 포함 · 결측 제외 · 잰 종목이 없으면 null(«—»)
-    const gammaLong = quotes.filter(q => String(q.gammaRegime || '').toUpperCase().includes('LONG')).length;
-    const gammaShort = quotes.filter(q => String(q.gammaRegime || '').toUpperCase().includes('SHORT')).length;
+    const gammaLong = quotes.filter(q => gammaLabel(q.gex) === 'LONG').length;
+    const gammaShort = quotes.filter(q => gammaLabel(q.gex) === 'SHORT').length;
     const dominantRegime = gammaLong > gammaShort ? 'LONG' : gammaShort > gammaLong ? 'SHORT' : 'NEUTRAL';
     const topStock = [...quotes].sort((a, b) => {
       const alphaDiff = (b.alphaScore || 0) - (a.alphaScore || 0);
@@ -2357,10 +2358,10 @@ function AppIntelContent() {
         changePctSourceDate: q.changePctSourceDate,
         alphaScoreSourceDate: q.alphaScoreSourceDate,
         closePrice: q.price || q.regularCloseToday || q.prevClose || 0, // q.price is session-aware (live in REG, locked close after); regularCloseToday-first froze the live price
-        // ★ [2026-10-07 정확성 2차] 못 쟀으면(0) null — «GEX $0.00 · 감마 NEUTRAL» 로 단언하지 않는다(앱 전용 응답: DynamoDB 행이 없는 종목)
+        // ★ [2026-10-07 정확성 2차] 못 쟀으면 null — «GEX $0.00 · 감마 NEUTRAL» 로 단언하지 않는다(앱 전용 응답: DynamoDB 행이 없는 종목)
         gex: q.gex !== 0 && Number.isFinite(q.gex) ? q.gex : null,
         pcr: q.pcr > 0 ? q.pcr : null,
-        gammaRegime: q.gex !== 0 && Number.isFinite(q.gex) ? (q.gammaRegime || 'NEUTRAL') : null,
+        gammaRegime: gammaLabel(q.gex),
         maxPain: q.maxPain || 0,
         callWall: q.callWall || 0,
         putFloor: q.putFloor || 0,
@@ -2559,7 +2560,7 @@ function AppIntelContent() {
         closePrice: tick.close_price || tick.closePrice || 0,
         gex: tick.gex ?? 0,
         pcr: tick.pcr ?? 0,
-        gammaRegime: tick.gamma_regime || tick.gammaRegime || 'NEUTRAL',
+        gammaRegime: gammaLabel(tick.gex),
         maxPain: tick.max_pain || tick.maxPain || 0,
         callWall: tick.call_wall || tick.callWall || 0,
         putFloor: tick.put_floor || tick.putFloor || 0,
@@ -2616,7 +2617,7 @@ function AppIntelContent() {
     const totalGex = quotes.reduce((sum, q) => sum + (q.gex || 0), 0);
     const avgPcr = safeAverage(quotes.map(q => q.pcr || 0).filter(v => v > 0));
     // 옵션 지표(GEX·PCR)를 «잰» 종목 수 — 카드 라벨의 n/N 표식
-    const gexCount = quotes.filter(q => Number.isFinite(q.gex) && q.gex !== 0).length;
+    const gexCount = quotes.filter(q => Number.isFinite(q.gex)).length;
     const pcrCount = quotes.filter(q => q.pcr > 0).length;
     const netPremium = quotes.reduce((sum, q) => sum + (q.netPremium || 0), 0);
     const avgDarkPool = safeAverage(quotes.map(q => q.darkPoolPct || 0).filter(v => v > 0));
@@ -2626,8 +2627,8 @@ function AppIntelContent() {
     const avgSqueeze = averageMeasured(quotes.map(q => measuredOrNull(q, 'squeezeScore')));   // [10/19 N3] 실제 0 포함 · 결측 제외 · 잰 종목이 없으면 null(«—»)
     const avgIvSkew = safeAverage(quotes.map(q => q.ivSkew || 0).filter(v => v !== 0));
     const avgImpliedMove = safeAverage(quotes.map(q => q.impliedMovePct || 0).filter(v => v > 0));
-    const gammaLong = quotes.filter(q => String(q.gammaRegime || '').toUpperCase().includes('LONG')).length;
-    const gammaShort = quotes.filter(q => String(q.gammaRegime || '').toUpperCase().includes('SHORT')).length;
+    const gammaLong = quotes.filter(q => gammaLabel(q.gex) === 'LONG').length;
+    const gammaShort = quotes.filter(q => gammaLabel(q.gex) === 'SHORT').length;
     const topStock = [...quotes].sort((a, b) => {
       const alphaDiff = (b.alphaScore || 0) - (a.alphaScore || 0);
       if (alphaDiff !== 0) return alphaDiff;

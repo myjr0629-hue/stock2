@@ -181,7 +181,7 @@ export async function GET(request: Request) {
         const [tslaLive, tslaStock, tslaAnalysisRaw] = await Promise.all([
           fetchTsla('TSLA').catch(() => null),
           getTslaLight('TSLA').catch(() => null),
-          safeGetCache('cache:analysis:TSLA'),
+          safeGetCache('cache:analysis:v3:TSLA'),
         ]);
         const tslaAnalysis = tslaAnalysisRaw ? (typeof tslaAnalysisRaw === 'string' ? JSON.parse(tslaAnalysisRaw) : tslaAnalysisRaw) : {};
 
@@ -302,13 +302,13 @@ async function fetchMarketDataFromRedis(): Promise<MarketData> {
       
       // Analysis cache fallback
       if (spy === 0) {
-        const spyAnalysis = await safeGetCache('cache:analysis:SPY');
+        const spyAnalysis = await safeGetCache('cache:analysis:v3:SPY');
         const spyParsed = spyAnalysis ? (typeof spyAnalysis === 'string' ? JSON.parse(spyAnalysis) : spyAnalysis) : null;
         if (spyParsed?.changePercent) spy = spyParsed.changePercent;
       }
       
       if (vix === 0) {
-        const vixAnalysis = await safeGetCache('cache:analysis:VIX');
+        const vixAnalysis = await safeGetCache('cache:analysis:v3:VIX');
         const vixParsed = vixAnalysis ? (typeof vixAnalysis === 'string' ? JSON.parse(vixAnalysis) : vixAnalysis) : null;
         if (vixParsed?.price) vix = vixParsed.price;
         else if (vixParsed?.value) vix = vixParsed.value;

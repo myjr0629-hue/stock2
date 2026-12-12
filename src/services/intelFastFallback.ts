@@ -6,11 +6,11 @@ import { readImpliedMoveFields, impliedMoveFields, type ImpliedMoveFields } from
 import { peekStoredStructure, impliedMoveOfStructure } from '@/services/impliedMoveService';
 import { withinImpliedDeadline } from '@/lib/earnings/impliedDeadline';
 
-/** 작성자가 쓰는 full → nochain → 옛 v2 순서. 점수는 같은 거래일의 실측만. */
+/** 작성자가 쓰는 full → nochain 순서. 점수는 같은 거래일의 실측만. */
 export async function readIntelTickerCache(ticker: string): Promise<any | null> {
     const T = ticker.toUpperCase();
     const rows = await mgetFromCache<any>([
-        `flow:ticker:v6:${T}`, `flow:ticker:nochain:v6:${T}`, `flow:ticker:v2:${T}`,
+        `flow:ticker:v7:${T}`, `flow:ticker:nochain:v7:${T}`,
     ]).catch(() => []);
     const base = rows.find(Boolean);
     if (!base) return null;

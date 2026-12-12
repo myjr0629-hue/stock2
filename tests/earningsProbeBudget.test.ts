@@ -47,7 +47,7 @@ function seed() {
   store.clear();
   RC._resetEcBreakerForTest();
   for (const t of tickers) {
-    store.set(`structure:v2:${t}`, { data: { ticker: t, options_status: 'OK', expiration: '2026-10-23', availableExpirations: ['2026-10-23'],
+    store.set(`structure:v3:${t}`, { data: { ticker: t, options_status: 'OK', expiration: '2026-10-23', availableExpirations: ['2026-10-23'],
       chainDate: '2026-10-16', underlyingPrice: 100, prevClose: 100, impliedMove: null, structure: { strikes: [100], callsOI: [1], putsOI: [1] } }, timestamp: NOW - 60_000 });
   }
   store.set('intrinio:eod:snapshot', { date: '2026-10-16', rows: tickers.map((t) => [t, 0, 0, 0, 100, 0, 0, 0]) });

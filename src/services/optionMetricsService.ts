@@ -1,4 +1,5 @@
 /** Read-only output boundary. No vendor calls, cache writes, refresh or recomputation. */
+import { levelsFromStructure, type OptionLevels } from '@/lib/optionLevelGate';
 import { mgetFromCache } from '@/services/redisClient';
 import { canonicalShareClass } from '@/lib/tickerSymbol';
 import { optionExpirationFloor } from '@/lib/marketCalendar';
@@ -6,7 +7,16 @@ import { optionMetrics, optionRegimeInputs, type OptionMetrics, type OptionRegim
 import { latestCollectorGexRow } from '@/lib/app/intelOptionsBasis';
 import { etPhase } from '@/lib/cache/intelFastCache';
 
-type Snapshot = { structure: any; oiRow: any; cacheable: boolean };
+// Keep the raw edition off serialized responses. The level read may race a refresh.
+const editionsByMetrics = new WeakMap<OptionMetrics, { structure: any; timestamp: number }>();
+export function editionLevels(m: OptionMetrics | undefined, cached?: OptionLevels | null): OptionLevels | null {
+    const edition = m && editionsByMetrics.get(m);
+    if (!edition || (edition.timestamp && cached?.levelsAsOf === edition.timestamp)) return cached ?? null;
+    const lv = levelsFromStructure(edition.structure);
+    return lv && { ...lv, levelsAsOf: edition.timestamp };
+}
+
+type Snapshot = { structure: any; timestamp: number; oiRow: any; cacheable: boolean };
 type CachedSnapshot = { snapshot: Snapshot; scope: string; expiresAt: number };
 // Opt-in, per warm server instance. No Redis/Dynamo writes; never extend TTL on a hit.
 const snapshots = new Map<string, CachedSnapshot>();
@@ -26,7 +36,7 @@ async function latestOiRow(ticker: string): Promise<any> {
     finally { if (timer) clearTimeout(timer); }
 }
 async function readSnapshots(canonical: string[]): Promise<Map<string, Snapshot>> {
-    const versions = await mgetFromCache<any>(canonical.map(t => `structure:v2:${t}`))
+    const versions = await mgetFromCache<any>(canonical.map(t => `structure:v3:${t}`))
         .catch(() => canonical.map(() => null));
     // Redis resolves null for both failures and key misses. Do not retain an uncertain
     // batch; a returned wrapper with no data is a successful read and may be cached.
@@ -36,7 +46,7 @@ async function readSnapshots(canonical: string[]): Promise<Map<string, Snapshot>
     for (let i = 0; i < canonical.length; i += 10) {
         await Promise.all(canonical.slice(i, i + 10).map(async t => { rows.set(t, await latestOiRow(t)); }));
     }
-    return new Map(canonical.map((t, i) => [t, { structure: versions[i]?.data, oiRow: rows.get(t), cacheable }]));
+    return new Map(canonical.map((t, i) => [t, { structure: versions[i]?.data, timestamp: versions[i]?.timestamp, oiRow: rows.get(t), cacheable }]));
 }
 
 async function readCachedSnapshots(canonical: string[]): Promise<Map<string, Snapshot>> {
@@ -80,7 +90,7 @@ async function readCachedSnapshots(canonical: string[]): Promise<Map<string, Sna
 }
 
 export type OptionEdition = { metrics: OptionMetrics; regime: OptionRegimeInputs };
-/** Metrics and the remaining VOL REGIME inputs from ONE read of the same structure:v2 edition. */
+/** Metrics and the remaining VOL REGIME inputs from ONE read of the same structure:v3 edition. */
 export async function readOptionEditions(tickers: string[], options: { cache?: boolean } = {}): Promise<Map<string, OptionEdition>> {
     const asked = [...new Set(tickers.map(t => t.trim().toUpperCase()).filter(Boolean))];
     if (!asked.length) return new Map();
@@ -90,10 +100,12 @@ export async function readOptionEditions(tickers: string[], options: { cache?: b
     const now = Date.now();
     const floor = optionExpirationFloor(now);
     canonical.forEach(t => {
-        const { structure: s, oiRow } = rows.get(t)!;
+        const { structure: s, timestamp, oiRow } = rows.get(t)!;
         const usable = s && s.options_status !== 'NO_MARKET' && typeof s.expiration === 'string' && s.expiration >= floor;
         // Re-evaluate expiry and OI age even on a hit; return fresh objects to every caller.
-        byCanonical.set(t, { metrics: optionMetrics(usable ? s : null, oiRow, now), regime: usable ? optionRegimeInputs(s) : null });
+        const metrics = optionMetrics(usable ? s : null, oiRow, now);
+        if (usable) editionsByMetrics.set(metrics, { structure: s, timestamp });
+        byCanonical.set(t, { metrics, regime: usable ? optionRegimeInputs(s) : null });
     });
     return new Map(asked.map(t => [t, byCanonical.get(canonicalShareClass(t))!]));
 }

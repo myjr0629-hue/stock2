@@ -102,7 +102,7 @@ await test('P2-7 UC reads percent display contract, including zero and null', as
 await test('P2-8 weekend serves last valid briefing with original date', async () => {
  const OriginalDate = Date; const now = Date.parse('2026-10-18T01:00:00Z');
  globalThis.Date = class extends OriginalDate { constructor(v?: any) { super(v === undefined ? now : v); } static now() { return now; } } as any;
- try { store.set('guardian:morning_briefing:lastgood:ko', { source: 'claude', date: '2026-10-16', generatedAt: '2026-10-16T12:00:00Z', briefing: '지난 금요일 시장의 정상 브리핑입니다. '.repeat(6) });
+ try { store.set('guardian:morning_briefing:v3:lastgood:ko', { source: 'claude', date: '2026-10-16', generatedAt: '2026-10-16T12:00:00Z', briefing: '지난 금요일 시장의 정상 브리핑입니다. '.repeat(6) });
  const r = await (await briefingGet(new NextRequest('http://localhost/api/guardian/briefing?locale=ko'))).json(); assert.ok(r.briefing); assert.equal(r.date, '2026-10-16'); assert.equal(r.stale, true);
  assert.match(r.briefing, /2026-10-16/);
  } finally { globalThis.Date = OriginalDate; }
@@ -117,7 +117,7 @@ await test('P2-5 old stored implied move rebases to dated official close and res
  globalThis.Date = class extends OriginalDate { constructor(v?: any) { super(v === undefined ? now : v); } static now() { return now; } } as any;
  try {
  stub('../src/services/eodSnapshot', { readEodCloses: async () => ({ date: '2026-10-16', rows: new Map([['NVDA', { c: 214.13 }]]) }) });
- stub('../src/services/structureService', { structureV2Key: (t: string) => `s:${t}`, structureLastGoodKey: (t: string) => `l:${t}` });
+ stub('../src/services/structureService', { structureV3Key: (t: string) => `s:${t}`, structureLastGoodKey: (t: string) => `l:${t}` });
  delete require.cache[require.resolve('../src/services/impliedMoveService')];
  const { readImpliedMoveRows } = require('../src/services/impliedMoveService');
  const { IMPLIED_MOVE_DEF } = require('../src/lib/impliedMove');
@@ -196,8 +196,8 @@ await test('gate 4: expired English short cache still guards weekend Korean amou
  store.clear();
  const normal = '시장은 중립 국면을 유지하고 있으며 광폭 매도세 없이 선별적인 약세가 관찰되고 있다. 주요 지수와 업종의 거래 흐름은 정규장 마감 기준으로 집계되었다.';
  const ko = { source: 'claude', date: '2026-10-16', generatedAt: '2026-10-16T12:00:00Z', briefing: `Tesla가 $20억 신용 한도를 확보했다. ${normal}` };
- store.set('guardian:morning_briefing:lastgood:ko', ko);
- store.set('guardian:morning_briefing:lastgood:en', { ...ko, date: '10/16/2026', briefing: 'Tesla secured a $20 billion credit facility. Markets remained neutral and activity was selective across sectors.' });
+ store.set('guardian:morning_briefing:v3:lastgood:ko', ko);
+ store.set('guardian:morning_briefing:v3:lastgood:en', { ...ko, date: '10/16/2026', briefing: 'Tesla secured a $20 billion credit facility. Markets remained neutral and activity was selective across sectors.' });
  const r = await (await briefingGet(new NextRequest('http://localhost/api/guardian/briefing?locale=ko'))).json();
  assert.doesNotMatch(r.briefing, /\$20억/); assert.match(r.briefing, /시장은 중립/); assert.equal(r.date, ko.date); assert.equal(r.stale, true);
  assert.match(ko.briefing, /\$20억/, 'stored text is immutable');
@@ -251,10 +251,10 @@ await test('briefing amount guard covers current, legacy, preserved, and repair 
    store.clear();
    const date = mode === 'today' || mode === 'legacy' ? '2026-10-17' : '2026-10-16';
    const payload = { source: 'claude', date, generatedAt: `${date}T12:00:00Z`, briefing: `${bad} ${normal}` };
-   store.set(mode === 'legacy' ? 'guardian:morning_briefing' : mode === 'today' ? `guardian:morning_briefing:${locale}` : `guardian:morning_briefing:lastgood:${locale}`, payload);
+   store.set(mode === 'legacy' ? 'guardian:morning_briefing:v3' : mode === 'today' ? `guardian:morning_briefing:v3:${locale}` : `guardian:morning_briefing:v3:lastgood:${locale}`, payload);
    // An unrelated short-lived English edition must not outrank the matching preserved edition.
-   store.set('guardian:morning_briefing:en', { ...payload, date: '2026-10-18', briefing: 'Tesla secured a $2 billion facility. Markets were neutral across sectors and activity remained selective.' });
-   store.set('guardian:morning_briefing:lastgood:en', { ...payload, date: `10/${date.slice(-2)}/2026`, briefing: 'Tesla secured a $20 billion credit facility. Markets remained neutral and activity was selective across sectors.' });
+   store.set('guardian:morning_briefing:v3:en', { ...payload, date: '2026-10-18', briefing: 'Tesla secured a $2 billion facility. Markets were neutral across sectors and activity remained selective.' });
+   store.set('guardian:morning_briefing:v3:lastgood:en', { ...payload, date: `10/${date.slice(-2)}/2026`, briefing: 'Tesla secured a $20 billion credit facility. Markets remained neutral and activity was selective across sectors.' });
    const res = await (await briefingGet(new NextRequest(`http://localhost/api/guardian/briefing?locale=${locale}${mode === 'repair' ? '&repair=1' : ''}`))).json();
    assert.equal(res.success, true); assert.equal(res.date, date);
    assert.doesNotMatch(res.briefing, /\$20억|20億ドル/, `${locale}:${mode}`);
@@ -268,8 +268,8 @@ await test('English reference from another day cannot delete a historical amount
  store.clear();
  const briefing = 'Tesla가 $200억 신용 한도를 확보했다. 시장은 중립 국면을 유지하고 있으며 광폭 매도세 없이 선별적인 약세가 관찰되고 있다. 주요 지수와 업종의 거래 흐름은 정규장 마감 기준으로 집계되었다.';
  const base = { source: 'claude', date: '2026-10-16', generatedAt: '2026-10-16T12:00:00Z', briefing };
- store.set('guardian:morning_briefing:lastgood:ko', base);
- for (const k of ['guardian:morning_briefing:en', 'guardian:morning_briefing:lastgood:en']) store.set(k, { ...base, date: '2026-10-15', briefing: 'Tesla secured a $2 billion facility. Markets were neutral across sectors and activity remained selective.' });
+ store.set('guardian:morning_briefing:v3:lastgood:ko', base);
+ for (const k of ['guardian:morning_briefing:v3:en', 'guardian:morning_briefing:v3:lastgood:en']) store.set(k, { ...base, date: '2026-10-15', briefing: 'Tesla secured a $2 billion facility. Markets were neutral across sectors and activity remained selective.' });
  const r = await (await briefingGet(new NextRequest('http://localhost/api/guardian/briefing?locale=ko'))).json();
  assert.match(r.briefing, /\$200억/); assert.equal(r.date, base.date);
 }));
@@ -458,7 +458,7 @@ await test('actual API overlay and ticker SSR exit agree on payload spot even wi
  const ssr = extract(ssrFile, (n, ast) => ts.isIfStatement(n) && n.expression.getText(ast) === 'initialUnifiedData?.structure');
  const service = { applyLevelsToUnified, levelsForExit: async () => new Map([['TEST', flipLevels]]),
   // 구조 통일(struct-unify)이 출구에 붙인 옵션 지표·알파 — 이 시험은 레벨·스팟만 본다
-  readOptionMetrics: async () => new Map(), readOptionEditions: async () => new Map(), applyUnifiedOptionMetrics: (d: any) => d, readOptionAlpha: async () => new Map() };
+  editionLevels: (_: any, lv: any) => lv, readOptionMetrics: async () => new Map(), readOptionEditions: async () => new Map(), applyUnifiedOptionMetrics: (d: any) => d, readOptionAlpha: async () => new Map() };
  const run = (code: string) => vm.runInNewContext(ts.transpile(code, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }), {
   ...service, require: (id: string) => { assert.equal(id, '@/services/structureService'); return service; },
  });

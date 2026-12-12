@@ -1,3 +1,4 @@
+import { gammaFacts, gammaPromptRule, gammaStateFromNet } from '@/lib/gammaModel';
 /** Shared, offline-testable prompt rendering: null is unavailable; measured zero stays zero. */
 export function deepMetricXml(s: any): string {
   const signalCore = s.signalCore || {};
@@ -31,7 +32,8 @@ export function deepMetricXml(s: any): string {
 
   <options_flow>
     <net_gex>${structure.netGex != null ? (structure.netGex / 1e6).toFixed(1) + 'M' : 'N/A'}</net_gex>
-    <gamma_flip_level note="THIS_IS_NOT_CALL_WALL">$${structure.gammaFlipLevel ?? 'N/A'} (${!(Number(structure.gammaFlipLevel) > 0) ? 'UNKNOWN' : s.price > structure.gammaFlipLevel ? 'LONG_GAMMA' : 'SHORT_GAMMA'} zone)</gamma_flip_level>
+    <gamma>${JSON.stringify(gammaFacts(structure.netGex, structure.gammaFlipLevel, structure.flipDirection))} ${gammaPromptRule}</gamma>
+    <gamma_flip_level note="THIS_IS_NOT_CALL_WALL">$${structure.gammaFlipLevel ?? 'N/A'} (${gammaStateFromNet(structure.netGex)} zone)</gamma_flip_level>
     <squeeze_risk>${structure.squeezeRisk ?? 'N/A'} (${structure.squeezeScore ?? 'N/A'}%)</squeeze_risk>
     <pc_ratio>${structure.pcRatio?.toFixed(2) || 'N/A'}</pc_ratio>
     <call_wall note="HIGHEST_CALL_CONCENTRATION">$${structure.callWall ?? 'N/A'}</call_wall>

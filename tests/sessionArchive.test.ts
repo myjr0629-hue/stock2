@@ -340,7 +340,7 @@ t('레벨 동작: 만기가 지난 보관본은 쓰지 않는다(9/4 만기 체�
     const full = { ticker: 'TSLA', options_status: 'OK', maxPain: 300, levels: { callWall: 320, putFloor: 290, pinZone: 300 }, gammaFlipLevel: null,
         expiration: '2026-09-04', chainDate: '2026-09-04', underlyingPrice: 305, structure: { strikes: [290, 300, 320], callsOI: [1, 2, 9], putsOI: [9, 2, 1], gexCum: null }, debug: {} };
     await saveSessionArchive('levels', 'TSLA', '2026-09-04', { data: slimForLevelsArchive(full), timestamp: ts }, { observedAt: ts, nowMs: ts });
-    assert.ok(store.has('session:levels:TSLA:2026-09-04'));
+    assert.ok(store.has('session:levels:v3:TSLA:2026-09-04'));
     useClock(EDT(2026, 9, 8, 6));
     try {
         const r = await peekStructureLevelsDetailed(['TSLA']);
@@ -358,10 +358,10 @@ t('채우기: 판본·분봉·고래 캐시 → 보관본(날짜 = 원천 날짜
     const v2 = { data: { ticker: 'NVDA', options_status: 'OK', maxPain: 180, levels: { callWall: 190, putFloor: 170, pinZone: 180 }, expiration: '2026-10-23', chainDate: '2026-10-16',
         underlyingPrice: 183, structure: { strikes: [170, 180, 190], callsOI: [1, 2, 9], putsOI: [9, 2, 1], gexCum: [1, 2, 3] }, debug: {} }, timestamp: EDT(2026, 10, 17, 7) };
     const bar = (h: number, m: number, px: number) => ({ session: 'REG', etDate: '2026-10-16', high: px + 1, low: px - 1, close: px, volume: 100 });
-    store.set('structure:v2:NVDA', v2);
+    store.set('structure:v3:NVDA', v2);
     store.set('chart:v5:NVDA:1d', { data: [bar(9, 30, 100), bar(15, 59, 110)], _builtAt: EDT(2026, 10, 16, 17) });
     store.set('whale:SPY', { sessionAggregate: { basis: 'eod-volume', sessionDate: '2026-10-16', count: 1, items: [{ premium: 60000, sessionDate: '2026-10-16', type: 'CALL' }] } });
-    store.set('structure:v2:BAD', { data: { ...v2.data, ticker: 'BAD', chainDate: '2026-10-17' }, timestamp: 1 });   // 토요일 체인 날짜 → 거부
+    store.set('structure:v3:BAD', { data: { ...v2.data, ticker: 'BAD', chainDate: '2026-10-17' }, timestamp: 1 });   // 토요일 체인 날짜 → 거부
     const dry = await backfillSessionArchives(['NVDA', 'SPY', 'BAD'], { nowMs: now, dry: true });
     assert.equal(dry.dry, true);
     assert.equal([...store.keys()].some((k) => k.startsWith('session:')), false);
@@ -372,7 +372,7 @@ t('채우기: 판본·분봉·고래 캐시 → 보관본(날짜 = 원천 날짜
     assert.equal(rep.levels['no-usable-version'], 1);   // BAD: 거래일 아닌 체인 날짜는 보관 모양부터 거부
     assert.equal((await readSessionArchive<any>('vwap', 'NVDA', { nowMs: now }))?.value.vwap, 105);
     assert.equal((await readSessionArchive<any>('whale', 'SPY', { nowMs: now }))?.stamp.sourceSessionDate, '2026-10-16');
-    assert.ok(store.has('session:levels:NVDA:2026-10-16'));
+    assert.ok(store.has('session:levels:v3:NVDA:2026-10-16'));
     assert.equal(massiveCalls, 0);
     // 두 번 돌려도 같은 관측은 다시 쓰지 않는다
     _resetSessionArchiveMemo();

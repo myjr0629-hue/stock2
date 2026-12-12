@@ -1,3 +1,4 @@
+import { gammaFacts, gammaPromptRule, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { readPromptVariant, type PromptVariant } from '@/lib/ai/promptVariant';
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { reservePostTacticalRefresh, finishPostTacticalRefresh } from '@/lib/ai/postTacticalRefreshBudget';
@@ -53,7 +54,7 @@ export type InsightType = 'rotation' | 'reality' | 'gamma';
 // ★2026-10-04 v2 — 저장 형식이 «자리표 글 + basis» 로 바뀌었다. 옛 키를 그대로 쓰면 배포 전후로 옛 코드가 자리표({NDX_CHG})가
 //   남은 글을 화면에 내보낼 수 있어 키를 분리한다. Tactical v3는 첫 배포의 빈칸을 막기 위해 v2를 복구용으로만 읽고, 신규 정상본은 v3에만 쓴다.
 //   ★2026-10-24 순환매 v3(lib/ai/rotationPrompt)도 새 계약 글을 v3 키에만 쓴다 — 옛 v2 글(나스닥 선물을 «나스닥»으로 쓴 자리표 글)과 섞지 않는다.
-const getRedisKey = (type: InsightType, locale: Locale) => `guardian:gemini:${type === 'gamma' ? 'v2' : 'v3'}:${type}:${locale}`;
+const getRedisKey = (type: InsightType, locale: Locale) => `guardian:gemini:${type === 'gamma' ? `v2:g${GAMMA_MODEL_VERSION}` : 'v3'}:${type}:${locale}`;
 
 // Get Redis client
 function getRedis(): Redis | null {
@@ -118,6 +119,8 @@ interface IntelligenceContext {
     btcChangePct?: number;            // BTC daily change %
     tltChangePct?: number;            // TLT (20Y Bond ETF) daily change %
     // [V10.0] GAMMA SHIELD — Options-based volatility intelligence
+    netGex?: number | null;
+    flipDirection?: string | null;
     gexIndex?: number;                // Normalized GEX (-100 to +100)
     gexLevel?: string;                // LONG_GAMMA, NEUTRAL, SHORT_GAMMA
     squeezeRisk?: number;             // Squeeze probability 0-100%
@@ -1089,7 +1092,7 @@ export class IntelligenceNode {
     }
 
     static async generateGammaInsight(ctx: IntelligenceContext): Promise<string> {
-        return IntelligenceNode.produceInsight('gamma', ctx, (locale) => GAMMA_PROMPTS[locale](ctx));
+        return IntelligenceNode.produceInsight('gamma', ctx, (locale) => `${gammaPromptRule} ${JSON.stringify(gammaFacts(ctx.netGex, ctx.gammaFlipPoint, ctx.flipDirection))}\n${GAMMA_PROMPTS[locale](ctx)}`);
     }
 
     /**
@@ -1413,7 +1416,7 @@ export class IntelligenceNode {
     /**
      * 저장·캐시된 «판정(verdict)» 안의 AI 글 3개를 출구 검사한다.
      *   통과 → 정리본(마크다운 제거 등)으로 바꿔 끼움 / 탈락 → recoverInsight 로 교체.
-     * guardian:ai_verdict:* · guardian:snapshot:* · lastgood 처럼 생성기를 거치지 않고 나가는 경로가 쓴다.
+     * guardian:ai_verdict:* · guardian:snapshot:v3:* · lastgood 처럼 생성기를 거치지 않고 나가는 경로가 쓴다.
      * Tactical은 저장 당시 basis를 우선해 채우고 기존 저장본 검사와 내부 출처명 차단을 적용한다(버전 판별 없음).
      *   rotation/gamma는 기존처럼 현재 nums로 채우며 숫자·낡음을 대조한다.
      */

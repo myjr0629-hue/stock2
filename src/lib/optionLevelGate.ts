@@ -4,6 +4,7 @@
  * 네트워크·캐시·벤더 의존이 없다 — 시험(tests/optionLevelGate.test.ts)이 이 파일만 불러 경계를 고정한다.
  * 저장본 읽기·갱신 예약은 services/structureService.ts 에 있고, 이 파일의 함수를 다시 내보낸다.
  */
+import { noCrossType, type FlipDirection } from './gammaModel';
 import { isOptionExpiredAt } from './marketCalendar';
 import { gammaFlipDistancePct } from './gammaFlipDistance';
 import { isFailedSection } from './metrics/observation';
@@ -113,10 +114,11 @@ export type LevelProfile = {
     callsOI: (number | null)[];
     putsOI: (number | null)[];
     /** 감마가 있는 행사가의 «누적» GEX(행사가 오름차순 누적·정수), 감마 없는 행사가는 null. 9/30 이전 판본엔 없다. */
+    netGex?: number | null;
     gexCum?: (number | null)[] | null;
 };
 
-/** EXACT = ±15% 안 교차점 · ALL_LONG/ALL_SHORT = ±15% 안 교차 없음(기준가 쪽 누적 부호) · NO_DATA = 감마 없음. (옛 판본의 NEAR_ZERO 는 conformStructure 가 지운다) */
+/** EXACT = ±15% 안 교차점 · ALL_LONG/ALL_SHORT = ±15% 안 교차 없음(전체 순 GEX 부호) · NO_DATA = 감마 없음. (옛 판본의 NEAR_ZERO 는 conformStructure 가 지운다) */
 export type GammaFlipType = 'EXACT' | 'ALL_LONG' | 'ALL_SHORT' | 'NO_DATA';
 
 /** 순수 함수 — 분포 × 기준가 → 콜월·풋플로어·감마플립(정의 그대로). 결과는 늘 정의 게이트를 통과한다(없으면 null). */
@@ -139,7 +141,7 @@ export function levelsAt(pr: LevelProfile | null | undefined, spot: number | nul
     const g = pr.gexCum;
     if (Array.isArray(g)) {
         const aMin = S * (1 - LEVEL_BANDS.gammaFlip), aMax = S * (1 + LEVEL_BANDS.gammaFlip);
-        let prev = 0, seen = false, best: number | null = null, bestD = Infinity, near: number | null = null, nearD = Infinity;
+        let prev = 0, seen = false, best: number | null = null, bestD = Infinity;
         for (let i = 0; i < ks.length; i++) {
             const cum = g[i], k = ks[i];
             if (typeof cum !== 'number' || !Number.isFinite(cum)) continue;
@@ -149,14 +151,12 @@ export function levelsAt(pr: LevelProfile | null | undefined, spot: number | nul
                 const d = Math.abs(k - S);
                 if (d < bestD) { bestD = d; best = k; }
             }
-            // 교차가 없을 때 유형 이름(롱·숏)만 — 기준가에 가장 가까운 행사가의 누적 부호. 값은 만들지 않는다.
-            const dS = Math.abs(k - S);
-            if (dS < nearD) { nearD = dS; near = cum; }
+            // 교차가 없으면 전체 합으로 판정한다. 마지막 누적값은 순 GEX를 별도 제공하지 않는 분포용이다.
             prev = cum; seen = true;
         }
         if (!seen) out.gammaFlipType = 'NO_DATA';
         else if (best != null) { out.gammaFlipLevel = best; out.gammaFlipType = 'EXACT'; }
-        else out.gammaFlipType = (near ?? prev) > 0 ? 'ALL_LONG' : 'ALL_SHORT';   // ±15% 안 교차 없음 → 정의상 없음(null)
+        else out.gammaFlipType = noCrossType(pr.netGex === undefined ? prev : pr.netGex);   // ±15% 안 교차 없음 → 정의상 없음(null)
     }
     return out;
 }
@@ -168,21 +168,26 @@ export function profileOf(sr: any): LevelProfile | null {
     if (!Array.isArray(ks) || !ks.length || !Array.isArray(st.callsOI) || !Array.isArray(st.putsOI)) return null;
     if (st.callsOI.length !== ks.length || st.putsOI.length !== ks.length) return null;
     const gexCum = Array.isArray(st.gexCum) && st.gexCum.length === ks.length ? st.gexCum : null;
-    return { strikes: ks, callsOI: st.callsOI, putsOI: st.putsOI, gexCum };
+    return { strikes: ks, callsOI: st.callsOI, putsOI: st.putsOI, gexCum, netGex: sr.netGex };
 }
 
 /** 분포에서 행사가 k 가 누적 GEX 부호가 바뀌는 자리(교차점)인가 — levelsAt 과 같은 부등호. */
 export function isGammaCrossing(pr: LevelProfile | null | undefined, k: number): boolean {
+    return flipDirectionOf(pr, k) !== null;
+}
+
+export function flipDirectionOf(pr: LevelProfile | null | undefined, k?: number | null): FlipDirection {
     const g = pr?.gexCum, ks = pr?.strikes;
-    if (!Array.isArray(g) || !Array.isArray(ks)) return false;
+    if (!Array.isArray(g) || !Array.isArray(ks)) return null;
     let prev = 0, seen = false;
     for (let i = 0; i < ks.length; i++) {
         const cum = g[i];
         if (typeof cum !== 'number' || !Number.isFinite(cum)) continue;
-        if (ks[i] === k) return seen && ((prev < 0 && cum >= 0) || (prev > 0 && cum <= 0));
+        if (ks[i] === k) return seen && prev < 0 && cum >= 0 ? 'NEG_TO_POS'
+            : seen && prev > 0 && cum <= 0 ? 'POS_TO_NEG' : null;
         prev = cum; seen = true;
     }
-    return false;
+    return null;
 }
 
 /**
@@ -193,7 +198,14 @@ export function isGammaCrossing(pr: LevelProfile | null | undefined, k: number):
  */
 export function conformStructure<T>(sr: T): T {
     const r: any = sr;
-    if (!r || typeof r !== 'object' || r.gammaFlipLevel == null) return sr;
+    if (!r || typeof r !== 'object') return sr;
+    if (r.gammaFlipLevel == null) {
+        if ((r.gammaFlipType === 'ALL_LONG' || r.gammaFlipType === 'ALL_SHORT') && 'netGex' in r) {
+            const type = noCrossType(r.netGex);
+            if (type !== r.gammaFlipType) return { ...r, gammaFlipType: type };
+        }
+        return sr;
+    }
     const pr = profileOf(r);
     const k = Number(r.gammaFlipLevel);
     const bad = r.gammaFlipType === 'NEAR_ZERO' || !(k > 0) || (pr?.gexCum ? !isGammaCrossing(pr, k) : false);
@@ -203,7 +215,7 @@ export function conformStructure<T>(sr: T): T {
     // 유형 이름: 분포가 있으면 levelsAt 그대로. 없으면(옛 저장본) 교차점이 하나도 없다고 기록된 경우만 순 GEX 부호로(누적 부호가 한 번도 안 바뀌었으니 같다).
     const noCross = Array.isArray(r.debug?.gammaFlipCrossings) && r.debug.gammaFlipCrossings.length === 0;
     const type = strict ? strict.gammaFlipType
-        : noCross && Number(r.netGex) > 0 ? 'ALL_LONG' : noCross && Number(r.netGex) < 0 ? 'ALL_SHORT' : r.gammaFlipType;
+        : noCross ? noCrossType(r.netGex) : r.gammaFlipType;
     return { ...r, gammaFlipLevel: null, gammaFlipType: type };
 }
 
@@ -351,6 +363,7 @@ export function applyLevelsToUnified(data: any, lv: OptionLevels | null | undefi
             levelsStaleAsOf: d.levelsStaleAsOf ?? null,
             // Flip judgement of the same level set: ALL_LONG/ALL_SHORT = beyond the ±15% band (information, not missing).
             gammaFlipType: gammaFlipTypeOf(lv ?? own, d, spot),
+            flipDirection: flipDirectionOf((lv ?? own)?.levelProfile, d.gammaFlipLevel),
         },
     };
     if (out.volatility && typeof out.volatility === 'object') {
@@ -414,6 +427,7 @@ export function applyLevelsToRealtime(rt: any, lv: OptionLevels | null | undefin
     rt.callWall = d.callWall;
     rt.putFloor = d.putFloor;
     rt.gammaFlipLevel = d.gammaFlipLevel;
+    rt.flipDirection = flipDirectionOf(lv?.levelProfile, d.gammaFlipLevel);
     rt.levelsExpiration = d.levelsExpiration;
     rt.levelsChainDate = d.levelsChainDate;
     rt.levelsSource = d.levelsSource;

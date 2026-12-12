@@ -68,11 +68,10 @@ export default function GravityGauge({ score, loading, session, components, rlsi
     const normalizedScore = Math.min(Math.max(animatedScore, 0), 100);
 
     // [V2.0] Gamma-Aware Insight Narrative — replaces generic BEARISH/BULLISH
-    // gexLevel may be 'NEUTRAL' even when gexIndex is significant (>10 or <-10)
-    // Use gexIndex as primary signal for narrative badge
+    // Direction is derived from raw exposure in gammaShieldEngine, before index rounding.
     const gexIdx = components?.gexIndex ?? 0;
-    const gammaIsLong = components?.gexLevel === 'LONG_GAMMA' || gexIdx > 10;
-    const gammaIsShort = components?.gexLevel === 'SHORT_GAMMA' || gexIdx < -10;
+    const gammaIsLong = components?.gexLevel === 'LONG_GAMMA';
+    const gammaIsShort = components?.gexLevel === 'SHORT_GAMMA';
 
     const getInsightNarrative = (): { text: string; color: string } => {
         // EXTREME CASES

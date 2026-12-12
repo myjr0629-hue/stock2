@@ -1,3 +1,5 @@
+import { gammaLabel } from '@/lib/gammaModel';
+import { editionLevels } from '@/services/optionMetricsService';
 import { latestCollectorGexRow } from '@/lib/app/intelOptionsBasis';
 import { commandBatchIv } from '@/lib/app/commandIv';
 import { readOptionMetrics } from '@/services/optionMetricsService';
@@ -565,7 +567,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                         sparkline: analysis.sparkline ?? [],
                         maxPain: analysis.maxPain ?? null,
                         maxPainDist: (analysis.maxPain && refPrice) ? Number(((analysis.maxPain - refPrice) / refPrice * 100).toFixed(2)) : null,
-                        gex: analysis.gex ?? null,
+                        gex: metrics.get(ticker)?.gex ?? null,
                         gexM: analysis.gexM ?? null,
                         pcr: analysis.pcr ?? null,
                         whaleIndex: fastWhaleIndex,
@@ -629,7 +631,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                     return3D: analysis.return3d ?? null,
                     rsi14: analysis.rsi ?? null,
                     pcr: analysis.pcr ?? null,
-                    gex: analysis.gex ?? null,
+                    gex: metrics.get(ticker)?.gex ?? null,
                     callWall: analysis.callWall ?? null,
                     putFloor: analysis.putFloor ?? null,
                     gammaFlipLevel: analysis.gammaFlipLevel ?? null,
@@ -669,7 +671,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                         catalyst: alphaResult.pillars.catalyst.score,
                     },
                     gatesApplied: alphaResult.gatesApplied,
-                    engineVersion: alphaResult.engineVersion,
+                    engineVersion: alphaResult.engineVersion, modelVersion: metrics.get(ticker)?.modelVersion, scoreGex: metrics.get(ticker)?.gex,
                     capturedAt: new Date().toISOString(),
                 };
 
@@ -852,7 +854,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                         return3D: dynamoAnalysis.return3d ?? null,
                         rsi14: dynamoAnalysis.rsi ?? null,
                         pcr: dynamoAnalysis.pcr ?? null,
-                        gex: dynamoAnalysis.gex ?? null,
+                        gex: metrics.get(ticker)?.gex ?? null,
                         callWall: dynamoAnalysis.callWall ?? null,
                         putFloor: dynamoAnalysis.putFloor ?? null,
                         gammaFlipLevel: dynamoAnalysis.gammaFlipLevel ?? null,
@@ -880,7 +882,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                         actionKR: ar.actionKR,
                         confidence: Math.min(100, Math.max(0, Math.abs(ar.score - 50) * 2)),
                         triggers: [],
-                        engineVersion: ar.engineVersion,
+                        engineVersion: ar.engineVersion, modelVersion: metrics.get(ticker)?.modelVersion, scoreGex: metrics.get(ticker)?.gex,
                     };
                 } catch { /* use default */ }
 
@@ -1155,7 +1157,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                 alphaSnapshot: {
                     score, grade, action, actionKR, whyKR, confidence: Math.round(confidence),
                     triggers, pillars: alphaResult.pillars, gatesApplied: alphaResult.gatesApplied,
-                    engineVersion: alphaResult.engineVersion, capturedAt: new Date().toISOString()
+                    engineVersion: alphaResult.engineVersion, modelVersion: metrics.get(ticker)?.modelVersion, scoreGex: metrics.get(ticker)?.gex, capturedAt: new Date().toISOString()
                 },
                 realtime: {
                     price: stockData.price || 0, changePct, session: stockData.session || 'reg',
@@ -1402,7 +1404,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                 //   다른 정의로 쓴 것이다(다리마다 따로 고른 최근접 행사가의 «전일 종가» 합 — 9/28 MU 9.0 vs ATM 중간값 7.9).
                 //   예전엔 배치의 «벽 사이 폭»이 30% 를 넘으면 이 값으로 바꿔 끼웠다(NVDA 55.1% 등) — 두 정의가 한 칸에 섞였다.
                 //   예상 변동은 구조 한 벌의 ATM 스트래들뿐이다(없으면 null).
-                if (rt.gammaRegime == null && af.gex != null) rt.gammaRegime = af.gex > 0 ? 'LONG' : af.gex < 0 ? 'SHORT' : 'NEUTRAL';
+                if (rt.gammaRegime == null && af.gex != null) rt.gammaRegime = gammaLabel(af.gex);
             }
 
             const dp = dpMap[String(r.ticker || '').toUpperCase()];
@@ -1433,7 +1435,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
             );
             if (recomputed !== rtF.whaleIndex) {
                 rtF.whaleIndex = recomputed;
-                // 화면들은 이 응답이 아니라 cache:analysis:* 를 직접 읽는다 —
+                // 화면들은 이 응답이 아니라 cache:analysis:v3:* 를 직접 읽는다 —
                 // 여기서만 고치면 Intel·티커 SSR 은 계속 옛 값을 본다.
                 whaleFixups.push({
                     ticker: String(r.ticker || '').toUpperCase(),
@@ -1464,7 +1466,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
     const levelsWaitStart = Date.now();
     try {
         const lvMap = await finishLevels();
-        results.forEach((r: any) => applyLevelsToRealtime(r?.realtime, lvMap.get(String(r?.ticker || '').toUpperCase())));
+        results.forEach((r: any) => applyLevelsToRealtime(r?.realtime, editionLevels(metrics.get(r.ticker), lvMap.get(String(r?.ticker || '').toUpperCase()))));
     } catch (e: any) {
         // 저장본을 못 읽었으면 레벨을 «모른다» — 다른 생산자의 값을 내보내지 않는다.
         console.warn('[watchlist/batch] 옵션 레벨 한 벌 덮기 실패(레벨 비움):', e?.message);

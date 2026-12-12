@@ -1,5 +1,6 @@
 "use client";
 
+import { gammaPinning, gammaRegimeFromNet } from '@/lib/gammaModel';
 import React, { useEffect, useCallback, useState, useRef, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
@@ -1063,7 +1064,7 @@ function MainChartPanel() {
                                 <span className={`text-xl font-mono font-bold ${(data?.netGex || 0) > 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                     {gexDisplay}
                                 </span>
-                                <span className="text-xs text-white">{(data?.netGex || 0) > 0 ? td('gexStableInterpret') : td('gexVolatileInterpret')}</span>
+                                <span className="text-xs text-white">{gammaRegimeFromNet(data?.netGex) === 'long' ? td('gexStableInterpret') : gammaRegimeFromNet(data?.netGex) === 'short' ? td('gexVolatileInterpret') : '—'}</span>
                             </div>
                             {/* Net GEX Magnitude Bar — centered at zero */}
                             {(() => {
@@ -1108,8 +1109,8 @@ function MainChartPanel() {
                                     ${data?.gammaFlipLevel ? formatLevelPrice(data.gammaFlipLevel) : "—"}
                                 </span>
                                 {data?.gammaFlipLevel && (data?.underlyingPrice ?? 0) > 0 && (
-                                    <span className={`text-xs font-medium ${data.underlyingPrice! > data.gammaFlipLevel ? "text-emerald-400" : "text-rose-400"}`}>
-                                        {data.underlyingPrice! > data.gammaFlipLevel ? "LONG" : "SHORT"}
+                                    <span className={`text-xs font-medium ${gammaRegimeFromNet(data.netGex) === 'long' ? "text-emerald-400" : "text-rose-400"}`}>
+                                        {gammaRegimeFromNet(data.netGex) === 'long' ? "LONG" : gammaRegimeFromNet(data.netGex) === 'short' ? "SHORT" : "—"}
                                     </span>
                                 )}
                             </div>
@@ -1123,7 +1124,6 @@ function MainChartPanel() {
                                 const span = rangeMax - rangeMin;
                                 const flipPos = span > 0 ? ((flip - rangeMin) / span * 100) : 50;
                                 const pricePos = span > 0 ? Math.max(0, Math.min(100, ((price - rangeMin) / span * 100))) : 50;
-                                const isLong = price > flip;
                                 return (
                                     <div className="relative z-10 mt-2">
                                         <div className="relative h-1.5 bg-slate-700 rounded-full overflow-visible">
@@ -1552,22 +1552,13 @@ function MainChartPanel() {
                             const flip = data?.gammaFlipLevel || 0;
                             const gex = data?.netGex || 0;
                             const atmConc = data?.gammaConcentration || 0;
-                            const isLong = gex >= 0;
-                            let regime: 'STABLE' | 'TRANSITION' | 'FLIP_ZONE' | 'EXPLOSIVE' = isLong ? 'STABLE' : 'EXPLOSIVE';
+                            const kind = gammaRegimeFromNet(gex);
                             let flipDist = 0;
-                            let flipDir = '';
-                            let flipDistWeight = isLong ? 1.0 : 0.3;
-
                             if (flip > 0 && price > 0) {
                                 flipDist = gammaFlipDistancePct(price, flip) ?? 0;
-                                flipDir = flipDist > 0 ? '↑' : '↓';
-                                if (flipDist > 5) { flipDistWeight = 1.2; regime = 'STABLE'; }
-                                else if (flipDist > 2) { flipDistWeight = 1.0; regime = 'STABLE'; }
-                                else if (flipDist > 0) { flipDistWeight = 0.5; regime = 'TRANSITION'; }
-                                else if (flipDist > -2) { flipDistWeight = 0.3; regime = 'FLIP_ZONE'; }
-                                else { flipDistWeight = 0.2; regime = 'EXPLOSIVE'; }
                             }
-
+                            const flipDir = flipDist > 0 ? '↑' : '↓';
+                            const { regime, weight: flipDistWeight } = gammaPinning(gex, flip > 0 && price > 0 ? flipDist : null);
                             // DTE weight (matches FlowRadar exactly)
                             const expStr = data?.expiration;
                             let dte = -1;
@@ -1601,10 +1592,10 @@ function MainChartPanel() {
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <span className={`text-xl font-mono font-bold ${colors[regime]}`}>{pinStrength}%</span>
-                                        <span className={`text-xs font-bold ${colors[regime]}`}>{labels[regime]}</span>
+                                        <span className={`text-xs font-bold ${colors[regime]}`}>{labels[regime] ?? '—'}</span>
                                     </div>
                                     <span className="text-[12px] text-white font-mono block mt-0.5">
-                                        {flip > 0 ? `FLIP $${formatLevelPrice(flip)} (${flipDir}${absDist}%)` : isLong ? td('gexLongGamma') : td('gexShortGamma')}
+                                        {flip > 0 ? `FLIP $${formatLevelPrice(flip)} (${flipDir}${absDist}%)` : kind === 'long' ? td('gexLongGamma') : kind === 'short' ? td('gexShortGamma') : '—'}
                                     </span>
                                     {/* GEX Regime Mini Gauge */}
                                     <div className="mt-2">

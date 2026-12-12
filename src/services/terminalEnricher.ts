@@ -3,6 +3,7 @@
 // Batch processing with retry and Redis cache
 // [Phase 24.1] INTEGRATED WITH CENTRAL DATA HUB (SSOT)
 
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import { getOptionsData } from './stockApi'; // [Phase 16] Imported getOptionsData
 import { CentralDataHub } from './centralDataHub'; // [Phase 24.1] SSOT
 import { getMacroSnapshotSSOT } from './macroHubProvider';
@@ -457,7 +458,7 @@ async function fetchOptionsChain(ticker: string, currentPrice?: number, force: b
                 gex: analytics.gems?.gex || 0,
                 gexZeroDte: analytics.gems?.gexZeroDte || 0,
                 gexZeroDteRatio: analytics.gems?.gexZeroDteRatio || 0,
-                gammaRegime: (analytics.gems?.gex || 0) > 0 ? 'Long Gamma' : 'Short Gamma',
+                gammaRegime: gammaRegimeFromNet(analytics.gems?.gex) === 'long' ? 'Long Gamma' : gammaRegimeFromNet(analytics.gems?.gex) === 'short' ? 'Short Gamma' : 'Neutral',
                 coveragePct: analytics.options_status === 'OK' ? 100 : 0,
                 oiClusters: { callsTop: [], putsTop: [] },
                 fetchedAtET: new Date().toISOString()

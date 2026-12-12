@@ -62,7 +62,7 @@ function seed(tickers: string[]) {
   store.set('intrinio:eod:snapshot', { date: SESSION, rows: ALL.map(t => [t, 0, 0, 0, 100, 0, 0, 0]) });
   for (const t of tickers) {
     // 구조 사본: 레벨 주간 만기 11/6(4.7%) — 목록에는 첫 만기 11/4 도 있다(운영 AAPL 과 같은 모양)
-    store.set(`structure:v2:${t}`, { timestamp: NOW - 1000, data: {
+    store.set(`structure:v3:${t}`, { timestamp: NOW - 1000, data: {
       ticker: t, options_status: 'OK', expiration: E2, availableExpirations: LIST, chainDate: SESSION,
       underlyingPrice: 100, impliedMove: move(4.7, E2, SESSION),
     } });
@@ -163,7 +163,7 @@ const row = async (ticker: string) => (await IMS.readImpliedMoveRows([req(ticker
 
     // ⑥ 수집기 체인 경로 — 첫 만기 다리가 불완전하면 다음 만기(11/6)로 넘어가지 않는다
     seed(['SLICE']);
-    store.set('structure:v2:SLICE', { timestamp: NOW - 1000, data: {
+    store.set('structure:v3:SLICE', { timestamp: NOW - 1000, data: {
       ticker: 'SLICE', options_status: 'OK', expiration: E2, availableExpirations: [E2, M], chainDate: SESSION, underlyingPrice: 100, impliedMove: null,
     } });
     const probeRow = (expiry: string, type: 'call' | 'put') => ({ details: { expiration_date: expiry, strike_price: 100, contract_type: type },
@@ -178,7 +178,7 @@ const row = async (ticker: string) => (await IMS.readImpliedMoveRows([req(ticker
     // ⑥-b 구조 목록이 비고 수집기 체인에 11/6 계약만 남아도(11/4 체인 조회 실패) 11/4 가 첫 만기 — 11/6 값 표시 금지
     for (const listing of [{ expirationsMissing: [E1] }, { expirations: [E1, E2, M] }]) {
       seed(['GAP']);
-      store.set('structure:v2:GAP', { timestamp: NOW - 1000, data: {
+      store.set('structure:v3:GAP', { timestamp: NOW - 1000, data: {
         ticker: 'GAP', options_status: 'OK', expiration: E2, availableExpirations: [], chainDate: SESSION, underlyingPrice: 100, impliedMove: null,
       } });
       store.set('polygon:snapshot:probe:GAP', { greeksSource: 'eod', chainDates: { [E2]: SESSION }, ...listing,
@@ -189,7 +189,7 @@ const row = async (ticker: string) => (await IMS.readImpliedMoveRows([req(ticker
     }
     // ⑥-c 구조 목록·값은 11/6 인데 수집기 목록엔 11/4 — 관측 first 가 없으면 수집기 목록도 보고 11/6 을 내지 않는다(빠른 경로)
     seed(['GAP']);
-    store.set('structure:v2:GAP', { timestamp: NOW - 1000, data: {
+    store.set('structure:v3:GAP', { timestamp: NOW - 1000, data: {
       ticker: 'GAP', options_status: 'OK', expiration: E2, availableExpirations: [E2, M], chainDate: SESSION, underlyingPrice: 100, impliedMove: move(4.7, E2, SESSION),
     } });
     store.set('polygon:snapshot:probe:GAP', { greeksSource: 'eod', expirations: [E1, E2, M], probeResults: [] });
@@ -198,7 +198,7 @@ const row = async (ticker: string) => (await IMS.readImpliedMoveRows([req(ticker
     assert.equal(r.impliedMovePct, null, '수집기 목록의 11/4 가 첫 만기 — 구조 11/6 값 대체 금지'); assert.equal(r.firstExpiry, E1);
     // ⑥-d 관측 저장본 first=11/6 이 있어도, 그 뒤 수집기 목록에 더 이른 11/4 가 들어오면 11/4 가 첫 만기(관문 10311219 A)
     seed(['GAP']);
-    store.set('structure:v2:GAP', { timestamp: NOW - 1000, data: {
+    store.set('structure:v3:GAP', { timestamp: NOW - 1000, data: {
       ticker: 'GAP', options_status: 'OK', expiration: E2, availableExpirations: [E2, M], chainDate: SESSION, underlyingPrice: 100, impliedMove: move(4.7, E2, SESSION),
     } });
     store.set('polygon:snapshot:probe:GAP', { greeksSource: 'eod', expirations: [E1, E2, M], probeResults: [] });
@@ -207,7 +207,7 @@ const row = async (ticker: string) => (await IMS.readImpliedMoveRows([req(ticker
     assert.equal(r.impliedMovePct, null, '관측 first 11/6 이 있어도 수집기 목록의 11/4 가 첫 만기 — 11/6 값 표시 금지'); assert.equal(r.firstExpiry, E1);
     // ⑥-f 수집기 캐시에 목록·실패 표식 없이 뒤 만기(11/6) 계약만 있고 구조·관측도 첫 만기를 모르면 첫 만기를 정하지 않는다 — 11/6 값을 확인값으로 내지 않음(관문 10311233 A)
     seed(['ONLY']);
-    store.set('structure:v2:ONLY', { timestamp: NOW - 1000, data: {
+    store.set('structure:v3:ONLY', { timestamp: NOW - 1000, data: {
       ticker: 'ONLY', options_status: 'OK', availableExpirations: [], chainDate: SESSION, underlyingPrice: 100, impliedMove: null,
     } });
     store.set('polygon:snapshot:probe:ONLY', { greeksSource: 'eod', chainDates: { [E2]: SESSION }, probeResults: [probeRow(E2, 'call'), probeRow(E2, 'put')] });
@@ -217,7 +217,7 @@ const row = async (ticker: string) => (await IMS.readImpliedMoveRows([req(ticker
     assert.ok(!r.firstExpiry || r.firstExpiry !== E2, '11/6 을 첫 만기로 표식하지 않는다');
     // ⑥-g 첫 만기 표식 없는 옛 월물 관측(11/4)이라도, 구조 목록이 11/4 를 첫 만기로 확인하면 그 값을 쓴다(main 처럼 유지 — 관문 10311252 A)
     seed(['OLDM']);
-    store.set('structure:v2:OLDM', { timestamp: NOW - 1000, data: {
+    store.set('structure:v3:OLDM', { timestamp: NOW - 1000, data: {
       ticker: 'OLDM', options_status: 'OK', expiration: E1, availableExpirations: [E1, E2, M], chainDate: SESSION, underlyingPrice: 100, impliedMove: null,
     } });
     store.set('polygon:snapshot:probe:OLDM', { greeksSource: 'eod', expirationsMissing: [], probeResults: [] });
@@ -231,7 +231,7 @@ const row = async (ticker: string) => (await IMS.readImpliedMoveRows([req(ticker
 
     // ⑦ BMO = 발표일 포함 첫 만기, AMC = 다음 날 이후 첫 만기
     seed(['BMO']);
-    store.set('structure:v2:BMO', { timestamp: NOW - 1000, data: {
+    store.set('structure:v3:BMO', { timestamp: NOW - 1000, data: {
       ticker: 'BMO', options_status: 'OK', expiration: E1, availableExpirations: [E1, E2], chainDate: SESSION, underlyingPrice: 100, impliedMove: move(4.3, E1, SESSION),
     } });
     const [bmo, amc] = await IMS.readImpliedMoveRows([{ ticker: 'BMO', after: E1, timing: 'bmo' }, { ticker: 'BMO', after: E1, timing: 'amc' }], undefined, { withFirstExpiry: true });

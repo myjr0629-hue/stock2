@@ -9,6 +9,7 @@
  * - GEX value + Flip Level distance
  */
 
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import { useLocale } from "next-intl";
 import { CardTooltip, COMMAND_TOOLTIPS } from '@/components/ui/CardTooltip';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
@@ -37,10 +38,11 @@ export function GammaPressureGauge({
     const locale = useLocale() as "ko" | "en" | "ja";
 
     // Skip render if no meaningful data
-    if (!callWall && !putFloor && !netGex) return null;
+    if (!callWall && !putFloor && netGex == null) return null;
 
     // Calculate gauge position
-    const isLongGamma = netGex >= 0;
+    const regime = gammaRegimeFromNet(netGex);
+    const isLongGamma = regime === 'long';
     const range = callWall && putFloor ? callWall - putFloor : 1;
     const pricePosition = callWall && putFloor && range > 0
         ? Math.max(0, Math.min(1, (currentPrice - putFloor) / range))
@@ -95,7 +97,7 @@ export function GammaPressureGauge({
         long: { ko: 'Long Gamma — 가격 안정화 구조', en: 'Long Gamma — Price Stabilization', ja: 'Long Gamma — 価格安定化構造' },
         short: { ko: 'Short Gamma — 변동성 확대 구조', en: 'Short Gamma — Volatility Expansion', ja: 'Short Gamma — ボラティリティ拡大構造' },
     };
-    const regime = isLongGamma ? 'long' : 'short';
+
 
     if (isMobile) {
         return (
@@ -110,7 +112,7 @@ export function GammaPressureGauge({
                     <span className={`text-[12px] px-1.5 py-0.5 rounded border font-mono font-bold font-jakarta flex items-center gap-1.5 ${
                         isLongGamma ? 'bg-emerald-900/50 text-emerald-400 border-emerald-500/30' : 'bg-red-900/50 text-red-400 border-red-500/30'
                     }`}>
-                        {isLongGamma ? 'LONG' : 'SHORT'}
+                        {isLongGamma ? 'LONG' : regime === 'short' ? 'SHORT' : '—'}
                     </span>
                 </div>
                 
@@ -174,7 +176,7 @@ export function GammaPressureGauge({
                         : 'bg-red-900/50 text-red-400 border-red-500/30'
                 }`}>
                     <div className={`w-2 h-2 rounded-full ${isLongGamma ? 'bg-emerald-400' : 'bg-red-400'}`} />
-                    {isLongGamma ? 'LONG' : 'SHORT'}
+                    {isLongGamma ? 'LONG' : regime === 'short' ? 'SHORT' : '—'}
                 </span>
             </div>
 
@@ -253,7 +255,7 @@ export function GammaPressureGauge({
             <div className="relative z-10 px-3 pb-3 space-y-1.5">
                 {/* Regime description */}
                 <div className="text-[12px] text-slate-300 font-jakarta leading-[1.5]">
-                    {regimeLabel[regime][locale]}
+                    {regime === 'unknown' ? '—' : regimeLabel[regime][locale]}
                 </div>
 
                 {/* Key levels */}

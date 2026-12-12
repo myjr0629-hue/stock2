@@ -18,6 +18,7 @@ function compile(source, imports = {}, globals = {}) {
     vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
         module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true,
     } }).outputText, { exports, Date: Clock, console, URL, URLSearchParams, AbortSignal, ...globals, require: name => {
+        if (name.endsWith('/gammaModel')) return compile(read('src/lib/gammaModel.ts'));
         if (name in imports) return imports[name];
         throw new Error(`Unmocked import: ${name}`);
     } });
@@ -370,7 +371,7 @@ function structureService(input, probe = null) {
         },
         '@/lib/optionLevelGate': { STRUCTURE_PRODUCER: 'fixture', LEVEL_BANDS: { maxPain: .35 },
             levelsAt: () => ({ callWall: 100, putFloor: 100, gammaFlipLevel: 100, gammaFlipType: 'cross' }),
-            conformStructure: x => x, setLevelEventSink() {},
+            flipDirectionOf: () => null, conformStructure: x => x, setLevelEventSink() {},
         },
         '@/lib/app/watchlistInsights': { isTooStaleLevels: () => false },
         '@/lib/levelsSupplierDelay': { staleFields: () => ({}), chainFetchedAt: () => now },
@@ -396,7 +397,7 @@ test('회귀: 실제 구조 계산→저장→GET에서 혼합 날짜 OI 100,000
         assert.equal(d.structure.putsOI[0], 40000);
         const expected = dates[0] === dates[1] ? dates[0] : null;
         assert.equal(d.historyChainDate, expected);
-        assert.equal(memory.get('structure:v2:TEST').data.historyChainDate, expected);
+        assert.equal(memory.get('structure:v3:TEST').data.historyChainDate, expected);
         const { writes, caches } = await runStructureBuild((...args) => service.getStructureData(...args));
         assert.equal(calls.length, 2, '저장본 읽기는 공급사 호출을 추가하지 않는다');
         assert.equal(writes[0].chainDate, expected);
@@ -643,7 +644,7 @@ async function runSharedRanking(input, structures) {
         'next/server': { NextResponse: { json: x => x }, after: () => {} },
         '@/lib/aws/dynamoClient': { TABLES: { FLOW_HISTORY: 'flow', GEX_HISTORY: 'gex' }, queryItems: async (_table, _condition, values) => Array.isArray(input) ? input : input[values[':t']] || [] },
         '@/lib/app/intelOptionsBasis': { isGuardianSnapshotRow: () => false },
-        '@/services/redisClient': { getFromCache: async k => { reads.push(k); return k === 'structure:part:v2:0' && structures ? { rows: structures } : null; }, setInCache: async (...args) => { writes.push(args); } },
+        '@/services/redisClient': { getFromCache: async k => { reads.push(k); return k === 'structure:part:v3:0' && structures ? { rows: structures } : null; }, setInCache: async (...args) => { writes.push(args); } },
         '@/services/darkPool': {}, '@/lib/rankings/engine': engine,
         '@/lib/rankings/registry': { RANKINGS: specs, byId: id => specs.find(x => x.id === id) },
         '@/lib/rankings/cacheKey': keys, '@/lib/rankings/sources': {}, '@/services/earningsCalendarService': {},

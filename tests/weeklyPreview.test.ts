@@ -155,7 +155,7 @@ for (const [i, t] of ['TWO', 'ONE', 'THREE', 'FOUR', 'FIVE', 'LATER'].entries())
 }
 cache.set('swr:fundamentals:v4:LATER', { data: { marketCap: 1000 } });
 cache.delete('swr:fundamentals:v4:THREE');
-cache.set('cache:command:unified:v4:THREE', { fundamentals: { marketCap: 98 } });
+cache.set('cache:command:unified:v5:THREE', { fundamentals: { marketCap: 98 } });
 
 const auth = randomUUID();
 const call = (query: string, header = true) => GET(new Request('https://local.invalid/api/cron/weekly-preview-push?' + query,
@@ -267,15 +267,15 @@ async function main() {
   const capOne = cache.get('swr:fundamentals:v4:ONE');
   cache.set(packKey, pack);
   cache.set('swr:fundamentals:v4:ONE', { timestamp: 30, data: { marketCap: 600, _sourceFetchedAt: 10 } });
-  cache.set('cache:command:unified:v4:ONE', { timestamp: 99, fundamentals: { marketCap: 5, _sourceFetchedAt: 90 } });
+  cache.set('cache:command:unified:v5:ONE', { timestamp: 99, fundamentals: { marketCap: 5, _sourceFetchedAt: 90 } });
   const direct = (await (await call('dry=1')).json()).stocks[0];
   assert.deepEqual([direct.ticker, direct.marketCap, direct.marketCapSourceKey], ['ONE', 600, 'swr:fundamentals:v4:ONE']);
   cache.delete('swr:fundamentals:v4:ONE');
-  cache.set('cache:command:unified:v4:ONE', { timestamp: 25, fundamentals: { marketCap: 500, _sourceFetchedAt: 20 } });
+  cache.set('cache:command:unified:v5:ONE', { timestamp: 25, fundamentals: { marketCap: 500, _sourceFetchedAt: 20 } });
   const viaUnified = (await (await call('dry=1')).json()).stocks[0];
-  assert.deepEqual([viaUnified.ticker, viaUnified.marketCap, viaUnified.marketCapSourceKey], ['ONE', 500, 'cache:command:unified:v4:ONE']);
+  assert.deepEqual([viaUnified.ticker, viaUnified.marketCap, viaUnified.marketCapSourceKey], ['ONE', 500, 'cache:command:unified:v5:ONE']);
   cache.set('swr:fundamentals:v4:ONE', capOne);
-  cache.delete('cache:command:unified:v4:ONE');
+  cache.delete('cache:command:unified:v5:ONE');
 
   cache.delete(packKey);
   for (const t of ['ONE', 'FOUR', 'FIVE']) {
@@ -302,7 +302,7 @@ async function main() {
   // 동일한 앱 함수를 실제로 호출한다. 저장값 7.8과 종가가 달라지면 3.9를 새로 산출한다.
   cache.delete('earnings:event-probe:v3:SHOP:2026-11-03:same');
   const expiry = '2026-11-06';
-  cache.set('structure:v2:SHOP', { timestamp: Date.now(), data: {
+  cache.set('structure:v3:SHOP', { timestamp: Date.now(), data: {
     options_status: 'OK', expiration: expiry, availableExpirations: [expiry], underlyingPrice: 100,
     impliedMove: { ...observation(7.8, expiry, '2026-10-30').im, spot: 100, strike: 100,
       session: '2026-10-30', straddle: 7.8, callPrice: 3.9, putPrice: 3.9 },

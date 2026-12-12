@@ -1,3 +1,4 @@
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { runLadder } from '@/lib/ai/llmLadder';
 import { withFreshTier, FreshTierSkipped } from '@/lib/ai/freshTier';
 import { checkWhy, WHY_SYSTEM, type WhyFacts } from '@/lib/ai/watchlistWhy';
@@ -6,7 +7,7 @@ import type { AiLineLocale, WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
 import { setInCache } from './redisClient';
 
 export const WHY_SWITCH = 'wl-ai:v2';
-export const whyKey = (loc: AiLineLocale, ticker: string, day: string) => `wl-ai:shadow:${loc}:${ticker}:${day}`;
+export const whyKey = (loc: AiLineLocale, ticker: string, day: string) => `wl-ai:shadow:g${GAMMA_MODEL_VERSION}:${loc}:${ticker}:${day}`;
 export interface WhyShadow {
     ticker: string; day: string; loc: AiLineLocale; at: number; retryAt: number;
     status: 'ai' | 'rule' | 'guard' | 'skipped' | 'nodata'; provider?: string; reasons: string[];

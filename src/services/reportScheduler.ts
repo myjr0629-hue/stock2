@@ -7,6 +7,7 @@
 // Generates 3 report types: EOD, Pre+2h, Open-30m
 // Supports both scheduled (cron) and manual trigger
 
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import path from 'path';
 import fs from 'fs';
 import { getEventHubSnapshot } from './eventHubProvider';
@@ -627,11 +628,10 @@ async function generateReportFromItems(
             };
 
             // [Phase 5] Tactical Conclusion SSOT - Generate signal key
-            const gammaState = item.evidence?.options?.gammaRegime || '';
             const maxPain = item.evidence?.options?.maxPain || 0;
             const gex = item.evidence?.options?.gex || 0;
-            const isShortGamma = gammaState.toLowerCase().includes('short') || gex < 0;
-            const isLongGamma = gammaState.toLowerCase().includes('long') || gex > 0;
+            const isShortGamma = gammaRegimeFromNet(gex) === 'short';
+            const isLongGamma = gammaRegimeFromNet(gex) === 'long';
             const aboveMaxPain = maxPain > 0 && currentPrice > maxPain;
             const belowMaxPain = maxPain > 0 && currentPrice < maxPain;
 

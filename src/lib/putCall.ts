@@ -20,7 +20,7 @@
  *   volumePcr  (dashboard/unified) 분석캐시값 ?? 미결제약정 P/C ?? (라이브 분기에서는) live/ticker 의 C/P  ← 갈래마다 뜻이 다르다(웹 대시보드 전용)
  *
  * ── 미결제약정 P/C 의 «만기 범위»도 둘이다(2026-10-07 운영 실측 · 아직 하나로 못 묶었다 — 아래 «남은 것») ──────────
- *   (W) 목표(주간) 만기 1개   structureService.pcr · live/ticker oiPcr · structure:v2 판본(레벨과 같은 만기·판본)      예 TER 0.67 (만기 10/9)
+ *   (W) 목표(주간) 만기 1개   structureService.pcr · live/ticker oiPcr · structure:v3 판본(레벨과 같은 만기·판본)      예 TER 0.67 (만기 10/9)
  *   (T) 35일 이내 전 만기 합   수집 Lambda → DynamoDB gex.pcr(probe 계약 952~1,002개) · 분석캐시/배치 pcr(Dynamo 경로)     예 TER 2.04 (같은 시각)
  *   앱 Intel 의 PCR(분석캐시 pcr 우선, 없으면 oiPcr)은 종목에 따라 T 또는 W 다 — 운영 70종목 중 34종목에서 oiPcr(W)와 0.01 이상 다르다(TER 2.04↔0.67, PWR 1.78↔3.28, MU 1.23↔1.52).
  *   ★ 결정(2026-10-07 운영 세션) · 구현(정확성 2차): 화면의 «P/C(미결제약정)» = (T) 하나 — 수집 Lambda DynamoDB gex 최신 행(35일 이내 전 만기 합계). (W)는 «주간 만기 P/C» 로 이름을 나눈다.

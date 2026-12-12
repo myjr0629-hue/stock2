@@ -5,13 +5,15 @@
  * All writes are fire-and-forget (don't block response if DynamoDB fails).
  */
 
+import { gexHistoryRows } from '../gexHistoryModel';
 import { putItem, queryItems, batchPutItems, getDynamoClient, TABLES } from './dynamoClient';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
-import { isGuardianSnapshotRow } from '@/lib/app/intelOptionsBasis';
 
 // ====== GEX History ======
 
 export interface GexHistoryItem {
+    signConvention?: string;
+    modelVersion?: number;
     ticker: string;
     timestamp: number;
     gex: number;
@@ -37,7 +39,7 @@ export async function getGexHistory(ticker: string, days = 30): Promise<GexHisto
     );
     // 같은 표의 guardian 정규화 지수는 옵션 GEX와 단위가 다르다.
     // SPX 신규 행과 SPY 레거시 행 모두 제외하되 원시 저장본은 보존한다.
-    return rows.filter(row => !isGuardianSnapshotRow(row));
+    return gexHistoryRows(rows);
 }
 
 // ====== RLSI History ======

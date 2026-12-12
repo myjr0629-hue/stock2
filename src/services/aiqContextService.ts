@@ -2,7 +2,7 @@
  * aiq55 — AI 분석 입력 보강의 «읽기» 층(서버). 사실은 lib/ai/aiqContext(순수)가 만든다. 여기는 읽기와 끄기 스위치뿐이다.
  *
  *   원천(모두 읽기 전용 · 벤더 호출 0 · Redis 쓰기 0):
- *     · 옵션 구조 사본 structure:v2:{T} (+ 옛 lastgood) → 체인 날짜 · 만기 · Max Pain · 옵션이 반영한 변동폭(lib/impliedMove 정의 한 벌)
+ *     · 옵션 구조 사본 structure:v3:{T} (+ 옛 lastgood) → 체인 날짜 · 만기 · Max Pain · 옵션이 반영한 변동폭(lib/impliedMove 정의 한 벌)
  *     · FINRA 장외 비중 → 앱 칩이 읽는 /api/flow/dark-pool?t= (CDN 15분)  ※ 호출자가 이미 읽은 행을 주면 읽지 않는다
  *     · 13F → cache:13f:cusip:{CUSIP} (SEC Form 13F Data Sets 색인; 소표본이면 버린다)
  *     · 랭킹 → lib/rankings/cacheKey RANKING_ALL_DEFAULT_KEY (app-warm 이 굽는 사본 · 판본은 그 모듈에서만 올린다)
@@ -21,9 +21,9 @@ import { RANKING_ALL_DEFAULT_KEY } from '@/lib/rankings/cacheKey';
 export const AIQ_OFF_KEY = 'aiq55:off';
 /** /api/ranking 이 쓰는 키 그대로(문자열 복제 금지 — v9→v10 때 여기만 남아 순위 칸이 끊길 뻔했다) */
 export const AIQ_RANK_KEY = RANKING_ALL_DEFAULT_KEY;
-/** structureService.structureV2Key / structureLastGoodKey 와 같은 키(그 모듈은 무거워서 문자열만 복제 — tests/aiqContext.test.ts 가 일치를 고정한다) */
-export const AIQ_STRUCTURE_V2 = (t: string) => `structure:v2:${t}`;
-export const AIQ_STRUCTURE_LASTGOOD = (t: string) => `structure:lastgood:${t}:auto`;
+/** structureService.structureV3Key / structureLastGoodKey 와 같은 키(그 모듈은 무거워서 문자열만 복제 — tests/aiqContext.test.ts 가 일치를 고정한다) */
+export const AIQ_STRUCTURE_V3 = (t: string) => `structure:v3:${t}`;
+export const AIQ_STRUCTURE_LASTGOOD = (t: string) => `structure:lastgood:v3:${t}:auto`;
 
 const OFF_MEMO_MS = 45_000;
 let offMemo: { at: number; v: boolean } | null = null;
@@ -58,7 +58,7 @@ async function rankingBlob(): Promise<any | null> {
 }
 
 async function structureOf(T: string, todayEt: string): Promise<{ chainDate: string | null; expiry: string | null; maxPain: number | null; callWall: number | null; putFloor: number | null; implied: any } | null> {
-    const [fresh, last] = await mgetFromCache<{ data: any; timestamp: number }>([AIQ_STRUCTURE_V2(T), AIQ_STRUCTURE_LASTGOOD(T)]).catch(() => [null, null] as const);
+    const [fresh, last] = await mgetFromCache<{ data: any; timestamp: number }>([AIQ_STRUCTURE_V3(T), AIQ_STRUCTURE_LASTGOOD(T)]).catch(() => [null, null] as const);
     const cands = [fresh, last]
         .filter((v): v is { data: any; timestamp: number } => !!v?.data && !(typeof v.data.expiration === 'string' && v.data.expiration < todayEt))
         .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));

@@ -1,3 +1,4 @@
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 /**
  * /api/flow/ai-analysis 의 캐시 키 — 종목별 한 칸(3개 언어 한 번에 생성·저장). (2026-10-07, 앱 강화 0단계 T2)
  *
@@ -10,9 +11,9 @@
  */
 
 /** 웹·옛 재료가 쓰는 칸(변경 없음) */
-export const FLOW_AI_CACHE_LEGACY = 'ai-flow-analysis:v3';
+export const FLOW_AI_CACHE_LEGACY = `ai-flow-analysis:v3:g${GAMMA_MODEL_VERSION}`;
 /** P/C 정의를 선언한 재료(앱)만 쓰는 칸 */
-export const FLOW_AI_CACHE_PC_FIXED = 'ai-flow-analysis:v4';
+export const FLOW_AI_CACHE_PC_FIXED = `ai-flow-analysis:v4:g${GAMMA_MODEL_VERSION}`;
 
 /** 재료가 «P/C = 풋÷콜» 을 선언했는가 */
 export function flowDataDeclaresPutOverCall(flowData: any): boolean {

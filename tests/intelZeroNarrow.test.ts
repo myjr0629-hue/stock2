@@ -9,6 +9,7 @@
  * 무네트워크. 페이지·훅·서비스의 «실제 소스»를 AST 로 떼어 실행한다(React·서비스 모듈을 불러오지 않는다).
  * 실행: node_modules/.bin/ts-node -r tsconfig-paths/register --transpile-only -O '{"module":"commonjs","moduleResolution":"node","esModuleInterop":true}' tests/intelZeroNarrow.test.ts
  */
+import { gammaLabel } from '@/lib/gammaModel';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +35,7 @@ const varDecl = (root: ts.Node, sf: ts.SourceFile, name: string) => findNode(roo
 function compile(code: string, args: string[] = []): (...a: any[]) => any {
     const out = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }, reportDiagnostics: true });
     assert.equal(out.diagnostics?.length ?? 0, 0, '떼어낸 코드가 변환돼야 한다');
-    return new Function(...args, out.outputText) as any;
+    return new Function('gammaLabel', ...args, out.outputText).bind(null, gammaLabel) as any;
 }
 
 // ── 페이지(app-view/intel) ──

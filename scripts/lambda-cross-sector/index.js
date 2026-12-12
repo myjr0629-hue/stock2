@@ -192,8 +192,8 @@ exports.handler = async (event, context) => {
             redisGet('fmp:econ-calendar'),
             fetchMassiveNews().then(items => CLOSING.newsEvidence(items, todayDate, now, closeMinutes)),
             redisGet('yahoo:dxy'),
-            // ★2026-10-11 지수 ETF 옵션 구조 판본(structure:v2:{T}) — 앱·웹이 읽는 «한 문»의 저장본. 계산하지 않고 읽기만(없으면 블록을 뺀다)
-            ...INDEXLEVELS.TICKERS.map((t) => redisGet(`structure:v2:${t}`)),
+            // ★2026-10-11 지수 ETF 옵션 구조 판본(structure:v3:{T}) — 앱·웹이 읽는 «한 문»의 저장본. 계산하지 않고 읽기만(없으면 블록을 뺀다)
+            ...INDEXLEVELS.TICKERS.map((t) => redisGet(`structure:v3:${t}`)),
         ]);
 
         // All prompt and display readings must belong to the same ET session.
@@ -239,8 +239,9 @@ exports.handler = async (event, context) => {
                 losers: summary.losers || 0,
                 avgAlpha: summary.avg_alpha ?? null,
                 avgPcr: summary.avg_pcr ?? null,
-                totalGex: summary.total_gex ?? null,
-                dominantRegime: summary.dominant_regime || 'NEUTRAL',
+                totalGex: summary?.gamma?.modelVersion === 3 ? summary.gamma.netGex : null,
+                gamma: summary?.gamma?.modelVersion === 3 ? summary.gamma : null,
+                dominantRegime: summary?.gamma?.modelVersion === 3 ? summary.dominant_regime : 'UNKNOWN',
                 leader: leader ? `${leader.ticker} ${leader.change_pct >= 0 ? '+' : ''}${leader.change_pct.toFixed(2)}%` : '-',
                 laggard: laggard ? `${laggard.ticker} ${laggard.change_pct.toFixed(2)}%` : '-',
                 newsSentiment: summary.newsSentimentOverall || 'NEUTRAL',

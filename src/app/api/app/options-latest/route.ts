@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     const metrics = await readOptionMetrics(tickers);
     tickers.forEach(t => { rows[t] = Object.assign(optionsFromRow(null), metrics.get(t)); });
     return NextResponse.json(
-        { success: true, rows, basis: 'oi_all_expiries_35d · structure_v2' },
+        { success: true, rows, basis: 'oi_all_expiries_35d · structure_v3' },
         { headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120' } },
     );
 }

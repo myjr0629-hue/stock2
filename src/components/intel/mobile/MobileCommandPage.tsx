@@ -1,5 +1,6 @@
 'use client';
 
+import { gammaLabel } from '@/lib/gammaModel';
 import { selectVwap } from '@/lib/vwap';
 
 // ============================================================================
@@ -142,7 +143,7 @@ export function MobileCommandPage({ quote: rawQuote, sectorLabel, onBack, ticker
             maxPain: s.maxPain || 0,
             callWall: s.levels?.callWall || 0,
             putFloor: s.levels?.putFloor || 0,
-            gammaRegime: s.gammaRegime || 'NEUTRAL',
+            gammaRegime: gammaLabel(s.netGex),
             netPremium: 0,
             whaleIndex: ud.smartFlow || 0,
             darkPoolPct: 0,

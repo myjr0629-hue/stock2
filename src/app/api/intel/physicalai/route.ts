@@ -3,6 +3,7 @@
 // [PERF] Reduces 14+ API calls to 1 single request
 // Caching: 15s for realtime data
 
+import { gammaLabel } from '@/lib/gammaModel';
 import { NextRequest, NextResponse } from 'next/server';
 import { overlayLevelsOnQuotes } from '@/services/structureService';
 import { GET as getLiveTicker } from '@/app/api/live/ticker/route';
@@ -167,9 +168,7 @@ export async function GET(request: Request) {
             // Options data from watchlist
             const rt = wl.realtime || {};
             const gex = rt.gex || 0;
-            let gammaRegime = 'NEUTRAL';
-            if (gex > 0) gammaRegime = 'LONG';
-            else if (gex < 0) gammaRegime = 'SHORT';
+            const gammaRegime = gammaLabel(gex);
 
             quotes.push({
                 ticker,

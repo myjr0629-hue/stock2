@@ -5,6 +5,7 @@
 // This component is SSR-rendered by Next.js (client components DO SSR).
 // Once LiveTickerDashboard mounts, the parent hides this preview.
 
+import { gammaLabel } from '@/lib/gammaModel';
 import React from 'react';
 import { earningsWithin } from '@/lib/earningsDate';
 import { computeUnifiedVolatilityRegime } from '@/lib/metrics/volatilityRegime';
@@ -129,7 +130,7 @@ export function CommandSSRCards({ data, stockData, ticker }: CommandSSRCardsProp
                     <CardHeader icon="⚡" title="VOL REGIME" badge={volRegime} badgeColor={`${volRegime === 'ERUPTING' ? 'bg-rose-500/20' : 'bg-slate-700/30'} ${volColor}`} />
                     <MetricRow value={String(volScore)} suffix="/100" color={volColor} />
                     <div className="grid grid-cols-2 gap-1 mt-1.5 text-[12px] font-jakarta tabular-nums">
-                        <div className="flex items-center justify-between gap-1 text-white/80 bg-white/5 rounded px-1.5 py-[1px]"><span>GEX</span><span className={`font-bold ${vol?.gexLabel === 'SHORT' ? 'text-rose-400' : 'text-emerald-400'}`}>{vol?.gexLabel || (structure?.netGex && structure.netGex < 0 ? 'SHORT' : 'LONG')}</span></div>
+                        <div className="flex items-center justify-between gap-1 text-white/80 bg-white/5 rounded px-1.5 py-[1px]"><span>GEX</span><span className={`font-bold ${vol?.gexLabel === 'SHORT' ? 'text-rose-400' : 'text-emerald-400'}`}>{gammaLabel(structure?.netGex ?? vol?.gex)}</span></div>
                         <div className="flex items-center justify-between gap-1 text-white/80 bg-white/5 rounded px-1.5 py-[1px]"><span>IV</span><span className="font-bold text-white">{vol?.iv || '--'}%</span></div>
                     </div>
                     <div className="mt-0.5"><span className="text-[12px] text-slate-300 font-jakarta">GEX·IV·Gamma Flip·Squeeze</span></div>

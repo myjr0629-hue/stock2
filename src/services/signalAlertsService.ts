@@ -3,7 +3,7 @@
  *
  * 재료는 전부 저장소에 «이미 있는 값»(공급사 호출 0 — 소스에 벤더 클라이언트 import 가 없다는 것을 시험이 고정):
  *   · 기기·내 종목 사본   Upstash push:tokens:{token}.watchlist (푸시 토큰 레코드)
- *   · 레벨 교차·맥스페인  EC2 structure:v2:{T}(+ lastgood) — 구조 굽기가 하루 5번 구워 두는 판본
+ *   · 레벨 교차·맥스페인  EC2 structure:v3:{T}(+ lastgood) — 구조 굽기가 하루 5번 구워 두는 판본
  *   · 맥스페인 이력       DynamoDB signum-flow-history (structure-build 행 · 종목당 하루 1번만 읽어 캐시)
  *   · 다크풀              EC2 finra:offexchange (services/darkPool.getDarkPoolBatchChecked — 앱 칩이 읽는 그 읽기)
  *   · OI                  EC2 intrinio:options:eod 묶음 (services/todayPicksService.loadBundle)
@@ -59,8 +59,8 @@ export const ec2Kv: SigKv = {
 
 // ── 읽기 ───────────────────────────────────────────────────────────────────────
 
-const STRUCT_KEY = (t: string) => `structure:v2:${t}`;
-const STRUCT_LASTGOOD = (t: string) => `structure:lastgood:${t}:auto`;
+const STRUCT_KEY = (t: string) => `structure:v3:${t}`;
+const STRUCT_LASTGOOD = (t: string) => `structure:lastgood:v3:${t}:auto`;
 
 async function readStructure(tickers: string[]): Promise<Map<string, { data?: any; timestamp?: number } | null>> {
     const out = new Map<string, { data?: any; timestamp?: number } | null>();
@@ -70,7 +70,7 @@ async function readStructure(tickers: string[]): Promise<Map<string, { data?: an
     const worker = async () => {
         while (next < chunks.length) {
             const part = chunks[next++];
-            // 판본(structure:v2)을 먼저, 없는 종목만 마지막 정상본(lastgood)을 읽는다 — 종목당 수십 KB 라 읽는 양을 절반으로
+            // 판본(structure:v3)을 먼저, 없는 종목만 마지막 정상본(lastgood)을 읽는다 — 종목당 수십 KB 라 읽는 양을 절반으로
             const vals = await mgetFromCache<{ data: any; timestamp: number }>(part.map(STRUCT_KEY)).catch(() => part.map(() => null));
             const missing = part.filter((_, i) => !vals[i]?.data);
             const lg = missing.length ? await mgetFromCache<{ data: any; timestamp: number }>(missing.map(STRUCT_LASTGOOD)).catch(() => missing.map(() => null)) : [];

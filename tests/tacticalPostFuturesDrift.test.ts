@@ -211,7 +211,7 @@ async function main() {
             assert.deepEqual(store.get('guardian:gemini:v3:reality:ko').futuresPct, { nq: 0, es: 0 });
             clock = Date.parse('2026-10-27T20:50:00Z');
             const previous = makeSnapshot();
-            store.set('guardian:snapshot:ko', previous);
+            store.set('guardian:snapshot:v3:ko', previous);
             nq = 0.9; es = 0.5; reply = moved;
             if (cold) _resetInsightStateForTest();
             const after = await Hub.computeGuardianSnapshot(false, 'ko');
@@ -224,14 +224,14 @@ async function main() {
             assert.deepEqual(after.verdict.num.basis.description, previous.verdict.num.basis.description);
             // 다른 언어는 이미 저장된 같은 생성의 글 사용, 새 예약·모델 호출 없음.
             const jaSnap = { ...previous, verdict: { ...previous.verdict, realityInsight: flat.ja } };
-            store.set('guardian:snapshot:ja', jaSnap);
+            store.set('guardian:snapshot:v3:ja', jaSnap);
             if (cold) _resetInsightStateForTest();
             const ja = await Hub.computeGuardianSnapshot(false, 'ja');
             assert.equal(ja.verdict.realityInsight, moved.ja);
             assert.equal(modelCalls, 2);
             // 빠른 추가 변동은 스냅샷·모델 모두 재생성하지 않는다.
             clock += MIN; nq = 1.8;
-            const recent = store.get('guardian:snapshot:ko'); recent._workerTimestamp = iso(clock);
+            const recent = store.get('guardian:snapshot:v3:ko'); recent._workerTimestamp = iso(clock);
             assert.equal((await Hub.computeGuardianSnapshot(false, 'ko')).verdict.realityInsight, moved.ko);
             assert.equal(modelCalls, 2);
         }
@@ -239,9 +239,9 @@ async function main() {
         // 메모리 스냅샷 캐시도 같은 판정을 탄다. 바로 앞 Redis hit가 메모리를 채운다.
         store.clear(); budgets.clear(); _resetInsightStateForTest(); modelCalls = 0;
         clock = Date.parse('2026-10-27T20:50:00Z'); nq = es = 0;
-        store.set('guardian:snapshot:en', { ...makeSnapshot(), verdict: { ...makeSnapshot().verdict, realityInsight: flat.en } });
+        store.set('guardian:snapshot:v3:en', { ...makeSnapshot(), verdict: { ...makeSnapshot().verdict, realityInsight: flat.en } });
         await Hub.computeGuardianSnapshot(false, 'en');
-        store.delete('guardian:snapshot:en'); nq = 0.9; es = 0.5; reply = moved;
+        store.delete('guardian:snapshot:v3:en'); nq = 0.9; es = 0.5; reply = moved;
         assert.equal((await Hub.computeGuardianSnapshot(false, 'en')).verdict.realityInsight, moved.en);
         assert.equal(modelCalls, 1, '메모리 경로 추가 생성 1회');
 
@@ -256,7 +256,7 @@ async function main() {
             modelCalls = 0;
             const start = Date.parse('2026-10-27T20:50:00Z');
             clock = start; nq = 0.9; es = 0.5; reply = moved;
-            store.set('guardian:snapshot:en', enSnap());
+            store.set('guardian:snapshot:v3:en', enSnap());
             budgets.set(budgetKey, { count: 1, at: clock, failures: 1, retryAt: clock + POST_TACTICAL_FAILURE_COOLDOWN_MS });   // A가 예약을 쥐고 생성 중
             _resetInsightStateForTest(); resetHub();   // B = 다른 인스턴스(메모리 공유 없음)
             const rejected = await Hub.computeGuardianSnapshot(false, 'en');
@@ -264,7 +264,7 @@ async function main() {
             assert.equal(rejected.tacticalFuturesCheckedAt, iso(clock));
             assert.equal(modelCalls, 0, '예약 거절 → 모델 호출 0');
             // A 저장 전 B 재요청: 더 새 저장본 없음 → 기존 글.
-            clock = start + 5_000; store.get('guardian:snapshot:en')._workerTimestamp = iso(clock);
+            clock = start + 5_000; store.get('guardian:snapshot:v3:en')._workerTimestamp = iso(clock);
             assert.equal((await Hub.computeGuardianSnapshot(false, 'en')).verdict.realityInsight, flat.en, 'A 저장 전엔 기존 글');
             // A(별도 인스턴스) 완료: 자기 예약으로 3언어 새 글 저장.
             clock = start + 20_000; budgets.clear();
@@ -274,36 +274,36 @@ async function main() {
             assert.equal(store.get('guardian:gemini:v3:reality:en').text.includes('0.9'), true, 'A가 en 새 글 저장');
             _resetInsightStateForTest();   // B 메모리에는 A의 글이 없다
             // B 다음 요청(채택 검사 간격 30초 안): 값싼 검사 생략 → 아직 기존 글.
-            clock = start + 25_000; store.get('guardian:snapshot:en')._workerTimestamp = iso(clock);
+            clock = start + 25_000; store.get('guardian:snapshot:v3:en')._workerTimestamp = iso(clock);
             assert.equal((await Hub.computeGuardianSnapshot(false, 'en')).verdict.realityInsight, flat.en, '채택 검사 30초 간격');
             // 30초 뒤: 30분 재생성 간격과 무관하게 A의 새 글 채택, 모델 호출 0.
-            clock = start + 35_000; store.get('guardian:snapshot:en')._workerTimestamp = iso(clock);
+            clock = start + 35_000; store.get('guardian:snapshot:v3:en')._workerTimestamp = iso(clock);
             const adopted = await Hub.computeGuardianSnapshot(false, 'en');
             assert.equal(adopted.verdict.realityInsight, moved.en, 'B 다음 요청에서 A의 새 글');
             assert.ok(Math.abs(adopted.tacticalFuturesPct.nq - 0.9) < 1e-10, '채택 글의 생성 기준');
             assert.equal(adopted.tacticalFuturesCheckedAt, iso(start + 20_000), '채택 글 생성 시각부터 30분 비교');
-            assert.equal(store.get('guardian:snapshot:en').verdict.realityInsight, moved.en, '공유 스냅샷도 새 글');
+            assert.equal(store.get('guardian:snapshot:v3:en').verdict.realityInsight, moved.en, '공유 스냅샷도 새 글');
             assert.equal(modelCalls, 1, '채택은 모델 호출 0');
             // 1분 뒤·다른 인스턴스 콜드 스타트에서도 새 글 유지(같은 글 재채택·재생성 없음).
-            clock = start + 95_000; store.get('guardian:snapshot:en')._workerTimestamp = iso(clock);
+            clock = start + 95_000; store.get('guardian:snapshot:v3:en')._workerTimestamp = iso(clock);
             _resetInsightStateForTest(); resetHub();
             assert.equal((await Hub.computeGuardianSnapshot(false, 'en')).verdict.realityInsight, moved.en, '1분 뒤에도 새 글');
             assert.equal(modelCalls, 1);
             // 재생성이 막혀도(예약 장애) 변동 판정이 난 쪽은 내 글보다 새 정상본을 쓴다 — 새 글이 다시 변동했어도 옛 글보다 새 글.
-            clock = start + 8 * MIN; nq = 1.8; store.set('guardian:snapshot:en', enSnap());   // 16:58 ET
+            clock = start + 8 * MIN; nq = 1.8; store.set('guardian:snapshot:v3:en', enSnap());   // 16:58 ET
             _resetInsightStateForTest(); resetHub(); budgetFails = true;
             const blocked = await Hub.computeGuardianSnapshot(false, 'en');
             budgetFails = false;
             assert.equal(blocked.verdict.realityInsight, moved.en, '재생성 막힘 → 더 새 저장본');
             assert.equal(modelCalls, 1, '예약 장애 → 모델 호출 0');
             // 선물 휴식(17~18 ET)에는 재생성 0이지만 더 새 저장본 채택은 계속한다.
-            clock = start + 40 * MIN; store.set('guardian:snapshot:en', enSnap());   // 17:30 ET
+            clock = start + 40 * MIN; store.set('guardian:snapshot:v3:en', enSnap());   // 17:30 ET
             _resetInsightStateForTest(); resetHub();
             assert.equal((await Hub.computeGuardianSnapshot(false, 'en')).verdict.realityInsight, moved.en, '선물 휴식 중에도 새 글 채택');
             assert.equal(modelCalls, 1, '선물 휴식 → 모델 호출 0');
             // 옛 글보다 새 저장본이 없으면(저장본이 내 글과 같거나 오래됨) 채택하지 않는다.
-            store.set('guardian:snapshot:en', { ...enSnap(), tacticalSeenAt: iso(start + 20_000), tacticalFuturesCheckedAt: iso(clock) });
-            clock += MIN; store.get('guardian:snapshot:en')._workerTimestamp = iso(clock); resetHub();
+            store.set('guardian:snapshot:v3:en', { ...enSnap(), tacticalSeenAt: iso(start + 20_000), tacticalFuturesCheckedAt: iso(clock) });
+            clock += MIN; store.get('guardian:snapshot:v3:en')._workerTimestamp = iso(clock); resetHub();
             assert.equal((await Hub.computeGuardianSnapshot(false, 'en')).verdict.realityInsight, flat.en, '이미 본 저장본은 재채택 안 함');
             assert.equal(modelCalls, 1);
             clock = start; nq = 0.9; es = 0.5; resetHub();   // 아래 기존 시험의 시계(16:50 ET)로 되돌린다
@@ -313,7 +313,7 @@ async function main() {
         store.clear(); budgets.clear(); _resetInsightStateForTest(); modelCalls = 0;
         const legacy = makeSnapshot() as any;
         delete legacy.tacticalFuturesPct;
-        store.set('guardian:snapshot:ko', legacy);
+        store.set('guardian:snapshot:v3:ko', legacy);
         assert.equal((await Hub.computeGuardianSnapshot(false, 'ko')).verdict.realityInsight, flat.ko);
         assert.equal(modelCalls, 0, '옛 스냅샷은 변동 재생성 없음');
 
@@ -322,14 +322,14 @@ async function main() {
         nq = 0.9; es = 0.5; reply = moved;
         store.set('guardian:gemini:v3:reality:ko', { text: moved.ko.replace('10/27', '10/26'),
             updatedAt: '2026-10-26T20:50:00Z', session: 'POST', futures: true, futuresPct: { nq: 0.9, es: 0.5 } });
-        store.set('guardian:snapshot:ko', makeSnapshot());
+        store.set('guardian:snapshot:v3:ko', makeSnapshot());
         assert.equal((await Hub.computeGuardianSnapshot(false, 'ko')).verdict.realityInsight, moved.ko);
         assert.equal(modelCalls, 1, 'ET 날짜가 다른 저장본은 재생성');
 
         for (const failure of ['throw', 'invalid', 'budget', 'reservation']) {
             store.clear(); budgets.clear(); _resetInsightStateForTest(); modelCalls = 0;
             clock = Date.parse(failure === 'throw' ? '2026-10-27T20:50:00Z' : '2026-10-27T22:00:00Z'); nq = 0.9; es = 0.5;
-            const previous = makeSnapshot(); store.set('guardian:snapshot:ko', previous);
+            const previous = makeSnapshot(); store.set('guardian:snapshot:v3:ko', previous);
             failModel = failure === 'throw'; invalidModel = failure === 'invalid'; budgetFails = failure === 'reservation';
             if (failure === 'budget') budgets.set('guardian:tactical:futures-refresh:2026-10-27', { count: 8, at: generatedAt });
             const after = await Hub.computeGuardianSnapshot(false, 'ko');
@@ -340,11 +340,11 @@ async function main() {
             // ★2026-11-02 검사 탈락(invalid)은 같은 시도 안에서 교정 1회(예약 없이 — 예산은 시도 단위) · 공급사 예외는 교정 없음 · 단일언어·번역 호출은 계속 없음
             assert.equal(modelCalls, ['budget', 'reservation'].includes(failure) ? 0 : failure === 'invalid' ? 2 : 1, '실패 후 교정은 시도당 1회뿐·단일언어·번역 호출 없음');
             failModel = invalidModel = budgetFails = false;
-            clock += 29 * MIN; store.get('guardian:snapshot:ko')._workerTimestamp = iso(clock);
+            clock += 29 * MIN; store.get('guardian:snapshot:v3:ko')._workerTimestamp = iso(clock);
             if (failure === 'throw') _resetInsightStateForTest();
             assert.equal((await Hub.computeGuardianSnapshot(false, 'ko')).verdict.realityInsight, flat.ko);
             const beforeRetry = modelCalls;
-            clock += MIN; reply = moved; store.get('guardian:snapshot:ko')._workerTimestamp = iso(clock);
+            clock += MIN; reply = moved; store.get('guardian:snapshot:v3:ko')._workerTimestamp = iso(clock);
             const retry = await Hub.computeGuardianSnapshot(false, 'ko');
             const blocked = failure === 'budget' || failure === 'throw';
             assert.equal(retry.verdict.realityInsight, blocked ? flat.ko : moved.ko, '30분: 전체 공급사 실패는 60분 대기, 나머지는 기존 정책');
@@ -352,12 +352,12 @@ async function main() {
             if (failure === 'throw') {
                 // 콜드 스타트·다른 언어에서도 공유 예산의 중지 상태를 따른다.
                 clock += 60 * MIN; failModel = true; // 17~18 ET 선물 휴식 뒤, 첫 실패로부터 90분
-                store.get('guardian:snapshot:ko')._workerTimestamp = iso(clock);
+                store.get('guardian:snapshot:v3:ko')._workerTimestamp = iso(clock);
                 assert.equal((await Hub.computeGuardianSnapshot(false, 'ko')).verdict.realityInsight, flat.ko);
                 assert.equal(modelCalls, 2, '60분 이상 경과 후 두 번째 전체 공급사 실패');
                 failModel = false;
                 clock += 60 * MIN; _resetInsightStateForTest();
-                store.get('guardian:snapshot:ko')._workerTimestamp = iso(clock);
+                store.get('guardian:snapshot:v3:ko')._workerTimestamp = iso(clock);
                 assert.equal((await Hub.computeGuardianSnapshot(false, 'ko')).verdict.realityInsight, flat.ko);
                 assert.equal(await N.refreshRealityForFuturesDrift({ ...ctx(), locale: 'ja' }), null);
                 assert.equal(modelCalls, 2, '연속 실패 2회 → 이후 대상 false, 기존 글 유지');

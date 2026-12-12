@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
     }
   } catch { /* redis unavailable */ }
 
-  const morning = await getFromCache<{ generatedAt?: string }>('guardian:morning_briefing');
+  const morning = await getFromCache<{ generatedAt?: string }>('guardian:morning_briefing:v3');
   const closing = await getFromCache<string>('push:report-ready:closing');
   // Same key chain as the push gate AND the app's GET: v4 (Vercel POST) → v3 (Lambda) → v2
   let crossBrief: { generatedAt?: string } | null = null;

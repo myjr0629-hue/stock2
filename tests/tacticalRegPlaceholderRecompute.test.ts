@@ -86,7 +86,7 @@ assert.equal(snapshotPlaceholderNeedsRecompute(null, 'REG', now), false);
         const call = async () => Hub.computeGuardianSnapshot(false, 'ko');   // 예외를 삼키지 않는다 — 던지면 시험 실패
         const run = async (s: any) => {
             store.clear(); expiry.clear(); resetHub(); coreCalls = 0;
-            store.set('guardian:snapshot:ko', s);
+            store.set('guardian:snapshot:v3:ko', s);
             return call();
         };
         // 운영 재현: 워커 도장 5초 전(신선) + 79분 묵은 «준비 중» → 다시 계산해야 한다(예전엔 그대로 반환·재계산 0)
@@ -96,16 +96,16 @@ assert.equal(snapshotPlaceholderNeedsRecompute(null, 'REG', now), false);
         // 관문 10310216 ① 재계산 실패(코어 없음 → 예외)여도 예전처럼 그 스냅샷을 준다(응답 회귀 0)
         assert.equal(failed, stale, '재계산 실패 → 기존 스냅샷 반환(던지지 않음)');
         // 관문 10310216 ② 실패로 timestamp 가 그대로여도 5분 안에는 다시 시도하지 않는다 — 같은 인스턴스
-        store.delete(`guardian:snapshot:recompute:ko`);   // 20초 재계산 잠금과 무관하게
+        store.delete(`guardian:snapshot:v3:recompute:ko`);   // 20초 재계산 잠금과 무관하게
         assert.equal((await call()).verdict.realityInsight, PENDING);
         assert.equal(coreCalls, 1, '같은 인스턴스 5분 안 재시도 0');
         // 다른 인스턴스(메모리 없음)도 공유 키로 5분 안 재시도 0
-        resetHub(); store.delete(`guardian:snapshot:recompute:ko`);
+        resetHub(); store.delete(`guardian:snapshot:v3:recompute:ko`);
         assert.equal((await call()).verdict.realityInsight, PENDING);
         assert.equal(coreCalls, 1, '다른 인스턴스 5분 안 재시도 0');
         // 5분 뒤에는 다시 시도
-        const realNow2 = Date.now; Date.now = () => now + 5 * MIN; resetHub(); store.delete(`guardian:snapshot:recompute:ko`);
-        store.get('guardian:snapshot:ko')._workerTimestamp = iso(now + 5 * MIN - 5_000);   // 워커 도장은 계속 신선
+        const realNow2 = Date.now; Date.now = () => now + 5 * MIN; resetHub(); store.delete(`guardian:snapshot:v3:recompute:ko`);
+        store.get('guardian:snapshot:v3:ko')._workerTimestamp = iso(now + 5 * MIN - 5_000);   // 워커 도장은 계속 신선
         try { await call(); } finally { Date.now = realNow2; }
         assert.equal(coreCalls, 2, '5분 뒤 재시도 1회');
         // 관문 10310219 ① 같은 인스턴스가 25초 안에 같은 대기 문구 스냅샷을 내줘 메모리 사본이 있어도, 5분이 지나 예약했으면 재계산한다
@@ -113,43 +113,43 @@ assert.equal(snapshotPlaceholderNeedsRecompute(null, 'REG', now), false);
             await run(snap(PENDING, now - 5 * MIN + 5_000));   // 아직 5분 전 → 그대로 반환(메모리 사본 = 지금)
             assert.equal(coreCalls, 0, '5분 전 → 재계산 없음');
             const realNow3 = Date.now; Date.now = () => now + 10_000;   // 10초 뒤: 스냅샷 5분 5초 · 메모리 사본 10초(25초 안)
-            store.get('guardian:snapshot:ko')._workerTimestamp = iso(now + 5_000);
+            store.get('guardian:snapshot:v3:ko')._workerTimestamp = iso(now + 5_000);
             try { await call(); } finally { Date.now = realNow3; }
             assert.equal(coreCalls, 1, '예약 뒤 메모리 사본으로 돌아가지 않고 재계산');
         }
         // 관문 10310221 ① 예약을 쥔 요청은 20초 재계산 잠금(다른 인스턴스)·lastgood 으로 물러서지 않는다
         {
             store.clear(); expiry.clear(); resetHub(); coreCalls = 0;
-            store.set('guardian:snapshot:ko', snap(PENDING, now - 79 * MIN));
-            store.set('guardian:snapshot:recompute:ko', now - 5_000);
-            store.set('guardian:snapshot:lastgood:ko', snap(PENDING, now - 79 * MIN));
+            store.set('guardian:snapshot:v3:ko', snap(PENDING, now - 79 * MIN));
+            store.set('guardian:snapshot:v3:recompute:ko', now - 5_000);
+            store.set('guardian:snapshot:v3:lastgood:ko', snap(PENDING, now - 79 * MIN));
             await call();
             assert.equal(coreCalls, 1, '예약 → 잠금이 있어도 재계산');
-            assert.equal(store.get('guardian:snapshot:recompute:ko'), now, '예약 재계산도 20초 잠금을 기록(다른 인스턴스 stale 경로가 겹치지 않게)');
+            assert.equal(store.get('guardian:snapshot:v3:recompute:ko'), now, '예약 재계산도 20초 잠금을 기록(다른 인스턴스 stale 경로가 겹치지 않게)');
         }
         // 관문 10310221 ③ 다른 인스턴스 예약에 거절된 인스턴스는 공유 예약이 끝나면 30초 안에 다시 시도한다(5분 묶이지 않음)
         {
             store.clear(); expiry.clear(); resetHub(); coreCalls = 0;
-            store.set('guardian:snapshot:ko', snap(PENDING, now - 79 * MIN));
-            store.set('guardian:snapshot:phrecompute:ko', now - 5 * MIN + 1_000); expiry.set('guardian:snapshot:phrecompute:ko', now + 1_000);   // 1초 뒤 만료
+            store.set('guardian:snapshot:v3:ko', snap(PENDING, now - 79 * MIN));
+            store.set('guardian:snapshot:v3:phrecompute:ko', now - 5 * MIN + 1_000); expiry.set('guardian:snapshot:v3:phrecompute:ko', now + 1_000);   // 1초 뒤 만료
             await call();
             assert.equal(coreCalls, 0, '공유 예약 중 → 거절');
             const realNow4 = Date.now; Date.now = () => now + 31_000;
-            store.get('guardian:snapshot:ko')._workerTimestamp = iso(now + 26_000); store.delete('guardian:snapshot:recompute:ko');
+            store.get('guardian:snapshot:v3:ko')._workerTimestamp = iso(now + 26_000); store.delete('guardian:snapshot:v3:recompute:ko');
             try { await call(); } finally { Date.now = realNow4; }
             assert.equal(coreCalls, 1, '예약 만료 뒤 31초 → 재시도');
         }
         // 관문 10310224 예약 저장소 장애 → 인스턴스 간격만, 20초 재계산 잠금은 그대로 지킨다(다른 인스턴스 계산 중이면 lastgood)
         {
             store.clear(); expiry.clear(); resetHub(); coreCalls = 0;
-            store.set('guardian:snapshot:ko', snap(PENDING, now - 79 * MIN));
-            store.set('guardian:snapshot:recompute:ko', now - 5_000);
+            store.set('guardian:snapshot:v3:ko', snap(PENDING, now - 79 * MIN));
+            store.set('guardian:snapshot:v3:recompute:ko', now - 5_000);
             const lg = snap(PENDING, now - 79 * MIN);
-            store.set('guardian:snapshot:lastgood:ko', lg);
+            store.set('guardian:snapshot:v3:lastgood:ko', lg);
             claimFails = true;
             try { assert.equal(await call(), lg, '예약 장애 + 다른 인스턴스 잠금 → lastgood'); } finally { claimFails = false; }
             assert.equal(coreCalls, 0, '예약 장애 시 잠금 우회 0');
-            resetHub(); store.delete('guardian:snapshot:recompute:ko'); claimFails = true;
+            resetHub(); store.delete('guardian:snapshot:v3:recompute:ko'); claimFails = true;
             try { await call(); } finally { claimFails = false; }
             assert.equal(coreCalls, 1, '예약 장애여도 잠금이 없으면 재계산(인스턴스 5분 간격)');
         }

@@ -15,7 +15,7 @@
 //
 // Data paths (measured 2026-07-18):
 //   cache:xs:paper, cache:xs:report → Upstash REST ONLY (NULL on ElastiCache)
-//   cache:command:unified:SPY, trade:killswitch, trade:auto:* → local proxy :8081
+//   cache:command:unified:v5:SPY, trade:killswitch, trade:auto:* → local proxy :8081
 //   quotes → local executor :8090 (HMAC; reuses its single OAuth token — this
 //   process must NEVER fetch its own Toss token)
 //   Journal/log values written to :8081 are ASCII-ONLY (proxy UTF-8 defect).
@@ -503,9 +503,9 @@ async function shadowSizing(symbols) {
 // Negative regime → half lot. Fail-open with a journal flag.
 async function gammaRegime() {
   try {
-    const spy = await IO.rGet('cache:command:unified:SPY');
+    const spy = await IO.rGet('cache:command:unified:v5:SPY');
     const d = typeof spy === 'string' ? JSON.parse(spy) : spy;
-    const g = d && (Number(d.structure && d.structure.netGex) || Number(d.volatility && d.volatility.gex) || Number(d.gex && d.gex.netGex));
+    const g = d && (Number(d.structure?.netGex ?? d.volatility?.gex ?? d.gex?.netGex));
     if (Number.isFinite(g) && g !== 0) return g < 0 ? 'NEG' : 'POS';
   } catch { /* fall through */ }
   return 'UNKNOWN';

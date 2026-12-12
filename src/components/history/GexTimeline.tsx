@@ -14,6 +14,9 @@
  * Uses: /api/history?type=gex&ticker=NVDA&days=30
  */
 
+import { etDateOf } from '@/lib/marketCalendar';
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
+import { dailyGex } from '@/lib/gexHistoryModel';
 import { useEffect, useState, useMemo } from "react";
 import { useLocale } from "next-intl";
 import { CardTooltip, COMMAND_TOOLTIPS } from '@/components/ui/CardTooltip';
@@ -58,49 +61,7 @@ export function GexTimeline({ ticker, days = 30, compact = false, onEmpty, curre
             });
     }, [ticker, days]);
 
-    // [FIX] Filter to trading hours only + aggregate to daily representative values
-    // This prevents overnight/weekend stale data from dominating the chart
-    const chartData = useMemo(() => {
-        if (!data.length) return [];
-
-        // Step 1: Filter to US trading hours only (Mon-Fri, 9:30-16:00 ET)
-        const tradingHoursData = data.filter(d => {
-            const dt = new Date(d.timestamp);
-            // Convert to ET
-            const etStr = dt.toLocaleString('en-US', { timeZone: 'America/New_York' });
-            const et = new Date(etStr);
-            const day = et.getDay();
-            if (day === 0 || day === 6) return false; // Weekend
-            const timeMin = et.getHours() * 60 + et.getMinutes();
-            return timeMin >= 570 && timeMin <= 960; // 9:30 ET to 16:00 ET
-        });
-
-        if (tradingHoursData.length === 0) return data.length > 0 ? [data[data.length - 1]] : [];
-
-        // Step 2: Group by trading day and pick representative snapshot per day
-        // Use last snapshot of each day (closing value) for clean daily chart
-        const dayMap = new Map<string, GexDataPoint[]>();
-        tradingHoursData.forEach(d => {
-            const dt = new Date(d.timestamp);
-            const etStr = dt.toLocaleString('en-US', { timeZone: 'America/New_York' });
-            const et = new Date(etStr);
-            const dayKey = `${et.getFullYear()}-${String(et.getMonth()+1).padStart(2,'0')}-${String(et.getDate()).padStart(2,'0')}`;
-            if (!dayMap.has(dayKey)) dayMap.set(dayKey, []);
-            dayMap.get(dayKey)!.push(d);
-        });
-
-        // If we have <= 2 days of intraday data, show all intraday points for that period
-        if (dayMap.size <= 2) return tradingHoursData;
-
-        // Pick close (last) snapshot per day for multi-day view
-        const dailyData: GexDataPoint[] = [];
-        const sortedDays = [...dayMap.keys()].sort();
-        for (const day of sortedDays) {
-            const dayPoints = dayMap.get(day)!;
-            dailyData.push(dayPoints[dayPoints.length - 1]); // Last = closest to close
-        }
-        return dailyData;
-    }, [data]);
+    const chartData = useMemo(() => dailyGex(data), [data]);
 
     // [UX] Auto-switch to Technical Levels when GEX data unavailable
     useEffect(() => {
@@ -129,9 +90,9 @@ export function GexTimeline({ ticker, days = 30, compact = false, onEmpty, curre
         const trend = prev ? (latest.gex > prev.gex ? 'rising' : 'falling') : 'stable';
 
         // [FIX] Count actual unique trading days, not snapshot count
-        const uniqueDays = new Set(chartData.map(d => new Date(d.timestamp).toISOString().slice(0, 10)));
-        const positiveDaySet = new Set(chartData.filter(d => d.gex > 0).map(d => new Date(d.timestamp).toISOString().slice(0, 10)));
-        const negativeDaySet = new Set(chartData.filter(d => d.gex < 0).map(d => new Date(d.timestamp).toISOString().slice(0, 10)));
+        const uniqueDays = new Set(chartData.map(d => etDateOf(d.timestamp)));
+        const positiveDaySet = new Set(chartData.filter(d => d.gex > 0).map(d => etDateOf(d.timestamp)));
+        const negativeDaySet = new Set(chartData.filter(d => d.gex < 0).map(d => etDateOf(d.timestamp)));
         const positiveDays = positiveDaySet.size;
         const negativeDays = negativeDaySet.size;
         const totalDays = uniqueDays.size;
@@ -141,7 +102,7 @@ export function GexTimeline({ ticker, days = 30, compact = false, onEmpty, curre
         for (let i = 1; i < chartData.length; i++) {
             const prevRegime = chartData[i - 1].gammaRegime;
             const currRegime = chartData[i].gammaRegime;
-            if (prevRegime !== currRegime && prevRegime && currRegime) {
+            if (prevRegime !== currRegime && prevRegime !== 'NEUTRAL' && currRegime !== 'NEUTRAL') {
                 flipEvents.push({ index: i, from: prevRegime, to: currRegime, timestamp: chartData[i].timestamp, price: chartData[i].price, flipLevel: chartData[i].flipLevel });
             }
         }
@@ -162,7 +123,7 @@ export function GexTimeline({ ticker, days = 30, compact = false, onEmpty, curre
         }
         // Deduplicate to unique days for streak
         const streakDays = new Set(
-            chartData.slice(chartData.length - currentStreak).map(d => new Date(d.timestamp).toISOString().slice(0, 10))
+            chartData.slice(chartData.length - currentStreak).map(d => etDateOf(d.timestamp))
         ).size;
 
         // [PREMIUM] Regime durations for average calculation
@@ -170,12 +131,12 @@ export function GexTimeline({ ticker, days = 30, compact = false, onEmpty, curre
         let rStart = 0;
         for (let i = 1; i < chartData.length; i++) {
             if (chartData[i].gammaRegime !== chartData[rStart].gammaRegime) {
-                const dSet = new Set(chartData.slice(rStart, i).map(d => new Date(d.timestamp).toISOString().slice(0, 10)));
+                const dSet = new Set(chartData.slice(rStart, i).map(d => etDateOf(d.timestamp)));
                 regimeDurations.push({ regime: chartData[rStart].gammaRegime, days: dSet.size });
                 rStart = i;
             }
         }
-        const dSetLast = new Set(chartData.slice(rStart).map(d => new Date(d.timestamp).toISOString().slice(0, 10)));
+        const dSetLast = new Set(chartData.slice(rStart).map(d => etDateOf(d.timestamp)));
         regimeDurations.push({ regime: chartData[rStart].gammaRegime, days: dSetLast.size });
 
         const sameRegimeDurations = regimeDurations.filter(r => r.regime === latestRegime).map(r => r.days);
@@ -207,7 +168,7 @@ export function GexTimeline({ ticker, days = 30, compact = false, onEmpty, curre
 
         // Regime timeline for visual bar
         const regimeTimeline = chartData.map(d => ({
-            date: new Date(d.timestamp).toISOString().slice(0, 10),
+            date: etDateOf(d.timestamp),
             regime: d.gammaRegime,
         }));
         // Deduplicate to one per day
@@ -224,9 +185,9 @@ export function GexTimeline({ ticker, days = 30, compact = false, onEmpty, curre
     const insightLines = useMemo(() => {
         if (!stats) return [];
         const { latest, percentile, streakDays, avgRegimeDuration, streakMultiple, callWallAccuracy, cwRespected, cwTotal, totalDays } = stats;
-        const isPositive = latest.gex >= 0;
-        const regimeLabel = isPositive ? 'Long Gamma' : 'Short Gamma';
-        const regimeKey = isPositive ? 'POSITIVE' : 'NEGATIVE';
+        const isPositive = latest.gex > 0;
+        const regimeLabel = latest.gex === 0 ? '—' : isPositive ? 'Long Gamma' : 'Short Gamma';
+        const regimeKey = latest.gex === 0 ? 'NEUTRAL' : isPositive ? 'POSITIVE' : 'NEGATIVE';
         const lines: { icon: 'regime' | 'wall' | 'flip'; text: Record<string, string> }[] = [];
 
         // Line 1: GEX value + regime streak
@@ -350,7 +311,7 @@ export function GexTimeline({ ticker, days = 30, compact = false, onEmpty, curre
     const fillPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${zeroY.toFixed(1)} L ${points[0].x.toFixed(1)} ${zeroY.toFixed(1)} Z`;
 
     // Determine color based on latest regime
-    const isPositive = stats.latest.gex >= 0;
+    const isPositive = stats.latest.gex > 0;
     const lineColor = isPositive ? '#10b981' : '#ef4444';
     const fillColor = isPositive ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)';
     const glowColor = isPositive ? 'rgba(16,185,129,0.4)' : 'rgba(239,68,68,0.4)';
@@ -381,13 +342,14 @@ export function GexTimeline({ ticker, days = 30, compact = false, onEmpty, curre
     const midDate = chartData[midIdx] ? new Date(chartData[midIdx].timestamp) : null;
     const fmtD = (d: Date | null) => d ? `${d.toLocaleString('en-US',{month:'short',timeZone:'America/New_York'})} ${d.getDate()}` : '';
     const isNeg = stats.latest.gammaRegime === 'NEGATIVE';
-    const regimeLabel = isNeg ? 'Short Gamma' : 'Long Gamma';
+    const regimeLabel = gammaRegimeFromNet(stats.latest.gex) === 'unknown' ? '—' : isNeg ? 'Short Gamma' : 'Long Gamma';
     const pctLabel = stats.percentile <= 10 ? 'extreme low' : stats.percentile >= 90 ? 'extreme high' : stats.percentile <= 25 ? 'low' : stats.percentile >= 75 ? 'high' : 'normal';
     const takeaway: Record<string, string> = (() => {
         const pct = stats.percentile;
         const streak = stats.streakDays;
         const mult = stats.streakMultiple;
         const cwAcc = stats.cwStreakAccuracy ?? stats.callWallAccuracy;
+        if (stats.latest.gex === 0) return { ko: '—', en: '—', ja: '—' };
         if (isNeg) {
             // SHORT GAMMA — compliance-safe structural observations
             const intensity = pct <= 5 ? 

@@ -78,12 +78,12 @@ const seed = () => {
   store.clear(); writes = 0; writeKeys.length = 0; mgets = 0; failReads = false;
   SVC._resetEarningsWeekMemo();
   RC._resetEcBreakerForTest();     // 앞 시험의 «Redis 다운»이 차단기를 열어 둔 채 넘어가지 않게
-  put('structure:v2:JPM', structure('JPM', 333.45, { mp: 335, cw: 375, pf: 330, pct: 3.6 }));
-  put('structure:v2:BAC', structure('BAC', 54.425, { mp: 54, cw: 60, pf: 50, pct: 4.1, strike: 54 }));
-  put('structure:v2:TSM', structure('TSM', 452.94, { mp: 450, cw: 500, pf: 420, pct: 4.3, strike: 452.5 }));
+  put('structure:v3:JPM', structure('JPM', 333.45, { mp: 335, cw: 375, pf: 330, pct: 3.6 }));
+  put('structure:v3:BAC', structure('BAC', 54.425, { mp: 54, cw: 60, pf: 50, pct: 4.1, strike: 54 }));
+  put('structure:v3:TSM', structure('TSM', 452.94, { mp: 450, cw: 500, pf: 420, pct: 4.3, strike: 452.5 }));
   put('intrinio:eod:snapshot', { date: '2026-10-09', rows: [['JNJ', 0, 0, 0, 261.4, 0, 0, 0]] });
   // JNJ: 구조 사본의 주간 만기(10/16)가 «발표 뒤 첫 만기»(10/14)와 달라 수집기 체인으로 계산하는 경로
-  put('structure:v2:JNJ', structure('JNJ', 261.4, { mp: 260, cw: 280, pf: 250, pct: 3.6, strike: 262.5, exps: ['2026-10-14', '2026-10-16', '2026-10-23'] }));
+  put('structure:v3:JNJ', structure('JNJ', 261.4, { mp: 260, cw: 280, pf: 250, pct: 3.6, strike: 262.5, exps: ['2026-10-14', '2026-10-16', '2026-10-23'] }));
   put('polygon:snapshot:probe:JNJ', {
     greeksSource: 'eod', _ts: ms('2026-10-10T04:00:00Z'), chainDate: '2026-10-09',
     probeResults: [
@@ -259,23 +259,23 @@ const WEEK_NOW = ms('2026-10-11T16:00:00Z');   // 일요일 낮(ET 12:00) → �
     assert.equal(PRM.postReportMaxPain({ data: { ...intc().data, options_status: 'PARTIAL' } }, shown, ex, '2026-10-15', REP), null);
 
     // 서비스 — 같은 mget(왕복 수 그대로) · Redis 쓰기 0 · Call Wall·Put Floor 는 그대로
-    seed(); put('structure:v2:INTC', intc()); put(A.actualsKey('INTC', '2026-10-14'), record(expected(92.07)));
+    seed(); put('structure:v3:INTC', intc()); put(A.actualsKey('INTC', '2026-10-14'), record(expected(92.07)));
     const before = mgets;
     const r1 = await row();
     assert.deepEqual([r1.maxPain, r1.callWall, r1.putFloor, r1.levelsExpiry], [94, 70, 55, '2026-10-16']);
     assert.equal(writes, 0, 'Redis 쓰기 0');
     const mgetsWithFix = mgets - before;
     // 발표 전 기록이 없으면 — 예전과 같이 없음(«—»)
-    seed(); put('structure:v2:INTC', intc());
+    seed(); put('structure:v3:INTC', intc());
     const before2 = mgets;
     const r2 = await row();
     assert.deepEqual([r2.maxPain, r2.callWall], [null, 70]);
     assert.equal(mgetsWithFix, mgets - before2, `Redis 왕복 수 같음(${mgetsWithFix})`);
     // 발표 전 현물에서도 멀면(왜곡 체인) — 없음
-    seed(); put('structure:v2:INTC', intc({ oob: 40 })); put(A.actualsKey('INTC', '2026-10-14'), record(expected(92.07)));
+    seed(); put('structure:v3:INTC', intc({ oob: 40 })); put(A.actualsKey('INTC', '2026-10-14'), record(expected(92.07)));
     assert.equal((await row()).maxPain, null);
     // 장전(bmo) 발표 종목: 발표일 04:00 ET(개장 전) — 전 거래일 기록이 있어도 발표 전이라 복구 안 함 · 09:30 뒤엔 복구
-    seed(); put('structure:v2:INTC', intc()); put(A.actualsKey('INTC', '2026-10-15'), { ...record(expected(92.07)), date: '2026-10-15', hour: 'bmo' });
+    seed(); put('structure:v3:INTC', intc()); put(A.actualsKey('INTC', '2026-10-15'), { ...record(expected(92.07)), date: '2026-10-15', hour: 'bmo' });
     const bmo = [{ ...list[0], date: '2026-10-15', hour: 'bmo' as const }];
     const pre = await at('2026-10-15T08:00:00Z', () => SVC.buildEarningsWeek(ms('2026-10-15T08:00:00Z'), bmo as any, { readOnly: true }));
     assert.equal(pre.rows[0].maxPain, null, 'bmo 발표 전');
@@ -283,13 +283,13 @@ const WEEK_NOW = ms('2026-10-11T16:00:00Z');   // 일요일 낮(ET 12:00) → �
     const post = await at('2026-10-15T14:00:00Z', () => SVC.buildEarningsWeek(ms('2026-10-15T14:00:00Z'), bmo as any, { readOnly: true }));
     assert.equal(post.rows[0].maxPain, 94, 'bmo 발표 뒤(10:00 ET)');
     // 화면 뷰 — 기존 형식 그대로 «$94»(문구 변경 0)
-    seed(); put('structure:v2:INTC', intc()); put(A.actualsKey('INTC', '2026-10-14'), record(expected(92.07)));
+    seed(); put('structure:v3:INTC', intc()); put(A.actualsKey('INTC', '2026-10-14'), record(expected(92.07)));
     const d = await at(NOW, () => SVC.buildEarningsWeek(ms(NOW), list as any, { readOnly: true }));
     assert.equal(V.viewRow(d.rows[0], 'ko', d, ms(NOW)).maxPain, '$94');
   });
   await ta('만기가 지난 레벨 판본은 쓰지 않는다 · 읽기 실패에도 던지지 않고 «값 없음»으로 12행을 낸다', async () => {
     seed();
-    put('structure:v2:JPM', { ...structure('JPM', 333.45, { mp: 335, cw: 375, pf: 330, pct: 3.6 }), data: { ...structure('JPM', 333.45, { mp: 335, cw: 375, pf: 330, pct: 3.6 }).data, expiration: '2026-10-09' } });
+    put('structure:v3:JPM', { ...structure('JPM', 333.45, { mp: 335, cw: 375, pf: 330, pct: 3.6 }), data: { ...structure('JPM', 333.45, { mp: 335, cw: 375, pf: 330, pct: 3.6 }).data, expiration: '2026-10-09' } });
     const d1 = await at('2026-10-11T16:00:00Z', () => SVC.buildEarningsWeek(WEEK_NOW));
     assert.deepEqual([d1.rows.find((r) => r.ticker === 'JPM')!.maxPain, d1.rows.find((r) => r.ticker === 'JPM')!.impliedMovePct], [null, null]);
     seed(); failReads = true;

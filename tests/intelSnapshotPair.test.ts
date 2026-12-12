@@ -1,4 +1,5 @@
 /** 관문 10191750: CLOSED 전일 가격에 당일 등락만 붙는 경로를 실제 상세 행까지 재현. */
+import { gammaLabel } from '@/lib/gammaModel';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
@@ -11,9 +12,9 @@ const source = ts.createSourceFile('page.tsx', fs.readFileSync(`${__dirname}/../
 const names = ['num', 'pickNumber', 'liveLevel', 'impliedMoveMetaOf', 'mergeStockWithQuote'];
 const functions = source.statements.filter(n => ts.isFunctionDeclaration(n) && names.includes(n.name?.text || '')).map(n => n.getText(source));
 assert.equal(functions.length, names.length);
-const mergeStockWithQuote = new Function('averageMeasured', 'isFieldMissing', 'measuredOrNull', 'missingSignature', ts.transpileModule(`${functions.join('\n')}\nreturn mergeStockWithQuote;`, {
+const mergeStockWithQuote = new Function('gammaLabel', 'averageMeasured', 'isFieldMissing', 'measuredOrNull', 'missingSignature', ts.transpileModule(`${functions.join('\n')}\nreturn mergeStockWithQuote;`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
-}).outputText)(averageMeasured, isFieldMissing, measuredOrNull, missingSignature);
+}).outputText)(gammaLabel, averageMeasured, isFieldMissing, measuredOrNull, missingSignature);
 
 const quote = (over: any = {}): any => ({ ticker: 'A', session: 'CLOSED', price: 100, prevClose: 100, changePct: 0, regularCloseToday: null, missingFields: ['changePct', 'alphaScore'], ...over });
 const payload = (date = '2026-10-16', rows: any[] = [{ ticker: 'A', close_price: 98, change_pct: -2 }]) => ({ success: true, snapshot_date: date, snapshot: { tickers: rows } });

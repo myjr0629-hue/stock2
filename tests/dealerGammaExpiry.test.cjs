@@ -21,7 +21,7 @@ function harness(iso, patch = {}) {
     }
     const mocks = {
         '@/services/redisClient': { mgetFromCache: async keys => {
-            assert.deepEqual(Array.from(keys), ['structure:v2:SPY']);
+            assert.deepEqual(Array.from(keys), ['structure:v3:SPY']);
             return [{ data: edition }];
         } },
         '@/lib/aws/dynamoDataProvider': { getLatestGex: async () => null, getGexHistory: async () => [] },
@@ -43,7 +43,7 @@ function harness(iso, patch = {}) {
                 const parsed = new URL(url);
                 assert.equal(parsed.pathname, '/get', 'read-only Redis proxy, no supplier requests');
                 const key = parsed.searchParams.get('key');
-                assert.ok(['structure:v2:SPY', 'intrinio:gex:bf:SPY'].includes(key));
+                assert.ok(['structure:v3:SPY', 'intrinio:gex:bf:SPY'].includes(key));
                 reads.push(key);
                 afterRead();
                 return { ok: true, json: async () => ({ result: key.startsWith('structure:') ? { data: edition } : { points } }) };
@@ -87,7 +87,7 @@ for (const [iso, expiration, alive] of [
     assert.equal(guardian?.date ?? null, alive ? '2026-10-22' : null);
     const supplied = await get('SPY', undefined, undefined, h.edition);
     assert.equal(JSON.stringify(supplied), JSON.stringify(guardian));
-    assert.equal(h.reads.filter(key => key === 'structure:v2:SPY').length, 1, 'supplied edition adds no structure read');
+    assert.equal(h.reads.filter(key => key === 'structure:v3:SPY').length, 1, 'supplied edition adds no structure read');
     assert.equal(h.reads.filter(key => key === 'intrinio:gex:bf:SPY').length, 2, 'one historical read per call');
 });
 
@@ -100,7 +100,7 @@ test('unknown expiry / NO_MARKET / explicitly missing edition cannot use a histo
     }
     const h = harness('2026-10-23T15:59:00-04:00');
     assert.equal(await h.load('src/services/dealerGamma').getDealerGamma('SPY', null, null, null), null);
-    assert.ok(!h.reads.includes('structure:v2:SPY'));
+    assert.ok(!h.reads.includes('structure:v3:SPY'));
 });
 
 test('expiry is checked after Redis I/O crosses the closing boundary', async () => {

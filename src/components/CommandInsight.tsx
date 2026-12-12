@@ -1,5 +1,6 @@
 'use client';
 
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import { Zap, TrendingUp, TrendingDown, AlertTriangle, Shield, Activity } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
@@ -63,10 +64,10 @@ export function CommandInsight({
     }
 
     // 2. Gamma Zone
-    if (netGex > 0) {
+    if (gammaRegimeFromNet(netGex) === 'long') {
         bullScore += 10; // Long gamma = stable, slightly bullish
         factors.push({ label: t('longGamma'), status: 'positive' });
-    } else if (netGex < 0) {
+    } else if (gammaRegimeFromNet(netGex) === 'short') {
         // Short gamma = volatile, can go either way
         factors.push({ label: t('shortGamma'), status: 'neutral' });
     }

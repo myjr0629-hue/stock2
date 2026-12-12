@@ -83,7 +83,11 @@ interface FlowAIAnalysisProps {
             impliedMove: string;
             maxPain: number;
             maxPainDist: string;
-            gammaFlipLevel: number;
+            netGex?: number | null;
+            gammaRegime?: string;
+            gammaFlipLevel: number | null;
+            flipDirection?: string | null;
+            modelVersion?: number;
             flipPercentage: number;
             gexRegime: string;
         };

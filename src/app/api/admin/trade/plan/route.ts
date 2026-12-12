@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
     } catch { /* spread unknown */ }
     let mcap: number | null = null;
     try {
-      const g = await ddb.send(new GetCommand({ TableName: 'signum-unified-cache', Key: { pk: t.symbol } }));
+      const g = await ddb.send(new GetCommand({ TableName: 'signum-unified-cache', Key: { pk: `g3:${t.symbol}` } }));
       const d = typeof g.Item?.data === 'string' ? JSON.parse(g.Item.data) : g.Item?.data;
       mcap = num(d?.fundamentals?.marketCap);
     } catch { /* mcap unknown */ }

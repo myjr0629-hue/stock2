@@ -96,7 +96,7 @@ db.getLatestFlow = async () => null;
 const guardian = (ticker = 'SPY') => ({ ticker, timestamp: NOW, gex: 8, price: 7654,
     callWall: 7900, putFloor: 7450, flipLevel: null, maxPain: null, squeezeLevel: 'MEDIUM' });
 const collector = (ticker, price, pcr) => ({ ticker, timestamp: NOW - 60_000, price, pcr,
-    gex: -302778704, callWall: price + 20, putFloor: price - 20, flipLevel: price + 1, maxPain: price,
+    signConvention: 'CALL_POS_PUT_NEG', gex: -302778704, callWall: price + 20, putFloor: price - 20, flipLevel: price + 1, maxPain: price,
     totalCallOI: 1000, totalPutOI: pcr * 1000, totalContracts: 1800, gammaRegime: 'NEGATIVE',
     atmIv: 15, squeezeScore: 80 });
 const collectors = { SPY: collector('SPY', 766.48, 1.67), QQQ: collector('QQQ', 650, 1.38),
@@ -133,9 +133,9 @@ async function test(name, fn) { await fn(); passed++; console.log('통과: ' + n
         await test(ticker + ': 최신·통합 스냅샷·Command 구조/변동성·Intel·관심종목·live·Guardian 값 분리', async () => {
             const before = queries.length;
             const selected = await basis.latestCollectorGexRow(db, ticker);
-            assert.equal(selected, row);
+            assert.deepEqual({...selected}, row);
             assert.equal(queries.length - before, ticker === 'QQQ' ? 1 : 2);
-            assert.equal((await db.getTickerSnapshot(ticker)).gex, row);
+            assert.deepEqual({...(await db.getTickerSnapshot(ticker)).gex}, row);
             const s = await structure(ticker);
             assert.equal(s.underlyingPrice, row.price); assert.equal(s.levels.callWall, row.callWall);
             assert.equal(s.netGex, row.gex); assert.equal(s.pcRatio, row.pcr);

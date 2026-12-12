@@ -1,3 +1,6 @@
+import { applyLevelsToRealtime as applyEditionLevels } from '@/lib/optionLevelGate';
+import { editionLevels } from '@/services/optionMetricsService';
+import { gammaLabel } from '@/lib/gammaModel';
 import { readOptionMetrics } from '@/services/optionMetricsService';
 import { applyOptionMetrics } from '@/lib/optionMetrics';
 // ============================================================================
@@ -77,7 +80,12 @@ function callerKind(request: Request): 'app-warm' | 'fast-all' | 'signum-warm' |
 async function metricsResponse(body: any) {
     const data = Array.isArray(body?.data) ? body.data.map((q: any) => ({ ...q })) : [];
     const metrics = await readOptionMetrics(data.map((q: any) => q.ticker));
-    data.forEach((q: any) => applyOptionMetrics(q, metrics.get(q.ticker)));
+    data.forEach((q: any) => {
+        const m = metrics.get(q.ticker);
+        applyOptionMetrics(q, m);
+        const lv = editionLevels(m);
+        if (lv && lv.levelsAsOf !== q.levelsAsOf) applyEditionLevels(q, lv, 'intel/fast');
+    });
     // ★ [2026-10-24 알파 0점] 저장 봉투·새 계산 모두 나가기 직전에 «지금 게시된 표시 점수»로 — 분석 캐시가 낡음 판정으로 빠지고
     //   flow:ticker 도 없던 순간 구운 0·«-» 를 그대로 주지 않는다(services/lastKnownAlpha). fast-all 과 같은 함수.
     await overlayIntelAlpha(data);
@@ -680,9 +688,7 @@ async function computeSector(request: Request) {
             impliedMove = readImpliedMoveFields(impliedMoves[ticker]);
             sparkline = (analysis?.sparkline?.length ? analysis.sparkline : cached?.flow?.sparkline) || [];
             // 못 잰 것은 «중립»이 아니라 «알 수 없음»이다
-            if (gex != null && gex > 0) gammaRegime = 'LONG';
-            else if (gex != null && gex < 0) gammaRegime = 'SHORT';
-            else if (gex == null) gammaRegime = 'UNKNOWN';
+            gammaRegime = gammaLabel(gex);
 
 
             // ★ 두 갈래가 다 비었으면 AWS 저장소에서 메운다. «—» 보다 낫다.
@@ -698,7 +704,7 @@ async function computeSector(request: Request) {
                 if (netPremium == null && gxf.netPremium != null) netPremium = gxf.netPremium;
                 // ⛔ 예상 변동은 여기서 채우지 않는다 — GEX 이력 행의 impliedMovePct 는 수집 Lambda 가 «다리마다 따로 고른
                 //   최근접 행사가의 전일 종가 합»으로 쓴 값이다(9/28 MU 9.0 vs ATM 중간값 7.9). 정의가 다르면 비워 둔다.
-                if (gex != null) gammaRegime = gex > 0 ? 'LONG' : gex < 0 ? 'SHORT' : gammaRegime;
+                if (gex != null) gammaRegime = gammaLabel(gex);
             }
 
             // ★★ [2026-10-07 앱 강화 정확성 2차] 앱 전용 응답: GEX·P/C·감마 구도는 «수집 Lambda DynamoDB 최신 행 한 곳»에서만 읽는다(35일 이내 전 만기 합계).
@@ -713,7 +719,7 @@ async function computeSector(request: Request) {
                 const row = isFreshOptionsRow(ts) ? rowAny : null;
                 gex = gexFromRow(row);
                 pcr = oiPcrAllExpiries(row);
-                gammaRegime = gex == null ? 'UNKNOWN' : gex > 0 ? 'LONG' : gex < 0 ? 'SHORT' : 'NEUTRAL';
+                gammaRegime = gammaLabel(gex);
                 optionsAsOf = row && Number.isFinite(ts) && ts > 0 ? ts : null;
             }
 
