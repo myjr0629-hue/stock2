@@ -203,6 +203,14 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
     assert.notEqual(run.stored, true);
     assert.equal(mem.get('structure:v2:XYZ').data.sentinel, 'good-version');
   });
+  await t('[12/12] 수집기 슬림 판본(중간값만, bid·ask 없음)의 OI 결측은 빈 행이 아니다 — 예전처럼 막는다', async () => {
+    mem.clear(); missingExp = null; putProbe(null);
+    const pr = mem.get('polygon:snapshot:probe:XYZ');
+    for (const c of pr.exactResults.slice(0, 3)) { c.open_interest = null; c.day = { volume: 0, close: 0 }; c.last_quote = { midpoint: 1.2 }; }   // 10 중 3 = 30%
+    pr.probeResults = pr.exactResults; mem.set('polygon:snapshot:probe:XYZ', pr);
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, {}));
+    assert.notEqual(d.options_status, 'OK');
+  });
   await t('[12/12] 근처 계약 결측 20% 이상은 먼 빈 행사가가 있어도 예전처럼 막는다', async () => {
     mem.clear(); missingExp = null; nullOiStrikes = 3; deadFarStrikes = [300, 400];
     const run: any = { noPartialStore: true };

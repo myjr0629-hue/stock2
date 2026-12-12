@@ -1034,7 +1034,11 @@ async function getStructureDataImpl(
     //   빈 행은 계산에 원래 0으로만 들어가므로 값은 그대로다. 거래나 호가가 있는 계약의 OI 결측은 거리와 무관하게 예전처럼 센다(정상 판본 보호).
     const isDeadRow = (c: any) => (c.open_interest === undefined || c.open_interest === null)
         && !(Number(c.day?.volume) > 0) && !(Number(c.day?.close) > 0)
-        && !(Number(c.last_quote?.bid) > 0) && !(Number(c.last_quote?.ask) > 0);
+        && !(Number(c.last_quote?.bid) > 0) && !(Number(c.last_quote?.ask) > 0)
+        && !(Number(c.last_trade?.price ?? c.last_trade?.p) > 0)
+        // 수집기(Lambda) 슬림 판본은 bid·ask 를 버리고 중간값만 싣는다 — 중간값이 있으면 호가가 있는 계약이다(관문 2차).
+        //   공급사 직접 경로의 중간값이 실시간 합성가(_quoteSource 'live')면 EOD 호가 증거가 아니므로 보지 않는다.
+        && !(c._quoteSource !== 'live' && Number(c.last_quote?.midpoint) > 0);
     const liveContracts = relevantContracts.filter((c: any) => !isDeadRow(c));
     const liveNullOi = nullOiCount - (relevantContracts.length - liveContracts.length);
     let options_status: "OK" | "PENDING" | "FAILED" = (liveContracts.length > 0 && (liveNullOi / liveContracts.length) < 0.20) ? "OK" : "PENDING";
