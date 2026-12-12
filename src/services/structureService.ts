@@ -1028,14 +1028,16 @@ async function getStructureDataImpl(
         chainDateInferred = true;
     }
     const totalStatsContracts = relevantContracts.length;
-    // ★ [2026-12-12] 결측 비율은 «현재가 근처(0.5×~2×)» 계약으로만 판정한다.
-    //   월물 체인에는 옛 행사가(NVDA $490~$2,500·NFLX·AVGO 등)가 거래·호가·OI 없이 목록에만 남아 있다(12/11 EOD NVDA 12/18 832건 중 310건, 전부 $490 이상).
+    // ★ [2026-12-12] 결측 비율에서 «빈 행»만 뺀다 — OI·거래량·종가·호가(매수·매도)가 전부 없는 계약.
+    //   월물 체인에는 옛 행사가(NVDA $490~$2,500·NFLX·AVGO·SMCI)가 이 모양으로 목록에만 남아 있다(12/11 EOD NVDA 12/18 832건 중 310건, 12/10 도 동일).
     //   주간 만기가 끝나 기준 만기가 월물로 넘어오면 이 빈 행이 20%를 넘겨 레벨 전체가 사라졌다(대표 12/12 캡처 — MAX PAIN·GAMMA FLIP «$—»).
-    //   빈 행은 계산에 원래 0으로만 들어가므로 값은 그대로다. 근처 계약의 결측은 예전과 같은 기준(20%)으로 막는다.
-    const bandOf = (c: any) => { const k = c.details?.strike_price || c.strike_price || 0; return underlyingPrice > 0 && k >= underlyingPrice * 0.5 && k <= underlyingPrice * 2; };
-    const bandContracts = underlyingPrice > 0 ? relevantContracts.filter(bandOf) : relevantContracts;
-    const bandNullOi = bandContracts.filter((c: any) => c.open_interest === undefined || c.open_interest === null).length;
-    let options_status: "OK" | "PENDING" | "FAILED" = (bandContracts.length > 0 && (bandNullOi / bandContracts.length) < 0.20) ? "OK" : "PENDING";
+    //   빈 행은 계산에 원래 0으로만 들어가므로 값은 그대로다. 거래나 호가가 있는 계약의 OI 결측은 거리와 무관하게 예전처럼 센다(정상 판본 보호).
+    const isDeadRow = (c: any) => (c.open_interest === undefined || c.open_interest === null)
+        && !(Number(c.day?.volume) > 0) && !(Number(c.day?.close) > 0)
+        && !(Number(c.last_quote?.bid) > 0) && !(Number(c.last_quote?.ask) > 0);
+    const liveContracts = relevantContracts.filter((c: any) => !isDeadRow(c));
+    const liveNullOi = nullOiCount - (relevantContracts.length - liveContracts.length);
+    let options_status: "OK" | "PENDING" | "FAILED" = (liveContracts.length > 0 && (liveNullOi / liveContracts.length) < 0.20) ? "OK" : "PENDING";
 
     if (totalStatsContracts === 0) options_status = "PENDING";
     // ★ [2026-09-27] OI 가 빠진 계약이 있으면 맥스페인·콜월·풋플로어·PCR 은 «남은 계약»으로만 계산된다.

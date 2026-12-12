@@ -44,7 +44,8 @@ const VENDOR_DATE = '2026-10-09';
 // ── 가짜 벤더 ──
 let missingExp: string | null = null; // 이 만기의 체인은 빈 응답으로
 let nullOiStrikes = 0;               // 앞에서부터 이 개수의 행사가는 OI 를 null 로(신규 상장 행사가 모양)
-let deadFarStrikes: number[] = [];   // 월물의 옛 행사가 모양 — 거래·호가·OI 없이 목록에만 있는 먼 행사가(12/12 NVDA $490~$2,500)
+let deadFarStrikes: number[] = [];
+let activeFarNull: number[] = [];    // 먼 행사가인데 거래·호가가 있고 OI 만 빠진 계약   // 월물의 옛 행사가 모양 — 거래·호가·OI 없이 목록에만 있는 먼 행사가(12/12 NVDA $490~$2,500)
 const intrinioCalls: string[] = [];
 (globalThis as any).fetch = async (url: any) => {
   const u = new URL(String(url));
@@ -61,6 +62,12 @@ const intrinioCalls: string[] = [];
       chain.push({
         option: { code: `XYZ${exp.replace(/-/g, '')}${type[0].toUpperCase()}${k}`, ticker: 'XYZ', expiration: exp, strike: k, type },
         prices: { date: VENDOR_DATE, close: 1, close_bid: 0.9, close_ask: 1.1, mark: 1, volume: 10, open: 1, high: 1, low: 1, open_interest: STRIKES.indexOf(k) < nullOiStrikes && type === 'call' ? null : 1000 + k * (type === 'call' ? 2 : 3), implied_volatility: 0.4, delta: 0.5, gamma: 0.02, theta: -0.01, vega: 0.05 },
+      });
+    }
+    for (const k of activeFarNull) for (const type of ['call', 'put']) {
+      chain.push({
+        option: { code: `XYZ${exp.replace(/-/g, '')}${type[0].toUpperCase()}${k}`, ticker: 'XYZ', expiration: exp, strike: k, type },
+        prices: { date: VENDOR_DATE, close: 0.5, close_bid: 0.4, close_ask: 0.6, mark: 0.5, volume: 5, open: 0.5, high: 0.5, low: 0.5, open_interest: null },
       });
     }
     for (const k of deadFarStrikes) for (const type of ['call', 'put']) {
@@ -185,6 +192,16 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
     assert.ok(/^oi_missing:16\//.test(d.partialReason), d.partialReason);   // 결측은 사실대로 밝힌다
     assert.ok(d.maxPain > 0, 'MAX PAIN 이 나온다');
     assert.equal(run.stored, true);
+  });
+  await t('[12/12] 거래·호가가 있는 먼 계약의 OI 결측은 빈 행이 아니다 — 예전처럼 세서 막는다(정상 판본 보호)', async () => {
+    mem.clear(); missingExp = null; nullOiStrikes = 0; activeFarNull = [205, 210];   // 10 + 4 중 4 null(29%), 거래 있음
+    mem.set('structure:v2:XYZ', { data: { sentinel: 'good-version', chainDate: '2026-10-08' }, timestamp: 1 });
+    const run: any = { noPartialStore: true };
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+    activeFarNull = [];
+    assert.notEqual(d.options_status, 'OK');
+    assert.notEqual(run.stored, true);
+    assert.equal(mem.get('structure:v2:XYZ').data.sentinel, 'good-version');
   });
   await t('[12/12] 근처 계약 결측 20% 이상은 먼 빈 행사가가 있어도 예전처럼 막는다', async () => {
     mem.clear(); missingExp = null; nullOiStrikes = 3; deadFarStrikes = [300, 400];
