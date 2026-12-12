@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import type Module from 'node:module';
-import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { etDay } from '../src/lib/app/funnelSchema';
 
@@ -65,32 +63,4 @@ test('수신 확인, 허용목록, ET 기간과 버전별 안드 신규 표식',
     m.n++; return [];
   }, miss), /미조회$/);
   assert.equal(miss.n, 1);
-});
-
-test('번들 안내에서 복구 이벤트와 수동 재시도는 설정한 시작 URL로 한 번만 이동한다', () => {
-  const html = fs.readFileSync('capacitor-shell/index.html', 'utf8');
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)![1];
-  const url = 'https://preview.invalid/en/app-view/dash?from=shell';
-  for (const trigger of ['early-online', 'online', 'click']) {
-    const handlers: Record<string, () => void> = {};
-    const listen = (name: string, fn: () => void) => { handlers[name] = fn; };
-    const button = { hidden: true, textContent: '', addEventListener: listen };
-    const window = { addEventListener: listen } as { addEventListener: typeof listen; setRetryUrl: (url: string) => void };
-    const navigations: string[] = [];
-    runInNewContext(script, { window, document: { getElementById: () => button }, navigator: { language: 'ko-KR' },
-      location: { replace: (dest: string) => navigations.push(dest) } });
-    if (trigger === 'early-online') handlers.online();
-    assert.equal(button.hidden, true);
-    assert.deepEqual(navigations, []);
-    window.setRetryUrl(url);
-    assert.equal(button.textContent, '다시 시도');
-    assert.equal(button.hidden, false);
-    if (trigger !== 'early-online') {
-      assert.deepEqual(navigations, []);
-      handlers[trigger]();
-    }
-    handlers.click();
-    handlers.online();
-    assert.deepEqual(navigations, [url]);
-  }
 });

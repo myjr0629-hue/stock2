@@ -9,6 +9,9 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.signumhq.app"
+    buildFeatures {
+        buildConfig = true
+    }
     compileSdk = rootProject.ext.compileSdkVersion
     signingConfigs {
         release {

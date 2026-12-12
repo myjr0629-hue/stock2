@@ -4,11 +4,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.Bundle;
+
+import com.getcapacitor.CapConfig;
 
 import java.io.File;
 import java.io.IOException;
 import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
@@ -16,12 +22,15 @@ final class NativeOpen {
     private static final Executor WORKER = Executors.newSingleThreadExecutor();
 
     static void onLaunch(Context app, Intent intent) {
-        if (intent == null || !Intent.ACTION_MAIN.equals(intent.getAction()) ||
-                !intent.hasCategory(Intent.CATEGORY_LAUNCHER) ||
-                (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        if (intent == null || BuildConfig.DEBUG) return;
 
         WORKER.execute(() -> {
             try {
+                Bundle extras = intent.getExtras();
+                if (!isLauncherOpen(intent.getAction(), intent.getCategories(), intent.getFlags(),
+                        extras == null ? null : extras.keySet())) return;
+                // Read the same bundled server URL as Bridge, even before the WebView starts.
+                if (!hasProductionHost(CapConfig.loadDefault(app).getServerUrl())) return;
                 PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
                 deliver(new File(app.getNoBackupFilesDir(), "native_open"), info.versionName,
                         info.firstInstallTime == info.lastUpdateTime, NativeOpen::post);
@@ -29,6 +38,29 @@ final class NativeOpen {
                 // State survives a failed attempt. Telemetry must not interrupt launch.
             }
         });
+    }
+
+    static boolean isLauncherOpen(String action, Set<String> categories, int flags, Set<String> extraKeys) {
+        if (!Intent.ACTION_MAIN.equals(action) || categories == null || !categories.contains(Intent.CATEGORY_LAUNCHER)
+                || (flags & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
+        if (extraKeys == null) return true;
+        for (String key : extraKeys) {
+            if (key == null) continue;
+            if (key.startsWith("google.") || key.startsWith("gcm.") || key.equals("message_id")
+                    || key.equals("from") || key.equals("collapse_key") || key.equals("message_type")
+                    || key.startsWith("appWidget") || key.startsWith("android.appwidget.")
+                    || key.startsWith("widget")) return false;
+        }
+        return true;
+    }
+
+    static boolean hasProductionHost(String startUrl) {
+        if (startUrl == null) return false;
+        try {
+            return "www.signumhq.com".equalsIgnoreCase(new URI(startUrl).getHost());
+        } catch (URISyntaxException ignored) {
+            return false;
+        }
     }
 
     interface Sender {

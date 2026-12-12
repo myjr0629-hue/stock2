@@ -13,8 +13,6 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.getcapacitor.BridgeActivity;
-import com.getcapacitor.WebViewListener;
-import org.json.JSONObject;
 
 /**
  * targetSdk 36 draws the app edge-to-edge, but the Android WebView reports
@@ -49,22 +47,9 @@ public class MainActivity extends BridgeActivity {
         // 앱 안 플러그인은 npm 플러그인과 달리 capacitor.plugins.json 에 없다 — bridge 가 만들어지기(super.onCreate) 전에 등록한다.
         // «내 종목» 홈 화면 위젯 브리지(웹 src/lib/app/widgetBridge.ts 가 있을 때만 부른다).
         registerPlugin(com.signumhq.app.widget.WidgetBridgePlugin.class);
-        bridgeBuilder.addWebViewListener(new WebViewListener() {
-            @Override
-            public void onPageLoaded(WebView webView) {
-                String errorUrl = getBridge().getErrorUrl();
-                if (errorUrl == null || !errorUrl.equals(webView.getUrl())) return;
-                // The bundled error document has no Capacitor plugins. Supply the actual
-                // start URL (including live reload / preview) only to that document.
-                webView.evaluateJavascript("if(location.href===" + JSONObject.quote(errorUrl) +
-                        " && window.setRetryUrl) window.setRetryUrl(" +
-                        JSONObject.quote(getBridge().getAppUrl()) + ")", null);
-            }
-        });
         if (savedInstanceState == null) NativeOpen.onLaunch(getApplicationContext(), getIntent());
         super.onCreate(savedInstanceState);
         created = true;
-        if (getBridge() == null || getBridge().getWebView() == null) return;
 
         // Android ≤14 는 시스템 내비바가 앱 위에 겹치지 않고 «흰 띠»로 남는다.
         // 다크 앱인 SIGNUM 에서만 경계가 도드라진다(UC 는 밝아서 안 보인다).
