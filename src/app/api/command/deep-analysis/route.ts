@@ -28,7 +28,7 @@ import { fetchSECFilings, buildSECXmlBlock } from '@/services/secFilingsService'
 import { getTickerDisclosures } from '@/services/disclosures';
 import { earningsDaysForPrompt } from '@/lib/earningsDate';
 import { flowStaleness } from '@/lib/ai/trustLayer';
-import { presentTrust, resolveTrustCache } from '@/lib/ai/trustCache';
+import { presentTrust, regenDelayMs, resolveTrustCache } from '@/lib/ai/trustCache';
 import { loadAiqFacts } from '@/services/aiqContextService';
 import { noteDeepView } from '@/lib/ai/deepDemand';
 import { etDateOf } from '@/lib/marketCalendar';
@@ -241,7 +241,8 @@ export async function POST(req: Request) {
             });
             if (stage.action === 'serve') {
                 const p = presentTrust(stage.cached, deepTextSlots, material!.ok ? tokensNow : null, stage.mode, 'currentState');
-                if (p) return NextResponse.json({ ...p.analysis, ...p.meta, newsCount: stage.cached.newsCount, newsSummary: stage.cached.newsSummary, elapsedMs: stage.cached.elapsedMs });
+                if (p) return NextResponse.json({ ...p.analysis, ...p.meta, retryAfterMs: stage.retryAfterMs, newsCount: stage.cached.newsCount, newsSummary: stage.cached.newsSummary, elapsedMs: stage.cached.elapsedMs });
+                throw new Error('invalid_template');
             }
             // ② 재료가 완결되지 않았으면 생성하지 않는다 — 이전 정상본이 있었다면 위에서 이미 나갔다
             // 최근(2분) 생성이 실패한 종목은 다시 부르지 않는다 — 실패를 요청마다 두드리면 뉴스·공시 수집과 Bedrock 호출만 쓴다(10/7 프로덕션 TSLA 실측: 같은 종목이 계속 재생성)
@@ -254,11 +255,14 @@ export async function POST(req: Request) {
                 throw new Error(`material_incomplete: ${material!.reasons.join(',')}`);
             }
         }
-        if (!forceRefresh && !trust) {
+        if (!trust) {
             const storedAnalysis = await getFromCache<any>(cacheKey);
             const nowGamma = gammaCacheBasis(snapshot?.structure);
-            const cached = storedAnalysis?.modelVersion === nowGamma.modelVersion
-                && storedAnalysis.gammaRegime === nowGamma.gammaRegime ? storedAnalysis : null;
+            const sameGamma = storedAnalysis?.modelVersion === nowGamma.modelVersion
+                && storedAnalysis.gammaRegime === nowGamma.gammaRegime;
+            const cached = forceRefresh && sameGamma ? null : storedAnalysis;
+            const retryAfterMs = cached && !sameGamma && reqBasis
+                ? await regenDelayMs(`ai-deep-analysis:regen:g${GAMMA_MODEL_VERSION}:${TICKER}`) : 0;
             if (cached && (cached.currentState || cached.narrative) && isPoisoned(cached)) {
                 // 옛 오염분(「데이터 부재로 판단 불가」)은 «없는 것»으로 친다.
                 console.warn(`[DeepAnalysis] 오염 캐시 폐기: ${ticker}`);
@@ -269,15 +273,12 @@ export async function POST(req: Request) {
                 const sameTicker = !stored?.ticker || tkNorm(stored.ticker) === tkNorm(TICKER);
                 const priceOk = !stored || !reqBasis || !(reqBasis.price > 0) || Math.abs(stored.price - reqBasis.price) / reqBasis.price <= SERVER_PRICE_TOL;
                 const numbersOk = !!basis && sameTicker && priceOk && checkDeepAnalysis(cached, basis).ok;
-                if (numbersOk) {
-                    console.log(`[DeepAnalysis] Cache HIT for ${ticker}:${locale}`);
-                    return NextResponse.json({
-                        ...cached,
-                        fromCache: true,
-                    });
+                if (numbersOk && (sameGamma || retryAfterMs)) {
+                    return NextResponse.json({ ...cached, fromCache: true, retryAfterMs: retryAfterMs || undefined });
                 }
-                console.warn(`[DeepAnalysis] 캐시 숫자 불일치·기준 없음 — 버림: ${TICKER} (stored=${!!stored} sameTicker=${sameTicker} priceOk=${priceOk})`);
+                if (!numbersOk) console.warn(`[DeepAnalysis] 캐시 숫자 불일치·기준 없음 — 버림: ${TICKER} (stored=${!!stored} sameTicker=${sameTicker} priceOk=${priceOk})`);
             }
+            if (retryAfterMs) return NextResponse.json({ error: 'invalid_template' }, { status: 422 });
         }
 
         // ★ 재료가 없으면 여기서 끝낸다. Bedrock 을 부르지도, 캐시에 쓰지도 않는다.

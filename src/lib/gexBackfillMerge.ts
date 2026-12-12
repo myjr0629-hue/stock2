@@ -15,6 +15,7 @@ export interface BackfillPoint {
 /** 병합 결과의 한 점 — 라이브 스키마에 source 만 얹는다 */
 export interface MergedGexPoint {
     signConvention?: string;
+    producer?: string;
     ticker: string;
     timestamp: number;
     gex: number;
@@ -68,11 +69,11 @@ export function mergeGexHistory(
     live: any[],
     bf: BackfillPoint[],
     sinceMs: number,
-    series: 'harvest' | 'intrinio' = 'harvest'
+    series: 'auto' | 'harvest' | 'intrinio' = 'auto'
 ): { data: MergedGexPoint[]; filled: number } {
-    if (series === 'harvest') {
+    if (series !== 'intrinio') {
         const data = gexHistoryRows(live ?? []).map(p => ({ ...p, source: 'live' as const }));
-        return { data: data.sort((a, b) => a.timestamp - b.timestamp), filled: 0 };
+        if (data.length || series === 'harvest') return { data: data.sort((a, b) => a.timestamp - b.timestamp), filled: 0 };
     }
     const out: MergedGexPoint[] = [];
     let filled = 0;
@@ -90,7 +91,7 @@ export function mergeGexHistory(
             flipLevel: null, callWall: null, putFloor: null, maxPain: null,
             price: p.price,
             gammaRegime: p.gammaRegime, signConvention: p.signConvention,
-            source: "backfill",
+            source: "backfill", producer: "intrinio-gex-backfill",
             expiration: p.expiration,
             contracts: p.contracts,
         });

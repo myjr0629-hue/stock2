@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     const sectorId = searchParams.get('sectorId');
     const days = parseInt(searchParams.get('days') || '30');
 
-    // GEX 복원 시계열 — 라이브 수집이 멈춘 기간을 벤더 EOD 로 메운다.
+    // Harvest 전체 만기와 Intrinio 주간물은 각각 단독 계열로만 쓴다.
     // 실패해도 라이브만으로 응답한다(복원은 «보강»이지 «의존»이 아니다).
     async function readGexBackfill(sym: string): Promise<BackfillPoint[]> {
         const proxy = process.env.EC2_REDIS_PROXY_URL || 'http://52.23.98.13:8081';
@@ -65,13 +65,13 @@ export async function GET(request: Request) {
             case 'gex': {
                 if (!ticker) return NextResponse.json({ error: 'ticker required' }, { status: 400 });
                 const sym = ticker.toUpperCase();
-                const series = searchParams.get('series') === 'intrinio' ? 'intrinio' : 'harvest';
-                const [live, bf] = await Promise.all([
-                    series === 'intrinio' ? [] : getGexHistory(sym, days),
-                    series === 'intrinio' ? readGexBackfill(sym) : [],
-                ]);
+                const series = searchParams.get('series');
                 const since = Date.now() - days * 24 * 60 * 60 * 1000;
-                const merged = mergeGexHistory(sym, live, bf, since, series);
+                const live = series === 'intrinio' ? [] : await getGexHistory(sym, days);
+                let merged = mergeGexHistory(sym, live, [], since, 'harvest');
+                if (!merged.data.length && series !== 'harvest') {
+                    merged = mergeGexHistory(sym, [], await readGexBackfill(sym), since, 'intrinio');
+                }
                 data = downsample(merged.data);
                 meta = {
                     liveCount: merged.data.filter(p => p.source === 'live').length,

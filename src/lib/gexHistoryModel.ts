@@ -57,9 +57,12 @@ export function gexHistoryRows<T extends object>(rows: readonly T[]): T[] {
 }
 
 /** Last valid observation on each ET trading day, independent of query order. */
-export function dailyGex<T extends { timestamp: number }>(rows: readonly T[]): T[] {
+export function dailyGex<T extends { timestamp: number; producer?: string }>(rows: readonly T[]): T[] {
     const days = new Map<string, T>();
-    for (const row of gexHistoryRows(rows)) {
+    const harvest = gexHistoryRows(rows);
+    const series = harvest.length ? harvest : rows.flatMap(row =>
+        row.producer === 'intrinio-gex-backfill' ? normalizedGex(row) ?? [] : []);
+    for (const row of series) {
         if (!Number.isFinite(row.timestamp) || row.timestamp <= 0) continue;
         const day = etDateOf(row.timestamp);
         if (isNonTradingDay(day) || (days.get(day)?.timestamp ?? 0) >= row.timestamp) continue;

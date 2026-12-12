@@ -1499,7 +1499,7 @@ const GexIndicator = memo(function GexIndicator({ gexM }: { gexM?: number }) {
     if (gexM === undefined || gexM === null) {
         return (
             <div className="flex items-center gap-1 px-2 py-0.5 rounded-md border text-[12px] font-bold text-slate-500 bg-slate-600/10 border-slate-700/30">
-                <span>FLAT</span>
+                <span>—</span>
             </div>
         );
     }

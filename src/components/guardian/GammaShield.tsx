@@ -750,10 +750,10 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                     {/* Value + Badge + Change — single line */}
                     <div className="flex items-center gap-2.5 flex-wrap mt-1">
                         <div className={`text-[30px] font-semibold font-jakarta tabular-nums leading-none ${getGexColor(gexIndex)}`}>
-                            {gexIndex >= 0 ? '+' : ''}{gexIndex}
+                            {gexIndex == null ? '—' : `${gexIndex >= 0 ? '+' : ''}${gexIndex}`}
                         </div>
                         <div className={`text-[10px] font-medium font-jakarta px-2 py-0.5 rounded-md border ${gexLevel === 'LONG_GAMMA' ? 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10' : gexLevel === 'SHORT_GAMMA' ? 'text-red-400 border-red-500/30 bg-red-500/10' : 'text-slate-300 border-slate-600/30 bg-slate-600/10'}`}>
-                            {gexLevel?.replace('_', ' ') || ''}
+                            {gexIndex == null ? '—' : gexLevel?.replace('_', ' ') || ''}
                         </div>
                         {gexChange !== null && (
                             <span className={`text-[11px] font-normal font-jakarta tabular-nums ${gexChange > 0 ? 'text-emerald-400' : gexChange < 0 ? 'text-red-400' : 'text-slate-300'}`}>

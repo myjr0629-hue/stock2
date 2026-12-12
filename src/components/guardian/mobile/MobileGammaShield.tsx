@@ -254,7 +254,7 @@ function ui(locale: Locale, key: string): string {
 }
 
 function formatSigned(value: number | null | undefined, suffix = ''): string {
-    if (value === null || value === undefined || Number.isNaN(value)) return '--';
+    if (value === null || value === undefined || Number.isNaN(value)) return '—';
     const sign = value > 0 ? '+' : '';
     return `${sign}${value}${suffix}`;
 }
@@ -846,7 +846,7 @@ export default function GammaShield({ data, isMarketActive }: Props) {
     const { gexIndex, gexLevel, squeezeRisk, squeezeLevel, supportWall, resistanceWall, currentPrice, gammaFlipPoint, confidence, gexChange, spyGexIndex, qqqGexIndex, spySqueezeScore, qqqSqueezeScore, source } = data;
     const headline = squeezeRisk == null ? '—' : getGammaHeadline(gexIndex, squeezeRisk, locale);
     const defenseLabel = squeezeRisk == null ? '—' : getDefenseLabel(gexIndex, squeezeRisk, locale);
-    const levelLabel = localizedGexLevel(gexLevel, locale);
+    const levelLabel = gexIndex == null ? '—' : localizedGexLevel(gexLevel, locale);
     const squeezeLabel = localizedSqueezeLevel(squeezeLevel, locale);
     const flipDistance = gammaFlipDistancePct(currentPrice, gammaFlipPoint);
     const bandWidth = supportWall && resistanceWall && currentPrice

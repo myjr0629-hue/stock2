@@ -10,7 +10,7 @@ import { getMacroSnapshotSSOT } from "@/services/macroHubProvider";
 import { getMarketBreadth, BreadthSnapshot } from "./breadthEngine";
 import { getYahooDataSSOT } from "@/services/yahooFinanceHub";
 import { getFromCache, setInCache } from '@/services/redisClient';
-import { gammaRegimeFromNet } from '@/lib/gammaModel';
+import { calculateGammaScore, GAMMA_WEIGHT } from '@/lib/guardianGamma';
 import { GammaShieldData } from "./gammaShieldEngine";
 
 // === CONFIGURATION ===
@@ -20,7 +20,7 @@ const MOMENTUM_TICKER = 'QQQ';
 const WEIGHTS = {
     CROSS_ASSET_MOMENTUM: 0.20,   // QQQ/20MA + RUT/SPX relative strength
     BREADTH_MCCLELLAN: 0.15,      // A/D + McClellan Oscillator
-    GAMMA_STRUCTURE: 0.15,        // GEX Index + Squeeze + Regime (🆕)
+    GAMMA_STRUCTURE: GAMMA_WEIGHT,        // GEX Index + Squeeze + Regime (🆕)
     LIQUIDITY_FLOW: 0.10,         // TLT+GLD+BTC cross-asset flow (🆕)
     VOLATILITY_REGIME: 0.10,      // VIX level + VIX/VIX3M term structure (🆕 independent)
     ROTATION: 0.10,               // Sector rotation intensity
@@ -148,40 +148,6 @@ function detectRegime(data: {
     }
     
     return 'NEUTRAL';
-}
-
-// === [V2.0] Gamma Structure Score ===
-function calculateGammaScore(gamma: GammaShieldData | null): {
-    score: number; gexIndex: number; gexLevel: string; squeezeRisk: number | null;
-} {
-    if (!gamma || gamma.confidence === 'LOW') {
-        return { score: 50, gexIndex: 0, gexLevel: 'NEUTRAL', squeezeRisk: null };
-    }
-    
-    let score = 50; // neutral baseline
-    
-    // GEX contribution: -100~+100 → -25~+25 points
-    score += gamma.gexIndex * 0.25;
-    
-    // Squeeze Risk bonus (high squeeze = short covering pressure = potential rally)
-    if (gamma.squeezeRisk != null && gamma.squeezeRisk > 60) {
-        score += (gamma.squeezeRisk - 60) * 0.15; // max +6
-    }
-    
-    // Only signed exposure indicates a short-gamma environment.
-    if (gammaRegimeFromNet(gamma.netGex) === 'short') score -= 10;
-
-    // GEX trend: if getting worse rapidly
-    if (gamma.gexChange !== null && gamma.gexChange < -15) {
-        score -= 5; // Rapid deterioration penalty
-    }
-    
-    return {
-        score: Math.max(0, Math.min(100, Math.round(score))),
-        gexIndex: gamma.gexIndex,
-        gexLevel: gamma.gexLevel,
-        squeezeRisk: gamma.squeezeRisk
-    };
 }
 
 // === [V2.0] Z-Score Contrarian Signal ===

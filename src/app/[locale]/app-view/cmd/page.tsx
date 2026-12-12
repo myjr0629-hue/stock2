@@ -2930,6 +2930,12 @@ function CmdDetail({ ticker }: { ticker: string }) {
     fetchAiAnalysis('FIRST_VIEW');
   }, [fetchAiAnalysis]);
 
+  useEffect(() => {
+    if (!(aiInsightData?.retryAfterMs > 0)) return;
+    const timer = setTimeout(() => fetchAiAnalysis('FIRST_VIEW'), aiInsightData.retryAfterMs);
+    return () => clearTimeout(timer);
+  }, [aiInsightData, fetchAiAnalysis]);
+
   // Manual refresh handler with 30-min cooldown
   const handleAiRefresh = useCallback(() => {
     if (aiRefreshCooldown) return;

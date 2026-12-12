@@ -185,7 +185,7 @@ export function AIDeepAnalysis({ ticker, displayPrice, session, snapshot, gexSta
             lastAnalysisPriceRef.current = displayPriceRef.current;
             lastGammaFlipRef.current = snapshotRef.current.structure?.gammaFlipLevel || 0;
 
-            const interval = getEffectiveInterval(sessionRef.current, snapshotRef.current.earnings?.daysUntil);
+            const interval = data.retryAfterMs ?? getEffectiveInterval(sessionRef.current, snapshotRef.current.earnings?.daysUntil);
             if (interval > 0) {
                 nextRefreshRef.current = Date.now() + interval;
                 if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);

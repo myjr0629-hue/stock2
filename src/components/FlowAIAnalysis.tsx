@@ -147,7 +147,7 @@ export function FlowAIAnalysis({ ticker, isSystemReady, isMarketClosed, flowData
             lastSqueezeRef.current = flowData.factors.squeeze?.probability ?? null;
 
             const session = flowData.session || 'CLOSED';
-            const interval = REFRESH_INTERVALS[session] || 0;
+            const interval = data.retryAfterMs ?? REFRESH_INTERVALS[session] ?? 0;
             if (interval > 0) {
                 nextRefreshRef.current = Date.now() + interval;
                 if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);

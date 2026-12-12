@@ -247,8 +247,10 @@ async function test(name, fn) {
     await test('정규화 행만 있는 날짜도 정상 복원값으로 응답하며 liveCount에 포함하지 않는다', async () => {
         rows.splice(0, rows.length, written);
         backfill = [{ date: '2026-10-20', gex: -12_000_000, price: 7650, expiration: '2026-10-23', contracts: 1000 }];
-        assert.equal((await api.GET(request('SPX'))).count, 0);
+        const automatic = await api.GET(request('SPX'));
         const result = await api.GET({ url: request('SPX').url + '&series=intrinio' });
+        assert.deepEqual(automatic.data, result.data);
+        assert.equal((await api.GET({ url: request('SPX').url + '&series=harvest' })).count, 0);
         assert.equal(result.count, 1); assert.equal(result.liveCount, 0); assert.equal(result.backfilled, 1);
         assert.equal(result.data[0].gex, 12_000_000); assert.equal(result.data[0].source, 'backfill');
     });

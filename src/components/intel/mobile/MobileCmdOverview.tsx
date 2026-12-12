@@ -95,6 +95,13 @@ export function MobileCmdOverview({ ticker, quote, unified, volatilityData, vola
             .catch(() => {});
     }, [ticker]);
 
+    const [slotRetry, setSlotRetry] = useState(0);
+    useEffect(() => {
+        if (!(aiData?.retryAfterMs > 0)) return;
+        const timer = setTimeout(() => setSlotRetry(n => n + 1), aiData.retryAfterMs);
+        return () => clearTimeout(timer);
+    }, [aiData]);
+
     // Cancel only on ticker/locale changes or unmount, not on quote updates.
     useEffect(() => () => {
         abortRef.current?.abort();
@@ -102,7 +109,7 @@ export function MobileCmdOverview({ ticker, quote, unified, volatilityData, vola
     }, [ticker, locale]);
 
     useEffect(() => {
-        const key = `${ticker}:${locale}`;
+        const key = `${ticker}:${locale}:${slotRetry}`;
         const previous = aiAttempt.current;
         // One cache probe, then at most one request when actual material arrives.
         // A changing quote/snapshot must not repeatedly invoke generation.
@@ -111,7 +118,7 @@ export function MobileCmdOverview({ ticker, quote, unified, volatilityData, vola
         abortRef.current?.abort();
         const controller = new AbortController();
         abortRef.current = controller;
-        if (previous?.key !== key) setAiData(null);
+        if (!previous) setAiData(null);
         setAiLoading(true);
 
         fetch('/api/command/deep-analysis', {
@@ -124,7 +131,7 @@ export function MobileCmdOverview({ ticker, quote, unified, volatilityData, vola
             .then(data => { if (data && !controller.signal.aborted) setAiData(data); })
             .catch(() => {})
             .finally(() => { if (!controller.signal.aborted) setAiLoading(false); });
-    }, [ticker, locale, materialReady]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [ticker, locale, materialReady, slotRetry]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const toggleSection = (i: number) => {
         setOpenSections(prev => {

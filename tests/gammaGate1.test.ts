@@ -115,8 +115,8 @@ test('G06 bar and Flow warning', () => {
     const code = src(radar);
     const warn = run('return (netGex,flipDirection)=>{'+code.slice(code.indexOf('const kind = gammaRegimeFromNet(netGex);', code.indexOf('const isNearGexFlip')),code.indexOf('if (warning) warning +=',code.indexOf('const isNearGexFlip')))+'return flipWarning;}',{
         ...model, currentPrice:101, flipLevel:100, ui:(k:string)=>k, gexFlipDist:1,formatLevelPrice:String });
-    assert.equal(warn(-1010,'POS_TO_NEG'),'gexFlipNear');
-    assert.equal(warn(1010,'NEG_TO_POS'),'gexFlipNear');
+    assert.equal(warn(-1010,'POS_TO_NEG'),'gexFlipWarningAbove');
+    assert.equal(warn(1010,'NEG_TO_POS'),'gexFlipWarningAbove');
     assert.equal(warn(null,null),'—');
 });
 
@@ -172,7 +172,7 @@ test('G10 unrounded Guardian fallback', () => {
 });
 
 test('G11 RLSI invariant to flip side', () => {
-    const score=fn('services/guardian/rlsiEngine.ts','calculateGammaScore',{...model});
+    const score=fn('lib/guardianGamma.ts','calculateGammaScore',{...model});
     const calc=(gammaFlipPoint:number,netGex:number)=>score({netGex,gammaFlipPoint,currentPrice:100,gexIndex:0,squeezeRisk:30,confidence:'HIGH'}).score;
     assert.deepEqual([calc(90,1e7),calc(110,1e7),calc(90,-1e7),calc(110,-1e7)],[50,50,40,40]);
 });
@@ -193,7 +193,8 @@ test('G12 AI changed gamma or version', async () => {
         staleNowFromDeepSnapshot({...before,structure:{netGex:-1e7}})).level,'stale');
     const stage = await resolveTrustCache({key:'test',slotKey:'test',ticker:'T',material:{ok:true,reasons:[]},recheck:()=>[],
         staleness:c=>flowStaleness(c.basisState,now),io:{get:async()=>({tpl:{},basisState:basis,trust:1,basisTokens:{},generatedAt:new Date().toISOString()}),set:async()=>{assert.fail()}}});
-    assert.notEqual(stage.action,'serve');
+    assert.equal(stage.action,'serve');
+    assert.ok(stage.action === 'serve' && stage.mode === 'plain' && stage.retryAfterMs! > 0);
     for (const path of ['command/deep-analysis','flow/ai-analysis']) {
         assert.match(src('app/api/'+path+'/route.ts'),/storedAnalysis\?\.modelVersion === nowGamma.modelVersion\s*&& storedAnalysis.gammaRegime === nowGamma.gammaRegime/);
     }
@@ -202,7 +203,7 @@ test('G12 AI changed gamma or version', async () => {
 const harvest = { timestamp: Date.parse('2026-10-20T19:00Z'), producer:'harvest_lambda', expiryScope:'ALL', gex:-100,flipLevel:110 };
 test('G13 no mixed maturity transitions', () => {
     const weekly={...harvest, timestamp:harvest.timestamp-86400000, producer:'structureService', expiryScope:'WEEKLY',gex:-10};
-    assert.equal(normalizedGex(weekly)?.gex,10);
+    assert.equal(normalizedGex<{gex:number; producer:string}>(weekly)?.gex,10);
     assert.deepEqual(dailyGex([weekly,harvest]).map(r=>r.gex),[-100]);
     assert.equal(computeGexStats([weekly,harvest]),null);
     const next={...harvest,timestamp:harvest.timestamp+86400000};
@@ -233,7 +234,7 @@ test('G15 cron query and nested flow', async () => {
 
 test('G16 Guardian legacy worker and marked echo', async () => {
     const current = {gammaShield:{netGex:50,modelVersion:3}};
-    const old = {gammaShield:{spyGex:-8e6,qqqGex:-2e6,gexIndex:-1,gexChange:27}};
+    const old = {gammaShield:{spyGex:-8e6,spyGexSource:'structure',qqqGex:-2e6,qqqGexSource:'structure',gexIndex:-1,gexChange:27}};
     const db:any = {'guardian:snapshot:v3:ko':current,'guardian:snapshot:en':old,'guardian:snapshot:lastgood:ja':current};
     const calls:string[][]=[];
     const rows=await cache.readGammaEditions<any>(['guardian:snapshot:v3:ko','guardian:snapshot:v3:en','guardian:snapshot:v3:lastgood:ja','other'],

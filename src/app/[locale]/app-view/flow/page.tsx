@@ -1003,7 +1003,8 @@ export default function AppFlowPage() {
     : '—';
   // [2026-10-04] 감마 판정 유형(API flow.gammaFlipType: EXACT·ALL_LONG·ALL_SHORT·NO_DATA) — 유형은 플립 유무만 설명하고 롱/숏은 순 GEX로 가른다
   const gammaSource = tickerData?.flow ?? tickerData?.rawTickerData?.flow;
-  const flowGamma = gammaFacts(gammaSource?.netGex, gammaSource?.gammaFlipLevel, gammaSource?.flipDirection);
+  const facts = gammaFacts(gammaSource?.netGex, gammaSource?.gammaFlipLevel, gammaSource?.flipDirection);
+  const flowGamma = { ...facts, modelVersion: gammaSource?.modelVersion ?? facts.modelVersion };
   const liveGammaFlipType: unknown = tickerData?.flow?.gammaFlipType ?? tickerData?.rawTickerData?.flow?.gammaFlipType ?? null;
 
   const { displayPrice, displayChangePct, activeExtPrice, activeExtLabel, activeExtPct, activeExtPctKnown, activeExtAsOf, activeExtCarry } = calcPriceDisplay({
@@ -1832,14 +1833,24 @@ export default function AppFlowPage() {
   //   «OPI 있음/없음»을 요청 키에 넣는다 — 결측 회차 요청이 아직 날아가는 중에 OPI 가 복구돼도 키가 달라 새 요청이 나간다(관문 10200328 ③).
   //   응답은 «지금 키»의 것만 반영·정리한다(늦게 온 옛 요청의 422 가 새 요청의 키를 지우거나 옛 글이 새 글을 덮지 않게).
   const opiKnown = opi != null;
+  const [aiRetry, setAiRetry] = useState(0);
+  useEffect(() => {
+    if (!(aiFlow?.retryAfterMs > 0)) return;
+    const timer = setTimeout(() => {
+      if (aiFlowKeyRef.current !== aiFlow.requestKey) return;
+      aiFlowKeyRef.current = aiFlow.requestKey + ':retry';
+      setAiRetry(n => n + 1);
+    }, aiFlow.retryAfterMs);
+    return () => clearTimeout(timer);
+  }, [aiFlow]);
   useEffect(() => {
     if (!ticker || !aiReady) return;
     const baseKey = `${ticker}:${effectiveSession}:${locale}`;
-    const key = `${baseKey}:${opiKnown ? 'opi' : 'no-opi'}`;
-    if (aiFlowKeyRef.current === key) return;   // 같은 종목·세션·언어(·OPI 유무)면 다시 안 부른다
+    const key = `${baseKey}:${opiKnown ? 'opi' : 'no-opi'}:${flowGamma.gammaRegime}:${flowGamma.modelVersion}`;
+    if (aiFlowKeyRef.current === key) return;
     const sameView = aiFlowKeyRef.current.startsWith(`${baseKey}:`);
     aiFlowKeyRef.current = key;
-    if (!sameView) {   // 같은 화면에서 OPI 만 복구된 경우엔 이미 보이는 글을 비우지 않는다
+    if (!sameView) {
       setAiFlow(null);
       setRiskExpanded(false);
     }
@@ -1854,12 +1865,12 @@ export default function AppFlowPage() {
         if (!res.ok) { aiFlowKeyRef.current = ''; return; }   // 실패는 다음 기회에 다시
         const data = await res.json();
         if (aiFlowKeyRef.current !== key) return;
-        if (data && data.structuralThesis) setAiFlow(data);
+        if (data && data.structuralThesis) setAiFlow(data.retryAfterMs ? { ...data, requestKey: key } : data);
         else aiFlowKeyRef.current = '';
       } catch { if (aiFlowKeyRef.current === key) aiFlowKeyRef.current = ''; }
     })();
     // ★ 의존성은 «무엇을 볼 것인가»만. 수치는 ref 로 읽으므로 여기 넣지 않는다.
-  }, [ticker, effectiveSession, locale, aiReady, opiKnown]);
+  }, [ticker, effectiveSession, locale, aiReady, opiKnown, flowGamma.gammaRegime, flowGamma.modelVersion, aiRetry]);
 
   const convictionLabel = Math.abs(compositeScore) >= 45 || opiExtreme(opi)
     ? flowCopy.highConviction

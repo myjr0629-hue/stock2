@@ -32,7 +32,7 @@ import {
 } from '@/lib/ai/flowTrust';
 import { flowTokensFromFlowData } from '@/lib/ai/flowTokens';
 import { flowStaleness } from '@/lib/ai/trustLayer';
-import { presentTrust, resolveTrustCache, type PresentMode } from '@/lib/ai/trustCache';
+import { presentTrust, regenDelayMs, resolveTrustCache, type PresentMode } from '@/lib/ai/trustCache';
 import { loadAiqFacts } from '@/services/aiqContextService';
 import { attachEarnings, withReach, contextXml, AIQ_DISCIPLINE, AIQ_FLOW_EXTRA, type AiqFacts } from '@/lib/ai/aiqContext';
 import { patchFlowDataWithAiq, aiqGateWrap, aiqCorrective } from '@/lib/ai/aiqTrust';
@@ -220,7 +220,11 @@ async function trustPost(a: { req: Request; ticker: string; locale: string; flow
         staleness: (c) => flowStaleness(c.basisState, staleNowFromFlowData(flowData)),
         regenTtlSec: REGEN_SLOT_TTL,
     });
-    if (stage.action === 'serve') { const r = respond(stage.cached, stage.mode); if (r) return r; }
+    if (stage.action === 'serve') {
+        const r = respond(stage.cached, stage.mode, stage.retryAfterMs ? { retryAfterMs: stage.retryAfterMs } : {});
+        if (r) return r;
+        return NextResponse.json({ error: 'invalid_template' }, { status: 422 });
+    }
 
     // ② 재료가 완결되지 않았으면 생성하지 않는다(콜·캐시 둘 다 아낀다) — 이전 정상본이 있었다면 위에서 이미 나갔다
     if (!material.ok) {
@@ -322,25 +326,21 @@ export async function POST(req: Request) {
         //   선언이 없는 재료(웹)는 예전과 똑같이 v3. lib/ai/flowCacheKey.ts
         const cacheKey = flowAiCacheKey(TICKER, flowData);
 
-        // --- Check Cache (unless event trigger forces refresh) ---
+        // A forced request may skip a matching cache, but never the gamma regeneration slot.
         const forceRefresh = triggerReason === 'PRICE_MOVE' || triggerReason === 'SQUEEZE_CHANGE' || triggerReason === 'MANUAL_REFRESH';
-        if (!forceRefresh) {
-            const storedAnalysis = await getFromCache<any>(cacheKey);
-            const nowGamma = gammaCacheBasis(flowData?.regime);
-            const cached = storedAnalysis?.modelVersion === nowGamma.modelVersion
-                && storedAnalysis.gammaRegime === nowGamma.gammaRegime ? storedAnalysis : null;
-            const numbersOk = !!cached?.basis && checkFlowAnalysis(cached, cached.basis).ok;
-            if (cached && cached.structuralThesis && !isPoisoned(cached) && !numbersOk) {
-                console.warn(`[FlowAI] 캐시 숫자 불일치·기준 없음 — 버림: ${TICKER}`);
+        const storedAnalysis = await getFromCache<any>(cacheKey);
+        const nowGamma = gammaCacheBasis(flowData?.regime);
+        const sameGamma = storedAnalysis?.modelVersion === nowGamma.modelVersion
+            && storedAnalysis.gammaRegime === nowGamma.gammaRegime;
+        if (storedAnalysis && (!forceRefresh || !sameGamma)) {
+            const valid = storedAnalysis.structuralThesis && !isPoisoned(storedAnalysis)
+                && storedAnalysis.basis && checkFlowAnalysis(storedAnalysis, storedAnalysis.basis).ok;
+            const retryAfterMs = !sameGamma && hasEnoughFlowData(flowData)
+                ? await regenDelayMs(`ai-flow-analysis:regen:g${GAMMA_MODEL_VERSION}:${TICKER}`) : 0;
+            if (valid && (sameGamma || retryAfterMs)) {
+                return NextResponse.json({ ...storedAnalysis, fromCache: true, retryAfterMs: retryAfterMs || undefined });
             }
-            if (cached && cached.structuralThesis && !isPoisoned(cached) && numbersOk) {
-                console.log(`[FlowAI] Cache HIT for ${ticker} (locale: ${locale})`);
-                return NextResponse.json({ ...cached, fromCache: true });
-            }
-            if (cached && isPoisoned(cached)) {
-                // 옛 오염분은 «없는 것»으로 친다. 재료가 있으면 아래에서 다시 만든다.
-                console.warn(`[FlowAI] 오염 캐시 폐기: ${ticker}`);
-            }
+            if (retryAfterMs) return NextResponse.json({ error: 'invalid_template' }, { status: 422 });
         }
 
         // ★ 재료가 없으면 여기서 끝낸다. Bedrock 을 부르지도, 캐시에 쓰지도 않는다.

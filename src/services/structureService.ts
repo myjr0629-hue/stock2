@@ -1020,7 +1020,7 @@ async function getStructureDataImpl(
         else putsMap.set(k, (putsMap.get(k) || 0) + (val || 0));
     });
 
-    const pcr = totalCallOI > 0 ? Math.round((totalPutOI / totalCallOI) * 100) / 100 : null;
+    const pcr = totalCallOI > 0 ? totalPutOI / totalCallOI : null;
     // ★ [2026-09-30] 체인 날짜를 모르는 프로브(옛 코드 수집 Lambda — chainDate 를 싣지 않는다)는 판본을 «OI 합»으로 가린다:
     //   지금 판본과 OI 합이 같으면 같은 EOD(같은 판본) — 그 날짜를 잇는다. 다르면 모른다(null) → 판본 되돌림 방지가 저장을 막는다.
     //   (9/30 실측: 옛 Lambda 프로브 AAPL OI 124,509 = Intrinio 9/25 · 온디맨드 191,501 = 9/28 — 같은 종목이 1분마다 두 판본을 오갔다)

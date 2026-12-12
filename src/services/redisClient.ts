@@ -541,6 +541,7 @@ const REPLICATE_PREFIXES: readonly RegExp[] = [
 /** Upstash 에만 존재하는 키(래퍼 밖 작성자) — EC2 미스여도 Upstash 를 읽는다.
  *  promo: [2026-10-05] 안드로이드 쿠폰 번호 풀·배정 기록(lib/marketing/couponClaim.ts) — SPOP·INCR·SET NX 원자 연산이 필요해 Upstash 직접. */
 const UPSTASH_ONLY_PREFIXES: readonly RegExp[] = [
+    /^ai-(?:flow|deep)-analysis:regen:/,
     /^cache:13f:/, /^push:/, /^reports:/, /^guardian:gemini/, /^split:/, /^cache:xs/, /^flow-harvest:/, /^promo:/, /^postmarket:/,
 ];
 /** 크고 자주 쓰는 «마지막 정상값» — Upstash 복제를 키당 N초에 한 번으로 묶는다. */
@@ -619,6 +620,15 @@ export async function readEachStoreStrict<T>(keys: string[]): Promise<{
     };
     const [ec, upstash] = await Promise.all([readEc(), readUp()]);
     return { ec, upstash };
+}
+
+/** A single owner across concurrent Flow/Command requests. Never generate on a failed claim. */
+export async function claimAiRegenSlot(key: string, value: { at: number }, ttl: number): Promise<boolean> {
+    const redis = getUpstashClient();
+    if (!redis) return false;
+    try {
+        return await redis.set(key, value, { nx: true, ex: ttl }) === 'OK';
+    } catch { return false; }
 }
 
 /** Same store as getAuthoritativeCache. Never count a fallback write as publication success.

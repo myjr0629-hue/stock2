@@ -73,6 +73,7 @@ function asLocaleKey(locale: string): LocaleKey {
 }
 
 function getGammaGateValue(gammaShield: any, locale: LocaleKey): string {
+    if (gammaShield?.gexIndex == null) return '—';
     const level = gammaShield?.gexLevel;
     const gexIndex = typeof gammaShield?.gexIndex === 'number'
         ? `GEX ${gammaShield.gexIndex > 0 ? '+' : ''}${gammaShield.gexIndex}`
@@ -304,6 +305,7 @@ function getSqueezeLabel(level: string | null | undefined, copy: typeof GAMMA_AI
 }
 
 function getGammaThesis(gammaShield: any, copy: typeof GAMMA_AI_COPY[LocaleKey]) {
+    if (gammaShield?.gexIndex == null) return { title: '—', body: '—', tone: 'amber' };
     const level = gammaShield?.gexLevel;
     if (level === 'LONG_GAMMA') {
         return { title: copy.longGammaTitle, body: copy.longGammaBody, tone: 'emerald' };
@@ -354,6 +356,7 @@ function getStructureBody(level: string | undefined, localeKey: LocaleKey): stri
 }
 
 function getCompressionBody(level: string | null | undefined, localeKey: LocaleKey): string {
+    if (level == null) return '—';
     if (level === 'EXTREME') {
         if (localeKey === 'ja') return '狭い範囲にエネルギーが極端に溜まっています。押し縮められたバネに近く、方向がついたときの値動きが最も大きくなる局面です。';
         if (localeKey === 'en') return 'Energy is packed into a very narrow band — closest to a compressed spring. When a direction resolves, the move tends to be the largest.';
@@ -375,7 +378,7 @@ function getCompressionBody(level: string | null | undefined, localeKey: LocaleK
 }
 
 function getAiLogicPoints(gammaShield: any, localeKey: LocaleKey, copy: typeof GAMMA_AI_COPY[LocaleKey]) {
-    const gexText = [formatSigned(gammaShield?.gexIndex), gammaShield?.gexLabel || gammaShield?.gexLevel].filter(Boolean).join(' · ');
+    const gexText = gammaShield?.gexIndex == null ? '—' : [formatSigned(gammaShield?.gexIndex), gammaShield?.gexLabel || gammaShield?.gexLevel].filter(Boolean).join(' · ');
     const squeezeLabelText = getSqueezeLabel(gammaShield?.squeezeLevel, copy);
     const squeezeText = typeof gammaShield?.squeezeRisk === 'number'
         ? `${Math.round(gammaShield.squeezeRisk)}%${squeezeLabelText !== '—' ? ` · ${squeezeLabelText}` : ''}`
@@ -390,7 +393,7 @@ function getAiLogicPoints(gammaShield: any, localeKey: LocaleKey, copy: typeof G
             : `지지 ${formatDistance(supportDistance)} · 플립 ${formatDistance(flipDistance)} · 저항 ${formatDistance(resistanceDistance)}`;
 
     // 본문은 데이터에서 나온다 — 고정 문장이 아니다.
-    const structureBody = getStructureBody(gammaShield?.gexLevel, localeKey);
+    const structureBody = gammaShield?.gexIndex == null ? '—' : getStructureBody(gammaShield?.gexLevel, localeKey);
     const compressionBody = getCompressionBody(gammaShield?.squeezeLevel, localeKey);
 
     if (localeKey === 'ja') {

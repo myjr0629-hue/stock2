@@ -282,7 +282,7 @@ t('관문 10200328 ③: OPI 결측 요청이 날아가는 중 OPI 가 복구되�
     const fetchMock = (_u: string, init: any) => new Promise((resolve) => pending.push({ body: JSON.parse(init.body), resolve }));
     const runEffect = (opiKnown: boolean, opiValue: number | null) => vm.runInNewContext(js, {
         ticker: 'SPY', aiReady: true, effectiveSession: 'REG', locale: 'ko', opiKnown,
-        aiFlowKeyRef: keyRef, aiPayloadRef: { current: { factors: { opi: { value: opiValue } } } },
+        flowGamma: { gammaRegime: 'long', modelVersion: 3 }, aiFlowKeyRef: keyRef, aiPayloadRef: { current: { factors: { opi: { value: opiValue } } } },
         setAiFlow: (v: any) => { state.aiFlow = v; }, setRiskExpanded: (v: any) => { state.risk = v; },
         fetch: fetchMock, JSON, console,
     })();
@@ -294,7 +294,7 @@ t('관문 10200328 ③: OPI 결측 요청이 날아가는 중 OPI 가 복구되�
     assert.equal(pending[1].body.flowData.factors.opi.value, 10);
     pending[0].resolve({ ok: false, status: 422, json: async () => ({ error: 'material_incomplete' }) });   // ③ 늦게 온 422
     await settle();
-    assert.equal(keyRef.current, 'SPY:REG:ko:opi');  // 새 요청의 키는 그대로
+    assert.equal(keyRef.current, 'SPY:REG:ko:opi:long:3');  // 새 요청의 키는 그대로
     pending[1].resolve({ ok: true, json: async () => ({ structuralThesis: { ko: '글' } }) });
     await settle();
     assert.deepEqual(state.aiFlow, { structuralThesis: { ko: '글' } });
@@ -587,8 +587,8 @@ t('nightly-20261020 높음 1: 수집기 → EOD 대체 → oi-pcr/Flow에서 결
             const card = await (await route.GET(new Request('http://x/api/app/oi-pcr?t=SPY'))).json();
             if (extra == null) {
                 assert.equal(v.putOI35Missing, 1); assert.equal(v.oi35Complete, false);
-                assert.equal(fallback, null); assert.equal(card.pcr, null);
                 assert.equal(opiFromOiPcr(fallback?.pcr), null);
+                assert.equal(fallback, null); assert.equal(card.pcr, null);
                 assert.equal(opiGaugeStatus(opiFromOiPcr(card.pcr)), '—');
             } else {
                 const pcr = extra === 250 ? 3 : 0.5;
@@ -663,7 +663,7 @@ t('Flow 배선: OPI 는 파생값(useState(0) 없음) · 종목 전환 때 비�
     assert.match(f, /setOiAll\(\(prev\) => newerReading\(prev, \{ callOI: j\.callOI, putOI: j\.putOI, pcr: measuredOiPcr\(j\.pcr\), round, prev: /);
     assert.match(f, /\{opi == null \? '—' : opi\.toFixed\(1\)\}/);
     assert.match(f, /\{ label: 'OPI', value: opi == null \? '—' : signed\(Math\.round\(opiScore\)\) \}/);
-    assert.match(f, /\}, \[ticker, effectiveSession, locale, aiReady, opiKnown\]\);/);
+    assert.match(f, /\}, \[ticker, effectiveSession, locale, aiReady, opiKnown, flowGamma\.gammaRegime, flowGamma\.modelVersion, aiRetry\]\);/);
     assert.match(f, /const convictionLabel = Math\.abs\(compositeScore\) >= 45 \|\| opiExtreme\(opi\)/);
     // 라벨 문구는 그대로
     for (const label of ["opiGauge: '옵션 압박 지수 (OPI)'", 'OPI SCORE', "flowCopy.highConviction"]) assert.ok(f.includes(label), label);

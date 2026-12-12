@@ -20,7 +20,7 @@ export function editionLevels(m: OptionMetrics | undefined, cached?: OptionLevel
  * all-expiry OI observation and bind the levels to the same new edition. */
 export function completeOptionBasis(metrics: Map<string, OptionMetrics>, ticker: string, structure: any, now = Date.now()) {
     const current = metrics.get(ticker);
-    if (current?.gex != null || !Number.isFinite(structure?.netGex) || structure.options_status !== 'OK'
+    if ((current?.gex != null && current.gex !== 0) || !Number.isFinite(structure?.netGex) || structure.options_status !== 'OK'
         || !structure.expiration || structure.expiration < optionExpirationFloor(now)) return current;
     const next = current ?? optionMetrics(null, null, now);
     const { gex, netGex, gexM, gammaRegime, squeezeScore, squeezeRisk } = optionMetrics(structure, null, now);

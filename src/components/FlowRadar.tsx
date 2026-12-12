@@ -13,6 +13,7 @@ import { ProGate, EliteGate } from '@/components/gate/FeatureGate';
 import { Progress } from "./ui/progress";
 import { useTranslations, useLocale } from 'next-intl';
 import { ivRankNotProvidedText, ivRankCollectingText } from '@/lib/ivRank';
+import { formatLevelPrice } from '@/lib/optionLevelGate';
 import { gammaFlipDistancePct } from '@/lib/gammaFlipDistance';
 import { atmStraddleImpliedMove, impliedMoveFields, impliedMoveSessionNote, type ImpliedMove } from '@/lib/impliedMove';
 import { etDateOf, etMinutesOf, isOptionExpiredAt, sessionCloseMinutes } from '@/lib/marketCalendar';
@@ -1632,7 +1633,10 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
         const flipLevel = gexRegime.flipLevel ?? 0;
         if (isNearGexFlip && flipLevel > 0) {
             const kind = gammaRegimeFromNet(netGex);
-            const flipWarning = kind === 'unknown' ? '—' : ui('gexFlipNear');
+            const aboveFlip = currentPrice > flipLevel;
+            const flipWarning = kind === 'unknown' ? '—' : aboveFlip
+                ? ui('gexFlipWarningAbove', { dist: gexFlipDist!.toFixed(1), flipLevel: formatLevelPrice(flipLevel) })
+                : ui('gexFlipWarningBelow', { dist: Math.abs(gexFlipDist!).toFixed(1), flipLevel: formatLevelPrice(flipLevel) });
             if (warning) warning += ' / ' + flipWarning;
             else warning = flipWarning;
         }
