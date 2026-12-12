@@ -1,7 +1,7 @@
 
 // M7 Options Pulse - Aggregated Options Sentiment (Pure White Text)
 'use client';
-import { gammaLabel } from '@/lib/gammaModel';
+import { gammaLabel, totalNetGex } from '@/lib/gammaModel';
 import { useMemo } from 'react';
 import { TickerItem } from '@/types/intel';
 import { TrendingUp, TrendingDown, BarChart3, Zap, Shield, Target } from 'lucide-react';
@@ -14,7 +14,8 @@ export function M7OptionsPulse({ items }: M7OptionsPulseProps) {
     const aggregated = useMemo(() => {
         if (items.length === 0) return null;
 
-        let totalGex = 0, totalPcr = 0, totalNetPremium = 0;
+        const totalGex = totalNetGex(items.map(item => item.evidence?.options?.gex));
+        let totalPcr = 0, totalNetPremium = 0;
         let gammaLong = 0, gammaShort = 0, validPcrCount = 0;
 
         items.forEach(item => {
@@ -22,7 +23,6 @@ export function M7OptionsPulse({ items }: M7OptionsPulseProps) {
             const flow = item.evidence?.flow;
 
             if (options) {
-                totalGex += options.gex || 0;
                 if (options.pcr && options.pcr > 0) {
                     totalPcr += options.pcr;
                     validPcrCount++;
@@ -85,14 +85,14 @@ export function M7OptionsPulse({ items }: M7OptionsPulseProps) {
             {/* Metrics Grid */}
             <div className="grid grid-cols-2 gap-2">
                 {/* Total GEX */}
-                <div className={`p-2.5 rounded-lg border ${aggregated.totalGex > 0 ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-rose-500/5 border-rose-500/20'
+                <div className={`p-2.5 rounded-lg border ${(aggregated.totalGex ?? 0) > 0 ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-rose-500/5 border-rose-500/20'
                     }`}>
                     <div className="flex items-center gap-1.5 mb-1">
-                        <BarChart3 className={`w-3 h-3 ${aggregated.totalGex > 0 ? 'text-emerald-400' : 'text-rose-400'}`} />
+                        <BarChart3 className={`w-3 h-3 ${(aggregated.totalGex ?? 0) > 0 ? 'text-emerald-400' : 'text-rose-400'}`} />
                         <span className="text-[9px] text-white/70 uppercase">Total GEX</span>
                     </div>
-                    <div className={`text-lg font-black ${aggregated.totalGex > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {aggregated.totalGex > 0 ? '+' : ''}{formatGex(aggregated.totalGex)}
+                    <div className={`text-lg font-black ${(aggregated.totalGex ?? 0) > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {(aggregated.totalGex ?? 0) > 0 ? '+' : ''}{aggregated.totalGex == null ? '—' : formatGex(aggregated.totalGex)}
                     </div>
                 </div>
 

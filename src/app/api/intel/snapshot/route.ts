@@ -4,7 +4,7 @@
 // GET:  Retrieve latest or specific-date snapshot
 // ============================================================================
 
-import { gammaLabel, gammaFacts, gammaPromptRule, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
+import { totalNetGex, gammaLabel, gammaFacts, gammaPromptRule, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { NextResponse } from 'next/server';
 import { reportDate } from '@/lib/app/reportLink';
@@ -145,10 +145,10 @@ function sanitizeStoredSnapshot(data: any): { data: any; healed: number } {
         };
     });
     const summary = data.sector_summary && data.meta?.modelVersion !== GAMMA_MODEL_VERSION
-        ? { ...data.sector_summary, total_gex: null, dominant_regime: 'UNKNOWN' } : data.sector_summary;
+        ? { ...data.sector_summary, total_gex: null, gamma: gammaFacts(null, null), dominant_regime: 'UNKNOWN' } : data.sector_summary;
     if (summary && summary !== data.sector_summary && (summary.briefing || summary.next_day_briefing_kr)) {
         const regenerated = generateNextDayBriefing(out, {
-            dominantRegime: 'UNKNOWN', avgPcr: Number(summary.avg_pcr) || 0, totalGex: 0,
+            dominantRegime: 'UNKNOWN', avgPcr: Number(summary.avg_pcr) || 0, totalGex: null,
             gainers: summary.gainers, losers: summary.losers, outlook: summary.outlook,
         });
         summary.briefing = regenerated.briefing;
@@ -196,7 +196,7 @@ async function reconcileOfficialCloses(data: any): Promise<any> {
             const summary: any = { ...s, gainers, losers };
             if (s.briefing || s.next_day_briefing_kr) {
                 const b = generateNextDayBriefing(next, {
-                    dominantRegime: s.dominant_regime, avgPcr: Number(s.avg_pcr) || 0, totalGex: Number(s.total_gex) || 0,
+                    dominantRegime: s.dominant_regime, avgPcr: Number(s.avg_pcr) || 0, totalGex: s.total_gex ?? null,
                     gainers, losers, outlook: s.outlook,
                 });
                 summary.next_day_briefing_kr = b.legacy;
@@ -567,15 +567,8 @@ export async function POST(request: Request) {
         const losers = tickerSnapshots.filter(t => t.change_pct != null && t.change_pct < 0).length;
         const avgAlpha = avgOf(tickerSnapshots.map(t => t.alpha_score)) ?? 0;
         const avgPcr = avgOf(tickerSnapshots.map(t => t.pcr)) ?? 0;
-        const totalGex = tickerSnapshots.reduce((sum, t) => sum + (t.gex ?? 0), 0);
-
-        const regimeCounts = { LONG: 0, SHORT: 0, NEUTRAL: 0 };
-        tickerSnapshots.forEach(t => {
-            if (t.gamma_regime && t.gamma_regime in regimeCounts) {
-                regimeCounts[t.gamma_regime as keyof typeof regimeCounts]++;
-            }
-        });
-        const dominantRegime = gammaLabel(regimeCounts.LONG - regimeCounts.SHORT);
+        const totalGex = totalNetGex(tickerSnapshots.map(t => t.gex));
+        const dominantRegime = gammaLabel(totalGex);
 
         const outlook = avgPcr < 0.8 ? 'BULLISH' : avgPcr > 1.2 ? 'BEARISH' : 'NEUTRAL';
 
@@ -740,7 +733,7 @@ Output MUST be valid JSON (no markdown):
             dominant_regime: dominantRegime,
             avg_pcr: Math.round(avgPcr * 100) / 100,
             total_gex: totalGex,
-            gamma: gammaFacts(tickerSnapshots.some(t => Number.isFinite(t.gex)) ? totalGex : null, null),
+            gamma: gammaFacts(totalGex, null),
             outlook,
             next_day_briefing_kr: briefingResult.legacy,
             briefing: briefingResult.briefing,
@@ -895,7 +888,7 @@ function generateAnalysisKR(q: any, verdict: string): string {
 
 function generateNextDayBriefing(
     tickers: TickerSnapshot[],
-    summary: { dominantRegime: string; avgPcr: number; totalGex: number; gainers: number; losers: number; outlook: string }
+    summary: { dominantRegime: string; avgPcr: number; totalGex: number | null; gainers: number; losers: number; outlook: string }
 ): { legacy: string; briefing: BriefingData } {
     // ⚠️ 등락률을 못 잰 종목이 섞이면 「주도주」·「최대 낙폭」이 거짓이 된다.
     //    (null 을 0 으로 두면 못 잰 종목이 보합처럼 한가운데 끼어든다)
@@ -982,7 +975,11 @@ function generateNextDayBriefing(
 
     // Bullet 2: Gamma Regime
     const regimeEmoji = summary.dominantRegime === 'LONG' ? '🛡️' : '⚡';
-    if (gammaCount === tickers.length || shortCount === tickers.length) {
+    if (gammaCount + shortCount === 0) {
+        bullets.push('—');
+        bulletsEN.push('—');
+        bulletsJP.push('—');
+    } else if (gammaCount === tickers.length) {
         bullets.push(`${regimeEmoji} 감마 환경: 전 종목 <mark>${summary.dominantRegime === 'LONG' ? 'Long Gamma' : 'Short Gamma'}</mark> — ${summary.dominantRegime === 'LONG' ? '변동성 억제 구간' : '변동성 확대 구간'}`);
         bulletsEN.push(`${regimeEmoji} Gamma: All <mark>${summary.dominantRegime === 'LONG' ? 'Long Gamma' : 'Short Gamma'}</mark> — ${summary.dominantRegime === 'LONG' ? 'volatility suppressed' : 'volatility expansion zone'}`);
         bulletsJP.push(`${regimeEmoji} ガンマ: 全銘柄 <mark>${summary.dominantRegime === 'LONG' ? 'ロングガンマ' : 'ショートガンマ'}</mark> — ${summary.dominantRegime === 'LONG' ? '変動性抑制区間' : '変動性拡大区間'}`);

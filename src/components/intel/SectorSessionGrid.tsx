@@ -4,7 +4,7 @@
 // ============================================================================
 'use client';
 
-import { gammaLabel } from '@/lib/gammaModel';
+import { gammaLabel, totalNetGex } from '@/lib/gammaModel';
 import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useEffect, useCallback } from 'react';
@@ -584,7 +584,7 @@ export function SectorSessionGrid({ config, quotes, loading, refreshing, lockedT
 
     const stats = useMemo(() => {
         if (sorted.length === 0) return null;
-        const totalGex = sorted.reduce((s, q) => s + (q.gex || 0), 0);
+        const totalGex = totalNetGex(sorted.map(q => q.gex));
         const avgPcr = sorted.reduce((s, q) => s + (q.pcr || 0), 0) / sorted.length;
         const gammaLong = sorted.filter(q => gammaLabel(q.gex) === 'LONG').length;
         const gammaShort = sorted.filter(q => gammaLabel(q.gex) === 'SHORT').length;
@@ -594,7 +594,7 @@ export function SectorSessionGrid({ config, quotes, loading, refreshing, lockedT
         }).length;
 
         // Korean insight
-        const gexInsight = totalGex > 0
+        const gexInsight = !totalGex ? '—' : totalGex > 0
             ? ss('dealerLongGamma')
             : ss('dealerShortGamma');
         const pcrInsight = avgPcr < 0.8
@@ -992,8 +992,8 @@ export function SectorSessionGrid({ config, quotes, loading, refreshing, lockedT
                         <div className="bg-white/[0.02] backdrop-blur-md rounded-lg px-3 py-2 border border-white/[0.04]">
                             <div className="flex items-center justify-between mb-0.5">
                                 <span className="text-xs text-white/50 font-medium uppercase tracking-wider font-jakarta">{ss('totalGex')}</span>
-                                <span className={`text-sm font-bold font-num ${stats.totalGex > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                    {stats.totalGex > 0 ? '+' : ''}{formatGex(stats.totalGex)}
+                                <span className={`text-sm font-bold font-num ${(stats.totalGex ?? 0) > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {(stats.totalGex ?? 0) > 0 ? '+' : ''}{stats.totalGex == null ? '—' : formatGex(stats.totalGex)}
                                 </span>
                             </div>
                             <p className="text-xs text-white/60 font-medium">{stats.gexInsight}</p>
@@ -1017,7 +1017,7 @@ export function SectorSessionGrid({ config, quotes, loading, refreshing, lockedT
                                 </div>
                             </div>
                             <p className="text-xs text-white/60 font-medium">
-                                {stats.gammaShort > stats.gammaLong ? ss('shortGammaDomMoveRisk') : stats.gammaLong > 0 ? ss('longGammaDomStable') : ss('searchingDirection')}
+                                {gammaLabel(stats.totalGex) === 'SHORT' ? ss('shortGammaDomMoveRisk') : gammaLabel(stats.totalGex) === 'LONG' ? ss('longGammaDomStable') : '—'}
                             </p>
                         </div>
                         <div className="bg-white/[0.02] backdrop-blur-md rounded-lg px-3 py-2 border border-white/[0.04]">

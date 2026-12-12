@@ -32,6 +32,7 @@ const { sessionVwapFromBars } = load('src/lib/vwap.ts');
 const blocked = new Proxy({}, { get: () => () => { throw new Error('Unexpected I/O call'); } });
 function stockApi(massive = blocked, DateImpl = Date) {
     return load('src/services/stockApi.ts', {
+        '@/lib/gammaModel': load('src/lib/gammaModel.ts'),
         '@/lib/marketCalendar': calendar,
         './extendedSessionClose': blocked,
         '@/services/stockTypes': blocked,

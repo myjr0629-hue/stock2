@@ -531,7 +531,7 @@ function isMojibake(value: unknown): boolean {
 /** 장애 때 없으면 화면이 비거나 상태를 잃는 키 — Upstash 복제를 유지한다. */
 const REPLICATE_PREFIXES: readonly RegExp[] = [
     /^trade:/, /^mkt:/, /^push:/, /^guardian:/, /^yahoo:/, /^vix:/, /^cnn:/,
-    /^market:movers:last_good/, /^structure:lastgood:v3:/, /^intrinio:options:eod/,
+    /^market:movers:last_good/, /^structure:lastgood:/, /^intrinio:options:eod/,
     /^intrinio:snap:lastgood:/, /^flow:ticker:lastgood:/,
     // [2026-11-05] 장마감 리포트 v4(postmarket:cross-brief-v4:{ET날짜}, 하루 1회 쓰기·TTL 72h) — EC2 에만 쓰여 volatile-lru 축출(T56)로
     //   11/3 리포트가 다음 날 낮에 사라졌다(GET ?date=2026-11-03 → 404, 마감 푸시 탭 = 빈 리포트). 11/4 읽기 폴백(UPSTASH_ONLY)은
@@ -548,8 +548,8 @@ const THROTTLED_REPLICATE: readonly { re: RegExp; windowMs: number }[] = [
     { re: /^flow:ticker:lastgood:/, windowMs: 5 * 60 * 1000 },   // 257KB — 대역폭의 주범
     { re: /^intrinio:snap:lastgood:/, windowMs: 60 * 1000 },      // 호출마다 쓰이던 것
     // 옵션 레벨 판본(2026-09-30, 예전 structure:lastgood 가 매 계산 Upstash 복제되던 것) — EC2 장애 때의 사본이면 되므로 5분에 한 번
-    { re: /^structure:part:v3:/, windowMs: 5 * 60 * 1000 },
-    { re: /^structure:v3:/, windowMs: 5 * 60 * 1000 },
+    { re: /^structure:part:v[23]:/, windowMs: 5 * 60 * 1000 },
+    { re: /^structure:v[23]:/, windowMs: 5 * 60 * 1000 },
 ];
 /**
  * EC2 에만 쓰는 키 [2026-10-03] — EC2 쓰기가 실패해도 Upstash 로 복제하지 않는다(Upstash 쓰기 0).
@@ -807,7 +807,17 @@ export async function mgetLatestAsOf<T extends AsOfValue>(keys: string[]): Promi
     });
 }
 
+const gammaEditionKey = (key: string) => key.startsWith('structure:') || key.startsWith('session:levels:v3:') || key.startsWith('guardian:snapshot:v3:');
+
 export async function getFromCache<T>(key: string): Promise<T | null> {
+    const current = await getSingleCache<T>(key);
+    if (current != null || !gammaEditionKey(key)) return current;
+    const { previousGammaKey, fromPreviousKey } = await import('../lib/gammaCache');
+    const old = previousGammaKey(key);
+    return old ? fromPreviousKey(key, await getSingleCache(old)) : null;
+}
+
+async function getSingleCache<T>(key: string): Promise<T | null> {
     // Try EC2 Proxy first (ElastiCache via HTTP)
     let ecAuthoritative = false;
     let upReason = 'cooldown'; // 관측 전용: 이 호출이 Upstash 로 가게 된 사유
@@ -849,12 +859,16 @@ export async function getFromCache<T>(key: string): Promise<T | null> {
  * [PERF] Reduces N Redis round-trips to 1 for batch reads.
  */
 export async function mgetFromCache<T>(keys: string[]): Promise<(T | null)[]> {
-    return mgetFromCacheInternal<T>(keys, false);
+    if (!keys.some(gammaEditionKey)) return mgetFromCacheInternal<T>(keys, false);
+    const { readGammaEditions } = await import('../lib/gammaCache');
+    return readGammaEditions<T>(keys, batch => mgetFromCacheInternal<T>(batch, false));
 }
 
 /** 실패와 정상적인 전체 미스를 구별해야 하는 호출자 전용. */
 export async function mgetFromCacheStrict<T>(keys: string[]): Promise<(T | null)[]> {
-    return mgetFromCacheInternal<T>(keys, true);
+    if (!keys.some(gammaEditionKey)) return mgetFromCacheInternal<T>(keys, true);
+    const { readGammaEditions } = await import('../lib/gammaCache');
+    return readGammaEditions<T>(keys, batch => mgetFromCacheInternal<T>(batch, true));
 }
 
 async function mgetFromCacheInternal<T>(keys: string[], strict: boolean): Promise<(T | null)[]> {
@@ -932,6 +946,22 @@ async function mgetFromCacheInternal<T>(keys: string[], strict: boolean): Promis
  * [GLOBAL POLICY] Rejects null, undefined, or failed data to prevent cache poisoning
  */
 export async function setInCache<T>(key: string, value: T, ttlSeconds?: number): Promise<boolean> {
+    // Apply jitter exactly once so both generations have the same retention.
+    const effectiveTtl = ttlSeconds ? applyJitter(ttlSeconds) : undefined;
+    if (!gammaEditionKey(key)) return setSingleCache(key, value, ttlSeconds, effectiveTtl);
+    const { oldStructureKey, convertStructureEdition } = await import('../lib/gammaCache');
+    const old = oldStructureKey(key);
+    if (!old) return setSingleCache(key, value, ttlSeconds, effectiveTtl);
+    const previous = convertStructureEdition(value, false);
+    if (previous == null) return setSingleCache(key, value, ttlSeconds, effectiveTtl);
+    const [current, legacy] = await Promise.all([
+        setSingleCache(key, value, ttlSeconds, effectiveTtl),
+        setSingleCache(old, previous, ttlSeconds, effectiveTtl),
+    ]);
+    return current && legacy;
+}
+
+async function setSingleCache<T>(key: string, value: T, ttlSeconds?: number, effectiveTtl?: number): Promise<boolean> {
     // [GLOBAL POLICY] Never cache null, undefined, or error responses
     if (value === null || value === undefined) {
         console.warn(`[Redis] BLOCKED: Attempted to cache null/undefined for key=${key}`);
@@ -951,8 +981,6 @@ export async function setInCache<T>(key: string, value: T, ttlSeconds?: number):
     // [2026-11-14] 대상 키(체인·프로브)만 "gz1:"+base64(gzip) 문자열로 저장 — 키·TTL·내용은 그대로, 다른 키 무변경
     const stored = encodeForKey(key, value);
 
-    // [GLOBAL POLICY] Apply TTL jitter to prevent thundering herd
-    const effectiveTtl = ttlSeconds ? applyJitter(ttlSeconds) : undefined;
 
     // Write to EC2 Proxy (ElastiCache)
     const gate = ecAcquire();

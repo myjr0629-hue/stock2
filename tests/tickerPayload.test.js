@@ -36,6 +36,8 @@ const compiledCache = new Map();
 function load(source, mocks, extra = '') {
     const module = { exports: {} };
     const requireMock = id => {
+        if (id === '@/lib/impliedMove') return load(read('src/lib/impliedMove.ts'), { './marketCalendar': load(read('src/lib/marketCalendar.ts'), {}) });
+        if (['@/lib/vendorTime', '@/lib/gammaModel','./gammaModel'].includes(id)) return load(read('src/lib/' + id.split('/').pop() + '.ts'), mocks);
         assert.ok(Object.hasOwn(mocks, id), `Unmocked dependency: ${id}`);
         return mocks[id];
     };
@@ -68,7 +70,7 @@ function harness(source, snapshot, mode = 'hit', skipAlpha = false) {
     const mocks = {
         '@/lib/app/intelOptionsBasis': optionsBasis,
         'next/server': { after: () => {} },
-        '@/services/optionMetricsService': { readOptionMetrics: async () => new Map([[snapshot.ticker, metrics]]) },
+        '@/services/optionMetricsService': { editionLevels: (_, lv) => lv, completeOptionBasis: (map, t) => map.get(t), readOptionMetrics: async () => new Map([[snapshot.ticker, metrics]]) },
         '@/services/oiNear35Fallback': { readOi35Fallback: async () => null, readLastGoodOi: async () => null },
         '@/services/optionAlphaService': { readOptionAlpha: async () => new Map([[snapshot.ticker, snapshot.alpha]]) },
         // 저장 응답의 옵션 수집 행이 유효한 경로를 재생한다. 대체 OI 자체는 별도 NB1 시험에서 검증한다.
@@ -115,7 +117,7 @@ function harness(source, snapshot, mode = 'hit', skipAlpha = false) {
                 return { extras: Promise.resolve(keys.map(k => mode === 'hit' ? copy(snapshot) : copy(store.get(k) ?? null))), finish: async () => levels };
             },
         },
-        '@/lib/optionLevelGate': { gammaFlipTypeOf: () => flow.gammaFlipType ?? null },
+        '@/lib/optionLevelGate': { flipDirectionOf: () => null, gammaFlipTypeOf: () => flow.gammaFlipType ?? null },
         '@/services/macroHubProvider': { getMacroSnapshotSSOT: async () => ({}) },
         '@/services/redisClient': {
             getFromCache: async key => {
@@ -200,6 +202,9 @@ async function test(name, fn) { await fn(); passed++; console.log(`PASS ${name}`
                 const d = await zero.get('&chain=0');
                 // main의 감마 별칭 수리와 H1 RSI 변경을 함께 보존한다.
                 a.body.flow.gamma = a.body.flow.netGex ?? null;
+                // The fixture has no crossing profile. The v3 response adds an explicit unknown direction.
+                assert.equal(b.body.flow.flipDirection, null);
+                a.body.flow.flipDirection = null;
                 assert.equal(b.body.flow.gamma, a.body.flow.gamma);
                 const withoutRsi = body => { const out = copy(body); delete out.display.rsi14; delete out.display.rsi14Date; return out; };
                 assert.deepEqual(withoutRsi(b.body), withoutRsi(a.body), 'full must preserve other GET fields after gamma correction');

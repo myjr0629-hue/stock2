@@ -65,12 +65,13 @@ export async function GET(request: Request) {
             case 'gex': {
                 if (!ticker) return NextResponse.json({ error: 'ticker required' }, { status: 400 });
                 const sym = ticker.toUpperCase();
+                const series = searchParams.get('series') === 'intrinio' ? 'intrinio' : 'harvest';
                 const [live, bf] = await Promise.all([
-                    getGexHistory(sym, days),
-                    readGexBackfill(sym),
+                    series === 'intrinio' ? [] : getGexHistory(sym, days),
+                    series === 'intrinio' ? readGexBackfill(sym) : [],
                 ]);
                 const since = Date.now() - days * 24 * 60 * 60 * 1000;
-                const merged = mergeGexHistory(sym, live, bf, since);
+                const merged = mergeGexHistory(sym, live, bf, since, series);
                 data = downsample(merged.data);
                 meta = {
                     liveCount: merged.data.filter(p => p.source === 'live').length,

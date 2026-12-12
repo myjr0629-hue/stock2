@@ -3,7 +3,7 @@
  * 라우트(/api/command/deep-analysis)는 snapshot.trustLayer === 1 인 요청(앱 새 화면)에만 이 경로를 쓴다 — 웹·옛 앱은 그대로.
  * Flow AI INTEL(lib/ai/flowTrust)과 같은 엔진(gateTrustAnalysis)을 쓰고, 글 칸·프롬프트·가격 수준 대조만 딥 분석용이다.
  */
-import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
+import { gammaCacheBasis, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { gateTrustAnalysis, fillTrustAnalysis, recheckStoredTrust, FL_LOCALES, type FlowGateResult, type MaterialVerdict } from '@/lib/ai/flowTrust';
 import { flowTokenRules, flowTokensFromDeepSnapshot, type FlowTokens } from '@/lib/ai/flowTokens';
 import { checkFlowText, type FlowBasis } from '@/lib/ai/flowNumbers';
@@ -33,12 +33,13 @@ export function deepMaterialIssues(s: any): MaterialVerdict {
     return { ok: r.length === 0, reasons: r };
 }
 
-export const staleNowFromDeepSnapshot = (s: any): { price: number; session?: string } =>
-    ({ price: Number(s?.price) > 0 ? Number(s.price) : 0, session: s?.session ? String(s.session) : undefined });
+export const staleNowFromDeepSnapshot = (s: any): StaleBasis =>
+    ({ ...gammaCacheBasis(s?.structure), price: Number(s?.price) > 0 ? Number(s.price) : 0, session: s?.session ? String(s.session) : undefined });
 export function staleBasisFromDeepSnapshot(s: any): StaleBasis {
     const pos = (v: unknown) => (Number(v) > 0 ? Number(v) : null);
     const st = s?.structure || {};
     return {
+        ...gammaCacheBasis(s?.structure),
         price: Number(s?.price) > 0 ? Number(s.price) : 0,
         callWall: pos(st.callWall), putFloor: pos(st.putFloor), gammaFlip: pos(st.gammaFlipLevel), maxPain: pos(st.maxPain),
         session: s?.session ? String(s.session) : null,

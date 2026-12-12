@@ -1,6 +1,6 @@
 "use client";
 
-import { gammaRegimeFromNet, noCrossType } from '@/lib/gammaModel';
+import { gammaBar, gammaRegimeFromNet, noCrossType } from '@/lib/gammaModel';
 import { computeGexStats } from '@/lib/ai/deepSnapshot';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import useSWR from 'swr';
@@ -624,6 +624,9 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
     const gammaKind = gammaRegimeFromNet(structure?.netGex);
     const _gexShort = gammaKind === 'short';
     const _gexLong = gammaKind === 'long';
+    const longRight = gammaBar(structure?.netGex, displayPrice, structure?.gammaFlipLevel, structure?.flipDirection);
+    const barLabel = (right: boolean) => longRight == null ? '—' : t(longRight === right ? 'longGammaLabel' : 'shortGammaLabel');
+    const barColor = (right: boolean) => longRight == null ? 'text-slate-400' : longRight === right ? 'text-emerald-400' : 'text-rose-400';
     const _volHot = volatilityData?.regime === 'ERUPTING' || volatilityData?.regime === 'LOADED';
     const _sqzHigh = (volatilityData?.squeezeScore || 0) > 40;
     const _flowBull = (liveQuote?.flow?.netPremium || 0) > 500000;
@@ -1617,7 +1620,7 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                         </span>
                                         {/* Squeeze */}
                                         <span className={`text-[10px] font-black px-1.5 py-0.5 rounded backdrop-blur-md border ${(volatilityData?.squeezeScore || 0) > 50 ? 'bg-rose-950/80 border-rose-500/30 text-rose-400' : (volatilityData?.squeezeScore || 0) > 25 ? 'bg-amber-950/80 border-amber-500/30 text-amber-400' : 'bg-emerald-950/80 border-emerald-500/30 text-emerald-400'}`}>
-                                            SQZ {(volatilityData?.squeezeScore || 0) > 50 ? 'HIGH' : (volatilityData?.squeezeScore || 0) > 25 ? 'MED' : 'LOW'}
+                                            SQZ {volatilityData?.squeezeScore == null ? '—' : volatilityData.squeezeScore > 50 ? 'HIGH' : (volatilityData?.squeezeScore || 0) > 25 ? 'MED' : 'LOW'}
                                         </span>
                                         {/* Flow */}
                                         <span className={`text-[10px] font-black px-1.5 py-0.5 rounded backdrop-blur-md border ${(liveQuote?.flow?.netPremium || 0) > 500000 ? 'bg-emerald-950/80 border-emerald-500/30 text-emerald-400' : (liveQuote?.flow?.netPremium || 0) < -500000 ? 'bg-rose-950/80 border-rose-500/30 text-rose-400' : 'bg-slate-800/80 border-slate-600/30 text-slate-400'}`}>
@@ -2129,9 +2132,9 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                                     {/* Position Bar with Labels */}
                                                     <div className="relative z-10">
                                                         <div className="flex justify-between text-[12px] mb-0.5">
-                                                            <span className="text-rose-400 font-bold">{t('shortGammaLabel')}</span>
+                                                            <span className={`${barColor(false)} font-bold`}>{barLabel(false)}</span>
                                                             <span className="text-white/50">← Flip →</span>
-                                                            <span className="text-emerald-400 font-bold">{t('longGammaLabel')}</span>
+                                                            <span className={`${barColor(true)} font-bold`}>{barLabel(true)}</span>
                                                         </div>
                                                         <div className="relative h-2 bg-slate-800 rounded-full overflow-hidden">
                                                             {(() => {
@@ -2142,8 +2145,8 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                                                 const pos = Math.min(100, Math.max(0, ((displayPrice - low) / range) * 100));
                                                                 return (
                                                                     <>
-                                                                        <div className="absolute inset-y-0 left-0 bg-gradient-to-r from-rose-600/60 to-rose-500/40" style={{ width: '50%' }} />
-                                                                        <div className="absolute inset-y-0 right-0 bg-gradient-to-l from-emerald-600/60 to-emerald-500/40" style={{ width: '50%' }} />
+                                                                        <div className={`absolute inset-y-0 left-0 bg-gradient-to-r ${longRight == null ? '' : longRight ? 'from-rose-600/60 to-rose-500/40' : 'from-emerald-600/60 to-emerald-500/40'}`} style={{ width: '50%' }} />
+                                                                        <div className={`absolute inset-y-0 right-0 bg-gradient-to-l ${longRight == null ? '' : longRight ? 'from-emerald-600/60 to-emerald-500/40' : 'from-rose-600/60 to-rose-500/40'}`} style={{ width: '50%' }} />
                                                                         <div
                                                                             className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.9)] border-2 border-slate-700"
                                                                             style={{ left: `${pos}%`, transform: 'translate(-50%, -50%)' }}
@@ -2291,8 +2294,8 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                                     </div>
                                                     {(() => {
                                                         // [V45.17] Use server-calculated squeezeRisk (SSOT)
-                                                        const risk = structure?.squeezeRisk || 'LOW';
-                                                        const score = structure?.squeezeScore ?? 0;
+                                                        const risk = structure?.squeezeRisk ?? '—';
+                                                        const score = structure?.squeezeScore ?? '—';
                                                         const color = risk === "EXTREME" ? "text-rose-400"
                                                             : risk === "HIGH" ? "text-amber-400"
                                                                 : risk === "MEDIUM" ? "text-yellow-400" : "text-emerald-400";
@@ -2447,13 +2450,13 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                             {/* 2.5 Gamma Pressure Gauge — Bloomberg-tier visual — PRO */}
                             <ProGate title="Gamma Pressure" mode="blur" fomoMessage="Short Gamma · Call Wall · Put Floor · Gamma Flip Level · Squeeze Risk" fomoTagline={tg('taglineGammaPressure')} description={tg('descGammaPressure')}>
                             <GammaPressureGauge isMobile={isMobile}
-                                netGex={structure?.netGex || 0}
+                                netGex={structure?.netGex ?? null}
                                 callWall={structure?.levels?.callWall || 0}
                                 putFloor={structure?.levels?.putFloor || 0}
                                 gammaFlipLevel={structure?.gammaFlipLevel || 0}
                                 currentPrice={displayPrice}
-                                squeezeRisk={structure?.squeezeRisk || 'LOW'}
-                                squeezeScore={structure?.squeezeScore ?? 0}
+                                squeezeRisk={structure?.squeezeRisk ?? null}
+                                squeezeScore={structure?.squeezeScore ?? null}
                             />
                             </ProGate>
 

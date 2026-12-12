@@ -9,6 +9,7 @@
  * republished by the signum-xs Lambda every weekday 22:10 UTC.
  * Rollback: set env XS_DISPLAY=off (no deploy needed beyond env change).
  */
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { getFromCache } from '@/services/redisClient';
 import { ALPHA_V3_CONFIG } from '@/services/engineConfig';
 
@@ -24,8 +25,9 @@ let loading: Promise<void> | null = null;
 
 async function load(): Promise<void> {
     try {
-        const doc = await getFromCache<{ date: string; scores: Record<string, number> }>(KEY);
-        if (doc && doc.scores && Object.keys(doc.scores).length > 100) {
+        const doc = await getFromCache<{ modelVersion?: number; date: string; scores: Record<string, number> }>(KEY);
+        if (doc && doc.modelVersion !== GAMMA_MODEL_VERSION) { map = null; asOf = ''; }
+        else if (doc && doc.scores && Object.keys(doc.scores).length > 100) {
             map = doc.scores;
             asOf = doc.date;
         }

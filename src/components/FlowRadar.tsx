@@ -1,7 +1,7 @@
 // [S-56.4.5] FlowRadar with optimized date display
 "use client";
 
-import { gammaPinning, gammaRegimeFromNet, gammaFacts, signedGamma } from '@/lib/gammaModel';
+import { GAMMA_MODEL_VERSION, gammaPinning, gammaRegimeFromNet, gammaFacts, signedGamma, squeezeGexPoints, squeezeRiskOf } from '@/lib/gammaModel';
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useWhaleTrades, useRealtimeMetrics, useDarkPoolTrades, useIvPercentile, useEnhancedMetrics } from '@/hooks/useFlowData';
 import { Radar, Target, Crosshair, Zap, Layers, Info, TrendingUp, TrendingDown, Activity, Lightbulb, Percent, Lock, Shield, Loader2, AlertTriangle, BarChart3, Banknote, Radio } from 'lucide-react';
@@ -13,7 +13,6 @@ import { ProGate, EliteGate } from '@/components/gate/FeatureGate';
 import { Progress } from "./ui/progress";
 import { useTranslations, useLocale } from 'next-intl';
 import { ivRankNotProvidedText, ivRankCollectingText } from '@/lib/ivRank';
-import { formatLevelPrice } from '@/lib/optionLevelGate';
 import { gammaFlipDistancePct } from '@/lib/gammaFlipDistance';
 import { atmStraddleImpliedMove, impliedMoveFields, impliedMoveSessionNote, type ImpliedMove } from '@/lib/impliedMove';
 import { etDateOf, etMinutesOf, isOptionExpiredAt, sessionCloseMinutes } from '@/lib/marketCalendar';
@@ -596,7 +595,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
             const color = apiSqueezeRisk === 'EXTREME' ? 'text-rose-400' : apiSqueezeRisk === 'HIGH' ? 'text-amber-400' : apiSqueezeRisk === 'MEDIUM' ? 'text-yellow-400' : 'text-emerald-400';
             return {
                 value: apiSqueezeScore,
-                label: apiSqueezeRisk || 'LOW',
+                label: apiSqueezeRisk ?? squeezeRiskOf(apiSqueezeScore) ?? '—',
                 color,
                 factors: [],
                 debug: { source: 'API' },
@@ -605,7 +604,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
         }
 
         // Loading state - 데이터가 완전히 준비될 때까지 로딩 표시
-        const isLoading = !rawChain || rawChain.length === 0 || currentPrice === 0;
+        const isLoading = !rawChain || rawChain.length === 0 || currentPrice === 0 || !Number.isFinite(netGex);
 
         if (isLoading) {
             return { value: 0, label: fm('analyzing'), color: 'text-slate-400', factors: [], debug: {}, isLoading: true };
@@ -630,7 +629,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
 
         // If no weekly options, fall back to showing loading state
         if (weeklyOptions.length === 0) {
-            return { value: 0, label: fm('weeklyNoData'), color: 'text-slate-400', factors: [], debug: { weeklyCount: 0 }, isLoading: false };
+            return { value: 0, label: fm('weeklyNoData'), color: 'text-slate-400', factors: [], debug: { weeklyCount: 0 }, isLoading: true };
         }
 
         const factors: { name: string; contribution: number; active: boolean }[] = [];
@@ -668,12 +667,12 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
 
         // Short Gamma = Higher squeeze risk (dealers must chase price)
         if (isShortGamma) {
-            const gexScore = Math.min(35, Math.round(gexIntensity * 5));
+            const gexScore = squeezeGexPoints(totalGex);
             score += gexScore;
             factors.push({ name: fm('shortGammaFactor', { val: (totalGex / 1e6).toFixed(1) }), contribution: gexScore, active: true });
         } else if (gammaRegimeFromNet(netGex) === 'long') {
             // Long Gamma = Stability (dealers sell into rallies, buy dips)
-            const stabilityPenalty = Math.min(10, Math.round(gexIntensity * 2));
+            const stabilityPenalty = squeezeGexPoints(totalGex);
             score += stabilityPenalty;
             factors.push({ name: fm('longGammaSuppress'), contribution: stabilityPenalty, active: true });
         }
@@ -1632,10 +1631,8 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
         // ===== GEX FLIP PROXIMITY: Price near gamma flip level =====
         const flipLevel = gexRegime.flipLevel ?? 0;
         if (isNearGexFlip && flipLevel > 0) {
-            const aboveFlip = currentPrice > flipLevel;
-            const flipWarning = aboveFlip
-                ? ui('gexFlipWarningAbove', { dist: gexFlipDist!.toFixed(1), flipLevel: formatLevelPrice(flipLevel) })
-                : ui('gexFlipWarningBelow', { dist: Math.abs(gexFlipDist!).toFixed(1), flipLevel: formatLevelPrice(flipLevel) });
+            const kind = gammaRegimeFromNet(netGex);
+            const flipWarning = kind === 'unknown' ? '—' : ui('gexFlipNear');
             if (warning) warning += ' / ' + flipWarning;
             else warning = flipWarning;
         }
@@ -1659,7 +1656,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
         const factorBreakdown = [
             { key: 'opi', name: 'OPI', score: Math.round(opiScore), max: 25, label: opi.value > 0 ? ui('factorCallDominant') : opi.value < 0 ? ui('factorPutDominant') : ui('verdictNeutralLabel') },
             { key: 'whale', name: ui('factorWhale'), score: Math.round(whaleScore), max: 25, label: whaleScore > 0 ? ui('factorCallAccum') : whaleScore < 0 ? ui('factorPutDominantWhale') : ui('factorWhaleWait') },
-            { key: 'squeeze', name: ui('factorSqueeze'), score: Math.round(squeezeScore), max: 15, label: squeezeProbability.value >= 45 ? `${squeezeProbability.value}%` : ui('factorStable') },
+            { key: 'squeeze', name: ui('factorSqueeze'), score: Math.round(squeezeScore), max: 15, label: squeezeProbability.isLoading ? '—' : squeezeProbability.value >= 45 ? `${squeezeProbability.value}%` : ui('factorStable') },
             { key: 'skew', name: ui('factorIvSkew'), score: Math.round(skewScore), max: 15, label: ivSkew.value > 3 ? ui('factorFear') : ivSkew.value < -3 ? ui('factorGreed') : ui('verdictNeutralLabel') },
             { key: 'smart', name: ui('factorSmart'), score: Math.round(smartScore), max: 10, label: smartMoney.label },
             { key: 'dex', name: 'DEX', score: Math.round(dexScore), max: 10, label: dex.label },
@@ -1669,7 +1666,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
         ];
 
         return { status, message, color, probability, probLabel, probColor, whaleBias, compositeScore, signals, netWhalePremium, callPremium, putPremium, action, warning, trigger, factorBreakdown };
-    }, [currentPrice, callWall, putWall, flowMap, whaleTrades, isMarketClosed, opi, squeezeProbability, ivSkew, smartMoney, ivPercentile, dex, uoa, pcRatio, gexRegime]);
+    }, [currentPrice, callWall, putWall, flowMap, whaleTrades, isMarketClosed, opi, squeezeProbability, ivSkew, smartMoney, ivPercentile, dex, uoa, pcRatio, gexRegime, netGex, flipDirection]);
 
     if (!rawChain || rawChain.length === 0) {
         return (
@@ -1871,6 +1868,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
 
                                 {/* Row 5: AI Flow Intelligence — Claude S4 (replaced STRUCT/FAIL/REPR) */}
                                 <FlowAIAnalysis
+                                    key={`${ticker}:${GAMMA_MODEL_VERSION}:${gammaRegimeFromNet(netGex)}`}
                                     ticker={ticker}
                                     isSystemReady={isSystemReady}
                                     isMarketClosed={isMarketClosed}
@@ -1888,7 +1886,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
                                         factors: {
                                             opi: { value: opi.value, score: analysis.factorBreakdown?.find((f: any) => f.key === 'opi')?.score ?? 0, label: opi.label },
                                             whale: { premium: `$${Math.abs((analysis.netWhalePremium || 0) / 1000).toFixed(0)}K`, score: analysis.factorBreakdown?.find((f: any) => f.key === 'whale')?.score ?? 0, bias: analysis.whaleBias || 'NEUTRAL' },
-                                            squeeze: { probability: squeezeProbability.value, score: analysis.factorBreakdown?.find((f: any) => f.key === 'squeeze')?.score ?? 0, label: squeezeProbability.label },
+                                            squeeze: { probability: squeezeProbability.isLoading ? null : squeezeProbability.value, score: analysis.factorBreakdown?.find((f: any) => f.key === 'squeeze')?.score ?? 0, label: squeezeProbability.label },
                                             ivSkew: { value: ivSkew.value, score: analysis.factorBreakdown?.find((f: any) => f.key === 'skew')?.score ?? 0, label: ivSkew.label },
                                             smartMoney: { score: analysis.factorBreakdown?.find((f: any) => f.key === 'smart')?.score ?? 0, label: smartMoney.label },
                                             dex: { value: dex.value, score: analysis.factorBreakdown?.find((f: any) => f.key === 'dex')?.score ?? 0, label: dex.label },
@@ -2152,7 +2150,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
                                             <div className="flex items-center gap-1.5 mb-1">
                                                 <Zap size={11} className="text-amber-400" />
                                                 <CardTooltip tooltip={FLOW_TOOLTIPS.SQUEEZE.tooltip} badge={FLOW_TOOLTIPS.SQUEEZE.badge}><span className="text-xs text-white font-bold uppercase tracking-wide">SQUEEZE</span></CardTooltip>
-                                                {!squeezeProbability.isLoading && (
+                                                {squeezeProbability.isLoading ? <span className="text-[12px] font-bold px-1.5 py-0.5 rounded">—</span> : (
                                                     <span className={`text-[12px] font-bold px-1.5 py-0.5 rounded ${squeezeProbability.label === 'EXTREME' ? 'bg-rose-500/80 text-white' : squeezeProbability.label === 'HIGH' ? 'bg-amber-500/80 text-white' : squeezeProbability.label === 'MODERATE' ? 'bg-yellow-500/80 text-black' : 'bg-emerald-500/80 text-white'}`}>
                                                         {squeezeProbability.label}
                                                     </span>
@@ -2177,8 +2175,8 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
                                                                 const cy = 55 - 45 * Math.sin(angle);
                                                                 return <circle cx={cx} cy={cy} r="4" fill="white" style={{ filter: 'drop-shadow(0 0 4px rgba(255,255,255,0.8))', transition: 'cx 1s, cy 1s' }} />;
                                                             })()}
-                                                            <text x="55" y="42" textAnchor="middle" className="fill-white text-sm font-black">{squeezeProbability.isLoading ? '--' : `${pct}%`}</text>
-                                                            <text x="55" y="56" textAnchor="middle" className="fill-slate-300 text-[12px]">{pct > 70 ? ui('squeezeImminent') : pct > 40 ? ui('squeezeCaution') : ui('squeezeStable')}</text>
+                                                            <text x="55" y="42" textAnchor="middle" className="fill-white text-sm font-black">{squeezeProbability.isLoading ? '—' : `${pct}%`}</text>
+                                                            <text x="55" y="56" textAnchor="middle" className="fill-slate-300 text-[12px]">{squeezeProbability.isLoading ? '—' : pct > 70 ? ui('squeezeImminent') : pct > 40 ? ui('squeezeCaution') : ui('squeezeStable')}</text>
                                                         </svg>
                                                         <div className="flex justify-between w-full px-2 -mt-1">
                                                             <span className="text-[12px] text-emerald-400 font-bold">0%</span>
@@ -2391,7 +2389,7 @@ export function FlowRadar({ ticker, rawChain, allExpiryChain, gammaFlipLevel, ne
                                     }`}>{gexRegime.regime === 'STABLE' ? 'STABLE' : gexRegime.regime === 'TRANSITION' ? 'SHIFT' : gexRegime.regime === 'FLIP_ZONE' ? 'FLIP' : gexRegime.regime === 'EXPLOSIVE' ? 'VOLATILE' : '—'}</span>
                             </div>
                             <span className={`text-xl font-black ${gexRegime.color}`} style={{ textShadow: `0 0 20px currentColor` }}>
-                                {gexRegime.pinStrength}% <span className="text-sm">{gexRegime.label}</span>
+                                {gammaRegimeFromNet(netGex) === 'unknown' ? '—' : `${gexRegime.pinStrength}%`} <span className="text-sm">{gexRegime.label}</span>
                             </span>
                             <span className="text-xs text-white/90 font-medium mt-0.5 font-mono">
                                 {gexRegime.weeklyLabel} | {gexRegime.nearestCount} {ui('contractsLabel')}

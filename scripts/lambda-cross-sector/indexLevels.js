@@ -21,12 +21,14 @@ const pos = (x) => {
 function isGammaCrossing(st, k) {
     const ks = st && st.strikes, g = st && st.gexCum;
     if (!Array.isArray(g) || !Array.isArray(ks)) return false;
-    let prev = 0, seen = false;
+    let prev = 0, zero = null;
     for (let i = 0; i < ks.length; i++) {
         const cum = g[i];
-        if (typeof cum !== 'number' || !Number.isFinite(cum)) continue;
-        if (ks[i] === k) return seen && ((prev < 0 && cum >= 0) || (prev > 0 && cum <= 0));
-        prev = cum; seen = true;
+        if (!Number.isFinite(cum) || !(ks[i] > 0)) continue;
+        if (cum === 0) { if (prev && zero == null) zero = ks[i]; continue; }
+        if ((zero ?? ks[i]) === k && ((prev < 0 && cum > 0) || (prev > 0 && cum < 0))) return true;
+        prev = cum;
+        zero = null;
     }
     return false;
 }

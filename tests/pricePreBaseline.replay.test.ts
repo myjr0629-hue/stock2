@@ -60,6 +60,8 @@ async function unifiedFromBars(close: number, date: string | null, cached = fals
     }, {
         NextRequest: class { constructor(_url: string) {} },
         setTimeout: () => 0, // the winning in-memory response needs no timeout timer
+        ...require('../src/lib/gammaModel'),
+        vwapForCalculation: require('../src/lib/sessionVwapPolicy').vwapForCalculation,
         selectVwap: load('src/lib/vwap.ts').selectVwap,
         getFromCache: async (key: string) => cached && key.startsWith('prev-day-pct:')
             ? { close, prevClose: 98, changePct: pct, ...(date ? { date } : {}) } : null,
@@ -113,6 +115,7 @@ function makeStore(quotes: any, unified: any = {}, nowIso = MON_PRE) {
         return { getState: () => state, setState: set };
     };
     const loaded = load('src/stores/dashboardStore.ts', {
+        '@/lib/gammaModel': require('../src/lib/gammaModel'),
         zustand: { create }, 'zustand/middleware': { persist: (x: any, options: any) => { persistence = options; return x; } },
         '@/hooks/useOnePipe': pipe, '@/lib/storage/dashboardTickerStore': {},
     }, { Date: clockAt(nowIso), fetch: async (url: string) => {

@@ -1,5 +1,5 @@
 /** 무네트워크 재현: 실제 앱 훅·페이지의 AST를 실행해 표시 경로까지 확인한다. */
-import { gammaFacts, gammaLabel, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
+import { totalNetGex, gammaFacts, gammaLabel, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +22,7 @@ function find(root: ts.Node, pred: (n: ts.Node) => boolean): ts.Node {
 }
 const fn = (sf: ts.SourceFile, name: string) => find(sf, n => ts.isFunctionDeclaration(n) && n.name?.text === name).getText(sf).replace(/^export\s+/, '');
 const decl = (sf: ts.SourceFile, name: string) => find(sf, n => ts.isVariableDeclaration(n) && n.name.getText(sf) === name) as ts.VariableDeclaration;
-const run = (code: string, deps: Record<string, any>) => new Function('gammaByTicker', 'gammaFacts', 'gammaLabel', 'GAMMA_MODEL_VERSION', ...Object.keys(deps), ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText)(new Map(), gammaFacts, gammaLabel, GAMMA_MODEL_VERSION, ...Object.values(deps));
+const run = (code: string, deps: Record<string, any>) => new Function('gammaByTicker', 'totalNetGex', 'gammaFacts', 'gammaLabel', 'GAMMA_MODEL_VERSION', ...Object.keys(deps), ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText)(new Map(), totalNetGex, gammaFacts, gammaLabel, GAMMA_MODEL_VERSION, ...Object.values(deps));
 const page = parse('src/app/[locale]/app-view/intel/page.tsx');
 const heat = parse('src/app/[locale]/app-view/heatmap/page.tsx');
 const hook = parse('src/hooks/useIntelSharedData.ts');

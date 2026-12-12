@@ -671,7 +671,7 @@ export default function AppDashPage() {
   const [gammaSqueeze, setGammaSqueeze] = useState<{ score: number; risk: string } | null>(null);
   /** 딜러 감마 — 「변동성 레짐」+「스퀴즈」를 합친 카드. 백분위로 보정된다. */
   const [dealerGamma, setDealerGamma] = useState<{
-    gex: number; polarity: 'long' | 'short'; percentile: number | null;
+    gex: number; polarity: 'long' | 'short' | 'unknown'; percentile: number | null;
     samples: number; flipDistancePct: number | null; unstable: boolean; date: string | null;
   } | null>(null);
   /** 시장 폭 — 지수 구성종목 중 20일선 위 비율 */
@@ -1193,6 +1193,7 @@ export default function AppDashPage() {
    */
   const readGamma = (g: typeof dealerGamma) => {
     if (!g) return null;
+    if (g.polarity !== 'long' && g.polarity !== 'short') return '—';
     const flip = g.flipDistancePct == null ? ''
       : L3(` · 감마플립까지 ${Math.abs(g.flipDistancePct).toFixed(1)}%`,
            ` · ${Math.abs(g.flipDistancePct).toFixed(1)}% from gamma flip`,
@@ -1290,7 +1291,7 @@ export default function AppDashPage() {
       tone: 'cyan',
       label: gateCopy.signals.gamma.label,
       kicker: gateCopy.signals.gamma.kicker,
-      value: dealerGamma
+      value: dealerGamma && (dealerGamma.polarity === 'long' || dealerGamma.polarity === 'short')
         ? (dealerGamma.polarity === 'long'
             ? L3('롱감마', 'Long gamma', 'ロングガンマ')
             : L3('숏감마', 'Short gamma', 'ショートガンマ'))

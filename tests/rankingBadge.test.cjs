@@ -86,7 +86,7 @@ async function api(cached, { run = 'all', duringServe } = {}) {
     const route = compile('src/app/api/ranking/route.ts', {
         'next/server': { NextResponse: { json: x => x }, after: job => jobs.push(job) },
         '@/lib/aws/dynamoClient': { TABLES: {}, queryItems: async () => [] },
-        '@/lib/app/intelOptionsBasis': { isGuardianSnapshotRow: () => false },
+        '@/lib/app/intelOptionsBasis': { isCollectorRow: () => true },
         '@/services/redisClient': {
             getFromCache: async key => key.startsWith('ranking:') ? cached : null,
             setInCache: async (...args) => writes.push(args),

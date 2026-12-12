@@ -1,3 +1,4 @@
+import { isGammaSqueezeAt, squeezeRiskOf } from '@/lib/gammaModel';
 import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { selectVwap } from '@/lib/vwap';
 import { vwapForCalculation } from '@/lib/sessionVwapPolicy';
@@ -460,7 +461,7 @@ async function buildResponseFromResults(
                     alphaScore: alphaResult.score,
                     qualityTier: 'SSR_V46',
                     changePct: data.changePercent || 0,
-                    gex: data.netGex ?? 0,
+                    gex: data.netGex ?? null,
                     pcr: data.pcr ?? 0,
                     grade: alphaResult.grade,
                     momentum: alphaResult.pillars.momentum.score,
@@ -757,8 +758,7 @@ async function buildResponseFromAnalysisCache(
         }
 
         // Squeeze risk label from score
-        const sqScore = ac.squeezeScore ?? 0;
-        const squeezeRisk = sqScore >= 70 ? 'EXTREME' : sqScore >= 50 ? 'HIGH' : sqScore >= 30 ? 'MEDIUM' : 'LOW';
+        const squeezeRisk = squeezeRiskOf(ac.squeezeScore);
 
         // [FIX V3] Build extended session data — snap OR quotes API (never miss)
         let extended: any = null;
@@ -817,7 +817,7 @@ async function buildResponseFromAnalysisCache(
             gexM: ac.gexM,             // [D] GEX in millions (display-ready)
             maxPain: ac.maxPain,
             pcr: ac.pcr,
-            isGammaSqueeze: sqScore >= 70 && (ac.gex ?? 0) < 0,
+            isGammaSqueeze: isGammaSqueezeAt(ac.gex, price, ac.callWall, ac.pcr),
             gammaFlipLevel: ac.gammaFlipLevel,
             atmIv: ac.iv || null,
             atmIvExpiry: null,

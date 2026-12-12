@@ -79,8 +79,10 @@ export async function resolveTrustCache(a: {
         else usable = cached;
     }
     if (!usable) return { action: 'none' };
-    if (!a.material.ok) return { action: 'serve', cached: usable, mode: 'mild' };   // 이전 정상본 유지 — 지금 값은 모르니 생성 시각을 표기한다
+    // A recent template or a busy regeneration slot cannot make opposite gamma text safe.
     const v = a.staleness(usable);
+    if (v.reasons.some(r => r.startsWith('gamma:'))) return { action: 'none' };
+    if (!a.material.ok) return { action: 'serve', cached: usable, mode: 'mild' };   // 이전 정상본 유지 — 지금 값은 모르니 생성 시각을 표기한다
     // 방금(3분 안) 만든 글은 낡음 판정으로 다시 만들지 않는다 — 로드 직후 요청이 겹쳐도 이중 생성이 나지 않게(비용 상한)
     const ageMs = Date.now() - new Date(usable.generatedAt || 0).getTime();
     if (ageMs >= 0 && ageMs < (a.minAgeMs ?? 180000)) return { action: 'serve', cached: usable, mode: v.level === 'fresh' ? 'plain' : 'mild' };

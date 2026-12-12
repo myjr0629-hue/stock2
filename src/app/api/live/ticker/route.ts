@@ -1,5 +1,5 @@
 import { latestCollectorGexRow } from '@/lib/app/intelOptionsBasis';
-import { editionLevels, readOptionMetrics } from '@/services/optionMetricsService';
+import { completeOptionBasis, editionLevels, readOptionMetrics } from '@/services/optionMetricsService';
 import { readOptionAlpha } from '@/services/optionAlphaService';
 import { applyOptionMetrics, optionMetricsRowHasOi } from '@/lib/optionMetrics';
 import { readOi35Fallback, readLastGoodOi } from '@/services/oiNear35Fallback';
@@ -962,7 +962,7 @@ export async function GET(req: NextRequest) {
         fetchExtClose("post"),  // 애프터마켓 종가 — CLOSED 에서만
     ]);
 
-    const canonicalOptions = (await optionBasis).get(ticker);
+    const canonicalOptions = completeOptionBasis(await optionBasis, ticker, structureResult);
 
     // ══════════════════════════════════════════════════════════════
     // ★★ AWS 저장소 폴백  [2026-09-04]

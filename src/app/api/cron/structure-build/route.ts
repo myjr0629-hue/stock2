@@ -276,7 +276,7 @@ export async function GET(req: NextRequest) {
             totalCallOI: r.cOI, totalPutOI: r.pOI,
             maxPain: r.mp, gammaFlipLevel: r.fl, callWall: r.cw, putFloor: r.pf,
             netGex: r.gex, price: r.px,
-            _source: 'structure-build', modelVersion: GAMMA_MODEL_VERSION, signConvention: GAMMA_SIGN,
+            _source: 'structure-build', producer: 'structure-build', expiryScope: 'WEEKLY', modelVersion: GAMMA_MODEL_VERSION, signConvention: GAMMA_SIGN,
         }));
         for (let i = 0; i < items.length; i += 25) {
             const ok = await batchPutItems(TABLES.FLOW_HISTORY, items.slice(i, i + 25));

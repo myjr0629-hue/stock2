@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { persist } from 'zustand/middleware';
 import { computeOnePipe, type MarketSession } from '@/hooks/useOnePipe';
 import {
@@ -447,6 +448,10 @@ export const useDashboardStore = create<DashboardState>()(
                                 (updated as any)[field] = incoming[field];
                             }
                         }
+                        for (const field of ['netGex', 'squeezeRisk', 'squeezeScore', 'gammaConcentration'] as const) {
+                            if (incoming[field] === null) updated[field] = null;
+                        }
+                        if (incoming.netGex === null) updated.isGammaSqueeze = false;
                         // Explicit null invalidates a prior VWAP; undefined is an omitted field.
                         if (incoming.vwap !== undefined) updated.vwap = normalizeVwap(incoming.vwap);
                         copyLevelGroup(updated, incoming);
@@ -706,6 +711,7 @@ export const useDashboardStore = create<DashboardState>()(
                     };
                 }
                 return {
+                    modelVersion: GAMMA_MODEL_VERSION,
                     dashboardTickers: state.dashboardTickers,
                     selectedTicker: state.selectedTicker,
                     tickers: strippedTickers,
@@ -716,6 +722,8 @@ export const useDashboardStore = create<DashboardState>()(
             //   표식 없는 옛 값(수리 전 수집 Lambda 값일 수 있다)은 첫 응답이 올 때까지 «—» 로 둔다.
             merge: (persisted, current) => {
                 const p: any = persisted && typeof persisted === 'object' ? { ...(persisted as any) } : {};
+                if (p.modelVersion !== GAMMA_MODEL_VERSION) delete p.tickers;
+                delete p.modelVersion;
                 if (p.tickers && typeof p.tickers === 'object') {
                     const cleaned: Record<string, any> = {};
                     for (const [t, row] of Object.entries(p.tickers as Record<string, any>)) {

@@ -5,7 +5,7 @@
  * ★2026-10-07 앱 강화 T5 / 0단계 발견: 화면이 «종목 첫 응답 직후»(P/C·고래·IV 이 아직 안 온 때)의 재료로 AI 를 불러, 종합 점수 −13/−18·P/C 0 으로
  *   쓴 글이 14시간 캐시에 앉았다(같은 시각 화면은 +9~+15). 재료가 완결되기 전에는 생성하지 않고, 이전 정상본을 유지한다.
  */
-import { GAMMA_MODEL_VERSION, gammaFacts, gammaPromptRule, gammaStateFromNet } from '@/lib/gammaModel';
+import { gammaCacheBasis, GAMMA_MODEL_VERSION, gammaFacts, gammaPromptRule, gammaStateFromNet } from '@/lib/gammaModel';
 import {
     FLOW_TOKEN_KEYS, flowTokenRules, flowTokensFromFlowData, fillFlowTokens, tokenizeFlowLiterals, checkFlowLiterals, hasFlowTokens, stripUnknownTokenSentences, scrubUnknownTokens,
     type FlowTokens, type FlowFill,
@@ -49,13 +49,14 @@ export function flowMaterialIssues(d: any): MaterialVerdict {
 }
 
 /** 낡음 판정의 «지금» 쪽 — 화면 재료에서 */
-export function staleNowFromFlowData(d: any): { price: number; session?: string } {
-    return { price: Number(d?.currentPrice) > 0 ? Number(d.currentPrice) : 0, session: d?.session ? String(d.session) : undefined };
+export function staleNowFromFlowData(d: any): StaleBasis {
+    return { ...gammaCacheBasis(d?.regime), price: Number(d?.currentPrice) > 0 ? Number(d.currentPrice) : 0, session: d?.session ? String(d.session) : undefined };
 }
 /** 낡음 판정의 «기준» 쪽 — 생성 때 재료에서(저장) */
 export function staleBasisFromFlowData(d: any): StaleBasis {
     const pos = (v: unknown) => (Number(v) > 0 ? Number(v) : null);
     return {
+        ...gammaCacheBasis(d?.regime),
         price: Number(d?.currentPrice) > 0 ? Number(d.currentPrice) : 0,
         callWall: pos(d?.position?.callWall), putFloor: pos(d?.position?.putFloor),
         gammaFlip: pos(d?.regime?.gammaFlipLevel), maxPain: pos(d?.regime?.maxPain),

@@ -65,6 +65,7 @@ function store(incoming: any) {
                 }, () => state); return () => state;
             } };
             if (id === 'zustand/middleware') return { persist: (creator: any, opts: any) => { options = opts; return creator; } };
+            if (id.endsWith('/gammaModel')) return require('../src/lib/gammaModel');
             if (id.endsWith('/vwap')) return { normalizeVwap, selectVwap, vwapDistancePct };
             if (id.endsWith('/impliedMove')) return { copyImpliedMoveGroup: () => {} };
             if (id.endsWith('/dashboardTickerStore')) return {};
@@ -99,7 +100,9 @@ test('gate conviction: price 123 / underlying 100 / null VWAP stays missing with
 test('store hydration never revives legacy VWAP; partialize never stores a session VWAP', () => {
     const s = store({});
     for (const levelsSource of ['structure', null]) {
-        const next = s.options.merge({ tickers: { NVDA: { vwap: 100, levelsSource } } }, s.get());
+        const old = s.options.merge({ tickers: { NVDA: { vwap: 100, levelsSource } } }, { ...s.get(), tickers: {} });
+        assert.equal(old.tickers.NVDA, undefined);
+        const next = s.options.merge({ modelVersion: 3, tickers: { NVDA: { vwap: 100, levelsSource } } }, s.get());
         assert.equal(next.tickers.NVDA.vwap, null);
     }
     assert.equal(s.options.partialize(s.get()).tickers.NVDA.vwap, null);

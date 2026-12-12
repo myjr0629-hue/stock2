@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { gammaRegimeFromNet, gammaFacts, gammaLabel, gammaStateFromNet, signedGamma, gammaPinning } from '../src/lib/gammaModel';
+import { squeezeGexPoints, gammaRegimeFromNet, gammaFacts, gammaLabel, gammaStateFromNet, signedGamma, gammaPinning } from '../src/lib/gammaModel';
 import { gammaRegimeOf } from '../src/lib/app/flowEmptyStates';
 import { levelsAt, gammaFlipTypeOf, displayLevels, levelsFromStructure, flipDirectionOf } from '../src/lib/optionLevelGate';
 import { applyUnifiedOptionMetrics, optionMetrics } from '../src/lib/optionMetrics';
@@ -85,15 +85,16 @@ test('provenance, idempotence, ET day ordering and Deep statistics', () => {
   assert.equal(normalizedGex({ ...base, signConvention:'unknown' }), null);
   assert.equal(normalizedGex(base), null);
   const rows = [harvest, {...base,timestamp:harvest.timestamp+100}, legacy, {...legacy,timestamp:legacy.timestamp-100,gex:5}];
+  assert.deepEqual(dailyGex(rows).map(x=>x.gex),[7]);
+  assert.equal(computeGexStats(rows), null);
+  rows.push({...harvest, timestamp:legacy.timestamp, gex:-7});
   assert.deepEqual(dailyGex(rows).map(x=>x.gex),[-7,7]);
   assert.equal(computeGexStats(rows)?.totalDays,2);
   assert.equal(computeGexStats(rows)?.flipEvents.length,1);
 });
 
 test('negative exposure increases squeeze and volatility, decreases conviction', () => {
-  const s = readFileSync('src/services/structureService.ts','utf8');
-  const squeeze = new Function('netGex',s.slice(s.indexOf('let squeezeScore = 0;'),s.indexOf('// 2. ATM Gamma Concentration'))+'return squeezeScore;');
-  assert.deepEqual([-350e6,350e6].map(n=>squeeze(n)),[35,4]);
+  assert.deepEqual([-350e6,350e6].map(squeezeGexPoints),[35,4]);
   const scores = [-1e8,1e8].map(netGex=>computeVolatilityRegime({netGex, underlyingPrice:100, gammaFlipLevel:100, squeezeScore:0, atmIv:20, gammaConcentration:0}).regimeScore);
   assert.deepEqual(scores,[35,15]);
   assert.deepEqual([-1e8,1e8].map(gex=>scoreCommandConviction(convictionInputsOf({gex}))?.score),[45,55]);

@@ -88,7 +88,7 @@ export async function buildHistoryContext(
                 // Use the most recent snapshot from the previous trading day
                 const prevDayRegime = prevDaySnapshots[0].gammaRegime;
                 ctx.prevRegime = prevDayRegime;
-                ctx.regimeChanged = ['LONG', 'SHORT'].includes(prevDayRegime) && ['LONG', 'SHORT'].includes(currentRegime) && prevDayRegime !== currentRegime;
+                ctx.regimeChanged = ['LONG', 'SHORT'].includes(prevDayRegime) && ['LONG', 'SHORT'].includes(history[0].gammaRegime) && prevDayRegime !== history[0].gammaRegime;
             } else {
                 // All snapshots are from the same day — no cross-day comparison possible
                 ctx.regimeChanged = false;

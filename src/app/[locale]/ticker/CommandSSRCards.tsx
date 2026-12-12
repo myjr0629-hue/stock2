@@ -94,7 +94,7 @@ export function CommandSSRCards({ data, stockData, ticker }: CommandSSRCardsProp
 
     // Squeeze
     const sqScore = squeeze?.score ?? squeeze?.siPercent ?? null;
-    const sqStatus = squeeze?.status || (sqScore && sqScore > 40 ? 'HIGH' : sqScore && sqScore > 20 ? 'MEDIUM' : 'LOW');
+    const sqStatus = squeeze?.status || (sqScore == null ? '—' : sqScore > 40 ? 'HIGH' : sqScore > 20 ? 'MEDIUM' : 'LOW');
     const sqColor = sqStatus === 'CRITICAL' ? 'text-rose-400' : sqStatus === 'HIGH' ? 'text-amber-400' : 'text-emerald-400';
 
     // Institutional

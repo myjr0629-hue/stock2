@@ -525,7 +525,7 @@ async function run() {
     await redisSet('cache:xs:report', report, 90 * 86400);
     // Full per-ticker score map for the product's Context Score display
     // (consumed by src/services/xsScores.ts via cache:xs:scores).
-    await redisSet('cache:xs:scores', { date: today, scores: Object.fromEntries(xs) }, 7 * 86400);
+    await redisSet('cache:xs:scores', { modelVersion: 3, date: today, scores: Object.fromEntries(xs) }, 7 * 86400);
     console.log(`[XS] wrote ${written} items | scored=${rawMap.size} labeled=${labeledTotal} dayIC=${report.dayIC} | ${((Date.now() - t0) / 1000).toFixed(0)}s`);
     return report;
 }

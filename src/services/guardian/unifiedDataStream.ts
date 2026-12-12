@@ -16,7 +16,7 @@ import { calculateRLSI, RLSIResult, getMarketSession, MarketSession } from "./rl
 // [FIX] Import getMarketSession for cache session validation
 import { SectorEngine, SectorFlowRate, GuardianVerdict, FlowVector, RotationIntensity } from "./sectorEngine";
 import { getMacroSnapshotSSOT, MacroSnapshot } from "@/services/macroHubProvider";
-import { guardianNumsFromAiContext, guardianNumsFromContext, guardianNumsFromMarket, type GNums } from '@/lib/ai/guardianNumbers';
+import { guardianNumsFromAiContext, guardianNumsFromContext, guardianNumsFromMarket, type GNums } from '@/lib/ai/guardianGammaBasis';
 import { sectorLabelForAi } from '@/lib/ai/sectorLabels';
 import { IntelligenceNode } from "./intelligenceNode";
 import { RvolEngine, RvolProfile } from "./rvolEngine";
@@ -773,6 +773,7 @@ export class GuardianDataHub {
             const storedVerdict = (!force && rlsi.session === 'CLOSED') ? await loadAiVerdict(locale) : null;
             if (storedVerdict) {
                 const storedNums = guardianNumsFromMarket(macro, rlsi.score, {
+                    netGex: gammaShieldData?.netGex, modelVersion: gammaShieldData?.modelVersion,
                     gexIndex: gammaShieldData?.gexIndex, squeezeRisk: gammaShieldData?.squeezeRisk,
                     breadthPct: rlsi.session === 'REG' ? rlsi.components?.breadthPct : undefined,
                 });

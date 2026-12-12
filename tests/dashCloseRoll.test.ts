@@ -69,6 +69,7 @@ function makeStore(q: any = quotes, now = quotes.timestamp) {
     }
     return load('src/stores/dashboardStore.ts', {
         zustand: require('zustand'),
+        '@/lib/gammaModel': require('../src/lib/gammaModel'),
         'zustand/middleware': { persist: (initializer: any) => initializer },
         '@/hooks/useOnePipe': pipe,
         '@/lib/storage/dashboardTickerStore': {},

@@ -30,7 +30,7 @@ function find(pred: (n: ts.Node) => boolean): ts.Node {
 const func = (name: string) => find(n => ts.isFunctionDeclaration(n) && n.name?.text === name).getText(sf);
 const builder = find(n => ts.isVariableDeclaration(n) && n.name.getText(sf) === 'buildSnapshotReport') as ts.VariableDeclaration;
 const body = (builder.initializer as ts.CallExpression).arguments[0].getText(sf);
-const deps: Record<string, any> = { averageMeasured, sessionChangeOrNull, applySectorBrief, snapshotChangeOrNull, snapshotScoreOrNull, etDateOf,
+const deps: Record<string, any> = { ...require('../src/lib/gammaModel'), averageMeasured, sessionChangeOrNull, applySectorBrief, snapshotChangeOrNull, snapshotScoreOrNull, etDateOf,
     SECTOR_CONFIGS: [{ id: 'm7', stocks: ['AAPL', 'MSFT'] }, ...Object.entries(APP_SECTOR_STOCKS).filter(([id]) => id !== 'm7').map(([id, stocks]) => ({ id, stocks }))],
     SECTOR_APP_COPY: { en: Object.fromEntries(Object.keys(APP_SECTOR_STOCKS).map(id => [id, { name: id }])) }, locale: 'en', appLocale: 'en',
     normalizeNewsDigest: (v: any) => v || [], cleanReportText: (v: any) => v, normalizeDigestLines: () => [], taggedImpliedMovePct: () => null, impliedMoveMetaOf: () => ({}), num: (v: any) => v ?? null,

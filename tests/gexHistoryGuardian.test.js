@@ -76,13 +76,13 @@ const histNode = rankingTree.statements.find(n => ts.isVariableStatement(n)
     && n.declarationList.declarations.some(d => d.name.getText(rankingTree) === 'hist'));
 assert.ok(histNode);
 const rankingHistory = vm.runInNewContext(compile(histNode.getText(rankingTree) + '\nhist;'), {
-    ...context(), queryItems, TABLES: tables, isGuardianSnapshotRow: basis.isGuardianSnapshotRow,
+    ...context(), queryItems, TABLES: tables, isCollectorRow: basis.isCollectorRow,
 });
 const commandFile = 'src/app/api/command/unified/route.ts';
 const tree = ts.createSourceFile(commandFile, fs.readFileSync(path.join(root, commandFile), 'utf8'), ts.ScriptTarget.Latest, true);
 const statsNode = tree.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'fetchGexHistoryData');
 assert.ok(statsNode);
-const commandStats = vm.runInNewContext(compile(statsNode.getText(tree) + '\nfetchGexHistoryData;'), { ...context(), dailyGex: load('src/lib/gexHistoryModel.ts').dailyGex });
+const commandStats = vm.runInNewContext(compile(statsNode.getText(tree) + '\nfetchGexHistoryData;'), { ...context(), etDateOf: load('src/lib/marketCalendar.ts').etDateOf, dailyGex: load('src/lib/gexHistoryModel.ts').dailyGex });
 const collector = ticker => ({ producer: 'harvest_lambda', ticker, timestamp: NOW - 60_000, gex: -300_000_000,
     price: ticker === 'SPX' ? 7655 : ticker === 'SPY' ? 766.48 : 650,
     callWall: 790, putFloor: 745, flipLevel: 770, maxPain: 760,
@@ -151,6 +151,12 @@ async function test(name, fn) {
         assert.deepEqual(Array.from(await provider.getGexHistory(ticker, 10), p => p.gex), [0, -300_000_000]);
         assert.deepEqual(Array.from(await rankingHistory(tables.GEX_HISTORY, ticker, 30), p => p.gex), [-300_000_000, 0]);
     });
+    await test('주간 cron 행은 전체 만기 관측을 가리지 않는다', async () => {
+        const weekly = {ticker:'SPY', timestamp:NOW, producer:'structureService', expiryScope:'WEEKLY', gex:100, modelVersion:3};
+        rows.splice(0, rows.length, weekly, collector('SPY'));
+        assert.equal((await provider.getLatestGex('SPY')).gex, -300_000_000);
+        assert.equal((await rankingHistory(tables.GEX_HISTORY, 'SPY', 30)).length, 1);
+    });
     await test('단위만 남은 행·출처만 남은 행·레거시 행 모두 제외하되 정상 SPX 달러 GEX는 보존', async () => {
         rows.splice(0, rows.length,
             { ...collector('SPX'), gex: 8, source: 'ec2-guardian' },
@@ -171,7 +177,10 @@ async function test(name, fn) {
             { ...collector('SPX'), gex: -200, timestamp: NOW - 86400_000, gammaRegime: 'SHORT', pcr: 1.1 });
         const ctx = (await intelApi.GET({ url: 'http://localhost/api/intel/gex-history?tickers=SPX&regimes=LONG' })).SPX;
         assert.equal(ctx.prevGex, -100); assert.equal(ctx.gexDelta, 100);
-        assert.equal(ctx.prevRegime, 'SHORT'); assert.equal(ctx.regimeChanged, true); assert.equal(ctx.pcrTrend, 'falling');
+        assert.equal(ctx.prevRegime, 'SHORT'); assert.equal(ctx.regimeChanged, false); // current Harvest GEX is zero, caller supplied weekly LONG
+        rows[1].gex = 100;
+        const changed = (await intelApi.GET({ url: 'http://localhost/api/intel/gex-history?tickers=SPX&regimes=SHORT' })).SPX;
+        assert.equal(changed.regimeChanged, true); assert.equal(ctx.pcrTrend, 'falling');
     });
     await test('IV 창: guardian 제외 후 200개 미만이어도 기존 600행 상한으로 한 번 확장', async () => {
         const end = Date.parse('2026-10-20T20:00:00Z');
@@ -226,7 +235,7 @@ async function test(name, fn) {
         const date = '2026-10-19';
         const bf = { date, gex: -10_000_000, price: 7650, expiration: '2026-10-23', contracts: 1000, callOI: 600, putOI: 400 };
         const raw = [{ ...written, timestamp: etCloseMs(date) }, { ...legacy('SPX'), timestamp: etCloseMs(date) - 1000 }];
-        const result = mergeGexHistory('SPX', raw, [bf], NOW - 30 * 86400_000);
+        const result = mergeGexHistory('SPX', raw, [bf], NOW - 30 * 86400_000, 'intrinio');
         assert.equal(result.data.length, 1); assert.equal(result.filled, 1);
         assert.equal(result.data[0].source, 'backfill'); assert.equal(result.data[0].gex, -bf.gex);
         assert.equal(raw[0].source, 'ec2-guardian', '입력 원시 행은 보존');
@@ -238,7 +247,8 @@ async function test(name, fn) {
     await test('정규화 행만 있는 날짜도 정상 복원값으로 응답하며 liveCount에 포함하지 않는다', async () => {
         rows.splice(0, rows.length, written);
         backfill = [{ date: '2026-10-20', gex: -12_000_000, price: 7650, expiration: '2026-10-23', contracts: 1000 }];
-        const result = await api.GET(request('SPX'));
+        assert.equal((await api.GET(request('SPX'))).count, 0);
+        const result = await api.GET({ url: request('SPX').url + '&series=intrinio' });
         assert.equal(result.count, 1); assert.equal(result.liveCount, 0); assert.equal(result.backfilled, 1);
         assert.equal(result.data[0].gex, 12_000_000); assert.equal(result.data[0].source, 'backfill');
     });

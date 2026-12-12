@@ -139,24 +139,17 @@ export function levelsAt(pr: LevelProfile | null | undefined, spot: number | nul
         if (k < S && k >= lo && typeof p === 'number' && p > pfOi) { pfOi = p; out.putFloor = k; }
     }
     const g = pr.gexCum;
-    if (Array.isArray(g)) {
-        const aMin = S * (1 - LEVEL_BANDS.gammaFlip), aMax = S * (1 + LEVEL_BANDS.gammaFlip);
-        let prev = 0, seen = false, best: number | null = null, bestD = Infinity;
-        for (let i = 0; i < ks.length; i++) {
-            const cum = g[i], k = ks[i];
-            if (typeof cum !== 'number' || !Number.isFinite(cum)) continue;
-            const inAtm = k >= aMin && k <= aMax;
-            // 부호가 바뀌는 행사가(직전 누적 < 0 → ≥ 0, 또는 > 0 → ≤ 0) — 첫 행사가는 비교 대상이 없다
-            if (seen && inAtm && ((prev < 0 && cum >= 0) || (prev > 0 && cum <= 0))) {
-                const d = Math.abs(k - S);
-                if (d < bestD) { bestD = d; best = k; }
+    if (Array.isArray(g) && g.some(Number.isFinite)) {
+        let bestD = Infinity;
+        for (const { strike } of gammaCrossings(pr)) {
+            const d = Math.abs(strike - S);
+            if (d <= S * LEVEL_BANDS.gammaFlip && d < bestD) {
+                bestD = d;
+                out.gammaFlipLevel = strike;
             }
-            // 교차가 없으면 전체 합으로 판정한다. 마지막 누적값은 순 GEX를 별도 제공하지 않는 분포용이다.
-            prev = cum; seen = true;
         }
-        if (!seen) out.gammaFlipType = 'NO_DATA';
-        else if (best != null) { out.gammaFlipLevel = best; out.gammaFlipType = 'EXACT'; }
-        else out.gammaFlipType = noCrossType(pr.netGex === undefined ? prev : pr.netGex);   // ±15% 안 교차 없음 → 정의상 없음(null)
+        const net = pr.netGex === undefined ? g.filter(Number.isFinite).pop() : pr.netGex;
+        out.gammaFlipType = out.gammaFlipLevel != null ? 'EXACT' : noCrossType(net);
     }
     return out;
 }
@@ -177,17 +170,25 @@ export function isGammaCrossing(pr: LevelProfile | null | undefined, k: number):
 }
 
 export function flipDirectionOf(pr: LevelProfile | null | undefined, k?: number | null): FlipDirection {
-    const g = pr?.gexCum, ks = pr?.strikes;
-    if (!Array.isArray(g) || !Array.isArray(ks)) return null;
-    let prev = 0, seen = false;
-    for (let i = 0; i < ks.length; i++) {
-        const cum = g[i];
-        if (typeof cum !== 'number' || !Number.isFinite(cum)) continue;
-        if (ks[i] === k) return seen && prev < 0 && cum >= 0 ? 'NEG_TO_POS'
-            : seen && prev > 0 && cum <= 0 ? 'POS_TO_NEG' : null;
-        prev = cum; seen = true;
+    return gammaCrossings(pr).find(x => x.strike === k)?.direction ?? null;
+}
+
+/** A zero plateau is a crossing only after the opposite sign is observed. */
+export function gammaCrossings(pr?: LevelProfile | null) {
+    const result: { strike: number; direction: Exclude<FlipDirection, null> }[] = [];
+    if (!Array.isArray(pr?.gexCum) || !Array.isArray(pr.strikes)) return result;
+    let prev = 0, zero: number | null = null;
+    for (let i = 0; i < pr.strikes.length; i++) {
+        const v = pr.gexCum[i], strike = pr.strikes[i];
+        if (v == null || !Number.isFinite(v) || !(strike > 0)) continue;
+        if (v === 0) { if (prev && zero == null) zero = strike; continue; }
+        if ((prev < 0 && v > 0) || (prev > 0 && v < 0)) {
+            result.push({ strike: zero ?? strike, direction: prev < 0 ? 'NEG_TO_POS' : 'POS_TO_NEG' });
+        }
+        prev = v;
+        zero = null;
     }
-    return null;
+    return result;
 }
 
 /**
@@ -216,7 +217,7 @@ export function conformStructure<T>(sr: T): T {
     const noCross = Array.isArray(r.debug?.gammaFlipCrossings) && r.debug.gammaFlipCrossings.length === 0;
     const type = strict ? strict.gammaFlipType
         : noCross ? noCrossType(r.netGex) : r.gammaFlipType;
-    return { ...r, gammaFlipLevel: null, gammaFlipType: type };
+    return { ...r, gammaFlipLevel: null, gammaFlipType: type === 'EXACT' ? 'NO_DATA' : type, flipDirection: null };
 }
 
 /**

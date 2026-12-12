@@ -423,7 +423,7 @@ export function composeLine(stored: StoredLine | null, entry: AiLineEntry | null
   if (!stored || !entry || !fin(stored.spot)) return fallbackView('line', ticker, lang, 'no-line', { text: c.fb.lineNone(ticker) });
   const lv = stored.lv ?? { mp: null, cw: null, pf: null, gf: null };
   const text = fillAiLine(entry, {
-    price: stored.spot, maxPain: lv.mp, callWall: lv.cw, putFloor: lv.pf, gammaFlipLevel: lv.gf, chainDate: stored.chain,
+    netGex: stored.facts?.gamma?.netGex, price: stored.spot, maxPain: lv.mp, callWall: lv.cw, putFloor: lv.pf, gammaFlipLevel: lv.gf, chainDate: stored.chain,
   });
   if (!text) return fallbackView('line', ticker, lang, 'no-line', { text: c.fb.lineNone(ticker) });
 

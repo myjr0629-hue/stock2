@@ -371,6 +371,7 @@ function structureService(input, probe = null) {
         },
         '@/lib/optionLevelGate': { STRUCTURE_PRODUCER: 'fixture', LEVEL_BANDS: { maxPain: .35 },
             levelsAt: () => ({ callWall: 100, putFloor: 100, gammaFlipLevel: 100, gammaFlipType: 'cross' }),
+            gammaCrossings: compile(fnSource('src/lib/optionLevelGate.ts', 'gammaCrossings') + '\nexports.run = gammaCrossings;').run,
             flipDirectionOf: () => null, conformStructure: x => x, setLevelEventSink() {},
         },
         '@/lib/app/watchlistInsights': { isTooStaleLevels: () => false },
@@ -643,7 +644,7 @@ async function runSharedRanking(input, structures) {
     const route = compile(read('src/app/api/ranking/route.ts'), {
         'next/server': { NextResponse: { json: x => x }, after: () => {} },
         '@/lib/aws/dynamoClient': { TABLES: { FLOW_HISTORY: 'flow', GEX_HISTORY: 'gex' }, queryItems: async (_table, _condition, values) => Array.isArray(input) ? input : input[values[':t']] || [] },
-        '@/lib/app/intelOptionsBasis': { isGuardianSnapshotRow: () => false },
+        '@/lib/app/intelOptionsBasis': { isCollectorRow: () => true },
         '@/services/redisClient': { getFromCache: async k => { reads.push(k); return k === 'structure:part:v3:0' && structures ? { rows: structures } : null; }, setInCache: async (...args) => { writes.push(args); } },
         '@/services/darkPool': {}, '@/lib/rankings/engine': engine,
         '@/lib/rankings/registry': { RANKINGS: specs, byId: id => specs.find(x => x.id === id) },

@@ -79,7 +79,21 @@ const INTRINIO_KEY = (process.env.INTRINIO_API_KEY || '').trim();
 const FINRA_SI_API = 'https://api.finra.org/data/group/otcMarket/name/consolidatedShortInterest';
 
 const STRUCT_PARTS = 8;
-const STRUCT_PART_KEY = (i) => `structure:part:v3:${i}`;
+const STRUCT_PART_KEY = (i, version = 3) => `structure:part:v${version}:${i}`;
+
+// The standalone Lambda has no application imports. Mirror gammaCache's signed term.
+function upgradePart(v) {
+    if (!Array.isArray(v?.rows)) return null;
+    const points = n => n < 0 ? Math.min(35, Math.round(-n / 1e7)) : Math.min(10, Math.round(n / 1e8));
+    return { ...v, modelVersion: 3, rows: v.rows.map(row => {
+        if (!row) return row;
+        const gex = Number.isFinite(row.gex) ? -row.gex || 0 : null;
+        const sq = gex == null || !Number.isFinite(row.sq) ? null
+            : Math.max(0, Math.min(100, row.sq - points(-gex) + points(gex)));
+        const flipDirection = row.flipDirection === 'POS_TO_NEG' ? 'NEG_TO_POS' : row.flipDirection === 'NEG_TO_POS' ? 'POS_TO_NEG' : null;
+        return { ...row, gex, sq, flipDirection };
+    }) };
+}
 const SRC_DATE_KEY = '_SRC_';                 // this adapter's own row in signum-xs-history
 const PATTERN_TABLE = 'signum-pattern-db';
 const ALPHA_TABLE = 'signum-alpha-history';
@@ -206,14 +220,24 @@ async function loadStructureRows(staleCutoff) {
     //   Upstash 를 먼저 읽으면, 거기 «오래된» 조각이 되살아났을 때 신선한 프록시 조각 대신
     //   그걸 집는다 — 폴백이 장애를 숨기는 전형적인 모양이다. 그래서 «있는 쪽»이 1순위다.
     const got = await Promise.all(
-        Array.from({ length: STRUCT_PARTS }, (_, i) => proxyGet(STRUCT_PART_KEY(i), 20000).catch(() => null)),
+        Array.from({ length: STRUCT_PARTS }, async (_, i) => {
+            const current = await proxyGet(STRUCT_PART_KEY(i), 20000).catch(() => null);
+            return current ?? upgradePart(await proxyGet(STRUCT_PART_KEY(i, 2), 20000).catch(() => null));
+        }),
     );
     for (const v of got) take(v);
 
     if (parts === 0) {
         src = 'upstash';
         const res = await upstash(Array.from({ length: STRUCT_PARTS }, (_, i) => ['GET', STRUCT_PART_KEY(i)]));
-        for (const r of (Array.isArray(res) ? res : [])) take(parseMaybeJson(r && r.result));
+        const missing = [];
+        for (let i = 0; i < STRUCT_PARTS; i++) {
+            if (!take(parseMaybeJson(res?.[i]?.result))) missing.push(i);
+        }
+        if (missing.length) {
+            const old = await upstash(missing.map(i => ['GET', STRUCT_PART_KEY(i, 2)]));
+            for (const r of (Array.isArray(old) ? old : [])) take(upgradePart(parseMaybeJson(r?.result)));
+        }
         if (parts > 0) console.log(`[XS-SRC] structure cache: EC2 프록시 0조각 → Upstash 에서 ${parts}조각 읽음(크론 기록처가 바뀌었는지 확인할 것)`);
     }
 

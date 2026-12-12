@@ -12,6 +12,8 @@ import { PutCommand } from '@aws-sdk/lib-dynamodb';
 // ====== GEX History ======
 
 export interface GexHistoryItem {
+    producer?: string;
+    expiryScope?: string;
     signConvention?: string;
     modelVersion?: number;
     ticker: string;

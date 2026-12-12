@@ -79,6 +79,7 @@ export function commitPicks(store: StoreLike, picks: readonly string[], limit: n
 
 // ── 카드 모델 ─────────────────────────────────────────────────────────────
 export interface CardRealtime extends LevelFields {
+  netGex?: number | null;
   price?: number | null;
   changePct?: number | null;
   session?: string | null;
@@ -108,7 +109,7 @@ export function buildValueCard(t: string, rt: CardRealtime | undefined, ai: AiLi
     refPrice: rt?.levelsRefPrice, staleReason: rt?.levelsStaleReason,
   }, nowMs);
   const basis = displayBasis(rt?.session, rt?.ext, rt?.receivedAt ?? nowMs);
-  const aiRow = levels.ok ? { price: levels.S, maxPain: levels.mp, callWall: levels.cw, putFloor: levels.pf, gammaFlipLevel: levels.gf, chainDate: levels.chainDate } : null;
+  const aiRow = levels.ok ? { netGex: rt?.netGex, price: levels.S, maxPain: levels.mp, callWall: levels.cw, putFloor: levels.pf, gammaFlipLevel: levels.gf, chainDate: levels.chainDate } : null;
   return {
     t,
     levels,

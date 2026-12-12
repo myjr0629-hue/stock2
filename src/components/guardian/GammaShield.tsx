@@ -653,7 +653,7 @@ export default function GammaShield({ data, isMarketActive }: Props) {
         );
     }
 
-    const { gexIndex, gexLevel, gexLabel, squeezeRisk, squeezeLevel, supportWall, resistanceWall, currentPrice, gammaFlipPoint, confidence, prevGexIndex, gexChange, spyGexIndex, qqqGexIndex, spySqueezeScore = 0, qqqSqueezeScore = 0 } = data;
+    const { gexIndex, gexLevel, gexLabel, squeezeRisk, squeezeLevel, supportWall, resistanceWall, currentPrice, gammaFlipPoint, confidence, prevGexIndex, gexChange, spyGexIndex, qqqGexIndex, spySqueezeScore, qqqSqueezeScore } = data;
 
     return (
         <div className={`
@@ -687,7 +687,7 @@ export default function GammaShield({ data, isMarketActive }: Props) {
             {/* Summary Strip — readable multi-line insight */}
             <div className="px-4 pb-2">
                 <div className="bg-slate-800/40 rounded-lg px-3 py-2 border border-slate-700/20">
-                    {getSummaryInsight(gexIndex, squeezeRisk, squeezeLevel, currentPrice, supportWall, resistanceWall, locale, histStats).map((line, i) => (
+                    {(squeezeRisk == null || squeezeLevel == null ? ['—'] : getSummaryInsight(gexIndex, squeezeRisk, squeezeLevel, currentPrice, supportWall, resistanceWall, locale, histStats)).map((line, i) => (
                         <p key={i} className={`text-[12.5px] font-jakarta leading-relaxed ${i === 0 ? 'text-slate-200 font-semibold' : 'text-slate-400 mt-0.5'}`}>
                             {i === 0 ? '⚡ ' : '  '}{line}
                         </p>
@@ -780,21 +780,21 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                         <span className="text-[10.5px] font-normal font-jakarta tracking-[0.12em] text-slate-400 uppercase">
                             Squeeze Risk
                         </span>
-                        <span className={`text-[9.5px] font-normal font-jakarta uppercase tracking-wider ${getSqueezeColor(squeezeLevel)}`}>
-                            {squeezeLevel}
+                        <span className={`text-[9.5px] font-normal font-jakarta uppercase tracking-wider ${getSqueezeColor(squeezeLevel ?? '—')}`}>
+                            {squeezeLevel ?? '—'}
                         </span>
                     </div>
 
                     {/* Gauge Visual */}
                     <div className="relative w-full flex flex-col items-center mt-1">
-                        <Gauge value={squeezeRisk} color={squeezeRisk >= 70 ? '#ef4444' : squeezeRisk >= 45 ? '#f59e0b' : squeezeRisk >= 25 ? '#fde047' : '#10b981'} size={180} />
+                        <Gauge value={squeezeRisk ?? 0} color={squeezeRisk == null ? 'transparent' : squeezeRisk >= 70 ? '#ef4444' : squeezeRisk >= 45 ? '#f59e0b' : squeezeRisk >= 25 ? '#fde047' : '#10b981'} size={180} />
                         {/* Gauge Value and Badge overlay */}
                         <div className="absolute top-[54px] flex flex-col items-center justify-center">
-                            <span className={`text-[25px] font-semibold font-jakarta tabular-nums leading-none ${getSqueezeColor(squeezeLevel)}`}>
-                                {squeezeRisk}<span className="text-[12px] font-medium text-slate-400 ml-0.5">%</span>
+                            <span className={`text-[25px] font-semibold font-jakarta tabular-nums leading-none ${getSqueezeColor(squeezeLevel ?? '—')}`}>
+                                {squeezeRisk ?? '—'}<span className="text-[12px] font-medium text-slate-400 ml-0.5">%</span>
                             </span>
-                            <span className={`text-[9px] font-medium tracking-wider uppercase font-jakarta mt-1.5 px-1.5 py-0.5 rounded-md border ${getSqueezeBadgeBg(squeezeLevel)}`}>
-                                {squeezeLevel}
+                            <span className={`text-[9px] font-medium tracking-wider uppercase font-jakarta mt-1.5 px-1.5 py-0.5 rounded-md border ${getSqueezeBadgeBg(squeezeLevel ?? '—')}`}>
+                                {squeezeLevel ?? '—'}
                             </span>
                         </div>
                     </div>
@@ -807,7 +807,7 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                     </div>
 
                     {/* Threshold Distance */}
-                    {squeezeRisk < 70 && (
+                    {squeezeRisk == null ? <div className="text-center">—</div> : squeezeRisk < 70 && (
                         <div className="text-[10.5px] font-normal font-jakarta text-slate-400 text-center mt-1 leading-snug">
                             {squeezeRisk < 45
                                 ? <span>→ <span className="text-amber-400 font-semibold">HIGH</span> if +{45 - squeezeRisk}pt · compression building</span>
@@ -817,7 +817,7 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                     )}
 
                     {/* Warning message at high levels */}
-                    {squeezeRisk >= 70 && (
+                    {squeezeRisk != null && squeezeRisk >= 70 && (
                         <div className="flex items-center gap-1 mt-1">
                             <AlertTriangle className="w-3.5 h-3.5 text-red-400 animate-pulse" />
                             <span className="text-[11px] font-medium font-jakarta text-red-400">

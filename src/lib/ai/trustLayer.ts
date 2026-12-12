@@ -345,6 +345,8 @@ function thresholdPlausible(key: CmpKey, t: number): boolean {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface StaleBasis {
+    gammaRegime?: string;
+    modelVersion?: number;
     price: number;
     callWall?: number | null;
     putFloor?: number | null;
@@ -363,8 +365,11 @@ export const STALE_MILD_PCT = 1.0;
 export const STALE_HARD_PCT = 2.0;
 
 /** 기준(생성 때 값)과 지금(화면 값) 비교. 지금 가격을 모르면 fresh(판정 안 함). */
-export function flowStaleness(basis: StaleBasis, now: { price: number; session?: string | null }): StaleVerdict {
+export function flowStaleness(basis: StaleBasis, now: StaleBasis): StaleVerdict {
     const reasons: string[] = [];
+    if (basis.modelVersion !== now.modelVersion) reasons.push('gamma:modelVersion');
+    if (basis.gammaRegime !== now.gammaRegime) reasons.push('gamma:regime');
+    if (reasons.length) return { level: 'stale', reasons, movePct: 0 };
     if (!(basis.price > 0) || !(now.price > 0)) return { level: 'fresh', reasons, movePct: 0 };
     const move = ((now.price - basis.price) / basis.price) * 100;
     const levels: Array<[string, number | null | undefined]> = [

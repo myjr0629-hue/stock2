@@ -391,7 +391,7 @@ async function harvestGex(priceMap) {
         if (pcr > 1.5) squeezeScore += 25;
         else if (pcr > 1.0) squeezeScore += 15;
         else if (pcr > 0.7) squeezeScore += 5;
-        // Factor 3: Price near gamma flip (close to flip = instability)
+        // Factor 3: Proximity to the wall midpoint (not a gamma crossing)
         if (fl && price) {
           const distPct = Math.abs(price - fl) / price * 100;
           if (distPct < 1) squeezeScore += 20;
@@ -481,7 +481,7 @@ async function harvestGex(priceMap) {
         const compositeClamped = Math.max(-100, Math.min(100, compositeVal));
 
         gexMap[ticker] = { gex, pcr, gammaRegime:gr, atmIv, squeezeScore };
-        const gexItem = {ticker,timestamp:ts,gex:Math.round(gex),flipLevel:fl,callWall:cw,putFloor:pf,maxPain:mp,price,gammaRegime:gr,totalContracts:opts.length,totalCallOI:tCOI,totalPutOI:tPOI,pcr:Math.round(pcr*100)/100,atmIv:atmIv,ivSkew:ivSkew,impliedMovePct:impliedMovePct,squeezeScore:squeezeScore,optionVolume:tVol};
+        const gexItem = {ticker,timestamp:ts,gex:Math.round(gex),producer:'harvest_lambda',expiryScope:'ALL',modelVersion:3,signConvention:'CALL_POS_PUT_NEG',flipMethod:'NONE',flipLevel:null,callWall:cw,putFloor:pf,maxPain:mp,price,gammaRegime:gr,totalContracts:opts.length,totalCallOI:tCOI,totalPutOI:tPOI,pcr:Math.round(pcr*100)/100,atmIv:atmIv,ivSkew:ivSkew,impliedMovePct:impliedMovePct,squeezeScore:squeezeScore,optionVolume:tVol};
         const historyDate = optionHistoryDate(opts);
         historyDate.partial = !!opts.partial;
         Object.assign(gexItem, historyDate);

@@ -581,6 +581,8 @@ function flowTokensFromDeepSnapshot(snap: any) {
 function deepSnapshotModule() {
     const exports: any = {};
     const modules: Record<string, any> = {
+        '@/lib/gammaModel': require('../src/lib/gammaModel'),
+        '../gexHistoryModel': require('../src/lib/gexHistoryModel'),
         '@/lib/earningsDate': require('../src/lib/earningsDate'),
         '@/lib/vwap': require('../src/lib/vwap'),
         '@/lib/sessionVwapPolicy': require('../src/lib/sessionVwapPolicy'),

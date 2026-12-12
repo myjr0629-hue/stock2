@@ -1,3 +1,4 @@
+import { gammaCacheBasis } from '@/lib/gammaModel';
 import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { deepMetricXml } from '@/lib/ai/deepMaterialPrompt';
 /**
@@ -254,7 +255,10 @@ export async function POST(req: Request) {
             }
         }
         if (!forceRefresh && !trust) {
-            const cached = await getFromCache<any>(cacheKey);
+            const storedAnalysis = await getFromCache<any>(cacheKey);
+            const nowGamma = gammaCacheBasis(snapshot?.structure);
+            const cached = storedAnalysis?.modelVersion === nowGamma.modelVersion
+                && storedAnalysis.gammaRegime === nowGamma.gammaRegime ? storedAnalysis : null;
             if (cached && (cached.currentState || cached.narrative) && isPoisoned(cached)) {
                 // 옛 오염분(「데이터 부재로 판단 불가」)은 «없는 것»으로 친다.
                 console.warn(`[DeepAnalysis] 오염 캐시 폐기: ${ticker}`);
@@ -712,7 +716,7 @@ All text fields use { "ko": "...", "en": "...", "ja": "..." } trilingual structu
             },
             model: bedrockResult.model,
             usedFallback: bedrockResult.usedFallback,
-            basis,
+            basis, ...gammaCacheBasis(snapshot?.structure),
         };
 
         const ttl = getSessionTTL(session);

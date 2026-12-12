@@ -382,22 +382,8 @@ async function fetchGexHistoryData(ticker: string): Promise<any> {
         const belowCount = gexValues.filter((v: number) => v < currentGex).length;
         const gexPercentile = gexValues.length > 0 ? Math.round((belowCount / gexValues.length) * 100) : null;
 
-        // Detect Gamma Flip events (flipLevel changes)
-        //   ⚠️ 오름차순이므로 «최신»은 뒤쪽이다. 뒤에서 앞으로 걸으며 비교한다.
-        //      예전엔 curr=history[i-1] · prev=history[i] 로 **앞뒤가 뒤집혀** 있었다.
+        // Harvest has no measured crossing price. Wall midpoints are not flip events.
         const flipEvents: any[] = [];
-        for (let i = sorted.length - 1; i >= 1 && flipEvents.length < 30; i--) {
-            const curr = sorted[i];
-            const prev = sorted[i - 1];
-            if (curr.flipLevel && prev.flipLevel && Math.abs(curr.flipLevel - prev.flipLevel) > curr.flipLevel * 0.02) {
-                flipEvents.push({
-                    date: etDateOf(curr.timestamp),
-                    from: prev.flipLevel,
-                    to: curr.flipLevel,
-                    direction: curr.flipLevel > prev.flipLevel ? 'UP' : 'DOWN',
-                });
-            }
-        }
 
         // Max Pain movement tracking (last 5 entries)
         const maxPainHistory = history.slice(0, 5)

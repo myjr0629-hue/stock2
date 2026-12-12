@@ -57,7 +57,7 @@ function functions(file, names) {
 // XS 게시본(22:10Z) — 150개 이상이어야 xsScores 가 받아들인다.
 const scores = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`T${i}`, i % 101]));
 Object.assign(scores, { ARM: 36.6, MSFT: 24.8, NVDA: 72.5, ZERO: 0, AMZN: 94, META: 49.4, AAPL: 54.4 });
-store.set('cache:xs:scores', { date: '2026-10-22', scores });
+store.set('cache:xs:scores', { modelVersion: 3, date: '2026-10-22', scores });
 
 // 마감 크론(21:00Z)이 저장한 스냅샷 — 전날 XS 기준 점수(감사 실측 값).
 const stored = () => ({

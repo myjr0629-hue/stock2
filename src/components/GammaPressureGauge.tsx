@@ -15,13 +15,13 @@ import { CardTooltip, COMMAND_TOOLTIPS } from '@/components/ui/CardTooltip';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
 
 interface GammaPressureGaugeProps {
-    netGex: number;
+    netGex: number | null;
     callWall: number;
     putFloor: number;
     gammaFlipLevel: number;
     currentPrice: number;
-    squeezeRisk?: string;
-    squeezeScore?: number;
+    squeezeRisk?: string | null;
+    squeezeScore?: number | null;
     isMobile?: boolean;
 }
 
@@ -31,14 +31,12 @@ export function GammaPressureGauge({
     putFloor,
     gammaFlipLevel,
     currentPrice,
-    squeezeRisk = 'LOW',
-    squeezeScore = 0,
+    squeezeRisk = null,
+    squeezeScore = null,
     isMobile
 }: GammaPressureGaugeProps) {
     const locale = useLocale() as "ko" | "en" | "ja";
 
-    // Skip render if no meaningful data
-    if (!callWall && !putFloor && netGex == null) return null;
 
     // Calculate gauge position
     const regime = gammaRegimeFromNet(netGex);
@@ -57,7 +55,8 @@ export function GammaPressureGauge({
         : null;
 
     // Format GEX value
-    const formatGex = (v: number) => {
+    const formatGex = (v: number | null) => {
+        if (v == null || !Number.isFinite(v)) return '—';
         const abs = Math.abs(v);
         if (abs >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
         if (abs >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
@@ -287,7 +286,7 @@ export function GammaPressureGauge({
                 )}
 
                 {/* Squeeze indicator */}
-                {squeezeRisk && squeezeRisk !== 'NONE' && squeezeRisk !== 'LOW' && (
+                {squeezeRisk !== 'NONE' && squeezeRisk !== 'LOW' && (
                     <div className="flex items-center justify-between text-[12px] font-jakarta">
                         <CardTooltip tooltip={COMMAND_TOOLTIPS.SQUEEZE_RISK.tooltip} position="top"><span className="text-slate-300">
                             {locale === 'ko' ? '스퀴즈 리스크' : locale === 'ja' ? 'スクイーズリスク' : 'Squeeze Risk'}
@@ -296,7 +295,7 @@ export function GammaPressureGauge({
                             squeezeRisk === 'HIGH' || squeezeRisk === 'CRITICAL' ? 'text-red-400' :
                             squeezeRisk === 'MEDIUM' ? 'text-amber-400' : 'text-slate-300'
                         }`}>
-                            {squeezeRisk} {squeezeScore > 0 ? `(${squeezeScore})` : ''}
+                            {squeezeRisk ?? '—'} {squeezeScore != null && squeezeScore > 0 ? `(${squeezeScore})` : ''}
                         </span>
                     </div>
                 )}

@@ -313,6 +313,7 @@ async function harvestGuardianData(locale = "ko") {
 
         // Publish update via Pub/Sub
         const hasChanged = JSON.stringify(snapshot.rlsi?.score) !== JSON.stringify(lastSnapshots[locale]?.rlsi?.score)
+            || Math.sign(snapshot.gammaShield?.netGex ?? 0) !== Math.sign(lastSnapshots[locale]?.gammaShield?.netGex ?? 0)
             || JSON.stringify(snapshot.gammaShield?.gexIndex) !== JSON.stringify(lastSnapshots[locale]?.gammaShield?.gexIndex);
 
         if (hasChanged) {
@@ -496,13 +497,15 @@ async function runCrossIntelligence(snapshot) {
     }
 
     // ── GEX FLIP: Gamma regime change ──
-    const prevGex = lastSnapshots.ko?.gammaShield?.gexIndex || 0;
-    if ((prevGex > 0 && gex < 0) || (prevGex < 0 && gex > 0)) {
-        const direction = gex > 0 ? "SHORT → LONG" : "LONG → SHORT";
+    const prevGex = lastSnapshots.ko?.gammaShield?.gexIndex ?? null;
+    const prevNet = lastSnapshots.ko?.gammaShield?.netGex;
+    const net = snapshot.gammaShield.netGex;
+    if (Number.isFinite(prevGex) && ((prevNet > 0 && net < 0) || (prevNet < 0 && net > 0))) {
+        const direction = net > 0 ? "SHORT → LONG" : "LONG → SHORT";
         const metrics = { prevGex, gex, direction };
         for (const locale of CONFIG.LOCALES) {
             const text = getAlertText("GEX_FLIP", locale, metrics);
-            alerts.push({ ...text, id: "GEX_FLIP", severity: "HIGH", metrics: { prevGex, gex }, color: gex > 0 ? "#10b981" : "#ef4444", locale });
+            alerts.push({ ...text, id: "GEX_FLIP", severity: "HIGH", metrics: { prevGex, gex }, color: net > 0 ? "#10b981" : "#ef4444", locale });
         }
     }
 
@@ -561,7 +564,7 @@ function eventInRegularWindow(eventMs) {
 let pendingEvent = null;   // Event we're watching
 
 async function checkEventImpact(snapshot) {
-    if (!snapshot?.gammaShield?.gexIndex) return;
+    if (!Number.isFinite(snapshot?.gammaShield?.gexIndex)) return;
     const now = Date.now();
 
     // Only check every 30 seconds
@@ -595,7 +598,7 @@ async function checkEventImpact(snapshot) {
                         name: evt.event,
                         eventMs,
                         estimate: evt.estimate,
-                        preGex: currentGex,
+                        preGex: currentGex, preNetGex: snapshot.gammaShield.netGex,
                         capturedAt: now,
                     };
                     preEventGexSnapshot = currentGex;
@@ -617,7 +620,8 @@ async function checkEventImpact(snapshot) {
         const gexDelta = currentGex - pendingEvent.preGex;
         const gexBefore = pendingEvent.preGex;
         const gexAfter = currentGex;
-        const regimeChange = (gexBefore > 0 && gexAfter < 0) || (gexBefore < 0 && gexAfter > 0);
+        const netBefore = pendingEvent.preNetGex, netAfter = snapshot.gammaShield.netGex;
+        const regimeChange = (netBefore > 0 && netAfter < 0) || (netBefore < 0 && netAfter > 0);
 
         // Only fire if GEX moved significantly (>5pt)
         if (Math.abs(gexDelta) > 5) {
@@ -883,7 +887,7 @@ async function generateMorningBriefing() {
                 degraded: false,
                 preMarket: {
                     preMarketRlsi: snapshot?.rlsi?.score || null,
-                    gexIndex: snapshot?.gammaShield?.gexIndex || null,
+                    gexIndex: snapshot?.gammaShield?.gexIndex ?? null,
                     vix: snapshot?.rlsi?.components?.vix || null,
                 },
             }));
@@ -962,9 +966,10 @@ function generateFallbackBriefing(snapshot, dateStr) {
         .map(s => `${sectorNameForBriefing(s)}(${s.change >= 0 ? "+" : ""}${(s.change || 0).toFixed(1)}%)`)
         .join(", ");
 
-    const gammaDesc = gex != null ? (gex > 0 ? "롱 감마" : "숏 감마") : null;
-    const gammaDescEN = gex != null ? (gex > 0 ? "long gamma" : "short gamma") : null;
-    const gammaDescJA = gex != null ? (gex > 0 ? "ロングガンマ" : "ショートガンマ") : null;
+    const net = snapshot?.gammaShield?.netGex;
+    const gammaDesc = Number.isFinite(net) && net !== 0 ? (net > 0 ? "롱 감마" : "숏 감마") : null;
+    const gammaDescEN = Number.isFinite(net) && net !== 0 ? (net > 0 ? "long gamma" : "short gamma") : null;
+    const gammaDescJA = Number.isFinite(net) && net !== 0 ? (net > 0 ? "ロングガンマ" : "ショートガンマ") : null;
 
     return {
         ko: [

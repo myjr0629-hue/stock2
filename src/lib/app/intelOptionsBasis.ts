@@ -78,9 +78,19 @@ export function isGuardianSnapshotRow(row: any): boolean {
             && row.totalCallOI === undefined && row.totalPutOI === undefined && row.totalContracts === undefined));
 }
 
+// Weekly structure rows cannot supply all-expiry OI/IV. Retain older
+// quantity-only collector observations that predate provenance markers.
+export function isCollectorRow(row: any): boolean {
+    if (!row || typeof row !== 'object' || isGuardianSnapshotRow(row)) return false;
+    if (row.expiryScope != null && !['ALL', 'ALL_EXPIRIES'].includes(row.expiryScope)) return false;
+    const producer = row.producer ?? row._source ?? row.levelsProducer ?? row.source;
+    return !['structure', 'structureService', 'structure-build', 'structure:v2', 'structure:v3', 'lambda-harvest', 'intrinio-gex-backfill'].includes(producer)
+        && !('expiration' in row && 'squeezeScore' in row && 'atmIv' in row && !('optionVolume' in row));
+}
+
 /** 최신순 행 목록에서 첫 «수집 Lambda 행»(guardian 스냅샷이 아닌 행). 없으면 null. */
 export function firstCollectorRow(items: any[] | null | undefined): any | null {
-    for (const it of Array.isArray(items) ? items : []) if (it && typeof it === 'object' && !isGuardianSnapshotRow(it)) return it;
+    for (const it of Array.isArray(items) ? items : []) if (isCollectorRow(it)) return it;
     return null;
 }
 
@@ -99,7 +109,7 @@ export async function latestCollectorGexRow(
     ticker: string,
 ): Promise<any | null> {
     const row = await db.getLatestGex(ticker);
-    if (!isGuardianSnapshotRow(row)) return row ?? null;
+    if (!row || isCollectorRow(row)) return row ?? null;
     if (typeof db.getGexHistory !== 'function') return null;
     try { return firstCollectorRow(await db.getGexHistory(ticker, COLLECTOR_ROW_LOOKBACK)); } catch { return null; }
 }

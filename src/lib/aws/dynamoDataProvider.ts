@@ -1,5 +1,5 @@
 import { normalizedGex } from '../gexHistoryModel';
-import { isGuardianSnapshotRow, firstCollectorRow, COLLECTOR_ROW_LOOKBACK } from '@/lib/app/intelOptionsBasis';
+import { isCollectorRow, firstCollectorRow, COLLECTOR_ROW_LOOKBACK } from '@/lib/app/intelOptionsBasis';
 /**
  * [AWS Phase 2] DynamoDB Data Provider
  * Reads pre-computed data from Lambda harvest (300 tickers every 5 min)
@@ -112,7 +112,7 @@ export async function getLatestGex(ticker: string): Promise<DynamoGexData | null
       { limit: 1, scanForward: false }
     );
     const row = items[0];
-    if (!isGuardianSnapshotRow(row)) return row ? collectorMetrics(row) : null;
+    if (!row || isCollectorRow(row)) return row ? collectorMetrics(row) : null;
     return firstCollectorRow(await getGexHistory(ticker, COLLECTOR_ROW_LOOKBACK));
   } catch (e) {
     console.error(`[DynamoDB] getLatestGex(${ticker}) failed:`, e);
@@ -130,7 +130,7 @@ export async function getGexHistory(ticker: string, limit: number = 30): Promise
     { ':tk': ticker },
     { limit, scanForward: false }
   );
-  return rows.filter(row => !isGuardianSnapshotRow(row)).map(collectorMetrics);
+  return rows.filter(isCollectorRow).map(collectorMetrics);
 }
 
 // ====== Flow Data (signum-flow-history) ======

@@ -193,7 +193,11 @@ exports.handler = async (event, context) => {
             fetchMassiveNews().then(items => CLOSING.newsEvidence(items, todayDate, now, closeMinutes)),
             redisGet('yahoo:dxy'),
             // ★2026-10-11 지수 ETF 옵션 구조 판본(structure:v3:{T}) — 앱·웹이 읽는 «한 문»의 저장본. 계산하지 않고 읽기만(없으면 블록을 뺀다)
-            ...INDEXLEVELS.TICKERS.map((t) => redisGet(`structure:v3:${t}`)),
+            // Only price levels and strict crossings are consumed. Both are invariant under sign reversal.
+            ...INDEXLEVELS.TICKERS.map(async (t) => (await redisGet(`structure:v3:${t}`))
+                ?? (await redisGet(`structure:v2:${t}`))
+                ?? (await redisGet(`structure:lastgood:v3:${t}:auto`))
+                ?? redisGet(`structure:lastgood:${t}:auto`)),
         ]);
 
         // All prompt and display readings must belong to the same ET session.

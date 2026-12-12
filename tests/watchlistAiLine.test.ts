@@ -324,7 +324,8 @@ async function asyncTests() {
   });
 
   await at('v3 캐시: 키 분리·v1 읽기 폴백·생성 실패 보존·성공한 판본만 v2 전환', async () => {
-    const legacy = { v: 1, t: 'NVDA', at: Date.now() - 1000, chain: '2026-10-09', lv: { mp: 215, cw: 250, pf: 220, gf: 220 }, sides: { mp: 'a', cw: 'b', pf: 'a', gf: 'a' }, spot: 229.75, text: JSON.parse(GOOD), ms: 1 };
+    // The old storage format may hold a valid current-model observation.
+    const legacy = { v: 1, facts: { gamma: { modelVersion: 3, gammaRegime: 'long', netGex: NVDA.netGex } }, t: 'NVDA', at: Date.now() - 1000, chain: '2026-10-09', lv: { mp: 215, cw: 250, pf: 220, gf: 220 }, sides: { mp: 'a', cw: 'b', pf: 'a', gf: 'a' }, spot: 229.75, text: JSON.parse(GOOD), ms: 1 };
     assert.equal(lineKey('NVDA'), 'wlai:v2:g3:NVDA');
     store.set(legacyLineKey('NVDA'), legacy);
     assert.deepEqual((await readLines(['NVDA'])).lines.NVDA, legacy);

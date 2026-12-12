@@ -91,7 +91,7 @@ export interface SectorSummary {
     losers: number;
     dominant_regime: string;
     avg_pcr: number;
-    total_gex: number;
+    total_gex: number | null;
     outlook: string;                  // 'BULLISH' | 'BEARISH' | 'NEUTRAL'
     next_day_briefing_kr: string;     // Legacy string (backward compat)
     briefing?: BriefingData;          // Structured briefing (new)

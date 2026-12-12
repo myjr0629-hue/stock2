@@ -2,7 +2,7 @@
 // NO 50-point clustering - Layer-based scoring with null for incomplete
 // Top3 Gate: Incomplete items cannot be promoted
 
-import { gammaRegimeFromNet } from '../lib/gammaModel';
+import { isGammaSqueezeAt, gammaRegimeFromNet } from '../lib/gammaModel';
 import {
     QUALITY_TIER_CONFIG,
     POWER_SCORE_CONFIG,
@@ -193,8 +193,8 @@ function calculateLayerScores(evidence: any): ScoreResult {
         if (o.callWall > evidence.price.last) score += 10; // Room to grow
 
         // [S-FOCUSED] Gamma Squeeze Detection (14-Day Window)
-        // Criteria: High Positive GEX (Call Heavy) + Price attacking Call Wall + Low PCR
-        const isGammaSqueeze = (o.gex > 50000000) && (evidence.price.last >= o.callWall * 0.98) && (o.pcr < 0.6);
+        // Criteria: Short gamma + Price attacking Call Wall + Low PCR
+        const isGammaSqueeze = isGammaSqueezeAt(o.gex, evidence.price.last, o.callWall, o.pcr);
 
         if (isGammaSqueeze) {
             score += 30; // Massive Boost

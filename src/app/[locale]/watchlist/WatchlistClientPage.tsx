@@ -1,7 +1,7 @@
 // Watchlist Premium v2 — 2026-03-15T00:50
 'use client';
 
-import { gammaRegimeFromNet } from '@/lib/gammaModel';
+import { longGammaRatioOf, gammaRegimeFromNet } from '@/lib/gammaModel';
 import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 import React, { useState, useMemo, useEffect, memo, useRef, useCallback } from 'react';
 import { useWatchlist, type EnrichedWatchlistItem } from '@/hooks/useWatchlist';
@@ -534,8 +534,7 @@ function RiskSummaryCompact({ items }: { items: EnrichedWatchlistItem[] }) {
     const analytics = useMemo(() => {
         const ivItems = items.filter(i => i.iv !== undefined && i.iv !== null);
         const avgIV = ivItems.length > 0 ? ivItems.reduce((s, i) => s + (i.iv || 0), 0) / ivItems.length : 0;
-        const gexItems = items.filter(i => gammaRegimeFromNet(i.gexM) !== 'unknown');
-        const longGammaRatio = gexItems.length > 0 ? gexItems.filter(i => gammaRegimeFromNet(i.gexM) === 'long').length / gexItems.length : 0;
+        const longGammaRatio = longGammaRatioOf(items.map(i => i.gexM));
         const mpItems = items.filter(i => i.maxPainDist !== undefined && i.maxPainDist !== null);
         const nearMPRatio = mpItems.length > 0 ? mpItems.filter(i => Math.abs(i.maxPainDist || 0) < 3).length / mpItems.length : 0;
         return { avgIV, longGammaRatio, nearMPRatio };
@@ -560,10 +559,10 @@ function RiskSummaryCompact({ items }: { items: EnrichedWatchlistItem[] }) {
                 <div className="flex items-center gap-2">
                     <div className="w-14 h-1.5 rounded-full bg-slate-800 overflow-hidden">
                         <div className="h-full rounded-full bg-emerald-400 transition-all duration-700"
-                            style={{ width: `${analytics.longGammaRatio * 100}%` }} />
+                            style={{ width: `${(analytics.longGammaRatio ?? 0) * 100}%` }} />
                     </div>
                     <span className="text-[12px] font-black tabular-nums text-emerald-400">
-                        {(analytics.longGammaRatio * 100).toFixed(0)}%
+                        {analytics.longGammaRatio == null ? '—' : (analytics.longGammaRatio * 100).toFixed(0) + '%'}
                     </span>
                 </div>
             </div>
@@ -808,8 +807,7 @@ function AnalyticsRow({ items }: { items: EnrichedWatchlistItem[] }) {
         // Risk metrics
         const ivItems = items.filter(i => i.iv !== undefined && i.iv !== null);
         const avgIV = ivItems.length > 0 ? ivItems.reduce((s, i) => s + (i.iv || 0), 0) / ivItems.length : 0;
-        const gexItems = items.filter(i => gammaRegimeFromNet(i.gexM) !== 'unknown');
-        const longGammaRatio = gexItems.length > 0 ? gexItems.filter(i => gammaRegimeFromNet(i.gexM) === 'long').length / gexItems.length : 0;
+        const longGammaRatio = longGammaRatioOf(items.map(i => i.gexM));
         const mpItems = items.filter(i => i.maxPainDist !== undefined && i.maxPainDist !== null);
         const nearMPRatio = mpItems.length > 0 ? mpItems.filter(i => Math.abs(i.maxPainDist || 0) < 3).length / mpItems.length : 0;
 

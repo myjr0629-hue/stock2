@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { queryItems, TABLES } from '@/lib/aws/dynamoClient';
-import { isGuardianSnapshotRow } from '@/lib/app/intelOptionsBasis';
+import { isCollectorRow } from '@/lib/app/intelOptionsBasis';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { getDarkPoolBatch } from '@/services/darkPool';
 import {
@@ -64,7 +64,7 @@ const hist = async (table: string, ticker: string, days: number) => {
         { limit: 400, scanForward: true, maxItems: 3000, expressionNames: { '#ts': 'timestamp' } },
     );
     // 일별 스냅샷·레벨·옵션 세션을 만들기 전에 SPY 레거시/SPX 정규화 행을 제외한다.
-    return table === TABLES.GEX_HISTORY ? rows.filter(row => !isGuardianSnapshotRow(row)) : rows;
+    return table === TABLES.GEX_HISTORY ? rows.filter(isCollectorRow) : rows;
 };
 
 async function pool25<T, R>(items: T[], fn: (x: T) => Promise<R>): Promise<R[]> {

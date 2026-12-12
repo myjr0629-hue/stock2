@@ -27,6 +27,16 @@ function multiplier(row: any, intrinio: boolean): 1 | -1 | null {
     return null;
 }
 
+// Explicit metadata wins. Only the full legacy Harvest schema proves an
+// unmarked observation came from the all-expiry series.
+export function isHarvestSeries(r: any): boolean {
+    if (!r || (r.expiryScope != null && r.expiryScope !== 'ALL' && r.expiryScope !== 'ALL_EXPIRIES')) return false;
+    const producer = r.producer ?? r._source ?? r.levelsProducer ?? r.source;
+    if (producer != null) return producer === 'harvest_lambda';
+    return !('expiration' in r) && [r.totalContracts, r.totalCallOI, r.totalPutOI].every(Number.isFinite)
+        && 'optionVolume' in r && 'ivSkew' in r && 'impliedMovePct' in r;
+}
+
 export function normalizedGex<T extends object>(row: T, intrinio = false) {
     const r: any = row;
     if (!r || isGuardianSnapshotRow(r)) return null;
@@ -36,11 +46,14 @@ export function normalizedGex<T extends object>(row: T, intrinio = false) {
     const gex: number = value === 0 ? 0 : sign * value;
     const regime = gammaRegimeFromNet(gex);
     const gammaRegime: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL' = regime === 'long' ? 'POSITIVE' : regime === 'short' ? 'NEGATIVE' : 'NEUTRAL';
-    return { ...row, ...('netGex' in r ? { netGex: gex } : {}), gex, gammaRegime, signConvention: GAMMA_SIGN };
+    const provenance = isHarvestSeries(r)
+        ? { producer: 'harvest_lambda', expiryScope: 'ALL', flipLevel: null, gammaFlipLevel: null, flipMethod: 'NONE' }
+        : {};
+    return { ...row, ...provenance, ...('netGex' in r ? { netGex: gex } : {}), gex, gammaRegime, signConvention: GAMMA_SIGN };
 }
 
 export function gexHistoryRows<T extends object>(rows: readonly T[]): T[] {
-    return rows.flatMap(row => normalizedGex(row) ?? []);
+    return rows.filter(isHarvestSeries).flatMap(row => normalizedGex(row) ?? []);
 }
 
 /** Last valid observation on each ET trading day, independent of query order. */

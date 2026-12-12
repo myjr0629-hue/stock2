@@ -8,6 +8,7 @@
  * Vercel Cron: *​/5 14-21 * * 1-5  (every 5 min, market hours UTC)
  */
 
+import { GAMMA_MODEL_VERSION, GAMMA_SIGN, gammaLabel } from '@/lib/gammaModel';
 import { NextResponse } from 'next/server';
 import {
     saveGexSnapshot, saveRlsiSnapshot, saveBatchSectorDaily, saveBatchAlphaDaily,
@@ -58,23 +59,25 @@ export async function GET(request: Request) {
         const gexResults: string[] = [];
         for (const ticker of HARVEST_TICKERS) {
             try {
-                const res = await fetch(`${baseUrl}/api/live/ticker?ticker=${ticker}`, {
+                const res = await fetch(`${baseUrl}/api/live/ticker?t=${ticker}`, {
                     headers: process.env.VERCEL_AUTOMATION_BYPASS_SECRET
                         ? { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET } : {},
                 });
                 if (res.ok) {
-                    const data = await res.json();
-                    if (Number.isFinite(data.gex)) {
+                    const payload = await res.json();
+                    const data = payload?.flow;
+                    if (data?.modelVersion === GAMMA_MODEL_VERSION && Number.isFinite(data.gex) && payload.price > 0) {
                         const gexItem: GexHistoryItem = {
                             ticker,
                             timestamp: Date.now(),
-                            gex: data.gex, modelVersion: data.modelVersion, signConvention: data.signConvention,
-                            flipLevel: data.gammaFlip || null,
+                            gex: data.gex, modelVersion: data.modelVersion, signConvention: GAMMA_SIGN,
+                            producer: 'structureService', expiryScope: 'WEEKLY',
+                            flipLevel: data.gammaFlipLevel ?? null,
                             callWall: data.callWall || null,
                             putFloor: data.putFloor || null,
                             maxPain: data.maxPain || null,
-                            price: data.price || data.last || 0,
-                            gammaRegime: data.gammaRegime || 'NEUTRAL',
+                            price: payload.price,
+                            gammaRegime: gammaLabel(data.gex),
                         };
                         await saveGexSnapshot(gexItem);
                         gexResults.push(`${ticker}:✅`);

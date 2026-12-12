@@ -1,3 +1,4 @@
+import { gammaCacheBasis } from '@/lib/gammaModel';
 /**
  * POST /api/flow/ai-analysis
  * 
@@ -324,7 +325,10 @@ export async function POST(req: Request) {
         // --- Check Cache (unless event trigger forces refresh) ---
         const forceRefresh = triggerReason === 'PRICE_MOVE' || triggerReason === 'SQUEEZE_CHANGE' || triggerReason === 'MANUAL_REFRESH';
         if (!forceRefresh) {
-            const cached = await getFromCache<any>(cacheKey);
+            const storedAnalysis = await getFromCache<any>(cacheKey);
+            const nowGamma = gammaCacheBasis(flowData?.regime);
+            const cached = storedAnalysis?.modelVersion === nowGamma.modelVersion
+                && storedAnalysis.gammaRegime === nowGamma.gammaRegime ? storedAnalysis : null;
             const numbersOk = !!cached?.basis && checkFlowAnalysis(cached, cached.basis).ok;
             if (cached && cached.structuralThesis && !isPoisoned(cached) && !numbersOk) {
                 console.warn(`[FlowAI] 캐시 숫자 불일치·기준 없음 — 버림: ${TICKER}`);
@@ -573,7 +577,7 @@ All text fields use { "ko": "...", "en": "...", "ja": "..." } trilingual structu
             elapsedMs: elapsed,
             model: bedrockResult.model,
             usedFallback: bedrockResult.usedFallback,
-            basis,
+            basis, ...gammaCacheBasis(flowData?.regime),
         };
 
         const ttl = getSessionTTL(session);

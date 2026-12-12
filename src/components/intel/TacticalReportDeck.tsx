@@ -28,7 +28,8 @@ interface TacticalReportDeckProps {
 }
 
 // ── Helpers ──
-function fmtGex(v: number): string {
+function fmtGex(v: number | null | undefined): string {
+    if (v == null || !Number.isFinite(v)) return '—';
     const a = Math.abs(v);
     if (a >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
     if (a >= 1e6) return `${(v / 1e6).toFixed(0)}M`;
@@ -140,7 +141,7 @@ function GammaSignal({ regime, pcr }: { regime: string; pcr: number }) {
             </div>
             <span className="text-xs font-black tracking-wider"
                 style={{ color: isShort ? '#f43f5e' : isLong ? '#10b981' : '#f59e0b' }}>
-                {isShort ? 'RISK OFF' : isLong ? 'RISK ON' : 'NEUTRAL'}
+                {isShort ? 'RISK OFF' : isLong ? 'RISK ON' : regime === 'NEUTRAL' ? 'NEUTRAL' : '—'}
             </span>
             <span className="text-[10px] text-white/40 font-mono">PCR {pcr.toFixed(2)}</span>
         </div>
@@ -323,8 +324,10 @@ function generateClientBriefing(all: TickerSnapshot[], summary: any, tr: any): B
     bullets.push(tr('weakStock', { ticker: `${topLoser.ticker} ${topLoser.change_pct.toFixed(2)}`, pct: '', price: topLoser.close_price != null ? topLoser.close_price.toFixed(2) : '—', extra: loserExtra }));
 
     const gammaLong = sorted.filter(t => t.gamma_regime === 'LONG').length;
-    const gammaShort = total - gammaLong;
-    if (gammaLong === total) {
+    const gammaShort = sorted.filter(t => t.gamma_regime === 'SHORT').length;
+    if (!gammaLong && !gammaShort) {
+        bullets.push('—');
+    } else if (gammaLong === total) {
         bullets.push(tr('gammaAllLong'));
     } else if (gammaShort === total) {
         bullets.push(tr('gammaAllShort'));

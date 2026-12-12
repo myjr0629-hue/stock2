@@ -3,6 +3,7 @@
 // "누가 섹터를 주도하고, 누가 소외되었는가" — i18n 지원
 // ============================================================================
 'use client';
+import { gammaLabel, totalNetGex } from '@/lib/gammaModel';
 
 import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
@@ -46,16 +47,16 @@ export function SectorPulseDashboard({ config, quotes }: SectorPulseDashboardPro
     const regimeLabel = (regime: string): string => {
         if (regime === 'LONG') return ss('regimeStable');
         if (regime === 'SHORT') return ss('regimeVolWarning');
-        return ss('regimeNeutralZone');
+        return regime === 'NEUTRAL' ? ss('regimeNeutralZone') : '—';
     };
 
     const analysis = useMemo(() => {
         if (quotes.length === 0) return null;
 
         const tickers = quotes.map(q => {
-            const gex = q.gex || 0;
+            const gex = q.gex ?? null;
             const pcr = q.pcr || 1;
-            const regime = q.gammaRegime || 'NEUTRAL';
+            const regime = gammaLabel(gex);
             const changePct = q.changePct || 0;
 
             const flowScore = (1 - Math.min(pcr, 2)) + (changePct / 5);
@@ -75,7 +76,7 @@ export function SectorPulseDashboard({ config, quotes }: SectorPulseDashboardPro
         tickers.sort((a, b) => Math.abs(b.flowScore) - Math.abs(a.flowScore));
         const maxFlow = Math.max(...tickers.map(t => Math.abs(t.flowScore)), 0.1);
 
-        const totalGex = tickers.reduce((s, t) => s + t.gex, 0);
+        const totalGex = totalNetGex(tickers.map(t => t.gex));
         const avgPcr = tickers.reduce((s, t) => s + t.pcr, 0) / tickers.length;
         const gammaLong = tickers.filter(t => t.regime === 'LONG').length;
         const gammaShort = tickers.filter(t => t.regime === 'SHORT').length;
@@ -86,7 +87,7 @@ export function SectorPulseDashboard({ config, quotes }: SectorPulseDashboardPro
             avgPcr > 1.2 ? 'BEARISH' : 'NEUTRAL';
 
         // i18n insight for footer
-        const gexInsight = totalGex > 0
+        const gexInsight = !totalGex ? '—' : totalGex > 0
             ? ss('dealerLongStable')
             : ss('dealerShortVol');
         const pcrInsight = avgPcr < 0.8
@@ -94,11 +95,11 @@ export function SectorPulseDashboard({ config, quotes }: SectorPulseDashboardPro
             : avgPcr > 1.1
                 ? ss('putOptDom')
                 : ss('pcrBalanced');
-        const gammaInsight = gammaShort > gammaLong
+        const gammaInsight = gammaLabel(totalGex) === 'SHORT'
             ? ss('gammaShortCount', { count: gammaShort })
-            : gammaLong > 0
+            : gammaLabel(totalGex) === 'LONG'
                 ? ss('gammaLongCount', { count: gammaLong })
-                : ss('gammaEnvNeutral');
+                : '—';
 
         return {
             tickers,
@@ -206,8 +207,8 @@ export function SectorPulseDashboard({ config, quotes }: SectorPulseDashboardPro
                     <div className="bg-white/[0.03] backdrop-blur-md rounded-lg p-3 border border-white/[0.05]">
                         <div className="flex items-center justify-between mb-1">
                             <span className="text-[9px] text-white/40 font-bold uppercase">{ss('totalGex')}</span>
-                            <span className={`text-sm font-black ${analysis.totalGex > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                {analysis.totalGex > 0 ? '+' : ''}{fmtGex(analysis.totalGex)}
+                            <span className={`text-sm font-black ${(analysis.totalGex ?? 0) > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {(analysis.totalGex ?? 0) > 0 ? '+' : ''}{analysis.totalGex == null ? '—' : fmtGex(analysis.totalGex)}
                             </span>
                         </div>
                         <p className="text-[9px] text-white/30 leading-tight">{analysis.gexInsight}</p>

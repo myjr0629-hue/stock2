@@ -26,6 +26,7 @@
  * ══════════════════════════════════════════════════════════════════════
  */
 
+import { convertStructureEdition } from '@/lib/gammaCache';
 import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import { normalizedGex } from '@/lib/gexHistoryModel';
 import { percentile, flipDistance } from '../lib/metrics/percentile';
@@ -86,6 +87,15 @@ async function readKey<T = any>(key: string): Promise<T | null> {
     }
 }
 
+async function readEdition(symbol: string): Promise<GammaEdition | null> {
+    const current = await readKey(`structure:v3:${symbol}`);
+    if (current?.data) return current.data;
+    const old = await readKey(`structure:v2:${symbol}`);
+    if (old?.data) return convertStructureEdition(old, true)?.data ?? null;
+    const last = await readKey(`structure:lastgood:v3:${symbol}:auto`);
+    return last?.data ?? convertStructureEdition(await readKey(`structure:lastgood:${symbol}:auto`), true)?.data ?? null;
+}
+
 /**
  * @param ticker 기준 종목. 시장 전체 신호로는 SPY 를 쓴다.
  * @param flipLevel 감마 플립 레벨(있으면). 없으면 거리 계산을 생략한다.
@@ -102,7 +112,7 @@ export async function getDealerGamma(
     // Guardian도 공급사를 새로 부르지 않고 저장된 구조 판본만 읽는다.
     const [hist, edition] = await Promise.all([
         readKey<{ ticker: string; points: Array<{ date: string; gex: number }> }>(`intrinio:gex:bf:${symbol}`),
-        current === undefined ? readKey<{ data?: GammaEdition }>(`structure:v3:${symbol}`).then(v => v?.data ?? null) : current,
+        current === undefined ? readEdition(symbol) : current,
     ]);
     // 공통 옵션 지표와 같은 최소 유효 만기. I/O가 마감을 걸쳐도 지난 판본은 현재값이 아니다.
     if (!edition || edition.options_status === 'NO_MARKET'

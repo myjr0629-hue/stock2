@@ -10,6 +10,7 @@ import { getMacroSnapshotSSOT } from "@/services/macroHubProvider";
 import { getMarketBreadth, BreadthSnapshot } from "./breadthEngine";
 import { getYahooDataSSOT } from "@/services/yahooFinanceHub";
 import { getFromCache, setInCache } from '@/services/redisClient';
+import { gammaRegimeFromNet } from '@/lib/gammaModel';
 import { GammaShieldData } from "./gammaShieldEngine";
 
 // === CONFIGURATION ===
@@ -19,7 +20,7 @@ const MOMENTUM_TICKER = 'QQQ';
 const WEIGHTS = {
     CROSS_ASSET_MOMENTUM: 0.20,   // QQQ/20MA + RUT/SPX relative strength
     BREADTH_MCCLELLAN: 0.15,      // A/D + McClellan Oscillator
-    GAMMA_STRUCTURE: 0.15,        // GEX Index + Squeeze + Flip distance (🆕)
+    GAMMA_STRUCTURE: 0.15,        // GEX Index + Squeeze + Regime (🆕)
     LIQUIDITY_FLOW: 0.10,         // TLT+GLD+BTC cross-asset flow (🆕)
     VOLATILITY_REGIME: 0.10,      // VIX level + VIX/VIX3M term structure (🆕 independent)
     ROTATION: 0.10,               // Sector rotation intensity
@@ -64,7 +65,7 @@ export interface RLSIResult {
         // [V2.0] Gamma Structure
         gexIndex: number;             // -100 to +100
         gexLevel: string;             // LONG_GAMMA | NEUTRAL | SHORT_GAMMA
-        squeezeRisk: number;          // 0-100
+        squeezeRisk: number | null;          // 0-100
         gammaScore: number;           // 0-100 normalized
         // [V2.0] Liquidity Flow
         tltChange: number;
@@ -151,10 +152,10 @@ function detectRegime(data: {
 
 // === [V2.0] Gamma Structure Score ===
 function calculateGammaScore(gamma: GammaShieldData | null): {
-    score: number; gexIndex: number; gexLevel: string; squeezeRisk: number;
+    score: number; gexIndex: number; gexLevel: string; squeezeRisk: number | null;
 } {
     if (!gamma || gamma.confidence === 'LOW') {
-        return { score: 50, gexIndex: 0, gexLevel: 'NEUTRAL', squeezeRisk: 0 };
+        return { score: 50, gexIndex: 0, gexLevel: 'NEUTRAL', squeezeRisk: null };
     }
     
     let score = 50; // neutral baseline
@@ -163,22 +164,13 @@ function calculateGammaScore(gamma: GammaShieldData | null): {
     score += gamma.gexIndex * 0.25;
     
     // Squeeze Risk bonus (high squeeze = short covering pressure = potential rally)
-    if (gamma.squeezeRisk > 60) {
+    if (gamma.squeezeRisk != null && gamma.squeezeRisk > 60) {
         score += (gamma.squeezeRisk - 60) * 0.15; // max +6
     }
     
-    // Gamma Flip proximity warning
-    if (gamma.currentPrice && gamma.gammaFlipPoint && gamma.gammaFlipPoint > 0) {
-        const distPct = (gamma.currentPrice - gamma.gammaFlipPoint) / gamma.currentPrice * 100;
-        if (distPct < 5 && distPct > 0) {
-            // Close to flip point → reduce score (danger of regime change)
-            score -= (5 - distPct) * 2; // max -10
-        } else if (distPct < 0) {
-            // Already below flip → short gamma environment
-            score -= 10;
-        }
-    }
-    
+    // Only signed exposure indicates a short-gamma environment.
+    if (gammaRegimeFromNet(gamma.netGex) === 'short') score -= 10;
+
     // GEX trend: if getting worse rapidly
     if (gamma.gexChange !== null && gamma.gexChange < -15) {
         score -= 5; // Rapid deterioration penalty
@@ -712,7 +704,7 @@ export async function calculateRLSI(
                 breadthPct: 50, breadthScore: 50, adRatio: 1,
                 volumeBreadth: 50, breadthSignal: 'NEUTRAL', breadthDivergent: false,
                 mcClellanOsc: 0, breadthMcClellanScore: 50,
-                gexIndex: 0, gexLevel: 'NEUTRAL', squeezeRisk: 0, gammaScore: 50,
+                gexIndex: 0, gexLevel: 'NEUTRAL', squeezeRisk: null, gammaScore: 50,
                 tltChange: 0, gldChange: 0, btcChange: 0, safeHavenFlow: 0, liquidityScore: null,
                 vix: 15, vixTermStructure: 1.0, volatilityScore: 50,
                 sentimentRaw: 0, sentimentScore: 50,

@@ -295,7 +295,7 @@ function getInsightPreview(text: string, max = 145): string {
 // ⚠️ [2026-09-04] 예전엔 마지막 줄이 무조건 `copy.lowSqueeze` 였다.
 //   그래서 **값이 아예 없을 때도 「압축 낮음」**이라고 단언했다 — 재지 못한 것을
 //   「쟀더니 낮더라」로 바꿔 말한 셈이다. 빈칸보다 나쁜 종류의 오류다.
-function getSqueezeLabel(level: string | undefined, copy: typeof GAMMA_AI_COPY[LocaleKey]): string {
+function getSqueezeLabel(level: string | null | undefined, copy: typeof GAMMA_AI_COPY[LocaleKey]): string {
     if (level === 'EXTREME') return copy.extremeSqueeze;
     if (level === 'HIGH') return copy.highSqueeze;
     if (level === 'MEDIUM') return copy.mediumSqueeze;
@@ -353,7 +353,7 @@ function getStructureBody(level: string | undefined, localeKey: LocaleKey): stri
     return '딜러 포지션이 한쪽으로 기울지 않았습니다. 감마가 움직임을 누르지도 키우지도 않으니, 오늘 방향은 감마가 아니라 수급과 뉴스가 정합니다.';
 }
 
-function getCompressionBody(level: string | undefined, localeKey: LocaleKey): string {
+function getCompressionBody(level: string | null | undefined, localeKey: LocaleKey): string {
     if (level === 'EXTREME') {
         if (localeKey === 'ja') return '狭い範囲にエネルギーが極端に溜まっています。押し縮められたバネに近く、方向がついたときの値動きが最も大きくなる局面です。';
         if (localeKey === 'en') return 'Energy is packed into a very narrow band — closest to a compressed spring. When a direction resolves, the move tends to be the largest.';

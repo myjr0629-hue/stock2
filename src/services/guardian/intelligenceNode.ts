@@ -15,7 +15,8 @@ import { readSessionArchive, saveSessionArchive } from '@/lib/sessionArchive';
 import { restoreKoSectorNames, restoreJaSectorNames } from '@/lib/ai/sectorLabels';
 import { restoreCommonTermNames } from '@/lib/ai/commonTerms';
 import { cleanInsight, validateInsight, previewForLog } from '@/lib/ai/outputGate';
-import { fillGuardianTokens, checkGuardianLiterals, stateStaleReasons, guardianNumbersGate, guardianNumsFromAiContext, guardianTokenRules, hasGuardianTokens, tokenizeGuardianLiterals, guardianMaterialIssues, guardianCmpFacts, type GNums } from '@/lib/ai/guardianNumbers';
+import { fillGuardianTokens, checkGuardianLiterals, stateStaleReasons, guardianNumbersGate, guardianTokenRules, hasGuardianTokens, tokenizeGuardianLiterals, guardianMaterialIssues, guardianCmpFacts } from '@/lib/ai/guardianNumbers';
+import { guardianNumsFromAiContext, type GNums } from '@/lib/ai/guardianGammaBasis';
 import { forecastHits, stripForecastSentences, checkComparisons, checkRanges } from '@/lib/ai/trustLayer';
 
 // Supported locales
@@ -416,6 +417,9 @@ function gateText(type: InsightType, tpl: string | null | undefined, locale: Loc
     // 기존 상태 낡음은 캐시 재사용을 막아 재생성을 유도한다. 마지막 정상본 복구에서는 적용하지 않는다.
     //   장중만 — 장외 카드는 «Last session analysis»(지난 세션 해석)라 밤사이 선물 움직임으로 지우지 않는다(장외엔 다시 만들 수도 없다).
     const implied = type === 'reality' && !restore && nums && !isOffHours() ? stateStaleReasons(nums, basis ?? null) : [];
+    if (type === 'gamma' && nums?.gammaRegime && (nums.gammaRegime !== basis?.gammaRegime || nums.modelVersion !== basis?.modelVersion)) {
+        implied.push('state-stale:gamma');
+    }
     const reasons = [...textIntegrityReasons(String(tpl ?? '')), ...r.reasons, ...n.reasons, ...implied, ...forecastReasons, ...cmpReasons, ...(type !== 'gamma' ? internalSourceReasons(n.text) : []),
         // ★2026-10-24 순환매 v3 — 새 생성에만(구조·INDEX_FACTS·보도 인용·숫자 근거·자릿수). 저장본·복구·번역은 위 기존 검사 + 내부 출처명만.
         ...(type === 'rotation' && generated && tacticalPrompt && !isPlaceholder(n.text) ? checkRotationOutput(n.text, locale, tacticalPrompt) : []),
@@ -705,7 +709,7 @@ function rotationPromptFor(ctx: IntelligenceContext, locale: Locale): string {
 const GAMMA_PROMPTS: Record<Locale, (ctx: IntelligenceContext) => string> = {
     ko: (ctx) => {
         const gex = ctx.gexIndex ?? 0;
-        const squeeze = ctx.squeezeRisk ?? 0;
+        const squeeze = ctx.squeezeRisk ?? '—';
         // ⚠️ 이 프롬프트는 2026-09-03 에 다시 썼다. 이유는 아래 셋이다.
         //   ① 예전 규칙 2번은 「학술적 표현 절대 금지」인데 8번은 「'관찰된다·시사한다'
         //      어조 유지」를 요구했다. 그 어조가 바로 학술 문체다. 프롬프트가
@@ -724,7 +728,7 @@ const GAMMA_PROMPTS: Record<Locale, (ctx: IntelligenceContext) => string> = {
 
         오늘 값:
         - GEX 지수 ${gex >= 0 ? '+' : ''}${gex} (${ctx.gexLevel || 'NEUTRAL'}) / SPY ${ctx.spyGexIndex ?? '—'} · QQQ ${ctx.qqqGexIndex ?? '—'}
-        - 변동성 압축 ${squeeze}% (${ctx.squeezeLevel || 'LOW'})
+        - 변동성 압축 ${squeeze}% (${ctx.squeezeLevel || '—'})
         ${typeof chg === 'number' ? `- 직전 측정 대비 GEX 변화: ${chg >= 0 ? '+' : ''}${chg}` : ''}
         ${typeof pct === 'number' && samples >= 10 ? `- ${gexRankLine(pct, samples, 'ko')}` : ''}
         ${ctx.triggerCurrent ? `- S&P500 현재가 ${ctx.triggerCurrent.toLocaleString()} / Put Floor ${ctx.triggerSupport?.toLocaleString() ?? '—'} / Call Wall ${ctx.triggerResistance?.toLocaleString() ?? '—'}${ctx.gammaFlipPoint ? ` / Gamma Flip ${ctx.gammaFlipPoint.toLocaleString()}` : ''}` : ''}
@@ -765,13 +769,13 @@ const GAMMA_PROMPTS: Record<Locale, (ctx: IntelligenceContext) => string> = {
     },
     en: (ctx) => {
         const gex = ctx.gexIndex ?? 0;
-        const squeeze = ctx.squeezeRisk ?? 0;
+        const squeeze = ctx.squeezeRisk ?? '—';
         return `
         You are a senior derivatives strategist. Point out the ONE thing about today's options structure that a reader would otherwise miss.
 
         Today:
         - GEX ${gex >= 0 ? '+' : ''}${gex} (${ctx.gexLevel || 'NEUTRAL'}) / SPY ${ctx.spyGexIndex ?? '—'} · QQQ ${ctx.qqqGexIndex ?? '—'}
-        - Compression ${squeeze}% (${ctx.squeezeLevel || 'LOW'})
+        - Compression ${squeeze}% (${ctx.squeezeLevel || '—'})
         ${typeof ctx.gexChange === 'number' ? `- GEX change vs prior reading: ${ctx.gexChange >= 0 ? '+' : ''}${ctx.gexChange}` : ''}
         ${typeof ctx.gexPercentile === 'number' && (ctx.gexSamples ?? 0) >= 10 ? `- ${gexRankLine(ctx.gexPercentile, ctx.gexSamples ?? 0, 'en')}` : ''}
         ${ctx.triggerCurrent ? `- S&P 500 ${ctx.triggerCurrent.toLocaleString()} / put floor ${ctx.triggerSupport?.toLocaleString() ?? '—'} / call wall ${ctx.triggerResistance?.toLocaleString() ?? '—'}${ctx.gammaFlipPoint ? ` / gamma flip ${ctx.gammaFlipPoint.toLocaleString()}` : ''}` : ''}
@@ -811,13 +815,13 @@ const GAMMA_PROMPTS: Record<Locale, (ctx: IntelligenceContext) => string> = {
     },
     ja: (ctx) => {
         const gex = ctx.gexIndex ?? 0;
-        const squeeze = ctx.squeezeRisk ?? 0;
+        const squeeze = ctx.squeezeRisk ?? '—';
         return `
         あなたはデリバティブ・デスクのシニアストラテジストです。今日のオプション構造で読者が見落とす一点を指摘してください。
 
         今日の値:
         - GEX ${gex >= 0 ? '+' : ''}${gex} (${ctx.gexLevel || 'NEUTRAL'}) / SPY ${ctx.spyGexIndex ?? '—'}・QQQ ${ctx.qqqGexIndex ?? '—'}
-        - 圧縮 ${squeeze}% (${ctx.squeezeLevel || 'LOW'})
+        - 圧縮 ${squeeze}% (${ctx.squeezeLevel || '—'})
         ${typeof ctx.gexChange === 'number' ? `- 直前計測比のGEX変化: ${ctx.gexChange >= 0 ? '+' : ''}${ctx.gexChange}` : ''}
         ${typeof ctx.gexPercentile === 'number' && (ctx.gexSamples ?? 0) >= 10 ? `- ${gexRankLine(ctx.gexPercentile, ctx.gexSamples ?? 0, 'ja')}` : ''}
         ${ctx.triggerCurrent ? `- S&P500 ${ctx.triggerCurrent.toLocaleString()} / Put Floor ${ctx.triggerSupport?.toLocaleString() ?? '—'} / Call Wall ${ctx.triggerResistance?.toLocaleString() ?? '—'}${ctx.gammaFlipPoint ? ` / Gamma Flip ${ctx.gammaFlipPoint.toLocaleString()}` : ''}` : ''}

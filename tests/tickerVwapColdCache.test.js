@@ -68,7 +68,7 @@ function harness(source, snapshot, mode = 'miss', skipAlpha = false, opts = {}) 
     const mocks = {
         '@/lib/app/intelOptionsBasis': { latestCollectorGexRow: async () => null },
         'next/server': { after: fn => deferred.push(fn) },
-        '@/services/optionMetricsService': { editionLevels: (_, lv) => lv, readOptionMetrics: async () => new Map([[snapshot.ticker, metrics]]) },
+        '@/services/optionMetricsService': { editionLevels: (_, lv) => lv, completeOptionBasis: (map, t) => map.get(t), readOptionMetrics: async () => new Map([[snapshot.ticker, metrics]]) },
         '@/services/oiNear35Fallback': { readOi35Fallback: async () => null },
         '@/services/optionAlphaService': { readOptionAlpha: async () => new Map([[snapshot.ticker, snapshot.alpha]]) },
         '@/lib/optionMetrics': { applyOptionMetrics: (target, m) => Object.assign(target, { netGex: m?.gex ?? null }), optionMetricsRowHasOi: () => true },

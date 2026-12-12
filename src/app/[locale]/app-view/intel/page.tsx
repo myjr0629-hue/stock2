@@ -1,6 +1,6 @@
 'use client';
 
-import { gammaLabel } from '@/lib/gammaModel';
+import { totalNetGex, gammaLabel } from '@/lib/gammaModel';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { reportDate, crossBriefUrl, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { ClosingNarrative } from '@/components/intel/ClosingNarrative';
@@ -289,7 +289,7 @@ interface SectorReportData {
   gainers: number;
   losers: number;
   avgPcr: number;
-  totalGex: number;
+  totalGex: number | null;
   dominantRegime: string;
   avgAlpha: number;
   snapshotTime: string;
@@ -444,19 +444,17 @@ function alignReportToConfig(report: SectorReportData, sectorId: string, quotes:
   const avgAlpha = averageMeasured(rows.map(r => r.score)) ?? 0;
   const gainers = rows.filter(r => { const v = sessionChangeOrNull(r, sessionDate); return v != null && v >= 0; }).length;
   const losers = rows.filter(r => { const v = sessionChangeOrNull(r, sessionDate); return v != null && v < 0; }).length;
-  if (same && avgAlpha === report.avgAlpha && gainers === report.gainers && losers === report.losers) return report;
-  const gexVals = rows.map(r => r.gex).filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v !== 0);
+  const totalGex = totalNetGex(rows.map(r => r.gex));
+  if (same && report.totalGex === totalGex && report.dominantRegime === gammaLabel(totalGex) && avgAlpha === report.avgAlpha && gainers === report.gainers && losers === report.losers) return report;
   const pcrVals = rows.map(r => r.pcr).filter((v): v is number => typeof v === 'number' && v > 0);
-  const longN = gexVals.filter(v => v > 0).length;
-  const shortN = gexVals.filter(v => v < 0).length;
   return {
     ...report,
     keyStocksData: rows,
     gainers,
     losers,
-    totalGex: gexVals.reduce((a, b) => a + b, 0),
+    totalGex,
     avgPcr: pcrVals.length ? pcrVals.reduce((a, b) => a + b, 0) / pcrVals.length : 0,
-    dominantRegime: longN > shortN ? 'LONG' : shortN > longN ? 'SHORT' : 'NEUTRAL',
+    dominantRegime: gammaLabel(totalGex),
     avgAlpha,
   };
 }
@@ -1692,8 +1690,8 @@ function AppIntelContent() {
           gainers: summary.gainers ?? 0,
           losers: summary.losers ?? 0,
           avgPcr: summary.avg_pcr ?? 0,
-          totalGex: summary.total_gex ?? 0,
-          dominantRegime: summary.dominant_regime || 'NEUTRAL',
+          totalGex: summary.total_gex ?? null,
+          dominantRegime: gammaLabel(summary.total_gex),
           avgAlpha: averageMeasured((data.snapshot.tickers || []).map((tick: any) => (data.snapshot_date === shownRegularSessionDate() ? snapshotScoreOrNull(tick) : null))) ?? 0,
           snapshotTime: data.snapshot?.meta?.snapshot_timestamp || '',
           source: 'sector-snapshot',
@@ -1991,7 +1989,7 @@ function AppIntelContent() {
     const gainers = keyStocksData.filter(stock => { const v = sessionChangeOrNull(stock, sessionDate); return v != null && v >= 0; }).length;
     const losers = keyStocksData.filter(stock => { const v = sessionChangeOrNull(stock, sessionDate); return v != null && v < 0; }).length;
     const avgPcr = safeAverage(keyStocksData.map(stock => stock.pcr || 0).filter(value => value > 0));
-    const totalGex = keyStocksData.reduce((sum, stock) => sum + (stock.gex || 0), 0);
+    const totalGex = totalNetGex(keyStocksData.map(row => row.gex));
     const avgAlpha = averageMeasured(keyStocksData.map(stock => stock.score)) ?? 0;
     const netPremium = keyStocksData.reduce((sum, stock) => sum + (stock.netPremium || 0), 0);
     const avgDarkPool = safeAverage(keyStocksData.map(stock => stock.darkPoolPct || 0).filter(value => value > 0));
@@ -1999,15 +1997,13 @@ function AppIntelContent() {
     const avgLiquidity = safeAverage(keyStocksData.map(stock => (stock as any).liquidityScore || 0).filter(value => value > 0));
     const avgWhale = safeAverage(keyStocksData.map(stock => stock.whaleIndex || 0).filter(value => value > 0));
     const avgSqueeze = averageMeasured(keyStocksData.map(stock => stock.squeezeScore));   // [10/19 N3] 실제 0 포함 · 결측(null) 제외
-    const gammaLong = keyStocksData.filter(stock => gammaLabel(stock.gex) === 'LONG').length;
-    const gammaShort = keyStocksData.filter(stock => gammaLabel(stock.gex) === 'SHORT').length;
-    const dominantRegime = gammaLong > gammaShort ? 'LONG' : gammaShort > gammaLong ? 'SHORT' : 'NEUTRAL';
+    const dominantRegime = gammaLabel(totalGex);
     const lead = keyStocksData[0];
 
     const biasScore =
       (gainers - losers) +
       (netPremium > 0 ? 1 : netPremium < 0 ? -1 : 0) +
-      (totalGex > 0 ? 1 : totalGex < 0 ? -1 : 0) +
+      (totalGex == null ? 0 : Math.sign(totalGex)) +
       (avgPcr > 0 && avgPcr < 0.9 ? 1 : avgPcr > 1.15 ? -1 : 0);
     const sentiment = biasScore >= 2 ? 'BULLISH' : biasScore <= -2 ? 'BEARISH' : 'NEUTRAL';
 
@@ -2259,16 +2255,14 @@ function AppIntelContent() {
     const gainers = quotes.filter(q => { const v = sessionChangeOrNull(q, sessionDate); return v != null && v >= 0; }).length;
     const losers = quotes.filter(q => { const v = sessionChangeOrNull(q, sessionDate); return v != null && v < 0; }).length;
     const avgPcr = safeAverage(quotes.map(q => q.pcr || 0).filter(v => v > 0));
-    const totalGex = quotes.reduce((sum, q) => sum + (q.gex || 0), 0);
+    const totalGex = totalNetGex(quotes.map(row => row.gex));
     const netPremium = quotes.reduce((sum, q) => sum + (q.netPremium || 0), 0);
     const avgDarkPool = safeAverage(quotes.map(q => q.darkPoolPct || 0).filter(v => v > 0));
     // 다크풀 대체 — 섹터 평균 유동성
     const avgLiquidity = safeAverage(quotes.map(q => (q as any).liquidityScore || 0).filter(v => v > 0));
     const avgWhale = safeAverage(quotes.map(q => q.whaleIndex || 0).filter(v => v > 0));
     const avgSqueeze = averageMeasured(quotes.map(q => measuredOrNull(q, 'squeezeScore')));   // [10/19 N3] 실제 0 포함 · 결측 제외 · 잰 종목이 없으면 null(«—»)
-    const gammaLong = quotes.filter(q => gammaLabel(q.gex) === 'LONG').length;
-    const gammaShort = quotes.filter(q => gammaLabel(q.gex) === 'SHORT').length;
-    const dominantRegime = gammaLong > gammaShort ? 'LONG' : gammaShort > gammaLong ? 'SHORT' : 'NEUTRAL';
+    const dominantRegime = gammaLabel(totalGex);
     const topStock = [...quotes].sort((a, b) => {
       const alphaDiff = (b.alphaScore || 0) - (a.alphaScore || 0);
       if (alphaDiff !== 0) return alphaDiff;
@@ -2278,7 +2272,7 @@ function AppIntelContent() {
     const biasScore =
       (gainers - losers) +
       (netPremium > 0 ? 1 : netPremium < 0 ? -1 : 0) +
-      (totalGex > 0 ? 1 : totalGex < 0 ? -1 : 0) +
+      (totalGex == null ? 0 : Math.sign(totalGex)) +
       (avgPcr > 0 && avgPcr < 0.9 ? 1 : avgPcr > 1.15 ? -1 : 0);
     const sentiment = biasScore >= 2 ? 'BULLISH' : biasScore <= -2 ? 'BEARISH' : 'NEUTRAL';
 
@@ -2536,8 +2530,8 @@ function AppIntelContent() {
       gainers: summary.gainers ?? 0,
       losers: summary.losers ?? 0,
       avgPcr: summary.avg_pcr ?? 0,
-      totalGex: summary.total_gex ?? 0,
-      dominantRegime: summary.dominant_regime || 'NEUTRAL',
+      totalGex: summary.total_gex ?? null,
+      dominantRegime: gammaLabel(summary.total_gex),
       avgAlpha: averageMeasured((data.snapshot.tickers || []).map((tick: any) => (data.snapshot_date === date ? snapshotScoreOrNull(tick) : null))) ?? 0,
       snapshotTime: data.snapshot?.meta?.snapshot_timestamp || '',
       source: 'sector-snapshot',
@@ -2614,7 +2608,7 @@ function AppIntelContent() {
     const validQuotes = quotes.filter(q => sessionChangeOrNull(q, sessionDate) != null);
     const change = getSectorChange(sec.id);
     const avgAlpha = averageMeasured(quotes.map(q => measuredOrNull(q, 'alphaScore'))) ?? 0;
-    const totalGex = quotes.reduce((sum, q) => sum + (q.gex || 0), 0);
+    const totalGex = totalNetGex(quotes.map(row => row.gex));
     const avgPcr = safeAverage(quotes.map(q => q.pcr || 0).filter(v => v > 0));
     // 옵션 지표(GEX·PCR)를 «잰» 종목 수 — 카드 라벨의 n/N 표식
     const gexCount = quotes.filter(q => Number.isFinite(q.gex)).length;
@@ -3248,7 +3242,7 @@ function AppIntelContent() {
 
                       {/* Options Snapshot — regime gauge + PCR bar (visual, text insight kept) */}
                       {gamma && (() => {
-                        const reg = gamma.regime || 'NEUTRAL';
+                        const reg = gamma.regime || '—';
                         const gexVal = (gamma.totalGexLabel || '-').split(' ')[0];
                         const tip = reg === 'SHORT' ? { x: 21.9, y: 36 } : reg === 'LONG' ? { x: 98.1, y: 36 } : { x: 60, y: 14 };
                         const pcr = typeof gamma.avgPcr === 'number' ? gamma.avgPcr : null;
@@ -3851,7 +3845,7 @@ function AppIntelContent() {
                             </div>
                             <div style={{ padding: '10px', borderRadius: '10px', border: '1px solid transparent', background: 'rgba(15,23,42,0.56)' }}>
                               <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 800, marginBottom: '4px', display: 'inline-flex', alignItems: 'center', gap: 3 }}>GEX<MetricInfo term="gex" locale={appLocale} size={9} /></div>
-                              <div style={{ fontSize: '15px', color: cached.totalGex >= 0 ? '#10b981' : '#ef4444', fontWeight: 900, fontFamily: 'var(--font-mono, monospace)' }}>
+                              <div style={{ fontSize: '15px', color: cached.totalGex == null ? '#94a3b8' : (cached.totalGex ?? 0) >= 0 ? '#10b981' : '#ef4444', fontWeight: 900, fontFamily: 'var(--font-mono, monospace)' }}>
                                 {formatGex(cached.totalGex)}
                               </div>
                             </div>
@@ -4089,7 +4083,7 @@ function AppIntelContent() {
                               textAlign: 'center' as const
                             }}>
                               <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.06em', marginBottom: '4px', display: 'inline-flex', alignItems: 'center', gap: 3 }}>GEX<MetricInfo term="gex" locale={appLocale} size={9} /></div>
-                              <div style={{ fontSize: '16px', fontWeight: 800, color: cached.totalGex >= 0 ? '#10b981' : '#ef4444', fontFamily: 'var(--font-mono, monospace)' }}>
+                              <div style={{ fontSize: '16px', fontWeight: 800, color: cached.totalGex == null ? '#94a3b8' : (cached.totalGex ?? 0) >= 0 ? '#10b981' : '#ef4444', fontFamily: 'var(--font-mono, monospace)' }}>
                                 {formatGex(cached.totalGex)}
                               </div>
                             </div>
@@ -4385,7 +4379,7 @@ function AppIntelContent() {
                   pcr: 'PCR',
                   gex: 'GEX',
                 };
-            const regimeText = sec.gammaLong > sec.gammaShort ? labels.gammaLong : sec.gammaShort > sec.gammaLong ? labels.gammaShort : labels.gammaMixed;
+            const regimeText = sec.totalGex == null ? '—' : sec.totalGex > 0 ? labels.gammaLong : sec.totalGex < 0 ? labels.gammaShort : labels.gammaMixed;
             const topStock = sec.topStock;
             const aiLine = (sec.aiLine || '').replace(/\s+/g, ' ');   // AI 판정 → 없으면 «관찰 한 줄»(실측) → 없으면 빈 줄(아래에서 스켈레톤/«—»)
             // ══════════════════════════════════════════════════════════════
@@ -4406,7 +4400,7 @@ function AppIntelContent() {
             //
             // 없으면 없다고 한다 → null → 화면은 «—».
             // ══════════════════════════════════════════════════════════════
-            const displayGex: number | null = sec.totalGex !== 0 ? sec.totalGex : null;
+            const displayGex: number | null = sec.totalGex;
             const displayPcr: number | null = sec.avgPcr || null;
             const displayNetPremium: number | null = sec.netPremium !== 0 ? sec.netPremium : null;
             // ── 다크풀 자리 대체 ────────────────────────────────────

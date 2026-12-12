@@ -9,6 +9,7 @@ import { AI_LEVEL_KEYS, distPct, fmtDistPct, sidesFor } from '../src/lib/app/wat
 
 // ANT 12/3 실제 사례: 글은 가격이 Gamma Flip $120 «위»일 때 썼고, 지금 $119.96 → 저장 글은 stale
 const entry: AiLineEntry = {
+  modelVersion: 3, gammaRegime: 'long',
   text: 'Gamma Flip $120 위 {GF}, 양(+) 감마 구간 · Call Wall $125까지 {CW}',
   chain: '2026-12-02', lv: { mp: 99, cw: 125, pf: 100, gf: 120 }, sides: { mp: 'a', cw: 'b', pf: 'a', gf: 'a' }, at: 1,
 };
@@ -20,6 +21,8 @@ assert.equal(got!.text, 'Gamma Flip $120 아래 1.0%, 음(−) 감마 구간 · 
 
 // 지형이 맞으면 저장 글 그대로
 const okRow: AiLineRow = { ...row, netGex: 1, price: 121 };
+assert.equal(fillAiLine({ ...entry, modelVersion: undefined }, okRow), null);
+assert.equal(fillAiLine(entry, { ...okRow, netGex: -1 }), null);
 const ok = aiLineOrLocal(entry, okRow, 'ko');
 assert.deepEqual(ok, { text: fillAiLine(entry, okRow), local: false });
 

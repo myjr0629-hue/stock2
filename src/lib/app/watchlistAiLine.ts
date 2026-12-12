@@ -9,7 +9,7 @@
 //     (새 체인·레벨 변경·가격이 레벨을 건넘) 그 글을 그리지 않고 서버에 «다시 써 달라»고 알린다(aiLineState 'stale').
 // 지어내지 않는다: 이 파일은 글을 만들지 않는다. 숫자를 채우는 것은 «화면이 이미 가진 가격·레벨»뿐이다.
 // ============================================================================
-import { gammaRegimeFromNet, type GammaRegime } from '@/lib/gammaModel';
+import { GAMMA_MODEL_VERSION, gammaRegimeFromNet, type GammaRegime } from '@/lib/gammaModel';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
 
 export type AiLevelKey = 'mp' | 'cw' | 'pf' | 'gf';
@@ -34,6 +34,7 @@ export interface AiLineEntry {
   /** 이 글을 쓴 옵션 체인 날짜(levelsChainDate, YYYY-MM-DD) */
   chain: string;
   gammaRegime?: GammaRegime;
+  modelVersion?: number;
   /** 이 글을 쓴 레벨 네 값 */
   lv: AiLineLevels;
   /** 이 글을 쓴 가격이 각 레벨의 어느 쪽이었나(값이 있는 레벨만) */
@@ -101,6 +102,7 @@ export function aiLineState(entry: AiLineEntry | null | undefined, row: AiLineRo
   if (!entry || typeof entry.text !== 'string' || !entry.text) return 'none';
   const p = pos(row.price);
   if (p == null || !row.chainDate) return 'none';
+  if ((entry.gammaRegime || row.netGex != null) && entry.modelVersion !== GAMMA_MODEL_VERSION) return 'stale';
   if (entry.gammaRegime && entry.gammaRegime !== gammaRegimeFromNet(row.netGex)) return 'stale';
   if (entry.chain !== row.chainDate) return 'stale';
   const lv = rowLevels(row);

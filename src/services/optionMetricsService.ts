@@ -16,6 +16,20 @@ export function editionLevels(m: OptionMetrics | undefined, cached?: OptionLevel
     return lv && { ...lv, levelsAsOf: edition.timestamp };
 }
 
+/** Reuse the completed structure on a cold prefetch. Keep the independent
+ * all-expiry OI observation and bind the levels to the same new edition. */
+export function completeOptionBasis(metrics: Map<string, OptionMetrics>, ticker: string, structure: any, now = Date.now()) {
+    const current = metrics.get(ticker);
+    if (current?.gex != null || !Number.isFinite(structure?.netGex) || structure.options_status !== 'OK'
+        || !structure.expiration || structure.expiration < optionExpirationFloor(now)) return current;
+    const next = current ?? optionMetrics(null, null, now);
+    const { gex, netGex, gexM, gammaRegime, squeezeScore, squeezeRisk } = optionMetrics(structure, null, now);
+    Object.assign(next, { gex, netGex, gexM, gammaRegime, squeezeScore, squeezeRisk });
+    editionsByMetrics.set(next, { structure, timestamp: structure.levelsAsOf ?? now });
+    metrics.set(ticker, next);
+    return next;
+}
+
 type Snapshot = { structure: any; timestamp: number; oiRow: any; cacheable: boolean };
 type CachedSnapshot = { snapshot: Snapshot; scope: string; expiresAt: number };
 // Opt-in, per warm server instance. No Redis/Dynamo writes; never extend TTL on a hit.
@@ -41,6 +55,11 @@ async function readSnapshots(canonical: string[]): Promise<Map<string, Snapshot>
     // Redis resolves null for both failures and key misses. Do not retain an uncertain
     // batch; a returned wrapper with no data is a successful read and may be cached.
     const cacheable = versions.length === canonical.length && versions.every(version => version != null);
+    const missing = canonical.flatMap((t, i) => versions[i] == null ? [{ t, i }] : []);
+    if (missing.length) {
+        const last = await mgetFromCache<any>(missing.map(({ t }) => `structure:lastgood:v3:${t}:auto`)).catch(() => []);
+        missing.forEach(({ i }, j) => { versions[i] = last[j] ?? null; });
+    }
     // Bound DynamoDB fan-out for large watchlists and fast-all requests.
     const rows = new Map<string, any>();
     for (let i = 0; i < canonical.length; i += 10) {

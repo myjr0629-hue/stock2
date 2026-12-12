@@ -22,6 +22,7 @@ const stub = (file: string, exports: any) => {
 };
 stub('../src/services/redisClient', {
     mgetFromCache: async (keys: string[]) => {
+        if (keys[0]?.startsWith('structure:lastgood:')) return keys.map(() => null);
         if (keys[0]?.startsWith('structure:')) {
             structureReads++;
             // The real Redis helper resolves null entries on failure; it does not reject.

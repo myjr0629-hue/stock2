@@ -1,5 +1,5 @@
 /** 무네트워크: 저장 매퍼 → JSON → 마감 보충 → 실제 앱 SCORE·CTX 계산. */
-import { gammaFacts, gammaLabel, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
+import { totalNetGex, gammaFacts, gammaLabel, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,7 +17,7 @@ function find(root: ts.Node, pred: (n: ts.Node) => boolean): ts.Node {
 }
 const fn = (sf: ts.SourceFile, name: string) => find(sf, n => ts.isFunctionDeclaration(n) && n.name?.text === name).getText(sf).replace(/^export\s+/, '');
 const decl = (sf: ts.SourceFile, name: string) => find(sf, n => ts.isVariableDeclaration(n) && n.name.getText(sf) === name) as ts.VariableDeclaration;
-const run = (code: string, deps: Record<string, any>) => new Function('gammaByTicker', 'gammaFacts', 'gammaLabel', 'GAMMA_MODEL_VERSION', ...Object.keys(deps), ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText)(new Map(), gammaFacts, gammaLabel, GAMMA_MODEL_VERSION, ...Object.values(deps));
+const run = (code: string, deps: Record<string, any>) => new Function('gammaByTicker', 'totalNetGex', 'gammaFacts', 'gammaLabel', 'GAMMA_MODEL_VERSION', ...Object.keys(deps), ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText)(new Map(), totalNetGex, gammaFacts, gammaLabel, GAMMA_MODEL_VERSION, ...Object.values(deps));
 const page = parse('src/app/[locale]/app-view/intel/page.tsx');
 const route = parse('src/app/api/intel/snapshot/route.ts');
 const deps = { averageMeasured, measuredOrNull, isFieldMissing, missingSignature, sessionChangeOrNull, shownRegularSessionDate: () => '2026-10-16' };

@@ -108,7 +108,7 @@ export function entryOf(s: StoredLine | null | undefined, loc: AiLineLocale, now
     if (textIntegrityReasons(s.text[loc]).length || lineLocaleReasons(s.text[loc], loc).length) return null;
     const insight = insightLiveAt(s, loc, nowMs);
     const until = insight ? Math.min(evidenceValidUntil(s.source!.split('\n'), s.at, { dayEnd: false }), s.revision === 3 && s.facts?.quote ? quoteSessionValidUntil(s.facts.quote, s.at) : Infinity) : Infinity;
-    return { text: s.text[loc], insight, ...(insight && Number.isFinite(until) ? { insightUntil: until } : {}), chain: s.chain, gammaRegime: s.facts?.gamma?.gammaRegime, lv: s.lv, sides: s.sides, at: s.at };
+    return { text: s.text[loc], insight, ...(insight && Number.isFinite(until) ? { insightUntil: until } : {}), chain: s.chain, modelVersion: s.facts?.gamma?.modelVersion, gammaRegime: s.facts?.gamma?.gammaRegime, lv: s.lv, sides: s.sides, at: s.at };
 }
 
 /** 저장본에 해석이 있었는데 지금은 못 내보낸다(예정 시각 경과 등) — 다시 만들 대상. */

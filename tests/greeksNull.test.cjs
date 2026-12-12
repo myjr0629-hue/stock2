@@ -168,9 +168,10 @@ test('구조 GEX 집계: gamma 결측 제외·관측 0은 커버리지에 포함
         ts.forEachChild(n, visit);
     })(ast);
     assert.ok(callback);
-    const ctx = execute(`let gexSum = 0, gammaCount = 0, callPremiumVol = 0, putPremiumVol = 0, premiumContracts = 0;
+    const ctx = execute(`${declarations('src/lib/gammaModel.ts', ['signedGamma'])}
+        let gexSum = 0, gammaCount = 0, callPremiumVol = 0, putPremiumVol = 0, premiumContracts = 0;
         cleanContracts.forEach(${callback}); exports.result = { gexSum, gammaCount };`, {
         underlyingPrice: 100, cleanContracts: [null, 0, 0.02].map(gamma => ({ greeks: { gamma }, type: 'call', oi: 100 })),
     });
-    assert.deepEqual(plain(ctx.exports.result), { gexSum: -20000, gammaCount: 2 });
+    assert.deepEqual(plain(ctx.exports.result), { gexSum: 20000, gammaCount: 2 });
 });

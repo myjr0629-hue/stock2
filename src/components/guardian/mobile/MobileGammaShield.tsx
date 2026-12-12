@@ -274,7 +274,7 @@ function localizedSqueezeLevel(level: GammaShieldData['squeezeLevel'], locale: L
     if (level === 'EXTREME') return ui(locale, 'extreme');
     if (level === 'HIGH') return ui(locale, 'high');
     if (level === 'MEDIUM') return ui(locale, 'medium');
-    return ui(locale, 'low');
+    return level == null ? '—' : ui(locale, 'low');
 }
 
 function getGammaHeadline(gexIndex: number, squeezeRisk: number, locale: Locale): string {
@@ -312,7 +312,8 @@ function getGexToneClass(index: number): string {
 }
 
 // === GEX Gauge Colors ===
-function getGexColor(index: number): string {
+function getGexColor(index: number | null): string {
+    if (index == null) return 'text-slate-400';
     if (index >= 40) return 'text-emerald-400';
     if (index >= 20) return 'text-emerald-300';
     if (index >= -20) return 'text-slate-300';
@@ -842,9 +843,9 @@ export default function GammaShield({ data, isMarketActive }: Props) {
         );
     }
 
-    const { gexIndex, gexLevel, squeezeRisk, squeezeLevel, supportWall, resistanceWall, currentPrice, gammaFlipPoint, confidence, gexChange, spyGexIndex, qqqGexIndex, spySqueezeScore = 0, qqqSqueezeScore = 0, source } = data;
-    const headline = getGammaHeadline(gexIndex, squeezeRisk, locale);
-    const defenseLabel = getDefenseLabel(gexIndex, squeezeRisk, locale);
+    const { gexIndex, gexLevel, squeezeRisk, squeezeLevel, supportWall, resistanceWall, currentPrice, gammaFlipPoint, confidence, gexChange, spyGexIndex, qqqGexIndex, spySqueezeScore, qqqSqueezeScore, source } = data;
+    const headline = squeezeRisk == null ? '—' : getGammaHeadline(gexIndex, squeezeRisk, locale);
+    const defenseLabel = squeezeRisk == null ? '—' : getDefenseLabel(gexIndex, squeezeRisk, locale);
     const levelLabel = localizedGexLevel(gexLevel, locale);
     const squeezeLabel = localizedSqueezeLevel(squeezeLevel, locale);
     const flipDistance = gammaFlipDistancePct(currentPrice, gammaFlipPoint);
@@ -911,7 +912,7 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                             <div className="text-[18px] font-black tabular-nums leading-none">{formatSigned(gexIndex)}</div>
                         </div>
                     </div>
-                    {getSummaryInsight(gexIndex, squeezeRisk, squeezeLevel, currentPrice, supportWall, resistanceWall, locale, histStats).map((line, i) => (
+                    {(squeezeRisk == null || squeezeLevel == null ? ['—'] : getSummaryInsight(gexIndex, squeezeRisk, squeezeLevel, currentPrice, supportWall, resistanceWall, locale, histStats)).map((line, i) => (
                         <p key={i} className={`text-[12.5px] font-jakarta leading-relaxed ${i === 0 ? 'text-slate-100 font-semibold' : 'text-slate-400 mt-1'}`}>
                             {line}
                         </p>
@@ -1014,18 +1015,18 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                         <span className="text-[11px] font-bold font-jakarta tracking-[0.1em] text-cyan-400 uppercase">
                             {ui(locale, 'squeezeRisk')}
                         </span>
-                        <span className={`text-[10px] font-bold font-jakarta uppercase tracking-wider px-2 py-0.5 rounded border ${getSqueezeBadgeBg(squeezeLevel)}`}>
+                        <span className={`text-[10px] font-bold font-jakarta uppercase tracking-wider px-2 py-0.5 rounded border ${getSqueezeBadgeBg(squeezeLevel ?? '—')}`}>
                             {squeezeLabel}
                         </span>
                     </div>
 
                     {/* Gauge Visual */}
                     <div className="relative w-full flex flex-col items-center mt-1">
-                        <Gauge value={squeezeRisk} color={squeezeRisk >= 70 ? '#ef4444' : squeezeRisk >= 45 ? '#f59e0b' : squeezeRisk >= 25 ? '#fde047' : '#10b981'} size={150} />
+                        <Gauge value={squeezeRisk ?? 0} color={squeezeRisk == null ? 'transparent' : squeezeRisk >= 70 ? '#ef4444' : squeezeRisk >= 45 ? '#f59e0b' : squeezeRisk >= 25 ? '#fde047' : '#10b981'} size={150} />
                         {/* Gauge Value and Badge overlay */}
                         <div className="absolute top-[42px] flex flex-col items-center justify-center">
-                            <span className={`text-[25px] font-black font-jakarta tabular-nums leading-none ${getSqueezeColor(squeezeLevel)}`}>
-                                {Number.isFinite(Number(squeezeRisk)) ? squeezeRisk : '—'}<span className="text-[12px] font-medium text-slate-400 ml-0.5">%</span>
+                            <span className={`text-[25px] font-black font-jakarta tabular-nums leading-none ${getSqueezeColor(squeezeLevel ?? '—')}`}>
+                                {Number.isFinite(squeezeRisk) ? squeezeRisk : '—'}<span className="text-[12px] font-medium text-slate-400 ml-0.5">%</span>
                             </span>
                             <span className="text-[9px] font-bold tracking-wider text-slate-400 uppercase mt-1">
                                 Compression
@@ -1044,25 +1045,25 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                         <div className="rounded-lg border border-slate-700/50 bg-slate-900/60 px-2.5 py-2">
                             <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-[0.1em] text-slate-400">
                                 <span>SPY</span>
-                                <span>{spySqueezeScore}%</span>
+                                <span>{spySqueezeScore == null ? '—' : `${spySqueezeScore}%`}</span>
                             </div>
                             <div className="mt-1.5 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                                <div className="h-full rounded-full bg-cyan-400" style={{ width: `${Math.min(100, Math.max(0, spySqueezeScore))}%` }} />
+                                <div className="h-full rounded-full bg-cyan-400" style={{ width: `${Math.min(100, Math.max(0, spySqueezeScore ?? 0))}%` }} />
                             </div>
                         </div>
                         <div className="rounded-lg border border-slate-700/50 bg-slate-900/60 px-2.5 py-2">
                             <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-[0.1em] text-slate-400">
                                 <span>QQQ</span>
-                                <span>{qqqSqueezeScore}%</span>
+                                <span>{qqqSqueezeScore == null ? '—' : `${qqqSqueezeScore}%`}</span>
                             </div>
                             <div className="mt-1.5 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                                <div className="h-full rounded-full bg-violet-400" style={{ width: `${Math.min(100, Math.max(0, qqqSqueezeScore))}%` }} />
+                                <div className="h-full rounded-full bg-violet-400" style={{ width: `${Math.min(100, Math.max(0, qqqSqueezeScore ?? 0))}%` }} />
                             </div>
                         </div>
                     </div>
 
                     {/* Threshold Distance */}
-                    {squeezeRisk < 70 && (
+                    {squeezeRisk == null ? <div className="text-center">—</div> : squeezeRisk < 70 && (
                         <div className="text-[11.5px] font-medium font-jakarta text-slate-200 text-center mt-1 leading-snug">
                             {squeezeRisk < 45
                                 ? <span><span className="text-amber-400 font-semibold">HIGH</span> if +{45 - squeezeRisk}pt / {ui(locale, 'compressionBuilding')}</span>
@@ -1072,7 +1073,7 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                     )}
 
                     {/* Warning message at high levels */}
-                    {squeezeRisk >= 70 && (
+                    {squeezeRisk != null && squeezeRisk >= 70 && (
                         <div className="flex items-center gap-1.5 mt-1">
                             <AlertTriangle className="w-3.5 h-3.5 text-red-400 animate-pulse" />
                             <span className="text-[11px] font-bold font-jakarta text-red-400">

@@ -1,4 +1,4 @@
-import { noCrossType, signedGamma, GAMMA_MODEL_VERSION, GAMMA_SIGN, gammaStateFromNet } from '@/lib/gammaModel';
+import { isGammaSqueezeAt, squeezeRiskOf, squeezeGexPoints, noCrossType, signedGamma, GAMMA_MODEL_VERSION, GAMMA_SIGN, gammaStateFromNet } from '@/lib/gammaModel';
 import { regularReferencePrice } from '@/lib/quoteBasis';
 import { sourceDate, observationTime } from '@/lib/ivSkew';
 import { isFreshIvObservation } from '@/lib/ivRank';
@@ -11,7 +11,7 @@ import { getETComponents } from "@/services/marketDaySSOT";
 import { findWeeklyExpiration } from "@/services/holidayCache";
 import { getFromCache, setInCache, mgetFromCache } from "@/services/redisClient";
 import {
-    STRUCTURE_PRODUCER, LEVEL_BANDS, levelsFromStructure, displayLevels, applyLevelsToRealtime, levelsAt, flipDirectionOf, setLevelEventSink, conformStructure,
+    STRUCTURE_PRODUCER, LEVEL_BANDS, levelsFromStructure, displayLevels, applyLevelsToRealtime, levelsAt, gammaCrossings, flipDirectionOf, setLevelEventSink, conformStructure,
     type OptionLevels, type GammaFlipType,
 } from "@/lib/optionLevelGate";
 import { isTooStaleLevels } from "@/lib/app/watchlistInsights";
@@ -1078,7 +1078,7 @@ async function getStructureDataImpl(
                 gexByStrike.set(c.k, (gexByStrike.get(c.k) || 0) + signedGamma(c.type, g, c.oi));
             }
         });
-        let cum = 0, prev = 0, seen = false;
+        let cum = 0;
         sortedStrikes.forEach((k, i) => {
             const gx = gexByStrike.get(k);
             if (gx === undefined) return;
@@ -1086,9 +1086,8 @@ async function getStructureDataImpl(
             // Mirror the old rounding at half-integers too, preserving every crossing.
             const rounded = -Math.round(-cum) || 0;
             gexCum[i] = rounded;
-            if (seen && ((prev < 0 && rounded >= 0) || (prev > 0 && rounded <= 0))) gammaFlipCrossings.push(k);
-            prev = rounded; seen = true;
         });
+        gammaFlipCrossings = gammaCrossings({ strikes: sortedStrikes, callsOI, putsOI, gexCum }).map(x => x.strike);
         const lv0 = levelsAt({ strikes: sortedStrikes, callsOI, putsOI, gexCum }, underlyingPrice);
         gammaFlipLevel = lv0.gammaFlipLevel;
         gammaFlipType = lv0.gammaFlipType;
@@ -1210,16 +1209,7 @@ async function getStructureDataImpl(
         // Same logic as FlowRadar.tsx squeezeProbability for consistent values
         let squeezeScore = 0;
 
-        // 1. GEX Intensity (0-35 points) - Short Gamma = High squeeze risk
-        // netGex < 0 means dealers are short gamma (must chase price)
-        if (netGex !== null && netGex < 0) {
-            const gexMillions = Math.abs(netGex) / 1_000_000;
-            const gexIntensity = Math.min(35, Math.round(gexMillions / 10)); // 10M per point
-            squeezeScore += gexIntensity;
-        } else if (netGex !== null && netGex > 0) {
-            // Long gamma = stability (lower squeeze risk)
-            squeezeScore += Math.min(10, Math.round(Math.abs(netGex) / 100_000_000));
-        }
+        if (netGex !== null) squeezeScore += squeezeGexPoints(netGex);
 
         // 2. ATM Gamma Concentration (0-20 points)
         // High ATM gamma = Pin risk OR explosive move potential
@@ -1281,15 +1271,8 @@ async function getStructureDataImpl(
         // Clamp to 0-100
         squeezeScore = Math.min(100, Math.max(0, squeezeScore));
 
-        const squeezeRisk: 'LOW' | 'MEDIUM' | 'HIGH' | 'EXTREME' =
-            squeezeScore >= 70 ? 'EXTREME' :
-                squeezeScore >= 45 ? 'HIGH' :
-                    squeezeScore >= 20 ? 'MEDIUM' : 'LOW';
-
-        // Legacy: keep isGammaSqueeze for backward compatibility
-        const isGammaSqueeze = netGex !== null && netGex > 50000000 &&
-            callWall != null && callWall > 0 && underlyingPrice >= callWall * 0.98 &&
-            pcr !== null && pcr < 0.6;
+        const squeezeRisk = squeezeRiskOf(netGex == null ? null : squeezeScore);
+        const isGammaSqueeze = isGammaSqueezeAt(netGex, underlyingPrice, callWall, pcr);
 
         // [BLOOMBERG STD] ATM Call IV + Put IV average at nearest strike
         // IV field priority: top-level implied_volatility (Polygon actual) > greeks.implied_volatility
@@ -1456,7 +1439,7 @@ async function getStructureDataImpl(
             gammaConcentration,      // [V45.17] OI concentration near price (0-100%)
             gammaConcentrationLabel, // [V45.17] STICKY / NORMAL / LOOSE
             squeezeRisk,   // [V45.17] LOW/MEDIUM/HIGH/EXTREME
-            squeezeScore,  // [V45.17] Raw score (0-100) for debugging
+            squeezeScore: netGex == null ? null : squeezeScore,  // [V45.17] Raw score (0-100) for debugging
             // [SI%] Short Interest - populated by separate API in fetchTickerData
             siPercent: null as number | null,
             siPercentChange: null as number | null,
@@ -1507,7 +1490,7 @@ async function getStructureDataImpl(
         if (requestedExp) {
             // 만기를 고른 요청 — 예전 키(인메모리 + structure:exp:v3:{T}:{exp}). 레벨 판본과 섞지 않는다.
             structureCache.set(cacheKey, { data: successResponse, timestamp: now });
-            void setInCache(structureRedisKey(cacheKey), { data: successResponse, timestamp: now }, Math.round(getStructureCacheTtl() / 1000))
+            await setInCache(structureRedisKey(cacheKey), { data: successResponse, timestamp: now }, Math.round(getStructureCacheTtl() / 1000))
                 .catch(() => { /* 저장 실패는 조용히 — 다음 호출이 다시 계산할 뿐이다 */ });
             return successResponse;
         }
@@ -1586,7 +1569,7 @@ async function getStructureDataImpl(
             gammaFlipLevel,
             gammaFlipType,
             zeroDteImpact: 0,      // [V45.17] Default for failed response
-            squeezeRisk: 'LOW' as const, // [V45.17]
+            squeezeRisk: null, // [V45.17]
             squeezeScore: null,    // Not calculated on failure; 0 is a measured score to Alpha callers.
             // [SI%] Short Interest defaults
             siPercent: null as number | null,

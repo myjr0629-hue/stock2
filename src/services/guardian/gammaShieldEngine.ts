@@ -1,4 +1,6 @@
-import { gammaRegimeFromNet } from '@/lib/gammaModel';
+import { GAMMA_MODEL_VERSION, squeezeRiskOf } from '@/lib/gammaModel';
+import { normalizeGexToIndex, normalizeEtfGex, getGexLevel, getGexLabel } from '@/lib/guardianGamma';
+import { convertStructureEdition } from '@/lib/gammaCache';
 import { latestCollectorGexRow } from '@/lib/app/intelOptionsBasis';
 // src/services/guardian/gammaShieldEngine.ts
 // GAMMA SHIELD™ — Market-Wide Volatility Intelligence Engine
@@ -14,18 +16,19 @@ const PRICE_BASIS = { status: 'proxy', source: 'SPY', target: 'SP500', multiplie
 // === Types ===
 export interface GammaShieldData {
     // Core Indices
+    modelVersion?: number;
     netGex?: number | null;
     flipDirection?: string | null;
     gexIndex: number;           // -100 ~ +100 (normalized market GEX)
     gexLevel: 'LONG_GAMMA' | 'NEUTRAL' | 'SHORT_GAMMA';
     gexLabel: string;           // Human-readable label
 
-    squeezeRisk: number;        // 0-100%
-    squeezeLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'EXTREME';
+    squeezeRisk: number | null;        // 0-100%
+    squeezeLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'EXTREME' | null;
 
     // v3: Individual ETF Squeeze Scores
-    spySqueezeScore: number;    // SPY squeeze contribution
-    qqqSqueezeScore: number;    // QQQ squeeze contribution
+    spySqueezeScore: number | null;    // SPY squeeze contribution
+    qqqSqueezeScore: number | null;    // QQQ squeeze contribution
 
     // Trigger Band (S&P 500 price-equivalent)
     supportWall: number | null;     // Put floor → S&P 500 points
@@ -40,8 +43,8 @@ export interface GammaShieldData {
     gexChange: number | null;       // Current - Previous (direction)
 
     // v2: SPY/QQQ Split Indices
-    spyGexIndex: number;            // SPY-only normalized GEX
-    qqqGexIndex: number;            // QQQ-only normalized GEX
+    spyGexIndex: number | null;            // SPY-only normalized GEX
+    qqqGexIndex: number | null;            // QQQ-only normalized GEX
 
     // Metadata
     confidence: 'HIGH' | 'MEDIUM' | 'LOW';
@@ -77,53 +80,6 @@ function isOffHours(): boolean {
     if (day === 0 || day === 6) return true;
     if (hour >= 20 || hour < 4) return true;
     return false;
-}
-
-// === GEX Index Normalization ===
-// Converts raw net GEX (in dollar-gamma) to -100~+100 scale
-// Typical SPY GEX ranges: -5B (extreme short) to +10B (extreme long)
-function normalizeGexToIndex(rawGex: number): number {
-    // Historical reference ranges for SPY+QQQ combined
-    const EXTREME_SHORT = -3_000_000_000; // -3B = extreme short gamma
-    const EXTREME_LONG = 6_000_000_000;   // +6B = extreme long gamma
-
-    if (rawGex >= 0) {
-        return Math.min(100, Math.round((rawGex / EXTREME_LONG) * 100));
-    } else {
-        return Math.max(-100, Math.round((rawGex / EXTREME_SHORT) * -100));
-    }
-}
-
-// Normalize individual ETF GEX separately (different baselines)
-function normalizeEtfGex(rawGex: number, etf: 'SPY' | 'QQQ'): number {
-    const extremes = etf === 'SPY'
-        ? { long: 4_000_000_000, short: -2_000_000_000 }
-        : { long: 2_000_000_000, short: -1_000_000_000 };
-
-    if (rawGex >= 0) {
-        return Math.min(100, Math.round((rawGex / extremes.long) * 100));
-    } else {
-        return Math.max(-100, Math.round((rawGex / extremes.short) * -100));
-    }
-}
-
-function getGexLevel(netGex: number): 'LONG_GAMMA' | 'NEUTRAL' | 'SHORT_GAMMA' {
-    const regime = gammaRegimeFromNet(netGex);
-    return regime === 'long' ? 'LONG_GAMMA' : regime === 'short' ? 'SHORT_GAMMA' : 'NEUTRAL';
-}
-
-function getGexLabel(index: number, level: string): string {
-    if (level === 'LONG_GAMMA') {
-        if (index >= 70) return 'MAXIMUM CUSHION';
-        if (index >= 40) return 'STABLE';
-        return 'MILD SUPPORT';
-    }
-    if (level === 'SHORT_GAMMA') {
-        if (index <= -70) return 'EXTREME DANGER';
-        if (index <= -40) return 'VOLATILE';
-        return 'CAUTION';
-    }
-    return 'NEUTRAL ZONE';
 }
 
 // ============================================================================
@@ -178,9 +134,11 @@ async function readShared(ticker: string): Promise<StructLite | null> {
         if (shard === null) return null;
         const redis = getRedis();
         if (!redis) return null;
-        const raw = await redis.get<any>(`structure:part:v3:${shard}`);
+        const current = await redis.get<any>(`structure:part:v3:${shard}`);
+        const raw = current ?? await redis.get<any>(`structure:part:v2:${shard}`);
         if (!raw) return null;
-        const part = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const part = current == null ? convertStructureEdition(parsed, true) : parsed;
         const row = (part?.rows ?? []).find((r: any) => r?.t === ticker);
         // GEX 가 없으면 이 경로는 쓸모가 없다. 스퀴즈만 없는 경우도 라이브로 보낸다 —
         // 0 으로 메우면 화면이 「스퀴즈 없음」이라고 거짓말한다.
@@ -279,17 +237,15 @@ export async function calculateGammaShield(): Promise<GammaShieldData> {
         const gexLabel = getGexLabel(gexIndex, gexLevel);
 
         // v2: Individual ETF GEX indices
-        const spyGexIndex = spyGex !== null ? normalizeEtfGex(spyGex, 'SPY') : 0;
-        const qqqGexIndex = qqqGex !== null ? normalizeEtfGex(qqqGex, 'QQQ') : 0;
+        const spyGexIndex = spyGex !== null ? normalizeEtfGex(spyGex, 'SPY') : null;
+        const qqqGexIndex = qqqGex !== null ? normalizeEtfGex(qqqGex, 'QQQ') : null;
 
         // Aggregate Squeeze Risk (weighted: SPY 60%, QQQ 40%)
-        const spySqueezeScore = spyData?.squeezeScore ?? 0;
-        const qqoSqueezeScore = qqqData?.squeezeScore ?? 0;
-        const combinedSqueeze = Math.round(spySqueezeScore * 0.6 + qqoSqueezeScore * 0.4);
-        const squeezeLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'EXTREME' =
-            combinedSqueeze >= 70 ? 'EXTREME' :
-                combinedSqueeze >= 45 ? 'HIGH' :
-                    combinedSqueeze >= 20 ? 'MEDIUM' : 'LOW';
+        const spySqueezeScore = spyData?.squeezeScore ?? null;
+        const qqqSqueezeScore = qqqData?.squeezeScore ?? null;
+        const combinedSqueeze = spySqueezeScore == null || qqqSqueezeScore == null
+            ? null : Math.round(spySqueezeScore * 0.6 + qqqSqueezeScore * 0.4);
+        const squeezeLevel = squeezeRiskOf(combinedSqueeze);
 
         // Trigger Band — convert SPY prices to S&P 500 equivalent (SPY × 10 ≈ S&P)
         const spyPrice = spyData?.underlyingPrice ?? null;
@@ -325,6 +281,7 @@ export async function calculateGammaShield(): Promise<GammaShieldData> {
         const gexChange = prevGexIndex !== null ? gexIndex - prevGexIndex : null;
 
         const result: GammaShieldData = {
+            modelVersion: GAMMA_MODEL_VERSION,
             gexIndex,
             gexLevel,
             netGex: hasSpyGex || hasQqqGex ? combinedGex : null,
@@ -332,8 +289,8 @@ export async function calculateGammaShield(): Promise<GammaShieldData> {
             gexLabel,
             squeezeRisk: combinedSqueeze,
             squeezeLevel,
-            spySqueezeScore: Math.round(spySqueezeScore),
-            qqqSqueezeScore: Math.round(qqoSqueezeScore),
+            spySqueezeScore: spySqueezeScore == null ? null : Math.round(spySqueezeScore),
+            qqqSqueezeScore: qqqSqueezeScore == null ? null : Math.round(qqqSqueezeScore),
             supportWall: toSP500(spyPutFloor),
             resistanceWall: toSP500(spyCallWall),
             currentPrice: toSP500(spyPrice),

@@ -70,7 +70,7 @@ interface FlowAIAnalysisProps {
         factors: {
             opi?: { value: number; score: number; label: string };
             whale?: { premium: string; score: number; bias: string };
-            squeeze?: { probability: number; score: number; label: string };
+            squeeze?: { probability: number | null; score: number; label: string };
             ivSkew?: { value: number; score: number; label: string };
             smartMoney?: { score: number; label: string };
             dex?: { value: number; score: number; label: string };
@@ -118,7 +118,7 @@ export function FlowAIAnalysis({ ticker, isSystemReady, isMarketClosed, flowData
     const [error, setError] = useState<string | null>(null);
     const [openSections, setOpenSections] = useState<Set<string>>(new Set());
     const lastPriceRef = useRef<number>(0);
-    const lastSqueezeRef = useRef<number>(0);
+    const lastSqueezeRef = useRef<number | null>(null);
     const refreshTimerRef = useRef<NodeJS.Timeout | null>(null);
     const [countdown, setCountdown] = useState<string>('');
     const nextRefreshRef = useRef<number>(0);
@@ -144,7 +144,7 @@ export function FlowAIAnalysis({ ticker, isSystemReady, isMarketClosed, flowData
             const data = await res.json();
             setAnalysis(data);
             lastPriceRef.current = flowData.currentPrice;
-            lastSqueezeRef.current = flowData.factors.squeeze?.probability || 0;
+            lastSqueezeRef.current = flowData.factors.squeeze?.probability ?? null;
 
             const session = flowData.session || 'CLOSED';
             const interval = REFRESH_INTERVALS[session] || 0;
@@ -189,8 +189,9 @@ export function FlowAIAnalysis({ ticker, isSystemReady, isMarketClosed, flowData
     // Squeeze threshold trigger
     useEffect(() => {
         if (!analysis || loading) return;
-        const currentSqueeze = flowData.factors.squeeze?.probability || 0;
+        const currentSqueeze = flowData.factors.squeeze?.probability ?? null;
         const lastSqueeze = lastSqueezeRef.current;
+        if (currentSqueeze == null || lastSqueeze == null) return;
         const crossedUp = lastSqueeze < 70 && currentSqueeze >= 70;
         const crossedDown = lastSqueeze >= 70 && currentSqueeze < 70;
         if ((crossedUp || crossedDown) && !isMarketClosed) {
