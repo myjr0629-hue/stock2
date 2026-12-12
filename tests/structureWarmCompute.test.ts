@@ -45,7 +45,8 @@ const VENDOR_DATE = '2026-10-09';
 let missingExp: string | null = null; // 이 만기의 체인은 빈 응답으로
 let nullOiStrikes = 0;               // 앞에서부터 이 개수의 행사가는 OI 를 null 로(신규 상장 행사가 모양)
 let deadFarStrikes: number[] = [];
-let activeFarNull: number[] = [];    // 먼 행사가인데 거래·호가가 있고 OI 만 빠진 계약   // 월물의 옛 행사가 모양 — 거래·호가·OI 없이 목록에만 있는 먼 행사가(12/12 NVDA $490~$2,500)
+let activeFarNull: number[] = [];
+let markOnlyNull: number[] = [];     // 같은 행사가 계약을 OI·거래·종가·호가 없이 EOD mark 만 남긴 모양으로 바꾼다    // 먼 행사가인데 거래·호가가 있고 OI 만 빠진 계약   // 월물의 옛 행사가 모양 — 거래·호가·OI 없이 목록에만 있는 먼 행사가(12/12 NVDA $490~$2,500)
 const intrinioCalls: string[] = [];
 (globalThis as any).fetch = async (url: any) => {
   const u = new URL(String(url));
@@ -64,6 +65,7 @@ const intrinioCalls: string[] = [];
         prices: { date: VENDOR_DATE, close: 1, close_bid: 0.9, close_ask: 1.1, mark: 1, volume: 10, open: 1, high: 1, low: 1, open_interest: STRIKES.indexOf(k) < nullOiStrikes && type === 'call' ? null : 1000 + k * (type === 'call' ? 2 : 3), implied_volatility: 0.4, delta: 0.5, gamma: 0.02, theta: -0.01, vega: 0.05 },
       });
     }
+    for (const c of chain) if (markOnlyNull.includes(c.option.strike)) c.prices = { date: VENDOR_DATE, close: null, close_bid: null, close_ask: null, mark: 1, volume: null, open: null, high: null, low: null, open_interest: null };
     for (const k of activeFarNull) for (const type of ['call', 'put']) {
       chain.push({
         option: { code: `XYZ${exp.replace(/-/g, '')}${type[0].toUpperCase()}${k}`, ticker: 'XYZ', expiration: exp, strike: k, type },
@@ -210,6 +212,22 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
     pr.probeResults = pr.exactResults; mem.set('polygon:snapshot:probe:XYZ', pr);
     const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, {}));
     assert.notEqual(d.options_status, 'OK');
+  });
+  await t('[12/12] 수집기 슬림 판본: 실시간 합성가 중간값만 남은 계약도 빈 행이 아니다 — 막는다', async () => {
+    mem.clear(); missingExp = null; putProbe(null);
+    const pr = mem.get('polygon:snapshot:probe:XYZ');
+    for (const c of pr.exactResults.slice(0, 3)) { c.open_interest = null; c.day = { volume: 0, close: 0 }; c.last_quote = { midpoint: 1.2 }; c._quoteSource = 'live'; }
+    pr.probeResults = pr.exactResults; mem.set('polygon:snapshot:probe:XYZ', pr);
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, {}));
+    assert.notEqual(d.options_status, 'OK');
+  });
+  await t('[12/12] 공급사 직접 경로: EOD mark 만 있는 OI 결측 계약은 빈 행이 아니다 — 막는다', async () => {
+    mem.clear(); missingExp = null; nullOiStrikes = 0; markOnlyNull = [95, 100];   // 근처 2행사가×2 = 4건 OI null, EOD mark 만 있음
+    const run: any = { noPartialStore: true };
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+    markOnlyNull = [];
+    assert.notEqual(d.options_status, 'OK');
+    assert.notEqual(run.stored, true);
   });
   await t('[12/12] 근처 계약 결측 20% 이상은 먼 빈 행사가가 있어도 예전처럼 막는다', async () => {
     mem.clear(); missingExp = null; nullOiStrikes = 3; deadFarStrikes = [300, 400];

@@ -1036,9 +1036,10 @@ async function getStructureDataImpl(
         && !(Number(c.day?.volume) > 0) && !(Number(c.day?.close) > 0)
         && !(Number(c.last_quote?.bid) > 0) && !(Number(c.last_quote?.ask) > 0)
         && !(Number(c.last_trade?.price ?? c.last_trade?.p) > 0)
-        // 수집기(Lambda) 슬림 판본은 bid·ask 를 버리고 중간값만 싣는다 — 중간값이 있으면 호가가 있는 계약이다(관문 2차).
-        //   공급사 직접 경로의 중간값이 실시간 합성가(_quoteSource 'live')면 EOD 호가 증거가 아니므로 보지 않는다.
-        && !(c._quoteSource !== 'live' && Number(c.last_quote?.midpoint) > 0);
+        // 공급사 직접 경로: 보존된 EOD 관측(_intrinio.eod)의 mark·close 도 근거로 본다(중간값은 실시간 합성가일 수 있어 보지 않는다).
+        && !(Number(c._intrinio?.eod?.mark) > 0) && !(Number(c._intrinio?.eod?.close) > 0)
+        // 그 밖의 경로(수집기 슬림 판본 — bid·ask 를 버리고 중간값만 싣는다): 출처를 모르는 중간값도 있으면 근거로 본다(보수적).
+        && !(!c._intrinio && Number(c.last_quote?.midpoint) > 0);
     const liveContracts = relevantContracts.filter((c: any) => !isDeadRow(c));
     const liveNullOi = nullOiCount - (relevantContracts.length - liveContracts.length);
     let options_status: "OK" | "PENDING" | "FAILED" = (liveContracts.length > 0 && (liveNullOi / liveContracts.length) < 0.20) ? "OK" : "PENDING";
