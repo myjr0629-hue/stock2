@@ -1028,7 +1028,14 @@ async function getStructureDataImpl(
         chainDateInferred = true;
     }
     const totalStatsContracts = relevantContracts.length;
-    let options_status: "OK" | "PENDING" | "FAILED" = (totalStatsContracts > 0 && (nullOiCount / totalStatsContracts) < 0.20) ? "OK" : "PENDING";
+    // ★ [2026-12-12] 결측 비율은 «현재가 근처(0.5×~2×)» 계약으로만 판정한다.
+    //   월물 체인에는 옛 행사가(NVDA $490~$2,500·NFLX·AVGO 등)가 거래·호가·OI 없이 목록에만 남아 있다(12/11 EOD NVDA 12/18 832건 중 310건, 전부 $490 이상).
+    //   주간 만기가 끝나 기준 만기가 월물로 넘어오면 이 빈 행이 20%를 넘겨 레벨 전체가 사라졌다(대표 12/12 캡처 — MAX PAIN·GAMMA FLIP «$—»).
+    //   빈 행은 계산에 원래 0으로만 들어가므로 값은 그대로다. 근처 계약의 결측은 예전과 같은 기준(20%)으로 막는다.
+    const bandOf = (c: any) => { const k = c.details?.strike_price || c.strike_price || 0; return underlyingPrice > 0 && k >= underlyingPrice * 0.5 && k <= underlyingPrice * 2; };
+    const bandContracts = underlyingPrice > 0 ? relevantContracts.filter(bandOf) : relevantContracts;
+    const bandNullOi = bandContracts.filter((c: any) => c.open_interest === undefined || c.open_interest === null).length;
+    let options_status: "OK" | "PENDING" | "FAILED" = (bandContracts.length > 0 && (bandNullOi / bandContracts.length) < 0.20) ? "OK" : "PENDING";
 
     if (totalStatsContracts === 0) options_status = "PENDING";
     // ★ [2026-09-27] OI 가 빠진 계약이 있으면 맥스페인·콜월·풋플로어·PCR 은 «남은 계약»으로만 계산된다.

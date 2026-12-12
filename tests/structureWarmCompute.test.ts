@@ -44,6 +44,7 @@ const VENDOR_DATE = '2026-10-09';
 // ── 가짜 벤더 ──
 let missingExp: string | null = null; // 이 만기의 체인은 빈 응답으로
 let nullOiStrikes = 0;               // 앞에서부터 이 개수의 행사가는 OI 를 null 로(신규 상장 행사가 모양)
+let deadFarStrikes: number[] = [];   // 월물의 옛 행사가 모양 — 거래·호가·OI 없이 목록에만 있는 먼 행사가(12/12 NVDA $490~$2,500)
 const intrinioCalls: string[] = [];
 (globalThis as any).fetch = async (url: any) => {
   const u = new URL(String(url));
@@ -60,6 +61,12 @@ const intrinioCalls: string[] = [];
       chain.push({
         option: { code: `XYZ${exp.replace(/-/g, '')}${type[0].toUpperCase()}${k}`, ticker: 'XYZ', expiration: exp, strike: k, type },
         prices: { date: VENDOR_DATE, close: 1, close_bid: 0.9, close_ask: 1.1, mark: 1, volume: 10, open: 1, high: 1, low: 1, open_interest: STRIKES.indexOf(k) < nullOiStrikes && type === 'call' ? null : 1000 + k * (type === 'call' ? 2 : 3), implied_volatility: 0.4, delta: 0.5, gamma: 0.02, theta: -0.01, vega: 0.05 },
+      });
+    }
+    for (const k of deadFarStrikes) for (const type of ['call', 'put']) {
+      chain.push({
+        option: { code: `XYZ${exp.replace(/-/g, '')}${type[0].toUpperCase()}${k}`, ticker: 'XYZ', expiration: exp, strike: k, type },
+        prices: { date: VENDOR_DATE, close: null, close_bid: null, close_ask: null, mark: null, volume: null, open: null, high: null, low: null, open_interest: null },
       });
     }
     return Response.json({ chain });
@@ -167,6 +174,25 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
     nullOiStrikes = 0;
     assert.notEqual(run.stored, true, '상태 PENDING — 성공 분기로 가지 않아 저장하지 않는다');
     assert.equal(mem.get('structure:v2:XYZ').data.sentinel, 'good-version');
+  });
+
+  await t('[12/12] 월물의 빈 먼 행사가(OI null, 현재가 2배 밖)는 결측 비율에서 빼고 레벨을 낸다 — 근처 계약 결측 0이면 OK', async () => {
+    mem.clear(); missingExp = null; nullOiStrikes = 0; deadFarStrikes = [300, 350, 400, 450, 500, 600, 700, 800]; // 16/26 = 62% null, 전부 2× 밖
+    const run: any = { noPartialStore: true };
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+    deadFarStrikes = [];
+    assert.equal(d.options_status, 'OK');
+    assert.ok(/^oi_missing:16\//.test(d.partialReason), d.partialReason);   // 결측은 사실대로 밝힌다
+    assert.ok(d.maxPain > 0, 'MAX PAIN 이 나온다');
+    assert.equal(run.stored, true);
+  });
+  await t('[12/12] 근처 계약 결측 20% 이상은 먼 빈 행사가가 있어도 예전처럼 막는다', async () => {
+    mem.clear(); missingExp = null; nullOiStrikes = 3; deadFarStrikes = [300, 400];
+    const run: any = { noPartialStore: true };
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+    nullOiStrikes = 0; deadFarStrikes = [];
+    assert.notEqual(d.options_status, 'OK');
+    assert.notEqual(run.stored, true);
   });
 
   console.log('3. refreshStructureForWarm · inspectStoredVersions');
