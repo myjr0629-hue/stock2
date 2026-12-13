@@ -6,6 +6,15 @@ import { fetchResponseWithDeadline, withinDeadline } from './requestDeadline';
 
 export const HARD_GATE_KEY = 'signumhq.app.hardGate.v1';
 export const HARD_GATE_WAIT_MS = 8000;
+/** ★12/13 안드 관문 판정 예산 — 스위치(설정) 읽기가 8초를 먼저 써 판정이 바로 hg_timeout 되던 누수 수리.
+ *  안드: 스위치 도착 뒤 판정에 최소 6초, 단 첫 예산 시작부터 15초를 넘기지 않는다. 그 밖의 플랫폼은 예전 그대로(8초 - 경과). */
+export const ANDROID_GATE_MIN_JUDGE_MS = 6000;
+export const ANDROID_GATE_MAX_TOTAL_MS = 15000;
+export function gateJudgeRemaining(platform: string | null | undefined, since: number): number {
+  const s = Number.isFinite(since) && since > 0 ? since : 0;
+  if (platform !== 'android') return Math.max(0, HARD_GATE_WAIT_MS - s);
+  return Math.max(0, Math.min(Math.max(ANDROID_GATE_MIN_JUDGE_MS, HARD_GATE_WAIT_MS - s), ANDROID_GATE_MAX_TOTAL_MS - s));
+}
 
 // 배포 뒤 시작한 설치는 스위치와 무관하게 한 번 표시한다. 이전에 법적 고지만 본 설치도 보호한다.
 export function hardGateCohort(store: MiniStore | null, starting: boolean, onMarkFailed?: () => void): 'new' | 'marked' | 'existing' {

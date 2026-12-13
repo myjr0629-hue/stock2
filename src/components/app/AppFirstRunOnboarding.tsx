@@ -19,7 +19,7 @@ import { firstRunCopy, type NotifStock } from '@/lib/app/firstRunCopy';
 import { legalContinueBlocked, legalPinNext, measureLegalAckCovered, nudgeLegalAck } from '@/lib/app/legalNudge';
 import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenBefore, rememberLegalShownLocale } from '@/lib/app/legalDiag';
 import { loadOnbMode, useOnbMode } from './onboardingMode';
-import { HARD_GATE_WAIT_MS, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { HARD_GATE_WAIT_MS, gateJudgeRemaining, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, beginGateJudgement, settleGatePhases, timeGatePhase, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
@@ -761,14 +761,18 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     const started = gateStarted.current ??= performance.now();
     if (!checkGate) return; // 아직 실행 스위치가 도착하지 않아도 8초 예산은 시작됐다.
     let alive = true;
-    const remaining = Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started));
+    // ★12/13 안드: 설정(스위치) 읽기가 8초 예산을 먼저 써 버려 판정이 시작하자마자 hg_timeout 으로 끝나던 누수
+    //   (7일 8초 초과 25 · 단계별 소요는 전부 5초 미만 · 설정 첫 읽기 실패 24). 스위치 도착 뒤 판정에 최소 6초를 보장하되
+    //   첫 예산 시작부터 15초를 넘기지 않는다. 판정의 elapsed 도 같은 기준(budgetStart)으로 잰다. iOS 는 동작 그대로.
+    const remaining = gateJudgeRemaining(shellPlatform(), performance.now() - started);
+    const budgetStart = performance.now() - (HARD_GATE_WAIT_MS - remaining);
     const value = readGateValue(locale, false, myGateTickers());
     const androidRun = shellPlatform() === 'android' ? run : null;   // ★12/11 단계별 소요 계측만(동작 무변경)
     const { attempt: gateAttempt, end: endJudgement } = beginGateJudgement(androidRun);
     void withinDeadline(async () => {
       const { HardGatePaywall: Sheet, prepareHardGate } = await timeGatePhase(gateAttempt, 'chunk', import('./HardGatePaywall'));
       if (!alive) return null;
-      return { Sheet, ...await prepareHardGate(started, false, gateAttempt) };
+      return { Sheet, ...await prepareHardGate(budgetStart, false, gateAttempt) };
     }, remaining).then(async result => {
       endJudgement();
       if (!alive || !result || run !== hardGateRuns.current) return;
