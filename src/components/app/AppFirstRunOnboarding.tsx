@@ -19,7 +19,7 @@ import { firstRunCopy, type NotifStock } from '@/lib/app/firstRunCopy';
 import { legalContinueBlocked, legalPinNext, measureLegalAckCovered, nudgeLegalAck } from '@/lib/app/legalNudge';
 import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenBefore, rememberLegalShownLocale } from '@/lib/app/legalDiag';
 import { loadOnbMode, useOnbMode } from './onboardingMode';
-import { HARD_GATE_WAIT_MS, gateJudgeRemaining, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { HARD_GATE_WAIT_MS, gateJudgeRemaining, hardGateCohort, hardGateConfig, otherDialogOpen, waitForDialogsClosed, type HardGateSkipReason } from '@/lib/app/hardGate';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, beginGateJudgement, settleGatePhases, timeGatePhase, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
@@ -764,8 +764,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     // ★12/13 안드: 설정(스위치) 읽기가 8초 예산을 먼저 써 버려 판정이 시작하자마자 hg_timeout 으로 끝나던 누수
     //   (7일 8초 초과 25 · 단계별 소요는 전부 5초 미만 · 설정 첫 읽기 실패 24). 스위치 도착 뒤 판정에 최소 6초를 보장하되
     //   첫 예산 시작부터 15초를 넘기지 않는다. 판정의 elapsed 도 같은 기준(budgetStart)으로 잰다. iOS 는 동작 그대로.
-    const remaining = gateJudgeRemaining(shellPlatform(), performance.now() - started);
-    const budgetStart = performance.now() - (HARD_GATE_WAIT_MS - remaining);
+    const judgeNow = performance.now();   // 두 값을 같은 시각으로 잰다(경계 1ms 어긋남 방지)
+    const remaining = gateJudgeRemaining(shellPlatform(), judgeNow - started);
+    const budgetStart = judgeNow - (HARD_GATE_WAIT_MS - remaining);
+    let stopWait: (() => void) | null = null;
     const value = readGateValue(locale, false, myGateTickers());
     const androidRun = shellPlatform() === 'android' ? run : null;   // ★12/11 단계별 소요 계측만(동작 무변경)
     const { attempt: gateAttempt, end: endJudgement } = beginGateJudgement(androidRun);
@@ -779,7 +781,11 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       settleGatePhases(gateAttempt);   // ★12/11 판정이 끝난 뒤에만 단계별 소요 비콘
       if (result.decision === 'gate') {
         const gateValue = await value;
-        if (alive && run === hardGateRuns.current) setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
+        if (!alive || run !== hardGateRuns.current) return;
+        const open = () => setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
+        // ★12/13 판정 중 사용자가 연 다른 구독·대화 시트(관문 자신의 대기 화면 제외)가 있으면 닫힐 때까지 기다렸다 연다 — 시트 겹침 방지
+        if (!otherDialogOpen(document)) { open(); return; }
+        stopWait = waitForDialogsClosed(document, () => { stopWait = null; if (alive && run === hardGateRuns.current) open(); });
         return;
       }
       if (result.pending && sheetOpen.current) {
@@ -799,7 +805,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       settleGatePhases(gateAttempt);
       finishGate();
     });
-    return () => { alive = false; endJudgement(); };
+    return () => { alive = false; endJudgement(); stopWait?.(); };
   }, [run, afterOnboarding, checkGate, gateSwitch, locale, finishGate, webEntitled, adPass.passed]);
 
   if (mounted && existing && afterOnboarding) {
