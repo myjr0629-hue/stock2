@@ -10,25 +10,6 @@ export const HARD_GATE_WAIT_MS = 8000;
  *  안드: 스위치 도착 뒤 판정에 최소 6초, 단 첫 예산 시작부터 15초를 넘기지 않는다. 그 밖의 플랫폼은 예전 그대로(8초 - 경과). */
 export const ANDROID_GATE_MIN_JUDGE_MS = 6000;
 export const ANDROID_GATE_MAX_TOTAL_MS = 15000;
-/** 관문 자신([data-hard-gate] 안)을 뺀 다른 대화·구독 시트(aria-modal)가 열려 있나 */
-export function otherDialogOpen(doc: Document): boolean {
-  // 다른 화면들(DailyPaywallGate·trialOffLifecycle·PromoAskGate)과 같은 기준 aria-modal — 숨겨진([hidden] 안) 것은 열린 것으로 보지 않는다
-  try {
-    return Array.from(doc.querySelectorAll('[aria-modal="true"]')).some(el => !el.closest('[data-hard-gate]') && !el.closest('[hidden]'));
-  } catch { return false; }   // 판별 불가면 예전처럼 바로 연다
-}
-export const DIALOG_WAIT_MAX_MS = 20_000;
-/** 다른 시트가 모두 닫히면(또는 20초 상한) 한 번 ready — 반환값으로 대기 취소 */
-export function waitForDialogsClosed(doc: Document, ready: () => void): () => void {
-  if (typeof MutationObserver !== 'function') { ready(); return () => {}; }
-  let done = false;
-  const finish = () => { if (done) return; done = true; observer.disconnect(); clearTimeout(timer); ready(); };
-  const observer = new MutationObserver(() => { if (!otherDialogOpen(doc)) finish(); });
-  observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-modal', 'hidden'] });
-  // 안전 상한 — 닫힘을 못 알아채는 경우에도 관문이 영영 빠지지 않게 20초 뒤엔 연다
-  const timer = setTimeout(finish, DIALOG_WAIT_MAX_MS);
-  return () => { done = true; observer.disconnect(); clearTimeout(timer); };
-}
 export function gateJudgeRemaining(platform: string | null | undefined, since: number): number {
   const s = Number.isFinite(since) && since > 0 ? since : 0;
   if (platform !== 'android') return Math.max(0, HARD_GATE_WAIT_MS - s);

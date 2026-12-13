@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { otherDialogOpen, gateJudgeRemaining, HARD_GATE_WAIT_MS, ANDROID_GATE_MIN_JUDGE_MS, ANDROID_GATE_MAX_TOTAL_MS, hardGateDecision } from '@/lib/app/hardGate';
+import { gateJudgeRemaining, HARD_GATE_WAIT_MS, ANDROID_GATE_MIN_JUDGE_MS, ANDROID_GATE_MAX_TOTAL_MS, hardGateDecision } from '@/lib/app/hardGate';
 import { readFileSync } from 'node:fs';
 
 test('iOS·웹은 예전 그대로 8초 - 경과', () => {
@@ -32,23 +32,12 @@ test('판정 elapsed 는 budgetStart 기준 — 남은 예산 안이면 hg_timeo
 test('관문 화면은 판정 예산 함수와 budgetStart 를 쓴다', () => {
   const src = readFileSync('src/components/app/AppFirstRunOnboarding.tsx', 'utf8');
   assert.match(src, /const remaining = gateJudgeRemaining\(shellPlatform\(\), judgeNow - started\);/);
-  assert.match(src, /const budgetStart = judgeNow - \(HARD_GATE_WAIT_MS - remaining\);/);
   assert.match(src, /prepareHardGate\(budgetStart, false, gateAttempt\)/);
 });
 
-test('다른 시트 판별 — 관문 자신·숨김 제외, 다른 aria-modal 은 열림', () => {
-  const make = (nodes: Array<{ modal: boolean; inGate?: boolean; hidden?: boolean }>) => ({
-    querySelectorAll: () => nodes.filter(n => n.modal).map(n => ({ closest: (sel: string) => (sel === '[data-hard-gate]' && n.inGate) || (sel === '[hidden]' && n.hidden) ? {} : null })),
-  }) as unknown as Document;
-  assert.equal(otherDialogOpen(make([])), false);
-  assert.equal(otherDialogOpen(make([{ modal: true, inGate: true }])), false, '관문 대기 화면은 제외');
-  assert.equal(otherDialogOpen(make([{ modal: true, hidden: true }])), false, '숨김은 제외');
-  assert.equal(otherDialogOpen(make([{ modal: true }])), true, '대시보드 구독 시트 등');
-});
-
-test('관문 화면: 같은 시각 기준·다른 시트 열려 있으면 기다렸다 열기·정리 때 대기 취소', () => {
+test('관문 화면: 같은 시각 기준 · iOS 는 started 그대로', () => {
   const src = readFileSync('src/components/app/AppFirstRunOnboarding.tsx', 'utf8');
   assert.match(src, /const judgeNow = performance\.now\(\);/);
-  assert.match(src, /if \(!otherDialogOpen\(document\)\) \{ open\(\); return; \}/);
-  assert.match(src, /stopWait\?\.\(\); \};/);
+  assert.match(src, /const budgetStart = shellPlatform\(\) === 'android' \? judgeNow - \(HARD_GATE_WAIT_MS - remaining\) : started;/);
+  assert.doesNotMatch(src, /waitForDialogsClosed|otherDialogOpen/);
 });
