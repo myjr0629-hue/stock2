@@ -322,10 +322,12 @@ const WEEK_NOW = ms('2026-10-11T16:00:00Z');   // 일요일 낮(ET 12:00) → �
       const b = await SVC.getEarningsWeek();
       assert.equal(mgets, readsAfterFirst, '메모 적중 — 읽기 0'); assert.equal(b, a);
       clock += 5 * 60_000; failReads = true;
-      let bg = 0;
-      const c = await SVC.getEarningsWeek({ background: () => { bg += 1; } });
+      const bg: Promise<unknown>[] = [];
+      const c = await SVC.getEarningsWeek({ background: p => { bg.push(p); } });
       assert.equal(c.rows.find((r) => r.ticker === 'JPM')!.impliedMovePct, 3.6, '낡은 사본을 즉시');
-      assert.equal(bg, 1, '갱신은 응답 뒤로');
+      assert.equal(bg.length, 1, '갱신은 응답 뒤로');
+      // 장애를 모의한 갱신이 다음 시험의 저장소 차단기를 다시 열지 않도록 정산 뒤 시계를 복구한다.
+      await Promise.all(bg);
     } finally { Date.now = real; }
   });
 

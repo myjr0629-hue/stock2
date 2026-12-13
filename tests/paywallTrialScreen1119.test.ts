@@ -41,6 +41,7 @@ let offers: any[] = [];
 mock('../src/hooks/useProStatus', { useProStatus: () => ({ isPro: false, ready: true, offers, purchasePending: false, iapAvailable: true, refreshOffers: async () => {}, purchase: async () => ({ ok: false, isPro: false, cancelled: true }), purchaseOffer: async () => ({ ok: false }), restore: async () => ({ ok: true, isPro: false }) }) });
 mock('next/navigation', { useRouter: () => ({ push: () => {} }) });
 mock('../src/lib/app/funnel', { noteFunnelSrc: () => {}, trackFunnel: (stage: string, opts: Record<string, string>) => events.push([stage, opts]), trackFunnelOutcome: () => {} });
+mock('../src/lib/app/funnelBeacon', { trackFunnel: (stage: string, opts: Record<string, string>) => events.push([stage, opts]) });
 mock('../src/lib/app/ratingMoments', { markSessionError: () => {} });
 mock('../src/components/app/RedeemCodeLink', { RedeemCodeLink: () => null });
 mock('../src/lib/app/watchlist', { FREE_LIMIT: 5, MAX_ITEMS: 100 });
@@ -276,38 +277,111 @@ test('시트 안 CTA 전체 노출·기한·실제 스크롤을 마운트당 한
   } finally { delete win.IntersectionObserver; }
 });
 
-test('관문 영수증 한 줄 · 실제 보임만 shown/cta에 표시 · 본문/버튼 순서 유지', async () => {
-  const receipt = { ticker: 'MU', implied: 3, actual: -1.15, date: '2026-10-13' };
+const receipt = { ticker: 'MU', implied: 3, actual: -1.15, date: '2026-10-13' };
+const base = { locale: 'en', ticker: 'MU', why: 'SAMPLE' };
+const flush = () => new Promise<void>(r => setImmediate(r));
+const marked = () => events.filter(([, opts]) => opts.rcpt).map(([stage]) => stage);
+
+function mountReceipt(src: string, height: number, kind?: string, top = 140) {
   const doc = (globalThis as any).document;
+  const target = new EventTarget();
+  doc.addEventListener = target.addEventListener.bind(target);
+  doc.removeEventListener = target.removeEventListener.bind(target);
   doc.visibilityState = 'visible';
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
   win.innerHeight = 667;
-  const base = { locale: 'en', ticker: 'MU', why: 'SAMPLE' };
+  win.requestAnimationFrame = (cb: FrameRequestCallback) => { frames.set(++id, cb); return id; };
+  win.cancelAnimationFrame = (key: number) => frames.delete(key);
+  cursor = 0; slots = []; effects.length = 0; collectEffects = true;
+  const tree = ProPaywall({ src, locale: 'en', trialHead: true, offers: TRIAL, onClose() {},
+    gateValue: { ...base, kind, receipt } } as any);
+  collectEffects = false;
+  const markup = renderToStaticMarkup(tree);
+  const sheet = tree.props.children.props;
+  const card = sheet.children.find((n: any) => n?.props?.['data-gate-value'] === '').props;
+  const line = card.children[1].props;
+  const head = sheet.children.find((n: any) => n?.props?.className === 'head').props;
+  let gap = '';
+  sheet.ref.current = { style: { setProperty(_: string, value: string) { gap = value; }, removeProperty() {} },
+    getBoundingClientRect: () => ({ top: 40, bottom: 627 }) };
+  line.ref.current = { offsetHeight: height, getBoundingClientRect: () => ({ top, bottom: top + height, height, width: 270 }) };
+  const cleanup = effects.map(run => run());
+  assert.equal(head.style.paddingTop, 'calc(30px - 5 * var(--receipt-gap, 0px))');
+  assert.equal(card.style.marginTop, 'calc(8px - var(--receipt-gap, 0px))');
+  assert.equal(card.style.marginBottom, 'calc(-2 * var(--receipt-gap, 0px))');
+  assert.equal(height - (5 + 1 + 2) * parseFloat(gap), 0, '주 버튼 세로 이동량(px)');
+  return {
+    markup,
+    frame() { const queue = [...frames.values()]; frames.clear(); queue.forEach(fn => fn(16)); },
+    visibility(state: string) { doc.visibilityState = state; target.dispatchEvent(new Event('visibilitychange')); },
+    async click() { await sheet.children.find((n: any) => n?.props?.className === 'cta').props.onClick(); await flush(); },
+    unmount() { for (const f of cleanup) if (typeof f === 'function') (f as Function)(); },
+  };
+}
+
+test('관문 영수증 한 줄 · 첫 페인트 뒤 실제 보임만 shown/cta에 표시 · 본문/버튼 순서 유지', async () => {
   for (const src of ['hard_gate', 'hard_gate_all', 'first_run']) for (const kind of ['mine', undefined]) {
-    const props = { src, locale: 'en', trialHead: true, offers: TRIAL, onClose() {} };
-    assert.doesNotMatch(html({ ...props, gateValue: base }), /data-gate-receipt/);
+    assert.doesNotMatch(html({ src, locale: 'en', gateValue: base }), /data-gate-receipt/);
     for (const height of [0, 16, 32]) {
-      cursor = 0; slots = []; effects.length = 0; events.length = 0; collectEffects = true;
-      const tree = ProPaywall({ ...props, gateValue: { ...base, kind, receipt } } as any);
-      collectEffects = false;
-      const markup = renderToStaticMarkup(tree);
-      assert.match(markup, /SAMPLE.*data-gate-receipt.*Last report MU: options priced ±3.0% → moved −1.2%.*Get daily insights.*data-trial-vals.*class="cta"/);
-      assert.equal(markup.match(/data-gate-receipt/g)?.length, 1);
-      const sheet = tree.props.children.props;
-      const line = sheet.children.find((n: any) => n?.props?.['data-gate-value'] === '').props.children[1].props;
-      let gap = '';
-      sheet.ref.current = { style: { setProperty(_: string, value: string) { gap = value; }, removeProperty() {} },
-        getBoundingClientRect: () => ({ top: 40, bottom: 627 }) };
-      line.ref.current = { offsetHeight: height, getBoundingClientRect: () => ({ top: 140, bottom: 140 + height, height, width: 270 }) };
-      const cleanup = effects.map(run => run());
-      assert.equal(gap, height / 8 + 'px');
-      await sheet.children.find((n: any) => n?.props?.className === 'cta').props.onClick();
-      await new Promise<void>(r => setImmediate(r));
-      const marked = events.filter(([, opts]) => opts.rcpt).map(([stage]) => stage);
-      assert.deepEqual(marked, height ? ['gate_value_shown', 'cta'] : []);
-      for (const f of cleanup) if (typeof f === 'function') (f as Function)();
+      events.length = 0;
+      const sheet = mountReceipt(src, height, kind);
+      assert.match(sheet.markup, /SAMPLE.*data-gate-receipt.*Last report MU: options priced ±3.0% → moved −1\.15%.*Get daily insights.*data-trial-vals.*class="cta"/);
+      assert.equal(sheet.markup.match(/data-gate-receipt/g)?.length, 1);
+      sheet.frame(); await flush();
+      assert.deepEqual(marked(), []);
+      sheet.frame(); await sheet.click();
+      assert.equal(events.filter(([stage]) => stage === 'gate_value_shown').length, 1);
+      assert.deepEqual(marked(), height ? ['gate_value_shown', 'cta'] : []);
+      sheet.unmount();
     }
   }
   for (const src of ['hard_gate_onestock', 'settings']) {
     assert.doesNotMatch(html({ src, locale: 'en', onAskAction() {}, gateValue: { ...base, receipt } }), /data-gate-receipt/);
   }
+});
+
+test('페인트 전 해제·숨김·시트 밖은 rcpt 미전송, 복귀하면 두 프레임 뒤 확인', async () => {
+  for (const frames of [0, 1]) {
+    events.length = 0;
+    const sheet = mountReceipt('first_run', 16);
+    if (frames) sheet.frame();
+    sheet.unmount(); sheet.frame(); sheet.frame(); await flush();
+    assert.equal(events.some(([stage]) => stage === 'gate_value_shown'), false);
+  }
+  events.length = 0;
+  const clipped = mountReceipt('first_run', 16, 'mine', 620);
+  clipped.frame(); clipped.frame(); await clipped.click();
+  assert.deepEqual(marked(), []);
+  clipped.unmount();
+  events.length = 0;
+  const sheet = mountReceipt('first_run', 16);
+  sheet.frame(); sheet.visibility('hidden'); sheet.frame(); sheet.frame();
+  sheet.visibility('visible'); sheet.frame(); await flush();
+  assert.deepEqual(marked(), []);
+  sheet.frame(); await sheet.click();
+  assert.deepEqual(marked(), ['gate_value_shown', 'cta']);
+  sheet.unmount();
+});
+
+test('하드 관문 재마운트 · 첫 페인트 전 해제도 다시 관찰, 회차당 노출 한 번과 CTA 보임 기억', async () => {
+  const { hardGateRuns } = require('../src/lib/app/hardGateDelay');
+  const run = hardGateRuns.enter(null, false, 100);
+  events.length = 0;
+  const early = mountReceipt('hard_gate', 16);
+  early.frame(); early.unmount(); await flush();
+  assert.deepEqual(marked(), []);
+  const first = mountReceipt('hard_gate', 16);
+  first.frame(); first.frame(); await flush(); first.unmount();
+  assert.deepEqual(marked(), ['gate_value_shown']);
+  const again = mountReceipt('hard_gate', 16);
+  again.frame(); again.frame(); await again.click(); again.unmount();
+  assert.deepEqual(marked(), ['gate_value_shown', 'cta']);
+  for (const name of ['open', 'gate_value_shown']) assert.equal(events.filter(([stage]) => stage === name).length, 1);
+  hardGateRuns.leave(200);
+  assert.notEqual(hardGateRuns.enter(null, true, 2000000), run);
+  events.length = 0;
+  const next = mountReceipt('hard_gate', 16);
+  await next.click(); next.unmount();
+  assert.deepEqual(marked(), [], '다음 회차 페인트 전 CTA는 이전 노출을 이어받지 않는다');
 });

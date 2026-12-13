@@ -1,6 +1,5 @@
-import { calendarReaction } from '@/lib/earnings/calendarScorecardDisplay';
+import { receiptActualPctText } from '@/lib/earnings/calendarScorecardDisplay';
 import { impliedPctText } from '@/lib/earnings/earningsImplied';
-import { movedBeyondExpected } from '@/lib/earnings/earningsActuals';
 import type { Loc } from '@/lib/todayPicks/types';
 import type { GateReceipt } from './gateValue';
 
@@ -11,7 +10,6 @@ const COPY: Record<Loc, (ticker: string, expected: string, actual: string) => st
 };
 
 export function gateReceiptCopy({ ticker, implied, actual }: GateReceipt, locale: Loc): string | null {
-  const reaction = calendarReaction({ pct: implied, expiry: '', basis: null, session: '', reported: true,
-    actualPct: actual, within: !movedBeyondExpected(actual, implied) });
-  return reaction && COPY[locale](ticker, impliedPctText(implied), reaction);
+  if (!Number.isFinite(actual)) return null;
+  return COPY[locale](ticker, impliedPctText(implied), receiptActualPctText(actual));
 }

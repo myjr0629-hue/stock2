@@ -14,6 +14,11 @@ export function calendarScorecardSummary(data: unknown, week: string): { n: numb
   return { n, withinCount: within };
 }
 
+// 공개 영수증과 관문은 경계 바로 밖의 3.0001%가 +3.0%로 보이지 않도록 최대 네 자리를 보존한다.
+export function receiptActualPctText(n: number): string {
+  return `${n === 0 ? '' : n < 0 ? '−' : '+'}${Math.abs(n).toFixed(4).replace(/0+$/, '').replace(/\.$/, '.0')}%`;
+}
+
 export function calendarReaction(implied: CalendarImplied | null | undefined): string | null {
   if (implied?.reported !== true || typeof implied.actualPct !== 'number' || !Number.isFinite(implied.actualPct)
     || typeof implied.within !== 'boolean') return null;

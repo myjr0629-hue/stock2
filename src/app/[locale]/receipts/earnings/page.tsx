@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { EW_LOCALES, toLoc } from '@/lib/earningsWeek';
 import { expectedPctText } from '@/lib/earnings/earningsActuals';
+import { receiptActualPctText as actualPct } from '@/lib/earnings/calendarScorecardDisplay';
 import { receiptWeeks, resolveReceiptWeek } from '@/lib/earnings/earningsReceipts';
 import { RECEIPT_COPY } from '@/lib/earnings/earningsReceiptsCopy';
 import { readEarningsReceipts } from '@/services/earningsReceiptsService';
@@ -54,8 +55,6 @@ const CSS = `
 `;
 const iso = (ms: number) => new Date(ms).toISOString();
 const usd = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-// 경계 바로 밖의 3.0001%가 +3.0%로 보이는 반올림 착시를 피한다.
-const actualPct = (n: number) => `${n === 0 ? '' : n < 0 ? '−' : '+'}${Math.abs(n).toFixed(4).replace(/0+$/, '').replace(/\.$/, '.0')}%`;
 
 export default async function EarningsReceiptsPage({ params, searchParams }: Props) {
   const l = toLoc((await params).locale);

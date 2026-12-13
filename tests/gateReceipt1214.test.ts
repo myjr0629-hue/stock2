@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ConfirmedEarnings } from '../src/lib/earningsConfirmed';
 import { actualsKey } from '../src/lib/earnings/earningsActuals';
+import { receiptActualPctText } from '../src/lib/earnings/calendarScorecardDisplay';
 import { gateReceiptCopy } from '../src/lib/app/gateReceiptCopy';
 import { gateFunnelDetail } from '../src/lib/app/funnelSchema';
 import { readGateValue } from '../src/lib/app/gateValue';
@@ -53,6 +54,23 @@ test('대표는 ET 14일 경계 포함 · 범위 안/밖과 무관하게 가장 
   assert.equal(await readGateReceipt('X', NOW, [old]), undefined);
 });
 
+test('같은 날짜의 대표는 장후 우선, 같은 장은 발표 ET 시각순, 동률·미공지는 티커순 마지막', async () => {
+  const date = '2026-10-13';
+  const c = { ...event('C', date, 9), etTime: '08:00' };
+  const gs = { ...event('GS', date, 1), etTime: '07:30' };
+  const wfc = { ...event('WFC', date, 3), etTime: '07:00', callEtTime: '10:00' };
+  const unknown = event('XYZ', date, 2);
+  const amc = { ...event('AA', date, 8), hour: 'amc' as const, etTime: '16:10' };
+  cache.set(actualsKey('AA', date), record('AA', 3, 8, 'fmp', date, 'amc'));
+  const pick = async (...rows: ConfirmedEarnings[]) => (await readGateReceipt('X', NOW, rows))?.ticker;
+  assert.equal(await pick(c, gs, wfc), 'C');
+  assert.equal(await pick(wfc, gs, c, unknown), 'C');
+  assert.equal(await pick(amc, c, wfc), 'AA');
+  assert.equal(await pick({ ...gs, etTime: c.etTime }, c), 'GS');
+  assert.equal(await pick(unknown, { ...c, etTime: undefined }), 'XYZ');
+  assert.equal(await pick({ ...c, etTime: undefined }, unknown), 'XYZ');
+});
+
 test('추정·발표 전·반응 미확정·사후 복원·예상 또는 실제 누락 제외, 실제 0은 보존', async () => {
   const rows = [event('EST', '2026-10-13', 3, 'est'), event('FUT', '2026-10-21', 3), event('PEND', '2026-10-20', 3)];
   for (const ticker of ['LATE', 'NOE', 'NOA']) {
@@ -67,11 +85,17 @@ test('추정·발표 전·반응 미확정·사후 복원·예상 또는 실제 
   assert.equal((await readGateReceipt('EST', NOW, [...rows, event('ZERO', '2026-10-13', 0)]))?.actual, 0);
 });
 
-test('세 언어 문구 · 캘린더의 소수 1자리 반올림과 부호', () => {
+test('세 언어 문구 · 공개 영수증과 같은 실제 등락률, 경계와 0 포함', () => {
   const receipt = { ticker: 'ABC', date: '2026-10-13', implied: 3, actual: -1.15 };
-  assert.equal(gateReceiptCopy(receipt, 'ko'), '지난 실적 ABC: 옵션 예상 ±3.0% → 실제 −1.2%');
-  assert.equal(gateReceiptCopy({ ...receipt, actual: 2.55 }, 'en'), 'Last report ABC: options priced ±3.0% → moved +2.6%');
-  assert.equal(gateReceiptCopy({ ...receipt, actual: 0 }, 'ja'), '前回決算 ABC: オプション想定 ±3.0% → 実際 +0.0%');
+  assert.equal(gateReceiptCopy(receipt, 'ko'), '지난 실적 ABC: 옵션 예상 ±3.0% → 실제 −1.15%');
+  assert.equal(gateReceiptCopy({ ...receipt, actual: 3.0001 }, 'en'), 'Last report ABC: options priced ±3.0% → moved +3.0001%');
+  assert.equal(gateReceiptCopy({ ...receipt, actual: 0 }, 'ja'), '前回決算 ABC: オプション想定 ±3.0% → 実際 0.0%');
+  for (const actual of [-3.0001, -2.9999, -0, 0, 2.55, 3, 3.0001, 3.12346]) {
+    for (const loc of ['ko', 'en', 'ja'] as const) {
+      assert.ok(gateReceiptCopy({ ...receipt, actual }, loc)?.endsWith(receiptActualPctText(actual)));
+    }
+  }
+  assert.equal(gateReceiptCopy({ ...receipt, actual: NaN }, 'ko'), null);
 });
 
 test('실제 카드 GET → 앱 · 정상 응답, 결측, 오류 및 종목 1개 제안은 원래 카드 유지', async t => {

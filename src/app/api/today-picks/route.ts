@@ -22,6 +22,8 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 20;
 
 const READ_BUDGET_MS = 2_500;
+const RECEIPT_START_LIMIT_MS = 1_500;
+const RECEIPT_BUDGET_MS = 150;
 const HEADERS = { 'Cache-Control': 'no-store' };
 
 export async function GET(request: Request) {
@@ -48,11 +50,10 @@ export async function GET(request: Request) {
                     const [cal, pack] = got ?? [null, null];
                     if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
                     if (!card && view) card = selectGateValue(view, loc);
-                    // 앱 2.5초 제한 안에 여유가 있을 때만. 종목 1개 제안(ask)은 영수증 표면이 아니다.
-                    const budget = Math.min(200, READ_BUDGET_MS - (Date.now() - start) - 400);
-                    if (card && q.get('ask') !== '1' && budget > 0) {
+                    // 앱 2.5초 중 왕복·본문 수신에 최소 850ms를 남긴다. 늦은 카드와 ask는 바로 반환한다.
+                    if (card && q.get('ask') !== '1' && Date.now() - start <= RECEIPT_START_LIMIT_MS) {
                         const { ticker } = card;
-                        const receipt = await withinDeadline(() => readGateReceipt(ticker), budget).catch(() => undefined);
+                        const receipt = await withinDeadline(() => readGateReceipt(ticker), RECEIPT_BUDGET_MS).catch(() => undefined);
                         if (receipt) card.receipt = receipt;
                     }
                 }

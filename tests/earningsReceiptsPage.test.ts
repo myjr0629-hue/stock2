@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { actualsKey } from '../src/lib/earnings/earningsActuals';
+import { gateReceiptCopy } from '../src/lib/app/gateReceiptCopy';
 import { CONFIRMED_EARNINGS } from '../src/lib/earningsConfirmed';
 import { selectWeekEntries } from '../src/lib/earningsWeek';
 import { RECEIPT_COPY } from '../src/lib/earnings/earningsReceiptsCopy';
@@ -148,6 +149,18 @@ const test = async (name: string, fn: () => unknown) => {
     assert.ok(empty.includes('기록 없음 (이 주의 확정 일정이 등록되어 있지 않음)'));
     assert.ok(!empty.includes('<table'));
   });
+  await test('공개 영수증 카드·표와 관문의 실제 등락률이 경계와 0에서도 일치', async () => {
+    const date = '2026-10-13', ticker = 'C';
+    for (const [actual, text] of [[3.0001, '+3.0001%'], [-1.15, '−1.15%'], [0, '0.0%']] as const) {
+      store.set(actualsKey(ticker, date), record(ticker, 3, actual));
+      for (const loc of ['ko', 'en', 'ja'] as const) {
+        const h = await html(loc, '2026-10-12');
+        assert.equal(h.split(`<strong>${text}</strong>`).length - 1, 2);
+        assert.ok(gateReceiptCopy({ ticker, date, actual, implied: 3 }, loc)?.endsWith(text));
+      }
+    }
+    store.clear();
+  });
   await test('전파된 읽기 장애와 조용한 null 응답 모두 이유 표시, 가짜 비교값 없음', async () => {
     fail = true;
     const h = await html('ko', '2026-10-12');
@@ -185,7 +198,8 @@ const test = async (name: string, fn: () => unknown) => {
   await test('실적·영수증 화면·문구·OG와 읽기 서비스·API·robots 소스는 기준 커밋과 바이트 동일', () => {
     // 작업 시작 커밋을 기준으로 비교한다. 주간 서비스 API 필드는 별도 시험에서 검사한다.
     const weeklyPage = 'src/app/[locale]/earnings-week/page.tsx';
-    assert.equal(readFileSync(weeklyPage, 'utf8'), execFileSync('git', ['show', `0b736fd67:${weeklyPage}`], { encoding: 'utf8' }), weeklyPage);
+    // 주간 페이지는 main에 반영된 검색 제목·언어별 스토어 링크 변경까지 포함해 고정한다.
+    assert.equal(readFileSync(weeklyPage, 'utf8'), execFileSync('git', ['show', `7187f45e2:${weeklyPage}`], { encoding: 'utf8' }), weeklyPage);
     // [11/18] 앱 실적 화면은 «공유 단추의 공유 문구(line)» 한 곳만 바뀌었다(발표 결과 공유 카드 — 화면 라벨·배치 0). 그 한 속성을 기준 커밋의 것으로 되돌리면 바이트 동일해야 한다.
     {
       const app = 'src/app/[locale]/app-view/earnings/page.tsx';
@@ -199,8 +213,14 @@ const test = async (name: string, fn: () => unknown) => {
         .replace(/\n  \/\/   ★11\/20 «내 종목»만[^\n]*\n  \/\/   표식은 화면에 그리지 않는[^\n]*/, '');
       assert.equal(rv1120(readFileSync(app, 'utf8')).replace(shareRe, baseShare!), baseSrc, `${app} (공유 문구 속성 밖)`);
     }
+    // 12/14 공개 영수증의 실제값 함수만 관문과 공유. 두 호출부와 나머지 화면은 바이트 단위로 대조한다.
+    const receiptPage = 'src/app/[locale]/receipts/earnings/page.tsx';
+    const original = execFileSync('git', ['show', `0b736fd67:${receiptPage}`], { encoding: 'utf8' });
+    const shared = original.replace(/\/\/ 경계 바로 밖[^\n]*\nconst actualPct = [^\n]*\n/, '')
+      .replace("import { receiptWeeks,", "import { receiptActualPctText as actualPct } from '@/lib/earnings/calendarScorecardDisplay';\nimport { receiptWeeks,");
+    assert.equal(readFileSync(receiptPage, 'utf8'), shared, receiptPage);
     for (const p of [
-      'src/app/[locale]/receipts/earnings/page.tsx', 'src/lib/earnings/earningsReceiptsCopy.ts',
+      'src/lib/earnings/earningsReceiptsCopy.ts',
       'src/app/[locale]/receipts/earnings/og/route.tsx',
       // [11/18] earningsScorecardService.ts 는 «발표 전 예상» 고정값 덧입히기로 바뀌었다(대표 승인 데이터 수리) — tests/frozenExpected.test.ts 가 지킨다.
       'src/app/api/earnings/scorecard/route.ts', 'src/app/robots.ts',
