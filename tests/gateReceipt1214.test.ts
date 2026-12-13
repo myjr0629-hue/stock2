@@ -22,7 +22,10 @@ stub('../src/services/redisClient', {
     return keys.map(key => cache.get(key) ?? null);
   },
 });
-const { readGateReceipt } = require('../src/services/gateReceipt') as typeof import('../src/services/gateReceipt');
+const { readGateReceipts } = require('../src/services/gateReceipt') as typeof import('../src/services/gateReceipt');
+async function readGateReceipt(ticker: string, now: number, schedule: ConfirmedEarnings[]) {
+  return (await readGateReceipts(now, schedule))?.(ticker);
+}
 function event(ticker: string, date: string, actual: number, dateStatus = 'confirmed') {
   const raw = record(ticker, 3, actual, 'fmp', date);
   raw.expected!.expiry = date;
@@ -42,6 +45,24 @@ test('직전 발표 우선 · 여러 주를 MGET 한 번으로 읽고 ATM 기준
   const missing = event('MU', '2026-10-12', 1);
   cache.delete(actualsKey('MU', missing.date));
   assert.equal((await readGateReceipt('MU', NOW, [mine, missing, other]))?.ticker, 'JPM');
+});
+
+test('카드 선택 전에 ET 120일 경계까지 모든 확정·발표 완료 일정을 MGET 한 번으로 읽는다', async () => {
+  const boundary = event('OLD', '2026-06-22', 6);
+  const other = event('OTHER', '2026-09-14', -5);
+  const last = event('JPM', '2026-10-13', 4);
+  const today = event('NOW', '2026-10-20', 1);
+  reads.length = 0;
+  const select = await readGateReceipts(NOW, [today, other, last, boundary,
+    event('OUT', '2026-06-18', 1), event('EST', last.date, 1, 'est'),
+    { ...today, ticker: 'LATER', hour: 'amc' }, event('FUT', '2026-10-21', 1)]);
+  assert.deepEqual(reads, [[boundary, other, last, today].map(c => actualsKey(c.ticker, c.date))]);
+  assert.equal(select?.('OLD')?.actual, 6);
+  assert.equal(select?.('OTHER')?.actual, -5);
+  assert.equal(select?.('NONE')?.ticker, 'JPM');
+  assert.equal(reads.length, 1);
+  assert.equal(await readGateReceipts(NOW, []), undefined);
+  assert.equal(reads.length, 1);
 });
 
 test('대표는 ET 14일 경계 포함 · 범위 안/밖과 무관하게 가장 최근 발표 1건(선택 편향 금지)', async () => {
@@ -88,7 +109,7 @@ test('추정·발표 전·반응 미확정·사후 복원·예상 또는 실제 
 test('세 언어 문구 · 공개 영수증과 같은 실제 등락률, 경계와 0 포함', () => {
   const receipt = { ticker: 'ABC', date: '2026-10-13', implied: 3, actual: -1.15 };
   assert.equal(gateReceiptCopy(receipt, 'ko'), '지난 실적 ABC: 옵션 예상 ±3.0% → 실제 −1.15%');
-  assert.equal(gateReceiptCopy({ ...receipt, actual: 3.0001 }, 'en'), 'Last report ABC: options priced ±3.0% → moved +3.0001%');
+  assert.equal(gateReceiptCopy({ ...receipt, actual: 3.0001 }, 'en'), 'Last report ABC: priced ±3.0% → moved +3.0001%');
   assert.equal(gateReceiptCopy({ ...receipt, actual: 0 }, 'ja'), '前回決算 ABC: オプション想定 ±3.0% → 実際 0.0%');
   for (const actual of [-3.0001, -2.9999, -0, 0, 2.55, 3, 3.0001, 3.12346]) {
     for (const loc of ['ko', 'en', 'ja'] as const) {
@@ -102,10 +123,9 @@ test('실제 카드 GET → 앱 · 정상 응답, 결측, 오류 및 종목 1개
   const receipt = { ticker: 'ABC', date: '2026-10-13', implied: 3, actual: -1.15 };
   const base = { locale: 'ko', ticker: 'ABC', why: '본문' };
   let calls = 0;
-  stub('../src/services/gateReceipt', { readGateReceipt: async (ticker: string) => {
-    assert.equal(ticker, 'ABC');
-    if (++calls === 1) return receipt;
-    if (calls === 2) return { ...receipt, actual: null };
+  stub('../src/services/gateReceipt', { readGateReceipts: async () => {
+    if (++calls === 1) return (ticker: string) => ticker === 'ABC' ? receipt : undefined;
+    if (calls === 2) return () => ({ ...receipt, actual: null });
     throw Error('cache');
   } });
   stub('../src/services/todayPicksService', { readPicks: async () => ({ doc: {}, off: false }) });

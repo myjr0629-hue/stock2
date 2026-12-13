@@ -39,7 +39,7 @@ const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve()
 // 현재 구매 함수는 체험 구매 래퍼를 거친다. 실제 구매 대신 호출해 SDK 결과를 그대로 돌려준다.
 const purchaseContext = {
   firstAction() {}, onAskAction: undefined, mode: 'limit', bfSelected: false, offerSelected: false, selectedOffer: { plan: 'monthly' },
-  noticeArm: undefined, hardGate: false, trialScreen: false, trialDays: null, variant: undefined,
+  opened: { current: { detail: {} } }, noticeArm: undefined, hardGate: false, trialScreen: false, trialDays: null, variant: undefined,
   onProConfirmed: undefined, keepOpenWhilePro: false, alive: { current: true }, closedByUser: { current: false },
   purchaseWithTrialStart: async ({ purchase, stillOpen }) => stillOpen() ? { res: await purchase(), claimed: false } : null,
   markSessionError() {},
@@ -183,13 +183,11 @@ if(!baseline) {
         // 승인된 취소 카드와 그 카드를 닫는 입력만 기존 구조에 추가한다.
         // iOS 코드 실패 체험 시트 머리에만 추가된 안내 한 줄.
         const eyebrow = expected.findIndex(([tag]) => tag === 'span');
-        // 12/14 영수증이 있을 때만 머리·카드 여백을 나누고 본문과 기존 안내 사이에 한 줄을 둔다.
+        // 12/14 기존 머리·카드 속성 그대로 본문과 안내 사이에 영수증 한 줄만 추가한다.
         assert.deepEqual(expected[eyebrow - 1], ['div', ['className']]);
-        expected[eyebrow - 1][1].push('style');
         const card = expected.findIndex(([, attrs]) => attrs.includes('data-gate-value'));
         assert.deepEqual(expected.slice(card + 1, card + 4).map(([tag]) => tag), ['p', 'strong', 'p']);
-        expected[card][1].push('style');
-        expected.splice(card + 3, 0, ['p', ['ref', 'className', 'style', 'data-gate-receipt']]);
+        expected.splice(card + 3, 0, ['p', ['className', 'data-gate-receipt']]);
         expected.splice(eyebrow, 0, ['p', ['className']]);
         const dialog = expected.find(([, attrs]) => attrs.includes('data-pro-paywall'))[1];
         dialog.splice(dialog.indexOf('role'), 0, 'onClickCapture');

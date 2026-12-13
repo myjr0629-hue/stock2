@@ -280,59 +280,53 @@ test('시트 안 CTA 전체 노출·기한·실제 스크롤을 마운트당 한
 const receipt = { ticker: 'MU', implied: 3, actual: -1.15, date: '2026-10-13' };
 const base = { locale: 'en', ticker: 'MU', why: 'SAMPLE' };
 const flush = () => new Promise<void>(r => setImmediate(r));
-const marked = () => events.filter(([, opts]) => opts.rcpt).map(([stage]) => stage);
-
-function mountReceipt(src: string, height: number, kind?: string, top = 140) {
+function withIos<T>(fn: () => T): T {
+  const prev = win.Capacitor; win.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios' };
+  try { return fn(); } finally { if (prev === undefined) delete win.Capacitor; else win.Capacitor = prev; }
+}
+function mountReceipt(src: string, withReceipt: boolean, kind?: string, hidden = false, platform = 'ios') {
   const doc = (globalThis as any).document;
   const target = new EventTarget();
   doc.addEventListener = target.addEventListener.bind(target);
   doc.removeEventListener = target.removeEventListener.bind(target);
-  doc.visibilityState = 'visible';
-  const frames = new Map<number, FrameRequestCallback>();
-  let id = 0;
-  win.innerHeight = 667;
-  win.requestAnimationFrame = (cb: FrameRequestCallback) => { frames.set(++id, cb); return id; };
-  win.cancelAnimationFrame = (key: number) => frames.delete(key);
+  doc.visibilityState = hidden ? 'hidden' : 'visible';
   cursor = 0; slots = []; effects.length = 0; collectEffects = true;
+  const prevCap = win.Capacitor; win.Capacitor = { isNativePlatform: () => true, getPlatform: () => platform };
   const tree = ProPaywall({ src, locale: 'en', trialHead: true, offers: TRIAL, onClose() {},
-    gateValue: { ...base, kind, receipt } } as any);
+    gateValue: { ...base, kind, receipt: withReceipt ? receipt : undefined } } as any);
   collectEffects = false;
+  if (prevCap === undefined) delete win.Capacitor; else win.Capacitor = prevCap;
   const markup = renderToStaticMarkup(tree);
   const sheet = tree.props.children.props;
-  const card = sheet.children.find((n: any) => n?.props?.['data-gate-value'] === '').props;
-  const line = card.children[1].props;
-  const head = sheet.children.find((n: any) => n?.props?.className === 'head').props;
-  let gap = '';
-  sheet.ref.current = { style: { setProperty(_: string, value: string) { gap = value; }, removeProperty() {} },
-    getBoundingClientRect: () => ({ top: 40, bottom: 627 }) };
-  line.ref.current = { offsetHeight: height, getBoundingClientRect: () => ({ top, bottom: top + height, height, width: 270 }) };
   const cleanup = effects.map(run => run());
-  assert.equal(head.style.paddingTop, 'calc(30px - 5 * var(--receipt-gap, 0px))');
-  assert.equal(card.style.marginTop, 'calc(8px - var(--receipt-gap, 0px))');
-  assert.equal(card.style.marginBottom, 'calc(-2 * var(--receipt-gap, 0px))');
-  assert.equal(height - (5 + 1 + 2) * parseFloat(gap), 0, '주 버튼 세로 이동량(px)');
   return {
     markup,
-    frame() { const queue = [...frames.values()]; frames.clear(); queue.forEach(fn => fn(16)); },
     visibility(state: string) { doc.visibilityState = state; target.dispatchEvent(new Event('visibilitychange')); },
     async click() { await sheet.children.find((n: any) => n?.props?.className === 'cta').props.onClick(); await flush(); },
     unmount() { for (const f of cleanup) if (typeof f === 'function') (f as Function)(); },
   };
 }
 
-test('관문 영수증 한 줄 · 첫 페인트 뒤 실제 보임만 shown/cta에 표시 · 본문/버튼 순서 유지', async () => {
+function assertReceiptEvents(src: string, withReceipt: boolean, variant = 'value') {
+  const detail = { src, locale: 'en', variant, ...(withReceipt && { rcpt: 1 }) };
+  assert.deepEqual(events.filter(([stage]) => stage === 'gate_value_shown' || stage === 'cta'),
+    [['gate_value_shown', detail], ['cta', detail]]);
+  assert.deepEqual(events.filter(([stage]) => stage === 'open'), [['open', { src, locale: 'en', variant }]]);
+}
+
+test('관문 카드 렌더링만으로 즉시 shown/cta를 동일하게 표시 · 기존 여백과 본문 순서 유지', async () => {
   for (const src of ['hard_gate', 'hard_gate_all', 'first_run']) for (const kind of ['mine', undefined]) {
-    assert.doesNotMatch(html({ src, locale: 'en', gateValue: base }), /data-gate-receipt/);
-    for (const height of [0, 16, 32]) {
+    for (const withReceipt of [false, true]) {
       events.length = 0;
-      const sheet = mountReceipt(src, height, kind);
-      assert.match(sheet.markup, /SAMPLE.*data-gate-receipt.*Last report MU: options priced ±3.0% → moved −1\.15%.*Get daily insights.*data-trial-vals.*class="cta"/);
-      assert.equal(sheet.markup.match(/data-gate-receipt/g)?.length, 1);
-      sheet.frame(); await flush();
-      assert.deepEqual(marked(), []);
-      sheet.frame(); await sheet.click();
-      assert.equal(events.filter(([stage]) => stage === 'gate_value_shown').length, 1);
-      assert.deepEqual(marked(), height ? ['gate_value_shown', 'cta'] : []);
+      const sheet = mountReceipt(src, withReceipt, kind);
+      assert.equal(sheet.markup.match(/data-gate-receipt/g)?.length ?? 0, Number(withReceipt));
+      if (withReceipt) {
+        assert.match(sheet.markup, /SAMPLE.*data-gate-receipt.*Last report MU: priced ±3.0% → moved −1\.15%.*Get daily insights.*data-trial-vals.*class="cta"/);
+        assert.equal(sheet.markup.replace(/<p class="fine" data-gate-receipt="">[^<]+<\/p>/, ''),
+          withIos(() => html({ src, locale: 'en', trialHead: true, annualTrialDefault: false, offers: TRIAL, gateValue: { ...base, kind } })));
+      }
+      await sheet.click();
+      assertReceiptEvents(src, withReceipt, kind);
       sheet.unmount();
     }
   }
@@ -341,47 +335,84 @@ test('관문 영수증 한 줄 · 첫 페인트 뒤 실제 보임만 shown/cta�
   }
 });
 
-test('페인트 전 해제·숨김·시트 밖은 rcpt 미전송, 복귀하면 두 프레임 뒤 확인', async () => {
-  for (const frames of [0, 1]) {
-    events.length = 0;
-    const sheet = mountReceipt('first_run', 16);
-    if (frames) sheet.frame();
-    sheet.unmount(); sheet.frame(); sheet.frame(); await flush();
-    assert.equal(events.some(([stage]) => stage === 'gate_value_shown'), false);
-  }
+test('숨김 중에는 기존 열림을 보류 · 복귀 후 시야 측정 없이 한 번만 집계', async () => {
   events.length = 0;
-  const clipped = mountReceipt('first_run', 16, 'mine', 620);
-  clipped.frame(); clipped.frame(); await clipped.click();
-  assert.deepEqual(marked(), []);
-  clipped.unmount();
-  events.length = 0;
-  const sheet = mountReceipt('first_run', 16);
-  sheet.frame(); sheet.visibility('hidden'); sheet.frame(); sheet.frame();
-  sheet.visibility('visible'); sheet.frame(); await flush();
-  assert.deepEqual(marked(), []);
-  sheet.frame(); await sheet.click();
-  assert.deepEqual(marked(), ['gate_value_shown', 'cta']);
+  const sheet = mountReceipt('first_run', true, undefined, true);
+  await flush();
+  assert.equal(events.some(([stage]) => stage === 'gate_value_shown'), false);
+  sheet.visibility('visible');
+  sheet.visibility('hidden');
+  sheet.visibility('visible');
+  await sheet.click();
+  assertReceiptEvents('first_run', true);
   sheet.unmount();
 });
 
-test('하드 관문 재마운트 · 첫 페인트 전 해제도 다시 관찰, 회차당 노출 한 번과 CTA 보임 기억', async () => {
+test('하드 관문 재마운트 · 첫 카드에 영수증이 있거나 없어도 같은 회차의 CTA 분류를 고정한다', async () => {
   const { hardGateRuns } = require('../src/lib/app/hardGateDelay');
-  const run = hardGateRuns.enter(null, false, 100);
-  events.length = 0;
-  const early = mountReceipt('hard_gate', 16);
-  early.frame(); early.unmount(); await flush();
-  assert.deepEqual(marked(), []);
-  const first = mountReceipt('hard_gate', 16);
-  first.frame(); first.frame(); await flush(); first.unmount();
-  assert.deepEqual(marked(), ['gate_value_shown']);
-  const again = mountReceipt('hard_gate', 16);
-  again.frame(); again.frame(); await again.click(); again.unmount();
-  assert.deepEqual(marked(), ['gate_value_shown', 'cta']);
-  for (const name of ['open', 'gate_value_shown']) assert.equal(events.filter(([stage]) => stage === name).length, 1);
-  hardGateRuns.leave(200);
-  assert.notEqual(hardGateRuns.enter(null, true, 2000000), run);
-  events.length = 0;
-  const next = mountReceipt('hard_gate', 16);
-  await next.click(); next.unmount();
-  assert.deepEqual(marked(), [], '다음 회차 페인트 전 CTA는 이전 노출을 이어받지 않는다');
+  for (const withReceipt of [true, false]) {
+    const run = hardGateRuns.enter(null, false, 100);
+    events.length = 0;
+    mountReceipt('hard_gate', withReceipt, 'mine').unmount();
+    const again = mountReceipt('hard_gate', !withReceipt);
+    await again.click();
+    again.unmount();
+    assertReceiptEvents('hard_gate', withReceipt, 'mine');
+    hardGateRuns.leave(200);
+    assert.notEqual(hardGateRuns.enter(null, true, 2000000), run);
+  }
+});
+
+test('375×667 · 시트의 첫 스크롤 영역과 주 버튼 하단 비교 (ko/en/ja)', t => {
+  const { readFileSync } = require('node:fs');
+  const css = readFileSync(require.resolve('../src/components/app/ProPaywall.module.css'), 'utf8');
+  const rules = new Map<string, Record<string, string>>();
+  require('postcss').parse(css).walkRules((rule: any) => {
+    const props: Record<string, string> = {};
+    rule.walkDecls((d: any) => { props[d.prop] = d.value; });
+    rules.set(rule.selector, props);
+  });
+  const px = (name: string, prop: string, index = 0) => parseFloat(rules.get('.' + name)![prop].split(' ')[index]);
+  const line = (name: string) => px(name, 'font-size') * px(name, 'line-height');
+  const border = px('sheet', 'border');
+  const width = Math.min(375 - 2 * px('overlay', 'padding'), px('sheet', 'max-width')) - 2 * (border + px('sheet', 'padding', 1));
+  assert.equal(width - px('gateValue', 'padding-left') - px('gateValue', 'border-left'), 270);
+  const visible = 667 * px('sheet', 'max-height') / 100 - 2 * border;
+  const body = 1.45; // app-tokens.css --f-body
+  const head = px('head', 'padding') + px('eyebrow', 'font-size') * body + px('title', 'margin') + line('title');
+  const card = px('gateValue', 'margin-top') + px('gateInsight', 'max-height') + px('gateBridge', 'margin') + px('gateBridge', 'line-height');
+  const plan = Math.max(px('plan.plan', 'min-height'), 2 * (px('plan', 'padding') + px('plan', 'border'))
+    + px('planName', 'font-size') * body + px('planMain', 'gap') + line('planSub'));
+  const plans = px('plans', 'margin') + px('plans', 'gap') + px('plans', 'margin', 2) + plan;
+  const fixed = head + card + plans + px('cta.cta', 'min-height');
+  // 실제 렌더 문구를 macOS 시스템 글꼴로 계산한 줄 수. MU 장후 ±14.1%, 영수증 ±3.0% → −1.15%, 연간·월간 2종.
+  // 시트 안쪽 기준으로 양수는 남은 높이, 음수는 스크롤이 필요한 높이. 추가 안내가 있는 경우도 따로 계산한다.
+  for (const [locale, receipts, vals, steps, notice] of [
+    ['ko', 1, 3, 4, 1], ['en', 2, 4, 6, 2], ['ja', 1, 3, 4, 2],
+  ] as const) {
+    const why = require('../src/lib/app/gateMyStock').myStockWhy({ date: '2026-12-17', hour: 'amc' }, 14.1, locale);
+    const props = { src: 'hard_gate', hardGate: true, locale, trialHead: true, gateValue: { ...base, locale, why, receipt } };
+    for (const offers of [TRIAL, [M, A]]) {
+      const markup = withIos(() => html({ ...props, offers, alerts: false }));
+      assert.match(markup, /class="gateInsight".*class="fine" data-gate-receipt="".*class="gateBridge".*class="cta"/);
+      assert.equal(markup.match(/data-plan=/g)?.length, 2);
+    }
+    const receiptHeight = px('fine', 'margin') + receipts * line('fine');
+    const trial = fixed + receiptHeight + plan + px('vals', 'margin') + 2 * px('vals', 'gap') + vals * line('val')
+      + steps * line('step') + 2 * px('steps', 'gap') + px('steps', 'margin', 2);
+    const withPlay = trial + notice * line('playNotice') + px('playNotice', 'margin', 2);
+    const benefit = 2 * px('benefit', 'padding') + px('benefit', 'border-bottom');
+    const regular = fixed + receiptHeight + px('plan.plan', 'min-height') + px('lede', 'margin') + line('lede')
+      + px('benefits', 'margin') + px('benefits', 'border-top') + 4 * benefit
+      + (locale === 'en' ? 2 : 1) * px('benefitLead', 'font-size') * px('benefit', 'line-height') + 3 * line('benefit');
+    const withAlerts = regular + benefit + line('benefit');
+    const room = [trial, withPlay, regular, withAlerts].map(bottom => +(visible - bottom).toFixed(2));
+    t.diagnostic(`${locale} · 첫 영역 ${visible.toFixed(2)}px · 체험/Play 안내 포함/일반/알림 포함 여유(px) ${room.join(' / ')}`);
+    assert.deepEqual(room.map(n => n >= 0), [true, locale !== 'en', true, locale !== 'en']);
+  }
+});
+
+test('12/14 영수증은 iOS 만 — 안드는 카드 데이터가 있어도 줄을 그리지 않고 rcpt 도 없다', () => {
+  const sheet = mountReceipt('hard_gate', true, undefined, false, 'android');
+  assert.equal(sheet.markup.match(/data-gate-receipt/g)?.length ?? 0, 0);
 });

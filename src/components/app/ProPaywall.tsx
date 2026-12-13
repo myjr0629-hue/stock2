@@ -66,8 +66,9 @@ import { activeHardGateRun } from '@/lib/app/hardGate';
 import { hardGateRuns, hardGateRunSrc, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 // 회차별 fr_judge(hg_runN) 1회 — 같은 회차 재마운트 중복 방지(12/7)
 const judgedHardGateRuns = new WeakSet<object>();
-// 열림과 카드 노출은 확정 시점이 다르다. 첫 페인트 전 해제된 회차는 다음 마운트에서 노출을 확인한다.
-const receiptViews = new WeakMap<HardGateRun, { reported: boolean; seen: boolean }>();
+// 같은 회차의 재마운트에서도 첫 카드 렌더링 기준으로 노출과 버튼을 집계한다.
+type GateDetail = { locale?: PaywallLocale; variant?: GateVariant; rcpt?: 1 };
+const gateRunDetails = new WeakMap<HardGateRun, GateDetail>();
 import { goToWatchlistAfterTrial, purchaseWithTrialStart } from '@/lib/app/trialStartWatchlist';
 import { wlUI } from '@/lib/app/watchlistUI';
 import { afterSheetHistory } from '@/components/app/watchlist/BottomSheet';
@@ -528,22 +529,11 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const [openedAt] = useState(() => Date.now());
   const card = (onAskAction || isGateValueSurface(funnelSrc)) && value?.locale === loc && !(value.expiresAt != null && value.expiresAt <= openedAt) ? value : null;
   const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? (card.kind === 'mine' ? 'mine' : 'value') : 'base') : undefined;
-  const receipt = variant && card?.receipt ? gateReceiptCopy(card.receipt, loc) : null;
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const receiptRef = useRef<HTMLParagraphElement>(null);
-  const receiptView = useRef({ reported: false, seen: false });
-  useLayoutEffect(() => {
-    const sheet = sheetRef.current, line = receiptRef.current;
-    if (!sheet || !line || !receipt || !gateVisible || waitingForC) return;
-    // 실제 한 줄/두 줄 높이만큼 기존 여백에서 나눠 써서 버튼 좌표를 유지한다.
-    const fit = () => sheet.style.setProperty('--receipt-gap', Math.min(32, line.offsetHeight) / 8 + 'px');
-    fit();
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
-    observer?.observe(line);
-    return () => { observer?.disconnect(); sheet.style.removeProperty('--receipt-gap'); };
-  }, [receipt, gateVisible, waitingForC]);
+  // ★12/14 iOS 만 — 안드는 결제 수단 예고 실험(12/17 판독) 중이고, 영어+Play 안내에서 주 버튼이 375×667 첫 화면 밖으로 밀린다(fix2 계산 −31px).
+  const [receiptIos] = useState(() => shellPlatform() === 'ios');
+  const receipt = receiptIos && variant && card?.receipt ? gateReceiptCopy(card.receipt, loc) : null;
   const scheduledRun = funnelSrc === 'hard_gate' ? hardGateRuns.current : null;
-  const opened = useRef<{ run: typeof scheduledRun } | null>(null);
+  const opened = useRef<{ run: typeof scheduledRun; detail: GateDetail } | null>(null);
   useLayoutEffect(() => {
     const waitForVisible = !!variant || funnelSrc === 'hard_gate_onestock';
     const record = () => {
@@ -555,25 +545,22 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       onAskAction?.('show');
       const sampleShown = funnelSrc === 'hard_gate_onestock' && currentOneStock()?.claimGateView();
       const run = hardGateRuns.current;
-      opened.current = { run };
+      const detail = variant ? { locale: loc, variant } : {};
+      const shownDetail = receipt ? { ...detail, rcpt: 1 as const } : detail;
+      opened.current = { run, detail: shownDetail };
       if (run && (funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock')) {
-        if (receipt) {
-          const previous = receiptViews.get(run);
-          if (previous) receiptView.current = previous;
-          else {
-            receiptView.current.reported = openedHardGateRuns.has(run);
-            receiptViews.set(run, receiptView.current);
-          }
-        }
         // 같은 회차에서 재마운트되면 열림을 다시 세지 않는다(12/7 g6 검토 2)
         if (openedHardGateRuns.has(run)) {
-          if (scheduledRun) retainedGateRuns.add(scheduledRun);
+          if (scheduledRun) {
+            opened.current.detail = gateRunDetails.get(run) ?? {};
+            retainedGateRuns.add(scheduledRun);
+          }
           if (sampleShown) void funnel().then(m => m.trackFunnel('onestock_gate', { src: funnelSrc })).catch(() => {});
           return;
         }
         openedHardGateRuns.add(run);
+        if (scheduledRun) gateRunDetails.set(run, shownDetail);
       }
-      const detail = variant ? { locale: loc, variant } : {};
       // 열린 순간의 플랫폼·표시를 잡아 둔다 — 비동기 전송 중 브리지가 끊겨도 누락하지 않게(관문 12100706 ②)
       const shellAtOpen = shellPlatform();
       const iosTrialAtOpen = hardGate && shellAtOpen !== 'android' ? (iosTrialShown.current ? 'hg_ios_trial' : 'hg_ios_plain') : null;
@@ -582,7 +569,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       void funnel().then(m => {
         if (!scheduledRun) m.trackFunnel('open', { src: funnelSrc, ...detail });
         if (sampleShown) m.trackFunnel('onestock_gate', { src: funnelSrc });
-        if (card && !receipt && !onAskAction) m.trackFunnel('gate_value_shown', { src: funnelSrc, ...detail });
+        if (card && !onAskAction) m.trackFunnel('gate_value_shown', { src: funnelSrc, ...shownDetail });
         // ★12/10 iOS 관문 — 열린 순간 무료 체험이 실제로 보였나(계측만 · 회차 중복 검사 뒤 · open 과 같은 비콘 플랫폼). 맨 끝에 둔다.
         // 열린 순간 셸이 iOS 이거나, 브리지가 잠시 끊겨(web) 비콘이 iOS 로 붙일 때만 — open 과 같은 플랫폼
         if (iosTrialAtOpen && (shellAtOpen === 'ios' || m.beaconPlatform?.() === 'ios')) m.trackFunnel(iosTrialAtOpen, { src: funnelSrc });
@@ -594,37 +581,6 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       return () => document.removeEventListener('visibilitychange', record);
     }
   }, [waitingForC, gateVisible, funnelSrc, variant, card, receipt, loc, scheduledRun, onAskAction, hardGate]);
-
-  useLayoutEffect(() => {
-    if (!receipt || !variant || onAskAction || waitingForC || !gateVisible) return;
-    let frame = 0;
-    const measure = () => {
-      if (document.visibilityState === 'hidden') return;
-      const line = receiptRef.current?.getBoundingClientRect();
-      const sheet = sheetRef.current?.getBoundingClientRect();
-      if (!line || !sheet) return;
-      const view = receiptView.current;
-      const visible = line.width > 0 && line.height > 0
-        && line.top >= Math.max(0, sheet.top) && line.bottom <= Math.min(window.innerHeight, sheet.bottom);
-      if (visible) view.seen = true;
-      if (view.reported) return;
-      view.reported = true;
-      void funnel().then(m => m.trackFunnel('gate_value_shown', {
-        src: funnelSrc, locale: loc, variant, ...(visible && { rcpt: 1 as const }),
-      })).catch(() => {});
-    };
-    const afterPaint = () => {
-      window.cancelAnimationFrame(frame);
-      if (document.visibilityState === 'hidden' || receiptView.current.seen) return;
-      frame = window.requestAnimationFrame(() => { frame = window.requestAnimationFrame(measure); });
-    };
-    afterPaint();
-    document.addEventListener('visibilitychange', afterPaint);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener('visibilitychange', afterPaint);
-    };
-  }, [waitingForC, gateVisible, receipt, variant, funnelSrc, loc, onAskAction]);
 
   const askCardShown = useRef(false);
   useLayoutEffect(() => {
@@ -867,7 +823,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const handleSubscribe = useCallback(async () => {
     if (busy || purchasePending) return;
     firstAction('cta');
-    const gateDetail = variant ? { locale: loc, variant, ...(receiptView.current.seen && { rcpt: 1 as const }) } : {};
+    const gateDetail = opened.current?.detail;
     if (bfSelected) {
       // ★11/26 블프 카드 — 코드가 채워진 애플 적용 창(블프 시트와 같은 경로 · lib/app/redeem). 구매 호출(RevenueCat purchase)은 쓰지 않는다.
       //   새로 PRO 가 되면 위 effect 가 닫는다. 체험 중(keepOpenWhilePro)이면 창을 연 뒤 닫는다(돌아와 열린 채 남지 않게)
@@ -950,7 +906,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       if (hardGate && alive.current && !closedByUser.current && !exitOffer && (shellPlatform() === 'android' || shellPlatform() === 'ios')) gateExit?.tryOpen(undefined, () => hasRegularMonthly.current);
     }
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
-  }, [busy, purchasePending, selectedOffer, purchase, noticeArm, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, variant, onAskAction, showPrepaid, firstAction]);
+  }, [busy, purchasePending, selectedOffer, purchase, noticeArm, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, onAskAction, showPrepaid, firstAction]);
 
   const handleRestore = useCallback(async () => {
     if (busy) return;
@@ -976,6 +932,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
 
   // ── 초점: 열리면 닫기 버튼(첫 페인트에 보이는 컨트롤), 닫히면 연 자리로 ──
   //   시트 위에 떠도 초점이 아래 시트에 남아 Tab·스크린리더가 가려진 시트를 돌지 않게.
+  const sheetRef = useRef<HTMLDivElement>(null);
   const ctaRef = useRef<HTMLButtonElement>(null);
   const observation = useRef<CtaObservation>({ stage: null, scrolledAt: null });
   useLayoutEffect(() => {
@@ -1087,7 +1044,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
           </svg>
         </button>}
 
-        <div className={s.head} style={receipt ? { paddingTop: 'calc(30px - 5 * var(--receipt-gap, 0px))' } : undefined}>
+        <div className={s.head}>
           {(src === 'code_miss' || inlineMiss) && trialScreen && <p className={s.codeMiss}>{CODE_MISS_INTRO[loc](trialDays)}</p>}
           <span className={s.eyebrow}>{trialAnnounce && trialHead && trialDays && !context && !keepOpenWhilePro ? t.trialAnnounceEyebrow : t.eyebrow}</span>
           {/* ★11/11 만료 페이월 제목엔 날짜가 들어간다 — 한국어가 «11 / 월»로 갈라지지 않게 낱말 단위 줄바꿈(그 모드에서만) */}
@@ -1096,11 +1053,9 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
         </div>
 
         {oneStockTicker && funnelSrc === 'hard_gate_onestock' && <p data-one-stock-gate="" className={s.gateValue}>{oneStockCopy(loc).gate(oneStockTicker, (trialDays ?? 0) > 0)}</p>}
-        {card && <div className={s.gateValue} data-gate-value="" style={receipt ? {
-          marginTop: 'calc(8px - var(--receipt-gap, 0px))', marginBottom: 'calc(-2 * var(--receipt-gap, 0px))',
-        } : undefined}>
+        {card && <div className={s.gateValue} data-gate-value="">
           <p className={s.gateInsight}><strong>{card.ticker}</strong> · {card.why}</p>
-          {receipt && <p ref={receiptRef} className={s.fine} style={{ margin: 0, lineHeight: '16px', overflowWrap: 'anywhere' }} data-gate-receipt="">{receipt}</p>}
+          {receipt && <p className={s.fine} data-gate-receipt="">{receipt}</p>}
           <p className={s.gateBridge}>{GATE_VALUE_BRIDGE[loc]}</p>
         </div>}
 

@@ -5,7 +5,7 @@ import type { GateReceipt } from './gateValue';
 
 const COPY: Record<Loc, (ticker: string, expected: string, actual: string) => string> = {
   ko: (t, e, a) => `지난 실적 ${t}: 옵션 예상 ${e} → 실제 ${a}`,
-  en: (t, e, a) => `Last report ${t}: options priced ${e} → moved ${a}`,
+  en: (t, e, a) => `Last report ${t}: priced ${e} → moved ${a}`,
   ja: (t, e, a) => `前回決算 ${t}: オプション想定 ${e} → 実際 ${a}`,
 };
 

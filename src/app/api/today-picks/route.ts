@@ -13,7 +13,7 @@ import { selectGateValue } from '@/lib/app/gateValue';
 import { parseMyTickers, selectMyStockCard } from '@/lib/app/gateMyStock';
 import { readCachedMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { readImpliedPack } from '@/services/earningsImpliedService';
-import { readGateReceipt } from '@/services/gateReceipt';
+import { readGateReceipts, type SelectGateReceipt } from '@/services/gateReceipt';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView } from '@/lib/todayPicks/view';
 import type { Loc } from '@/lib/todayPicks/types';
@@ -22,8 +22,6 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 20;
 
 const READ_BUDGET_MS = 2_500;
-const RECEIPT_START_LIMIT_MS = 1_500;
-const RECEIPT_BUDGET_MS = 150;
 const HEADERS = { 'Cache-Control': 'no-store' };
 
 export async function GET(request: Request) {
@@ -31,7 +29,6 @@ export async function GET(request: Request) {
     const locRaw = q.get('loc');
     const loc: Loc = locRaw === 'ko' || locRaw === 'ja' ? locRaw : 'en';
     if (q.get('gateValue') === '1') {
-        const start = Date.now();
         let card = null;
         let etDate;
         try {
@@ -43,6 +40,11 @@ export async function GET(request: Request) {
                     ? withinDeadline(() => Promise.all([readCachedMarketEarningsCalendar(), readImpliedPack()]), 800).catch(() => null)
                     : Promise.resolve(null);
                 const picksRead = withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS).catch(() => null);
+                // 영수증은 기존 읽기와 병렬로 시작한다. 완료된 경우에만 선택 함수가 준비된다.
+                let selectReceipt: SelectGateReceipt | undefined;
+                if (q.get('ask') !== '1') {
+                    void readGateReceipts().then(select => { selectReceipt = select; }).catch(() => undefined);
+                }
                 const [got, read] = await Promise.all([mineRead, picksRead]);
                 const view = read ? buildView(read.doc, loc, read.off, q.get('ask') === '1' ? true : undefined) : null;
                 // 기존 끄기(todaypicks:off·TODAY_PICKS_OFF)는 카드 전체를 끈다 — 내 종목 카드도 같다
@@ -50,10 +52,8 @@ export async function GET(request: Request) {
                     const [cal, pack] = got ?? [null, null];
                     if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
                     if (!card && view) card = selectGateValue(view, loc);
-                    // 앱 2.5초 중 왕복·본문 수신에 최소 850ms를 남긴다. 늦은 카드와 ask는 바로 반환한다.
-                    if (card && q.get('ask') !== '1' && Date.now() - start <= RECEIPT_START_LIMIT_MS) {
-                        const { ticker } = card;
-                        const receipt = await withinDeadline(() => readGateReceipt(ticker), RECEIPT_BUDGET_MS).catch(() => undefined);
+                    if (card && selectReceipt) {
+                        const receipt = selectReceipt(card.ticker);
                         if (receipt) card.receipt = receipt;
                     }
                 }
