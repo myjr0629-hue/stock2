@@ -32,10 +32,15 @@ test('내 종목 중 21일 안·변동폭 있는 가까운 발표', () => {
   assert.equal(selectMyStockCard(rows, pack, ['MU'], 'ja', NOW)!.why, '決算 12/17(木) 引け後 · オプション市場の想定変動 ±14.1%');
 });
 
-test('변동폭 없으면 회사 확정 일정만 날짜로(12/13: 45일 안) · 45일 넘음·없는 종목은 null', () => {
+test('변동폭 없으면 날짜만: 상태 모름 7일·회사 확정 45일(12/13) · 넘음·없는 종목은 null', () => {
   assert.equal(selectMyStockCard(rows, pack, ['NKE'], 'ko', NOW)!.why, '실적 발표 12/15(화) 장 마감 뒤');
-  assert.equal(selectMyStockCard(rows, pack, ['NKE'], 'ko', Date.parse('2026-12-01T08:00:00Z'))!.why, '실적 발표 12/15(화) 장 마감 뒤', '12/13: 14일 남은 확정 일정도 날짜만 카드');
-  assert.equal(selectMyStockCard(rows, pack, ['NKE'], 'ko', Date.parse('2026-10-25T08:00:00Z')), null, '45일 넘으면 카드 없음');
+  assert.equal(selectMyStockCard(rows, pack, ['NKE'], 'ko', Date.parse('2026-12-01T08:00:00Z')), null, '상태 모름 + 8일 이상 → 카드 없음(옛 규칙)');
+  const conf = rows.map((r: any) => r.ticker === 'NKE' ? { ...r, dateStatus: 'confirmed' } : r);
+  assert.equal(selectMyStockCard(conf, pack, ['NKE'], 'ko', Date.parse('2026-12-01T08:00:00Z'))!.why, '실적 발표 12/15(화) 장 마감 뒤', '회사 확정 + 14일 → 날짜만 카드');
+  assert.equal(selectMyStockCard(conf, pack, ['NKE'], 'ko', Date.parse('2026-10-25T08:00:00Z')), null, '확정이어도 45일 넘으면 없음');
+  const est = rows.map((r: any) => r.ticker === 'NKE' ? { ...r, dateStatus: 'est' } : r);
+  assert.equal(selectMyStockCard(est, pack, ['NKE'], 'ko', Date.parse('2026-12-12T08:00:00Z')), null, '예정(est)은 변동폭 없으면 날짜만도 안 씀');
+  assert.equal(selectMyStockCard([{ ticker: 'NKE', date: '2026-12-32', hour: null, dateStatus: 'confirmed' }], null, ['NKE'], 'ko', Date.parse('2026-12-12T08:00:00Z')), null, '없는 날짜 거름');
   assert.equal(selectMyStockCard(rows, pack, ['AAPL'], 'ko', NOW), null);
   assert.equal(selectMyStockCard(rows, pack, ['TSLA'], 'ko', NOW), null);
   assert.equal(selectMyStockCard(rows, pack, [], 'ko', NOW), null);
@@ -49,7 +54,7 @@ test('고정 시각을 지난 발표(오늘 장후 COST, 장 마감 뒤)는 쓰�
 test('옛 묶음·만기 지난 값은 impliedForRow 가 거른다 → 날짜만 또는 null', () => {
   const stale: any = { ...pack, cells: { 'MU|2026-12-17': cell(14.1, '2026-12-09', '2026-12-04') } };
   assert.equal(selectMyStockCard(rows, stale, ['MU'], 'ko', NOW)!.why, '실적 발표 12/17(목) 장 마감 뒤', '7일 안이라 날짜만 — 옛 변동폭은 안 씀');
-  assert.equal(selectMyStockCard(rows, stale, ['MU'], 'ko', Date.parse('2026-12-09T08:00:00Z'))!.why, '실적 발표 12/17(목) 장 마감 뒤', '12/13: 8일 남음·변동폭 없음 → 확정 일정이면 날짜만');
+  assert.equal(selectMyStockCard(rows, stale, ['MU'], 'ko', Date.parse('2026-12-09T08:00:00Z')), null, '8일 남음·변동폭 없음·상태 모름 → 카드 없음');
 });
 
 test('계측 변형 mine — open·cta·카드 표시 허용', () => {

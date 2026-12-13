@@ -15,10 +15,19 @@ import { etDateOf } from '@/lib/marketCalendar';
 
 export const MY_STOCK_MAX = 10;
 // ★12/13 판독(7일): 관문 버튼율 mine > value(안드 en 신규 4/5 vs 5/15, iOS ko 기존 1/1 vs 0/29) → 적용 범위 확대.
-//   21일 → 45일(1월 실적 시즌까지), 날짜만 카드도 회사 확정(est 아님)이면 45일 안 전부(옛 7일). 예정(est)은 여전히 변동폭 있을 때만.
+//   21일 → 45일(1월 실적 시즌까지). 날짜만 카드는 회사 확정(dateStatus 'confirmed')이면 45일 안, 표식 없음(모름)은 옛 7일, 예정(est)은 변동폭 있을 때만.
 const WINDOW_DAYS = 45;
-const DATE_ONLY_DAYS = 45;
+const DATE_ONLY_DAYS = 7;            // 상태 모름(표식 없음)은 옛 규칙 그대로 7일
+const CONFIRMED_DATE_ONLY_DAYS = 45; // 회사 확정(confirmed) 표식이 있을 때만 45일
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
+
+/** 형식뿐 아니라 실제 달력 날짜인지(12/32 같은 값이 만료 계산에서 자동 보정돼 새지 않게) */
+function realYmd(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [y, m, d] = v.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
 
 /** 앱이 보낸 종목 목록 → 대문자·형식 검사·중복 제거·최대 10개 */
 export function parseMyTickers(raw: string | null | undefined): string[] {
@@ -73,8 +82,9 @@ export function selectMyStockCard(
   const today = etDateOf(nowMs);
   const last = addDaysYmd(today, WINDOW_DAYS);
   const dateOnlyLast = addDaysYmd(today, DATE_ONLY_DAYS);
+  const confirmedLast = addDaysYmd(today, CONFIRMED_DATE_ONLY_DAYS);
   const cands = rows
-    .filter(r => r && mine.has(String(r.ticker).toUpperCase()) && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.date >= today && r.date <= last)
+    .filter(r => r && mine.has(String(r.ticker).toUpperCase()) && realYmd(r.date) && r.date >= today && r.date <= last)
     .filter(r => phaseOf(r.date, r.hour || '', nowMs) !== 'done' && !isFrozenTime({ ...r, hour: r.hour || 'bmo' }, nowMs))   // 시각 미정은 장전으로 보수적으로(전 거래일 마감에 고정)
     // 실제 값이 있으면 발표 완료 · 오늘 발표인데 장후(amc)가 아니면(장전·시각 미정) 이미 나왔을 수 있어 쓰지 않는다
     .filter(r => r.epsActual == null && r.revenueActual == null && (r.date > today || r.hour === 'amc'))
@@ -85,7 +95,9 @@ export function selectMyStockCard(
       const pct = im && Number.isFinite(im.pct) && im.pct > 0 ? im.pct : null;
       return { r, pct };
     })
-    .filter(c => c.pct != null || (c.r.date <= dateOnlyLast && c.r.dateStatus !== 'est'))
+    .filter(c => c.pct != null
+      || (c.r.dateStatus === 'confirmed' && c.r.date <= confirmedLast)
+      || (c.r.date <= dateOnlyLast && c.r.dateStatus !== 'est'))
     // 가장 가까운 발표 먼저, 같은 날이면 변동폭 있는 것·고른 순서
     .sort((a, b) => a.r.date.localeCompare(b.r.date) || (Number(b.pct != null) - Number(a.pct != null))
       || tickers.indexOf(String(a.r.ticker).toUpperCase()) - tickers.indexOf(String(b.r.ticker).toUpperCase()));
