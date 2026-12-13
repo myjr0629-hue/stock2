@@ -13,6 +13,7 @@ import { selectGateValue } from '@/lib/app/gateValue';
 import { parseMyTickers, selectMyStockCard } from '@/lib/app/gateMyStock';
 import { readCachedMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { readImpliedPack } from '@/services/earningsImpliedService';
+import { readGateReceipt } from '@/services/gateReceipt';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView } from '@/lib/todayPicks/view';
 import type { Loc } from '@/lib/todayPicks/types';
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
     const locRaw = q.get('loc');
     const loc: Loc = locRaw === 'ko' || locRaw === 'ja' ? locRaw : 'en';
     if (q.get('gateValue') === '1') {
+        const start = Date.now();
         let card = null;
         let etDate;
         try {
@@ -46,6 +48,13 @@ export async function GET(request: Request) {
                     const [cal, pack] = got ?? [null, null];
                     if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
                     if (!card && view) card = selectGateValue(view, loc);
+                    // 앱 2.5초 제한 안에 여유가 있을 때만. 종목 1개 제안(ask)은 영수증 표면이 아니다.
+                    const budget = Math.min(200, READ_BUDGET_MS - (Date.now() - start) - 400);
+                    if (card && q.get('ask') !== '1' && budget > 0) {
+                        const { ticker } = card;
+                        const receipt = await withinDeadline(() => readGateReceipt(ticker), budget).catch(() => undefined);
+                        if (receipt) card.receipt = receipt;
+                    }
                 }
                 etDate = view?.etDate;
             }

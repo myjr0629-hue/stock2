@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ConfirmedEarnings } from '../src/lib/earningsConfirmed';
+import { actualsKey } from '../src/lib/earnings/earningsActuals';
+import { gateReceiptCopy } from '../src/lib/app/gateReceiptCopy';
+import { gateFunnelDetail } from '../src/lib/app/funnelSchema';
+import { readGateValue } from '../src/lib/app/gateValue';
+import { NOW, record } from './earningsScorecardFixture';
+
+function stub(path: string, exports: object) {
+  const id = require.resolve(path);
+  require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
+}
+
+const reads: string[][] = [];
+const cache = new Map<string, unknown>();
+stub('../src/services/redisClient', {
+  getAuthoritativeCache: async () => ({ ok: true, value: 1 }),
+  mgetFromCache: async (keys: string[]) => {
+    reads.push(keys);
+    return keys.map(key => cache.get(key) ?? null);
+  },
+});
+const { readGateReceipt } = require('../src/services/gateReceipt') as typeof import('../src/services/gateReceipt');
+function event(ticker: string, date: string, actual: number, dateStatus = 'confirmed') {
+  const raw = record(ticker, 3, actual, 'fmp', date);
+  raw.expected!.expiry = date;
+  cache.set(actualsKey(ticker, date), raw);
+  return { ticker, date, hour: 'bmo', dateStatus } as ConfirmedEarnings & { dateStatus: string };
+}
+
+test('직전 발표 우선 · 여러 주를 MGET 한 번으로 읽고 ATM 기준값과 실제 부호를 유지한다', async () => {
+  const mine = event('MU', '2026-09-14', -6.25);
+  const other = event('JPM', '2026-10-13', 3);
+  const raw = record('MU', 3, -6.25, 'fmp', mine.date);
+  raw.expected = { ...raw.expected!, method: 'event-split', straddlePct: 5.1 };
+  cache.set(actualsKey('MU', mine.date), raw);
+  reads.length = 0;
+  assert.deepEqual(await readGateReceipt('mu', NOW, [other, mine]), { ticker: 'MU', date: mine.date, implied: 5.1, actual: -6.25 });
+  assert.deepEqual(reads, [[actualsKey('MU', mine.date), actualsKey('JPM', other.date)]]);
+  const missing = event('MU', '2026-10-12', 1);
+  cache.delete(actualsKey('MU', missing.date));
+  assert.equal((await readGateReceipt('MU', NOW, [mine, missing, other]))?.ticker, 'JPM');
+});
+
+test('대표는 ET 14일 경계 포함 · 범위 안/밖과 무관하게 가장 최근 발표 1건(선택 편향 금지)', async () => {
+  const old = event('OLD', '2026-10-05', 3);
+  const near = event('NEAR', '2026-10-06', -2.9);
+  const latest = event('NEW', '2026-10-13', 9);
+  const newest = event('TIE', '2026-10-14', 2.9);
+  assert.equal((await readGateReceipt('X', NOW, [old, latest, near]))?.ticker, 'NEW');
+  assert.equal((await readGateReceipt('X', NOW, [old, latest, near, newest]))?.ticker, 'TIE');
+  assert.equal(await readGateReceipt('X', NOW, [old]), undefined);
+});
+
+test('추정·발표 전·반응 미확정·사후 복원·예상 또는 실제 누락 제외, 실제 0은 보존', async () => {
+  const rows = [event('EST', '2026-10-13', 3, 'est'), event('FUT', '2026-10-21', 3), event('PEND', '2026-10-20', 3)];
+  for (const ticker of ['LATE', 'NOE', 'NOA']) {
+    rows.push(event(ticker, '2026-10-13', 3));
+    const raw = record(ticker);
+    if (ticker === 'LATE') raw.expected!.src = 'eod-chain';
+    if (ticker === 'NOE') raw.expected = null;
+    if (ticker === 'NOA') raw.actual = null;
+    cache.set(actualsKey(ticker, raw.date), raw);
+  }
+  assert.equal(await readGateReceipt('EST', NOW, rows), undefined);
+  assert.equal((await readGateReceipt('EST', NOW, [...rows, event('ZERO', '2026-10-13', 0)]))?.actual, 0);
+});
+
+test('세 언어 문구 · 캘린더의 소수 1자리 반올림과 부호', () => {
+  const receipt = { ticker: 'ABC', date: '2026-10-13', implied: 3, actual: -1.15 };
+  assert.equal(gateReceiptCopy(receipt, 'ko'), '지난 실적 ABC: 옵션 예상 ±3.0% → 실제 −1.2%');
+  assert.equal(gateReceiptCopy({ ...receipt, actual: 2.55 }, 'en'), 'Last report ABC: options priced ±3.0% → moved +2.6%');
+  assert.equal(gateReceiptCopy({ ...receipt, actual: 0 }, 'ja'), '前回決算 ABC: オプション想定 ±3.0% → 実際 +0.0%');
+});
+
+test('실제 카드 GET → 앱 · 정상 응답, 결측, 오류 및 종목 1개 제안은 원래 카드 유지', async t => {
+  const receipt = { ticker: 'ABC', date: '2026-10-13', implied: 3, actual: -1.15 };
+  const base = { locale: 'ko', ticker: 'ABC', why: '본문' };
+  let calls = 0;
+  stub('../src/services/gateReceipt', { readGateReceipt: async (ticker: string) => {
+    assert.equal(ticker, 'ABC');
+    if (++calls === 1) return receipt;
+    if (calls === 2) return { ...receipt, actual: null };
+    throw Error('cache');
+  } });
+  stub('../src/services/todayPicksService', { readPicks: async () => ({ doc: {}, off: false }) });
+  stub('../src/lib/todayPicks/view', { buildView: () => ({ at: Date.now(), items: [{ ...base, ai: true, kind: 'gamma' }] }) });
+  stub('../src/services/earningsCalendarService', {});
+  stub('../src/services/earningsImpliedService', {});
+  const { GET } = require('../src/app/api/today-picks/route');
+  t.mock.method(globalThis, 'fetch', (url: string) => GET(new Request(new URL(url, 'https://local.test'))));
+  assert.deepEqual(await readGateValue('ko'), { ...base, receipt });
+  assert.deepEqual(await readGateValue('ko'), base);
+  assert.deepEqual(await readGateValue('ko'), base);
+  assert.deepEqual(await readGateValue('ko', true), base);
+  assert.equal(calls, 3);
+});
+
+test('rcpt=1은 지정 표면 value·mine의 카드 표시와 버튼만 · 판독 합산과 미조회', async () => {
+  for (const rcpt of [1, '1']) for (const stage of ['gate_value_shown', 'cta'] as const) {
+    assert.equal(gateFunnelDetail(stage, 'hard_gate_all', 'en', 'mine', rcpt)?.rcpt, 1);
+  }
+  for (const rcpt of [true, 'true', '01', 2, null]) assert.equal(gateFunnelDetail('cta', 'first_run', 'ko', 'value', rcpt)?.rcpt, undefined);
+  assert.equal(gateFunnelDetail('open', 'first_run', 'ja', 'value', 1)?.rcpt, undefined);
+  assert.equal(gateFunnelDetail('cta', 'first_run', 'ko', 'base', 1)?.rcpt, undefined);
+  assert.equal(gateFunnelDetail('gate_value_shown', 'hard_gate_onestock', 'en', 'mine', 1)?.rcpt, undefined);
+  const { gateReceiptRow } = require('../scripts/mkt-funnel.js');
+  assert.equal(await gateReceiptRow('fxp', ['day'], (keys: string[]) => keys.map(k => {
+    assert.match(k, /^fxp:(gate_value_shown|cta):(hard_gate|hard_gate_all|first_run):(ios|android):day:rcpt:1$/);
+    return k.includes(':cta:') ? 1 : 4;
+  })), '관문 영수증 줄 보임 → 버튼 | 24 → 6 (25%)');
+  assert.match(await gateReceiptRow('fxp', ['day'], (_: string[], miss: { n: number }) => { miss.n++; return []; }), /미조회/);
+});

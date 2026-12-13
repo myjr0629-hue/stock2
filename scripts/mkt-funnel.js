@@ -151,6 +151,17 @@ const pct = (a, b) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '—');
 const pad = (s, n) => String(s).padEnd(n);
 const lpad = (s, n) => String(s).padStart(n);
 
+async function gateReceiptRow(ns, dates, readKeys) {
+  const keys = ['gate_value_shown', 'cta'].flatMap(stage =>
+    ['hard_gate', 'hard_gate_all', 'first_run'].flatMap(src =>
+      ['ios', 'android'].flatMap(platform => dates.map(day => `${ns}:${stage}:${src}:${platform}:${day}:rcpt:1`))));
+  const miss = { n: 0 };
+  const values = await readKeys(keys, miss);
+  const total = list => list.reduce((n, v) => n + (Number(v) || 0), 0);
+  const shown = total(values.slice(0, keys.length / 2)), taps = total(values.slice(keys.length / 2));
+  return `관문 영수증 줄 보임 → 버튼 | ${miss.n ? '미조회' : `${shown} → ${taps} (${pct(taps, shown)})`}`;
+}
+
 async function paywallCtaRows(ns, dates, readKeys) {
   const rows = [];
   for (const src of ['first_run', 'hard_gate', 'hard_gate_all']) for (const platform of ['ios', 'android']) {
@@ -466,6 +477,8 @@ async function main() {
   for (const [row, counts] of Object.entries(gateRows)) {
     if (counts.open || counts.cta || counts.gate_value_shown) console.log(row.includes(SRC_KO.hard_gate_onestock) ? `${row} | 카드 ${counts.gate_value_shown}` : `${row} | ${counts.cta}/${counts.open} (${pct(counts.cta, counts.open)}) · 카드 ${counts.gate_value_shown}`);
   }
+
+  console.log(await gateReceiptRow(ns, dates, (keys, missing) => mget(keys, KEY, missing)));
 
   // ② 버전·오류 코드(한 날짜에 한 키로 모은 분해표)
   const blobKeys = dates.flatMap((d) => [`${ns}:v:${d}`, `${ns}:c:${d}`]);
@@ -896,5 +909,5 @@ async function main() {
   if (miss.n) console.log(`⚠ 못 읽은 키 ${miss.n}개 — 위 숫자는 «최소값»이다(프록시 응답 실패).`);
 }
 
-module.exports = { androidFirstOpenRow, return2Row, playNoticeRows, newbiePushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
+module.exports = { gateReceiptRow, androidFirstOpenRow, return2Row, playNoticeRows, newbiePushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

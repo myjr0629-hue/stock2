@@ -256,12 +256,13 @@ export function notifMystockDetail(stage: FunnelStage, src: FunnelSrc, value: un
   return null;
 }
 
-export function gateFunnelDetail(stage: FunnelStage, src: FunnelSrc, locale: unknown, variant: unknown) {
+export function gateFunnelDetail(stage: FunnelStage, src: FunnelSrc, locale: unknown, variant: unknown, rcpt?: unknown) {
   if (locale !== 'ko' && locale !== 'en' && locale !== 'ja') return null;
   if (!isGateValueSurface(src) && !(src === 'hard_gate_onestock' && stage === 'gate_value_shown')) return null;
   if (variant !== 'base' && variant !== 'value' && variant !== 'mine') return null;
   if (stage !== 'open' && stage !== 'cta' && !(stage === 'gate_value_shown' && variant !== 'base')) return null;
-  return { locale, variant } as const;
+  const receipt = (rcpt === 1 || rcpt === '1') && isGateValueSurface(src) && variant !== 'base' && stage !== 'open';
+  return { locale, variant, ...(receipt && { rcpt: 1 as const }) } as const;
 }
 
 const STAGE_SET = new Set<string>(FUNNEL_STAGES);

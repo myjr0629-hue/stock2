@@ -67,7 +67,7 @@ async function androidCancelCountry() {
   finally { clearTimeout(timer); }
 }
 
-type FunnelOptions = Partial<PurchaseDetail> & { cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; reason?: PrepaidSkipReason | PrepaidHiddenReason };
+type FunnelOptions = Partial<PurchaseDetail> & { cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; rcpt?: 1; reason?: PrepaidSkipReason | PrepaidHiddenReason };
 type Return2Stage = 'return2_enrolled' | 'return2_open_72h';
 
 /** 퍼널 이벤트 하나. 재실행 계측은 전송 큐 수락 여부를 확인한다. */
@@ -83,7 +83,7 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
     if (cohort && (plat === 'web' || src !== 'app' || !/^\d{4}-\d{2}-\d{2}$/.test(opts.cohort ?? ''))) return;
     const cohortParam = cohort ? `&cohort=${opts.cohort}` : '';
     const code = opts.code ? normalizeCode(opts.code, stage) : '';
-    const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant);
+    const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant, opts.rcpt);
     if (stage === 'gate_value_shown' && !gate) return;
     if (stage === 'first_act' && !isFirstAction(opts.action)) return;
     const arm = playNoticeArm(stage, src, plat, opts.arm);
@@ -94,7 +94,7 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
     const mystock = notifMystockDetail(stage, src, opts.detail?.mystock);
     const stockParam = mystock === null ? '' : `&mystock=${mystock}`;
     const action = stage === 'first_act' ? `&act=${opts.action}` : '';
-    const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}` : '';
+    const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}${gate.rcpt ? '&rcpt=1' : ''}` : '';
     if ((stage === 'prepaid_skip' || stage === 'cancel_country') && plat !== 'android') return;
     if (stage === 'prepaid_skip' && !isPrepaidSkipReason(opts.reason)) return;
     const reason = (stage === 'prepaid_skip' || (stage === 'prepaid_hidden_mismatch' && plat === 'android' && isPrepaidHiddenReason(opts.reason)))

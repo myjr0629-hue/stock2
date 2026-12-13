@@ -2,6 +2,19 @@ import { fetchResponseWithDeadline } from './requestDeadline';
 import type { Loc } from '@/lib/todayPicks/types';
 import type { PicksView } from '@/lib/todayPicks/view';
 
+export interface GateReceipt {
+  ticker: string;
+  implied: number;
+  actual: number;
+  date: string;
+}
+
+function validReceipt(r: GateReceipt | undefined): r is GateReceipt {
+  return !!r && typeof r.ticker === 'string' && /^[A-Z][A-Z0-9.-]{0,9}$/.test(r.ticker)
+    && Number.isFinite(r.implied) && r.implied > 0 && Number.isFinite(r.actual)
+    && typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date);
+}
+
 export interface GateValue {
   locale: Loc;
   ticker: string;
@@ -9,6 +22,7 @@ export interface GateValue {
   expiresAt?: number;
   /** ★12/10 «내 종목 다음 사건» 카드(lib/app/gateMyStock) — 계측 변형 'mine' */
   kind?: 'mine';
+  receipt?: GateReceipt;
 }
 
 export const GATE_VALUE_BRIDGE: Record<Loc, string> = {
@@ -42,7 +56,11 @@ export async function readGateValue(locale: string, ask = false, myTickers: read
     if (!response.ok) return null;
     const data = await response.json();
     const card = data?.card;
-    return card?.locale === loc && typeof card.ticker === 'string' && card.ticker.trim()
-      && typeof card.why === 'string' && card.why.trim() ? { locale: card.locale, ticker: card.ticker, why: card.why, ...(card.expiresAt ? { expiresAt: card.expiresAt } : {}), ...(card.kind === 'mine' ? { kind: 'mine' as const } : {}) } : null;
+    if (card?.locale !== loc || typeof card.ticker !== 'string' || !card.ticker.trim()
+      || typeof card.why !== 'string' || !card.why.trim()) return null;
+    return { locale: card.locale, ticker: card.ticker, why: card.why,
+      ...(card.expiresAt ? { expiresAt: card.expiresAt } : {}),
+      ...(card.kind === 'mine' ? { kind: 'mine' as const } : {}),
+      ...(validReceipt(card.receipt) ? { receipt: card.receipt } : {}) };
   } catch { return null; }
 }

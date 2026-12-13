@@ -275,3 +275,39 @@ test('시트 안 CTA 전체 노출·기한·실제 스크롤을 마운트당 한
     }
   } finally { delete win.IntersectionObserver; }
 });
+
+test('관문 영수증 한 줄 · 실제 보임만 shown/cta에 표시 · 본문/버튼 순서 유지', async () => {
+  const receipt = { ticker: 'MU', implied: 3, actual: -1.15, date: '2026-10-13' };
+  const doc = (globalThis as any).document;
+  doc.visibilityState = 'visible';
+  win.innerHeight = 667;
+  const base = { locale: 'en', ticker: 'MU', why: 'SAMPLE' };
+  for (const src of ['hard_gate', 'hard_gate_all', 'first_run']) for (const kind of ['mine', undefined]) {
+    const props = { src, locale: 'en', trialHead: true, offers: TRIAL, onClose() {} };
+    assert.doesNotMatch(html({ ...props, gateValue: base }), /data-gate-receipt/);
+    for (const height of [0, 16, 32]) {
+      cursor = 0; slots = []; effects.length = 0; events.length = 0; collectEffects = true;
+      const tree = ProPaywall({ ...props, gateValue: { ...base, kind, receipt } } as any);
+      collectEffects = false;
+      const markup = renderToStaticMarkup(tree);
+      assert.match(markup, /SAMPLE.*data-gate-receipt.*Last report MU: options priced ±3.0% → moved −1.2%.*Get daily insights.*data-trial-vals.*class="cta"/);
+      assert.equal(markup.match(/data-gate-receipt/g)?.length, 1);
+      const sheet = tree.props.children.props;
+      const line = sheet.children.find((n: any) => n?.props?.['data-gate-value'] === '').props.children[1].props;
+      let gap = '';
+      sheet.ref.current = { style: { setProperty(_: string, value: string) { gap = value; }, removeProperty() {} },
+        getBoundingClientRect: () => ({ top: 40, bottom: 627 }) };
+      line.ref.current = { offsetHeight: height, getBoundingClientRect: () => ({ top: 140, bottom: 140 + height, height, width: 270 }) };
+      const cleanup = effects.map(run => run());
+      assert.equal(gap, height / 8 + 'px');
+      await sheet.children.find((n: any) => n?.props?.className === 'cta').props.onClick();
+      await new Promise<void>(r => setImmediate(r));
+      const marked = events.filter(([, opts]) => opts.rcpt).map(([stage]) => stage);
+      assert.deepEqual(marked, height ? ['gate_value_shown', 'cta'] : []);
+      for (const f of cleanup) if (typeof f === 'function') (f as Function)();
+    }
+  }
+  for (const src of ['hard_gate_onestock', 'settings']) {
+    assert.doesNotMatch(html({ src, locale: 'en', onAskAction() {}, gateValue: { ...base, receipt } }), /data-gate-receipt/);
+  }
+});

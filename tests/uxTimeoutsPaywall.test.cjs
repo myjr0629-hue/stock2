@@ -1,5 +1,6 @@
 // 외부 연결 없는 감사 4·5·6 회귀 재현. UX_BASELINE=1은 고정 감사 기준으로 같은 시험을 수행한다.
 const fs = require('node:fs');
+const path = require('node:path');
 const vm = require('node:vm');
 const cp = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -17,7 +18,9 @@ const read = f => baseline ? cp.execFileSync('git', ['show', `${baselineRef}:${f
 const compile = s => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React } }).outputText;
 function load(f, context = {}) {
   const exports = {};
-  vm.runInNewContext(compile(read(f)), { exports, require: p => p.startsWith('./') ? load(`src/lib/app/${p.slice(2)}.ts`, context) : require(p), setTimeout, clearTimeout, AbortController, Response, fetch: () => { throw Error('외부 연결 금지'); }, ...context });
+  // flowEmptyStates의 ../gammaModel도 가져오는 모듈 기준으로 해석한다.
+  const resolve = p => p.startsWith('./') || p.startsWith('../') ? load(path.join(path.dirname(f), p + '.ts'), context) : require(p);
+  vm.runInNewContext(compile(read(f)), { exports, require: resolve, setTimeout, clearTimeout, AbortController, Response, fetch: () => { throw Error('외부 연결 금지'); }, ...context });
   return exports;
 }
 const ast = f => ts.createSourceFile(f, read(f), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -180,6 +183,13 @@ if(!baseline) {
         // 승인된 취소 카드와 그 카드를 닫는 입력만 기존 구조에 추가한다.
         // iOS 코드 실패 체험 시트 머리에만 추가된 안내 한 줄.
         const eyebrow = expected.findIndex(([tag]) => tag === 'span');
+        // 12/14 영수증이 있을 때만 머리·카드 여백을 나누고 본문과 기존 안내 사이에 한 줄을 둔다.
+        assert.deepEqual(expected[eyebrow - 1], ['div', ['className']]);
+        expected[eyebrow - 1][1].push('style');
+        const card = expected.findIndex(([, attrs]) => attrs.includes('data-gate-value'));
+        assert.deepEqual(expected.slice(card + 1, card + 4).map(([tag]) => tag), ['p', 'strong', 'p']);
+        expected[card][1].push('style');
+        expected.splice(card + 3, 0, ['p', ['ref', 'className', 'style', 'data-gate-receipt']]);
         expected.splice(eyebrow, 0, ['p', ['className']]);
         const dialog = expected.find(([, attrs]) => attrs.includes('data-pro-paywall'))[1];
         dialog.splice(dialog.indexOf('role'), 0, 'onClickCapture');

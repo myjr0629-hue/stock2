@@ -118,4 +118,20 @@ test('실제 비콘 → 서버 → 판독기에 쓰는 일별 키 · 구버전 �
     assert.equal(values.get(key(stage) + ':gate:ja:' + variant), 1);
   }
   assert.equal(values.get(key('gate_value_shown') + ':gate:ja:value'), 1);
+  assert.equal(values.has(key('cta') + ':rcpt:1'), false);
+  calls.length = 0;
+  for (const stage of ['open', 'gate_value_shown', 'cta']) {
+    trackFunnel(stage, { src: 'hard_gate', locale: 'ja', variant: 'mine', rcpt: 1 });
+  }
+  await new Promise<void>(r => setImmediate(r));
+  assert.equal(calls.length, 3);
+  for (const path of calls) {
+    const url = new URL(path, 'https://local.test');
+    const stage = url.searchParams.get('st')!;
+    assert.equal(url.searchParams.get('rcpt'), stage === 'open' ? null : '1');
+    await POST(new server.NextRequest(url, { method: 'POST' }));
+    for (const run of jobs.splice(0)) await run();
+    assert.equal(values.get(key(stage) + ':gate:ja:mine'), 1);
+    assert.equal(values.get(key(stage) + ':rcpt:1'), stage === 'open' ? undefined : 1);
+  }
 });

@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
   if (isFunnelStage(st) && isFunnelSrc(s) && isFunnelPlatform(p) && !PREVIEW_BOT_RE.test(ua) && !AUTOMATED_UA_RE.test(ua) && originOk(req)) {
     const action = st === 'first_act' ? q.get('act') : null;
     if (st === 'first_act' && !isFirstAction(action)) return new NextResponse(null, { status: 204 });
-    const gate = gateFunnelDetail(st, s, q.get('locale'), q.get('variant'));
+    const gate = gateFunnelDetail(st, s, q.get('locale'), q.get('variant'), q.get('rcpt'));
     if (st === 'gate_value_shown' && !gate) return new NextResponse(null, { status: 204 });
     const v = normalizeVersion(q.get('v'));
     const c = q.get('c') ? normalizeCode(q.get('c'), st) : null;
@@ -142,6 +142,7 @@ export async function POST(req: NextRequest) {
         if (legalTime) await bump(legalTime);
         if (action) await bump(`${k.main}:act:${action}`);
         if (gate) await bump(`${k.main}:gate:${gate.locale}:${gate.variant}`);
+        if (gate?.rcpt) await bump(`${k.main}:rcpt:1`);
         // cancel_country and prepaid_skip fire right next to a buy_cancel of the same tap: they must not
         // rewrite the shared version/code tables (a concurrent read-modify-write would drop the cancel's
         // entry). Their counts live in their own keys. Note: like every funnel counter here, the keys are
