@@ -4,7 +4,7 @@
 //   관문 카드는 «오늘 볼 것» 일반 종목(AI 한 줄)이었다. 그 사람이 첫 실행에 고른 종목 중 21일 안에 실적이 있으면
 //   «MU · 실적 12/17(목) 장 마감 뒤 · 옵션 시장 예상 변동 ±14.1%»로 바꾼다(관문 7일 버튼율 iOS 0~7% · 안드 15~17%).
 //   숫자는 캘린더·변동폭 묶음(웹 /earnings 와 같은 원천)의 실측만 — 고정 시각(기준 세션 마감)을 지난 발표·완료 발표는 쓰지 않는다.
-//   변동폭이 없으면 날짜만(7일 안일 때만). 해당 종목이 없으면 null → 기존 «오늘 볼 것» 카드.
+//   변동폭이 없으면 날짜만(회사 확정 일정만 · 12/13 부터 45일 안). 해당 종목이 없으면 null → 기존 «오늘 볼 것» 카드.
 // ============================================================================
 import type { Loc } from '@/lib/todayPicks/types';
 import type { GateValue } from '@/lib/app/gateValue';
@@ -14,8 +14,10 @@ import { addDaysYmd, phaseOf } from '@/lib/earningsWeek';
 import { etDateOf } from '@/lib/marketCalendar';
 
 export const MY_STOCK_MAX = 10;
-const WINDOW_DAYS = 21;
-const DATE_ONLY_DAYS = 7;
+// ★12/13 판독(7일): 관문 버튼율 mine > value(안드 en 신규 4/5 vs 5/15, iOS ko 기존 1/1 vs 0/29) → 적용 범위 확대.
+//   21일 → 45일(1월 실적 시즌까지), 날짜만 카드도 회사 확정(est 아님)이면 45일 안 전부(옛 7일). 예정(est)은 여전히 변동폭 있을 때만.
+const WINDOW_DAYS = 45;
+const DATE_ONLY_DAYS = 45;
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 
 /** 앱이 보낸 종목 목록 → 대문자·형식 검사·중복 제거·최대 10개 */
