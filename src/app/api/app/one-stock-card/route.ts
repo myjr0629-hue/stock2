@@ -13,5 +13,7 @@ export async function GET() {
   const stocks = await readWeeklyStocks({ ...next, start: next.today }, now, true).catch(() => []);
   const stock = stocks.find(candidate => stockReleasePending(candidate, Date.now()));
   const card = stock ? { ticker: stock.ticker, date: stock.date, hour: stock.hour, etTime: stock.etTime, pct: stock.pct } : null;
-  return NextResponse.json(card, { headers: { 'cache-control': 'public, max-age=300, s-maxage=300' } });
+  // 관문 12141439 ①: 오늘 발표 종목은 장 마감 동결 전후로 예상폭이 바뀐다 → 캐시하지 않는다(다른 날은 300초 그대로).
+  const cache = card && card.date === next.today ? 'no-store' : 'public, max-age=300, s-maxage=300';
+  return NextResponse.json(card, { headers: { 'cache-control': cache } });
 }

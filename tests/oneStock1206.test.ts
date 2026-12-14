@@ -171,6 +171,10 @@ test('기존 관문·첫 실행 스위치·카드 GET 분리, 공개 카드 캐�
   t.mock.method(Date, 'now', () => Date.parse('2026-12-14T15:00:00Z'));
   await require('../src/app/api/app/one-stock-card/route').GET();
   assert.deepEqual(weeks[1], { start: '2026-12-14', end: '2026-12-25' });
+  // 오늘 발표 카드는 동결 경계를 넘는 캐시 금지
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-10T06:00:00Z'));
+  const today = await require('../src/app/api/app/one-stock-card/route').GET();
+  assert.equal(today.headers.get('cache-control'), 'no-store');
 });
 
 test('실제 EPS·매출과 정확한 ET 발표 경계를 후보 선별·표시 때 확인', () => {
