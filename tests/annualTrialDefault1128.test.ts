@@ -248,7 +248,7 @@ test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매�
   assert.equal(trace.filter(([st, opts]) => st === 'open' && opts.arm).length, 1);
 });
 
-test('첫 실행 두 출처 · 체험 조합·스위치·상품 순서별 기본 플랜·버튼·선택 패키지 동일', async t => {
+test('첫 실행 두 출처 · 체험 조합·스위치·상품 순서별 기본 플랜·버튼·선택 패키지 동일(first_run 연간만 체험·연간 기본 꺼짐은 main 유지)', async t => {
   Object.assign(globalThis, { window: { setTimeout: () => 0, clearTimeout() {} },
     document: { activeElement: null, body: {}, visibilityState: 'visible' }, HTMLElement: class {} });
   t.after(() => { for (const k of ['window', 'document', 'HTMLElement']) Reflect.deleteProperty(globalThis, k); });
@@ -262,6 +262,11 @@ test('첫 실행 두 출처 · 체험 조합·스위치·상품 순서별 기본
         const tree = draw({ src, trialHead: true, annualTrialDefault: annualOn, offers });
         for (const effect of effects) effect();
         const html = renderToStaticMarkup(tree);
+        // 관문 12140957 #1: first_run 은 main 그대로(연간만 체험·연간 기본 꺼짐이면 월간 선택) — day0 만 체험 플랜 우선
+        if (src === 'first_run' && trials === 'annual' && !annualOn) {
+          assert.ok(html.includes('aria-checked="true" data-plan="' + monthly.plan + '"'));
+          continue;
+        }
         if (baseline) assert.equal(html, baseline);
         baseline = html;
         assert.ok(html.includes('aria-checked="true" data-plan="' + expected.plan + '"'));

@@ -40,7 +40,7 @@ import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT, type CodeMissInli
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { gateReceiptCopy } from '@/lib/app/gateReceiptCopy';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
-import { isFirstRunTrialSource, isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
+import { isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
 import { couponGuide } from '@/lib/app/couponGuide';
@@ -699,8 +699,8 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const plans: PaywallPlan[] = (previewPlans ?? offers).filter((p) => !subscriptionOnly || p.plan !== 'lifetime');
   iosTrialShown.current = plans.some((p) => (p.trialDays ?? 0) > 0);
   const defaultTrial = trialHead && !context && !keepOpenWhilePro ? trialDefaultPlan(plans, annualTrialDefault) : null;
-  // 첫 실행·코드 대안은 연간 기본이 꺼져 있어도 체험 없는 월간을 먼저 고르지 않는다.
-  const preferTrial = isFirstRunTrialSource(src) || src === 'code_miss';
+  // day0·코드 대안은 연간 기본이 꺼져 있어도 체험 없는 월간을 먼저 고르지 않는다(first_run 은 main 그대로 — 관문 12140957 #1).
+  const preferTrial = src === 'day0' || src === 'code_miss';
   const trialFirst = preferTrial && !plans.some(p => p.plan === defaultTrial && (p.trialDays ?? 0) > 0 && p.priceString)
     ? plans.find(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0 && p.priceString)?.plan ?? null : defaultTrial;
   const { multi, selected: pickedPlan } = paywallSelection(plans, picked ?? trialFirst);
