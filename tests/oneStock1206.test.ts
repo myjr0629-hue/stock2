@@ -148,7 +148,8 @@ test('기존 관문·첫 실행 스위치·카드 GET 분리, 공개 카드 캐�
     if (key === 'gate:onestock:on') switches++;
     return { ok:true, value:key === 'gate:onestock:on' ? Number(enabled) : key === 'hard-gate:delay' ? 2 : 1 };
   } });
-  mock('../src/services/weeklyPreviewStocks', { readWeeklyStocks: async () => { reads++; return [{ ...stock, ticker:'AMD', revenueActual:0 }, { ...stock, ticker:'WFC', epsActual:0 }, stock]; } });
+  const weeks: { start: string; end: string }[] = [];
+  mock('../src/services/weeklyPreviewStocks', { readWeeklyStocks: async (week: { start: string; end: string }) => { reads++; weeks.push({ start: week.start, end: week.end }); return [{ ...stock, ticker:'AMD', revenueActual:0 }, { ...stock, ticker:'WFC', epsActual:0 }, stock]; } });
   const { GET } = require('../src/app/api/app/hard-gate/route');
   assert.deepEqual(await (await GET()).json(), { ok:true, on:true, delay:2 });
   assert.equal(switches, 0);
@@ -164,6 +165,12 @@ test('기존 관문·첫 실행 스위치·카드 GET 분리, 공개 카드 캐�
   assert.deepEqual(await response.json(), stock);
   assert.match(response.headers.get('cache-control'), /s-maxage=300/);
   assert.equal(reads, 1);
+  // ★12/14 이번 주 남은 발표부터 다음 주 금요일까지(일요일 ET 12/6 → 12/6~12/11)
+  assert.deepEqual(weeks[0], { start: '2026-12-06', end: '2026-12-11' });
+  // 월요일(ET 12/14)에도 이번 주가 빠지지 않는다 — 휴장 주(12/21~25)만 보면 후보 0 이었다
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-14T15:00:00Z'));
+  await require('../src/app/api/app/one-stock-card/route').GET();
+  assert.deepEqual(weeks[1], { start: '2026-12-14', end: '2026-12-25' });
 });
 
 test('실제 EPS·매출과 정확한 ET 발표 경계를 후보 선별·표시 때 확인', () => {
