@@ -5,6 +5,9 @@ import dynamic from 'next/dynamic';
 import { afterSheetHistory, useBackToClose, useLayer } from '@/components/app/watchlist/BottomSheet';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { trackFunnel } from '@/lib/app/funnel';
+import { PaidRenewalOffSheet } from './PaidRenewalOffSheet';
+import { paidMonthlyPeriod, type PaidPeriod } from '@/lib/app/paidRenewalOff';
+import { preparePaidRenewal } from '@/services/paidRenewalOff';
 import { openSubscriptionManagement } from '@/lib/app/subscriptionManagement';
 import { TRIAL_KEEP_BF_KEY, TRIAL_OFF_EARLY_KEY, TRIAL_OFF_STORAGE_KEY, trialRenewalOffNotice, verifiedTrialRenewalOffNotice, type TrialOffKind, type TrialOffNotice } from '@/lib/app/trialRenewalOff';
 import { dailyPaywallShownOn } from '@/lib/app/dailyPaywall';
@@ -137,7 +140,18 @@ type View = TrialOffNotice & { preview: boolean; bf: WarmView | null; known: War
 type ExpiredView = TrialExpiredNotice & { preview: boolean; offerEligible: boolean; weekOffer?: ExpiredOffer; weekPriceKey?: string; priceAnswer?: PreparedPriceOffer };
 
 export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: string; priceOnly?: boolean }) {
-  const [view, setView] = useState<View | null>(null);
+  const [sheet, setView] = useState<View | PaidPeriod | null>(null);
+  const view = sheet && 'kind' in sheet ? sheet : null;
+  const paid = sheet && !('kind' in sheet) ? sheet : null;
+  const managementPeriod = useRef<string | null>(null);
+  const closePaid = useCallback(() => setView(null), []);
+  const managePaid = () => {
+    closePaid();
+    if (!paid || paid.expiresAt <= Date.now() || managementPeriod.current) return;
+    managementPeriod.current = paid.period;
+    trackFunnel('paid_off_manage', { src: 'paid_renewoff' });
+    void openSubscriptionManagement(paid.store).catch(() => { managementPeriod.current = null; });
+  };
   const [reason, setReason] = useState<string | null>(null);
   const [activePrice, setActivePrice] = useState<PreparedPriceOffer | null>(null);
   const [paywall, setPaywall] = useState<{ preview: boolean; kind: TrialOffKind } | null>(null);
@@ -172,11 +186,17 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
         stopWaiting = waitForOtherModal(document, () => { stopWaiting = undefined; void enter(); });
         return;
       }
+      // 관리 복귀 첫 조회만 귀속한다. 예외·중단 시 이후 복귀로 성과를 소급하지 않는다.
+      const managed = managementPeriod.current;
+      managementPeriod.current = null;
       try {
         const snapshot = preview ? null : await loadFreshTrialRenewalOff();
         // ★11/11 D-2 푸시용 체험 상태 보고(같은 SDK 읽기 결과 · 하루 한 번 · 토큰 있을 때만 — lib/app/trialPushReport)
         if (snapshot && !priceOnly) void import('@/lib/app/trialPushReport').then((m) => m.reportTrialPush(snapshot)).catch(() => {});
         if (disposed || run !== generation || document.visibilityState !== 'visible') return;
+        if (managed && snapshot && paidMonthlyPeriod(snapshot.customerInfo, snapshot.platform, Date.now(), true)?.period === managed) {
+          trackFunnel('paid_off_renew_on', { src: 'paid_renewoff' });
+        }
         const now = Date.now();
         const weekMarks = { offSeen: readSeen(), early: readEarly() };
         const weekCandidate = snapshot && !dailyShownTodaySafe() && !warmShownTodaySafe()
@@ -235,7 +255,19 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
         if (lapsed && !preview && dailyShownTodaySafe()) lapsed = null;
         // ★11/24 오늘 웜 블프 카드를 봤으면 체험 중 안내·만료 1회 페이월 모두 내일(관문 11240021·11240032 ①)
         if (!preview && warmShownTodaySafe()) { notice = null; lapsed = null; }
-        if (!notice && !lapsed) return;
+        if (!notice && !lapsed) {
+          if (!preview && !priceOnly && snapshot) {
+            const currentRun = () => !disposed && run === generation && document.visibilityState === 'visible';
+            const prepared = await preparePaidRenewal(snapshot, currentRun);
+            if (!prepared || !currentRun()) return;
+            if (document.querySelector('[aria-modal="true"]')) {
+              stopWaiting = waitForOtherModal(document, () => { stopWaiting = undefined; void enter(); });
+              return;
+            }
+            setView(prepared);
+          }
+          return;
+        }
         // ★11/12 첫 달 할인 대상(과거 결제 0) — 첫 읽기·새 읽기 둘 다 참일 때만. 미리보기는 ?expiredOffer=1
         let offerEligible = preview ? new URLSearchParams(location.search).get('expiredOffer') === '1' : false;
         // A sheet may have opened while the SDK read was in flight.
@@ -309,7 +341,7 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
     };
     const suspend = () => { suspended = true; ++generation; stopWaiting?.(); stopWaiting = undefined; current.current = null; setView(null); };
     const resume = () => {
-      if (document.visibilityState !== 'visible' || !suspended) return;
+      if (document.visibilityState !== 'visible' || (!suspended && !managementPeriod.current)) return;
       suspended = false;
       refreshTrialRenewalOffOnResume();
       void enter();
@@ -360,6 +392,7 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
     });
   };
   return <>
+    {paid && <PaidRenewalOffSheet view={paid} locale={locale} onClose={closePaid} onManage={managePaid} />}
     {view && <TrialOffSheet view={view} locale={locale} onClose={() => close('trial_off_close')} onLater={later}
       onManage={() => close('trial_off_manage')} onPlans={() => close('trial_off_plans')} onBf={takeBf} onExpired={() => close('trial_off_expired')} />}
     {!priceOnly && <CancelReasonPreview locale={locale} />}

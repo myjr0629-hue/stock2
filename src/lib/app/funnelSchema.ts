@@ -53,6 +53,7 @@ export const FUNNEL_STAGES = [
   'trial_notice_show', 'trial_notice_manage', 'trial_notice_snooze', // 체험 종료 안내 표시·관리 탭·7일 숨김. 동의 완료/유료 전환이 아님
   'cancel_reason:show', 'cancel_reason:skip', 'cancel_reason:price', 'cancel_reason:not_used', 'cancel_reason:missing_feature', 'cancel_reason:other_app', 'cancel_reason:other',
   'price_offer_shown', 'price_offer_tap', 'price_offer_success', 'price_offer_cancel', 'price_offer_error',
+  'paid_off_show', 'paid_off_manage', 'paid_off_renew_on',
   'trial_off_show', 'trial_off_manage', 'trial_off_close', 'trial_off_expired', // 갱신 끈 체험 안내의 익명 합계
   'trial_off_plans', // ★11/11 체험 종료 안내의 «PRO 요금제 보기»(페이월 열림·구매는 출처 trial_off 의 open·cta·buy_* 로 센다)
   'trial_push_shown', 'trial_push_accept', 'trial_push_os_granted', 'trial_push_os_denied', 'trial_push_dismiss', // ★11/18 체험자 알림 다시 묻기(lib/app/trialPushOptIn): 시트 보임 · [알림 켜기] · OS 허용 · OS 거절 · [나중에] — 출처 tpush_ai·tpush_day1
@@ -94,6 +95,7 @@ export const FUNNEL_SRCS = [
   'onb_lko', 'onb_len', 'onb_lja', 'onb_lrep',             // ★11/20 법적 고지 진단(lib/app/legalDiag): onb_show·onb_done 의 언어별 몫(ko·en·ja) · onb_show 중 이 기기가 전에도 본 노출(재실행)
   'onb_dflt', 'onb_dkeep', 'onb_dedit',                    // 기본 선택(2026-11-13, onb_pick 전용): 실적 임박 인기 종목을 골라 둔 채 단계가 시작됐다 · 담고 계속 = 기본 그대로 · 바꿔서
   'trial_notice',                   // 대시보드 체험 종료 안내 — 식별자·국가·가격·종료일 없음
+  'paid_renewoff',
   'trial_off',
   'trial_off_early',                // ★11/11 갱신 끈 직후 1회 안내(같은 시트 · 시트 단계와 그 시트가 연 페이월의 open·cta·buy_*)
   'push_trial',                     // ★11/11 체험 종료 D-2 푸시 탭(push_open 전용)

@@ -172,6 +172,7 @@ test('만료 페이월·가격 답변·관문 거절·안드 블프 이외에 �
   assert.deepEqual(usersOf(/\bpurchaseOffer\(/), ['src/components/app/AndroidBfSheet.tsx', 'src/components/app/ProPaywall.tsx']);
   assert.deepEqual(usersOf(/\bloadExpiredOffer\(/), ['src/components/app/TrialRenewalOffNotice.tsx', 'src/services/gateExitOffer.ts', 'src/services/revenueCat.ts']);
   assert.deepEqual(usersOf(/withinDeadline\(loadExpiredOffer,/), ['src/services/priceOffer.ts']);
+  assert.deepEqual(usersOf(/\bpurchaseExpiredOffer\(/), ['src/hooks/useProStatus.ts', 'src/services/revenueCat.ts']);
   assert.deepEqual(usersOf(/\bbuyPriceOffer\(/), ['src/components/app/CancelReasonFlow.tsx', 'src/components/app/ProPaywall.tsx', 'src/services/priceOffer.ts']);
   const notice = read('src/components/app/TrialRenewalOffNotice.tsx');
   // TrialSavePaywall 에 discountOffer 를 넘기는 곳은 만료 페이월(src="trial_expired") 한 곳
