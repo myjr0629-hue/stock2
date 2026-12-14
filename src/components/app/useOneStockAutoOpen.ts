@@ -112,7 +112,7 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
     candidate.open(candidate.card.ticker);
   }, [attempt, enabled, eligible, run, afterOnboarding, launch, pathname, loading, confirmedFree, blocked, session, candidate, finish]);
 
-  return () => {
+  const start = () => {
     if (!started.current && run?.count === 1) {
       started.current = true;
       const next: Attempt = { run, path: window.location?.pathname ?? '', route: pathname, until: performance.now() + 1500, moved: false };
@@ -120,4 +120,5 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
       setAttempt(next);
     }
   };
+  return { start, pending: !!attempt && attempt.run === run && eligible };
 }

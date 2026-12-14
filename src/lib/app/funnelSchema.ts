@@ -22,6 +22,7 @@ export const FUNNEL_STAGES = [
   'shock_card_shown', 'shock_card_expand', 'shock_card_paywall',
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다
+  'close', // day0에서 직접 닫음(플랜 선택 등 첫 동작 이후도 포함)
   'cta_seen', 'cta_below', 'cta_scrolled', 'first_act',
   'gate_value_shown',
   'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly',
@@ -125,6 +126,7 @@ export const FUNNEL_SRCS = [
   'hg_ent_pro', 'hg_ent_shared', 'hg_ent_pending', 'hg_off_mark', 'hg_off_switch', 'hg_off_plat',
   'hg_pass12', 'hg_reach3', 'hg_age72', 'hg_trial12', 'hg_run1', 'hg_run2', 'hg_run3', 'hg_run4p', 'hg_run_unknown',
   'first_run',                      // ★11/16 첫 실행이 끝난 직후 1회 «7일 무료 체험» 페이월(lib/app/firstRunPaywall — 체험 자격 확인된 무료 사용자만)
+  'day0', 'd0_off', 'd0_pro', 'd0_seen', 'd0_sheet', 'd0_bg', 'd0_nocard', 'd0_trial',
   'code_miss', 'cm_noelig', 'cm_noprice', 'cm_day', 'cm_sheet', 'cm_pro', 'cm_busy', 'cm_onb', 'cm_store', 'cm_unknown', 'cm_inline', 'cm_inline_cta',   // ★12/9 c29 열린 결제 화면 안 «코드가 안 됐나요» 보임·그 뒤 체험 버튼
   'trial_announce',                 // ★11/16 밤 기존 무료 사용자 1회 «새로 생긴 7일 무료 체험» 페이월(lib/app/trialAnnounce — 체험 자격·이력 0 확인된 무료 사용자만, 앱 포그라운드 때)
   'tpush_ai', 'tpush_day1',         // ★11/18 체험자 알림 다시 묻기의 트리거(trial_push_* 전용 — 구매 출처로 쓰지 않는다): 내 종목 첫 AI 한 줄 · 체험 다음 날 첫 실행
@@ -205,7 +207,7 @@ export function isPrepaidHiddenReason(value: unknown): value is PrepaidHiddenRea
 export const FUNNEL_PLATFORMS = ['ios', 'android', 'web'] as const;
 export type FunnelPlatform = (typeof FUNNEL_PLATFORMS)[number];
 
-export const isGateValueSurface = (src: unknown) => src === 'hard_gate' || src === 'hard_gate_all' || src === 'first_run';
+export const isGateValueSurface = (src: unknown) => src === 'hard_gate' || src === 'hard_gate_all' || src === 'first_run' || src === 'day0';
 export type GateVariant = 'value' | 'base' | 'mine';   // mine = ★12/10 «내 종목 다음 사건» 카드
 export type GateLocale = 'ko' | 'en' | 'ja';
 

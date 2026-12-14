@@ -30,6 +30,12 @@ test('관문 카드 GET — 내 종목은 저장본만(만들기 0) · 끄기·�
   const c = await get('mu');
   assert.equal(c.ticker, 'MU'); assert.equal(c.kind, 'mine'); assert.match(c.why, /^실적 발표 /);
   assert.equal((await get()).ticker, 'BBB', '종목 안 보내면 기존 카드');
+  calRows.push({ ticker: 'AMD', date: ymd(d), hour: 'amc' });
+  assert.equal((await get('MU&sample=AMD')).ticker, 'MU', '내 종목 우선');
+  const sample = await get('ZZZ&sample=AMD');
+  assert.equal(sample.ticker, 'AMD');
+  assert.equal(sample.kind, undefined, '무료 종목은 내 종목으로 집계하지 않음');
+  assert.equal((await get('ZZZ&sample=XXX')).ticker, 'BBB', '마지막은 오늘 볼 것');
   off = true;
   assert.equal(await get('MU'), null, '오늘 볼 것 끄기 = 내 종목 카드도 끔');
   off = false; picksFail = true;

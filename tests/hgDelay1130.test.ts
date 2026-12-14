@@ -154,6 +154,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let oneStock = false;
   let ask = false;
   let autoOpen = false;
+  let day0 = false;
+  let day0Card = true;
   let launchUrl: Promise<{ url: string } | undefined> = Promise.resolve(undefined);
   let weeklyCardDelay: Promise<void> | null = null;
   let missingCard = false;
@@ -202,6 +204,11 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   t.mock.method(Date, 'now', () => now);
   t.mock.method(performance, 'now', () => now - start);
   const appFetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === '/api/app/day0') return Response.json({ on: day0 });
+    if (day0 && url.startsWith('/api/today-picks?loc=ko&gateValue=1') && !url.includes('ask=1')) {
+      await cardDelay;
+      return Response.json({ card:day0Card ? { locale:'ko', ticker:'MSFT', why:'시험 데이터' } : null });
+    }
     if (url === '/api/app/hard-gate-adpass') return Response.json({ required: adPassRequired });
     if (url === '/api/app/one-stock-card') {
       await weeklyCardDelay;
@@ -258,7 +265,10 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   mockModule('@capacitor/core', { Capacitor: cap });
   mockModule('@revenuecat/purchases-capacitor', { Purchases: { presentCodeRedemptionSheet: async () => {}, invalidateCustomerInfoCache: async () => {}, getCustomerInfo: async () => { await infoResponse; return { customerInfo: { entitlements: { active: {} } } }; } } });
   let finish!: () => void;
-  mockModule('../src/components/app/FirstRunValueStep', { FirstRunNotifStep: ({ onLater }: { onLater: () => void }) => { finish = onLater; return null; } });
+  let allow!: () => Promise<void>;
+  mockModule('../src/components/app/FirstRunValueStep', { FirstRunNotifStep: ({ onLater, onAllow }: { onLater: () => void; onAllow: () => Promise<void> }) => {
+    finish = onLater; allow = onAllow; return null;
+  } });
   let policy = '';
   const scroller = Object.assign(new EventTarget(), { scrollHeight: 1200, clientHeight: 700, scrollTop: 0 });
   doc.querySelector = (selector: string) => selector === '.app-main' ? scroller : null;
@@ -300,11 +310,11 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     const beacon = require(beaconPath);
     if (!collectBeacons) mockModule(beaconPath, { ...beacon, trackFunnel });
     for (const path of ['../src/lib/app/hardGateReach', '../src/lib/app/hardGateDelay', '../src/lib/app/hardGate', '../src/components/app/ProPaywall',
-      '../src/components/app/HardGatePaywall', '../src/components/app/AppFirstRunOnboarding',
+      '../src/components/app/HardGatePaywall', '../src/components/app/Day0TrialPaywall', '../src/components/app/AppFirstRunOnboarding',
       '../src/components/app/useOneStock', '../src/components/app/OneStockCard',
       '../src/lib/app/oneStockAutoOpen', '../src/components/app/useOneStockAutoOpen']) delete require.cache[require.resolve(path)];
     if (baseline) {
-      for (const file of ['lib/app/hardGate.ts', 'components/app/OneStockCard.tsx', 'components/app/AppFirstRunOnboarding.tsx']) {
+      for (const file of ['lib/app/hardGate.ts', 'components/app/useOneStockAutoOpen.ts', 'components/app/OneStockCard.tsx', 'components/app/AppFirstRunOnboarding.tsx']) {
         mockModule('../src/' + file, fromMain('src/' + file));
       }
     }
@@ -742,9 +752,157 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     const after = await capture(false);
     assert.ok(after.urls.includes('/api/app/one-stock-switch'));
     assert.ok(!after.urls.includes('/api/app/one-stock-autoopen'));
-    assert.deepEqual(after, before);
+    // 기존 요청 전체의 순서·바이트를 대조하고 새 스위치는 정확히 한 번만 별도로 검증한다.
+    assert.equal(after.urls.filter(url => url === '/api/app/day0').length, 1);
+    assert.deepEqual({ ...after, urls:after.urls.filter(url => url !== '/api/app/day0') }, before);
     t.diagnostic('종목 OFF 첫 실행 ' + after.urls.join(' → '));
   });
+
+  await t.test('day0 OFF · 자동 열기와 상세 복귀의 HTML·기존 요청·관문 이벤트를 main과 대조', async t => {
+    t.after(() => { ask = autoOpen = false; });
+    platform = 'ios'; delay = 2; oneStock = ask = autoOpen = true;
+    const capture = async (baseline: boolean) => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); appFetch.mock.resetCalls();
+      // 두 비교본 모두 광고 하루 이용 스위치의 10초 캐시 밖에서 시작한다.
+      now += minute;
+      page = 'dash'; route = '/app-view/dash'; pushes.length = why.length = events.length = 0;
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      await renderCold(baseline);
+      await act(async () => finish());
+      assert.deepEqual(pushes, ['/ko/app-view/cmd?t=MSFT']);
+      page = 'MSFT'; await draw();
+      const detail = container.toString();
+      page = 'dash'; await draw();
+      const urls = appFetch.mock.calls.map(call => call.arguments[0]);
+      assert.equal(urls.filter(url => url === '/api/app/day0').length, baseline ? 0 : 1);
+      assert.equal(events.filter(e => e === 'fr_judge/d0_off').length, baseline ? 0 : 1);
+      return { detail, dash:container.toString(), urls:urls.filter(url => url !== '/api/app/day0'),
+        events:events.filter(e => e !== 'fr_judge/d0_off'), why:[...why] };
+    };
+    const main = await capture(true);
+    assert.deepEqual(await capture(false), main);
+  });
+
+  for (const scenario of ['자동 열기', '권한 지연', '수동 열기', '45초', '시트', '백그라운드', '기존 결제 화면', '카드 없음', '회차 교체', '코드 PRO', '조회 중 시트']) {
+    await t.test('day0 · ' + scenario, async t => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); pushes.length = why.length = events.length = 0;
+      platform = scenario === '자동 열기' ? 'ios' : 'android';
+      page = 'dash'; route = '/app-view/dash';
+      // 이전 WebView의 clearTimeout과 새 가상 타이머의 번호가 겹치지 않게 객체로 구분한다.
+      const clock = new Map<object, { at: number; fire(): void }>();
+      t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms = 0) => {
+        const id = {};
+        clock.set(id, { at: now + ms, fire: fn });
+        return id;
+      });
+      t.mock.method(globalThis, 'clearTimeout', (id: object) => clock.delete(id));
+      const tick = async (ms: number) => {
+        now += ms;
+        await act(async () => {
+          for (const [id, entry] of [...clock].sort((a, b) => a[1].at - b[1].at)) {
+            if (entry.at <= now && clock.delete(id)) entry.fire();
+          }
+        });
+      };
+      day0 = enabled = hasOffers = true;
+      ask = oneStock = scenario !== '45초';
+      day0Card = scenario !== '카드 없음';
+      delay = 2;
+      autoOpen = scenario === '자동 열기' || scenario === '권한 지연';
+      const { beginPaymentSheetRequest } = require('../src/lib/app/paymentSheetActivity');
+      let endSheet = () => {};
+      t.after(() => {
+        endSheet();
+        ask = day0 = autoOpen = storeEntitled = false;
+        day0Card = true; cardDelay = weeklyCardDelay = null; doc.visibilityState = 'visible';
+      });
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      await renderCold();
+      if (scenario === '권한 지연') {
+        let answer!: () => void;
+        const permission = new Promise<void>(resolve => { answer = resolve; });
+        mockModule('@capacitor/push-notifications', { PushNotifications: {
+          requestPermissions: async () => { await permission; return { receive: 'denied' }; },
+        } });
+        let done!: Promise<void>;
+        await act(async () => { done = allow(); });
+        await tick(50000);
+        assert.ok(!events.includes('open/day0'));
+        let release!: () => void;
+        weeklyCardDelay = new Promise<void>(resolve => { release = resolve; });
+        await act(async () => { answer(); await done; });
+        assert.ok(!events.includes('open/day0'));
+        await act(async () => release());
+        assert.deepEqual(pushes, ['/ko/app-view/cmd?t=MSFT']);
+        weeklyCardDelay = null;
+      } else await act(async () => finish());
+      const opens = () => events.filter(e => e.startsWith('open/'));
+      assert.deepEqual(opens(), []);
+      if (autoOpen || scenario === '수동 열기') {
+        if (autoOpen) assert.deepEqual(pushes, ['/ko/app-view/cmd?t=MSFT']);
+        page = 'MSFT'; await draw();
+        assert.match(container.toString(), /sample-open/);
+        await tick(46000);
+        await act(async () => { scroller.dispatchEvent(new Event('scroll')); });
+        assert.deepEqual(opens(), []);
+        page = 'dash'; await draw();
+        assert.ok(appFetch.mock.calls.some(c => String(c.arguments[0]).includes('sample=MSFT')));
+      } else {
+        await tick(44999);
+        assert.deepEqual(opens(), []);
+        if (scenario === '기존 결제 화면') storage.setItem('signumhq.paywall.open_at', String(now));
+        if (scenario === '코드 PRO') storeEntitled = true;
+        if (scenario === '시트') endSheet = beginPaymentSheetRequest();
+        if (scenario === '백그라운드' || scenario === '회차 교체') doc.dispatchEvent(new Event('app:pause'));
+        let release = () => {};
+        if (scenario === '조회 중 시트') cardDelay = new Promise<void>(resolve => { release = resolve; });
+        await tick(1);
+        if (scenario === '조회 중 시트') {
+          endSheet = beginPaymentSheetRequest();
+          await act(async () => release());
+        }
+        if (scenario === '시트' || scenario === '조회 중 시트') {
+          await tick(2000);
+          assert.deepEqual(opens(), []);
+          endSheet();
+          await tick(400);
+        }
+        if (scenario === '백그라운드' || scenario === '회차 교체') {
+          assert.deepEqual(opens(), []);
+          if (scenario === '회차 교체') now += 31 * minute;
+          await act(async () => { doc.dispatchEvent(new Event('app:resume')); });
+        }
+        if (scenario === '회차 교체') { assert.deepEqual(opens(), ['open/hard_gate']); return; }
+        if (['기존 결제 화면', '코드 PRO', '카드 없음'].includes(scenario)) {
+          assert.deepEqual(opens(), []);
+          assert.ok(events.includes('fr_judge/' + (scenario === '코드 PRO' ? 'd0_pro' : day0Card ? 'd0_seen' : 'd0_nocard')));
+          return;
+        }
+      }
+      assert.deepEqual(opens(), ['open/day0']);
+      assert.match(container.toString(), /시험 데이터/);
+      assert.equal(dialogs(), 1);
+      if (scenario === '수동 열기') {
+        const cta = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.textContent === '7일 무료로 시작')!;
+        const click = Object.keys(cta).find(k => k.startsWith('__reactProps$'))!;
+        await act(async () => (cta as any)[click].onClick());
+        assert.ok(events.includes('cta/day0'));
+      }
+      const close = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.getAttribute('aria-label') === '닫기')!;
+      const props = Object.keys(close).find(k => k.startsWith('__reactProps$'))!;
+      await act(async () => (close as any)[props].onClick());
+      assert.equal(dialogs(), 0);
+      assert.ok(events.includes('close/day0'));
+      await tick(50000);
+      await backgroundTrip(minute);
+      page = 'MSFT'; await draw(); page = 'dash'; await draw();
+      assert.deepEqual(opens(), ['open/day0']);
+      await backgroundTrip(31 * minute);
+      assert.deepEqual(opens(), ['open/day0', 'open/hard_gate']);
+    });
+  }
 
   for (const trigger of ['이동', '하단', '잠금', '다른 종목', '늦은 카드', 'A 만료', 'B 만료'] as const) {
     await t.test('ask=true 실제 첫 실행 · ' + trigger, async () => {

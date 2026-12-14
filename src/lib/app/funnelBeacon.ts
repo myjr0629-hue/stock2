@@ -20,6 +20,10 @@ import { rewardFollowUp } from '@/lib/app/adUnlockScope';
  */
 export const FUNNEL_SEND_ANDROID = true;
 
+// day0은 첫 콜드 스타트에만 해당한다. 내 종목 판매 시트처럼 ProPaywall을 거치지 않는 열림도 포함.
+let paymentSeen = false;
+export const paymentSeenThisLaunch = () => paymentSeen;
+
 let lastSrc: FunnelSrc = 'other';
 /** 페이월·판매 시트를 연 화면을 적어 둔다 — 결과(구매·복원)가 출처 없이 들어올 때 이것을 쓴다. */
 export function noteFunnelSrc(src: FunnelSrc) { lastSrc = src; }
@@ -76,6 +80,7 @@ export function trackFunnel(stage: FunnelStage, opts?: FunnelOptions): void;
 export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
   if (typeof window === 'undefined') return;
   try {
+    if (stage === 'open') paymentSeen = true;
     const plat = nativePlatform ?? observeFunnelPlatform();
     if (plat === 'android' && !FUNNEL_SEND_ANDROID) return;
     const src = isFunnelSrc(opts.src) ? opts.src : lastSrc; // 핸들러로 잘못 넘어온 클릭 이벤트 등은 버린다

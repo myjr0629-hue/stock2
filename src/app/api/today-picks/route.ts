@@ -36,7 +36,8 @@ export async function GET(request: Request) {
             if (flag.ok && (flag.value === 1 || flag.value === '1')) {
                 // ★12/10 내 종목 다음 사건 — «오늘 볼 것» 읽기와 동시에, 캘린더·변동폭 «저장본만»(만들기·공급사 호출·쓰기 0) 800ms 안
                 const mine = parseMyTickers(q.get('t'));
-                const mineRead = mine.length
+                const sample = parseMyTickers(q.get('sample')).slice(0, 1);
+                const mineRead = mine.length || sample.length
                     ? withinDeadline(() => Promise.all([readCachedMarketEarningsCalendar(), readImpliedPack()]), 800).catch(() => null)
                     : Promise.resolve(null);
                 const picksRead = withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS).catch(() => null);
@@ -51,6 +52,11 @@ export async function GET(request: Request) {
                 if (read && !read.off && view && !view.off) {
                     const [cal, pack] = got ?? [null, null];
                     if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
+                    // 무료 열람 종목은 관심 종목과 따로 고른다. 가까운 발표가 내 종목을 앞지르지 않게 한다.
+                    if (!card && cal && sample.length) {
+                        const free = selectMyStockCard(cal.rows || [], pack, sample, loc);
+                        if (free) card = { ...free, kind: undefined };
+                    }
                     if (!card && view) card = selectGateValue(view, loc);
                     if (card && selectReceipt) {
                         const receipt = selectReceipt(card.ticker);

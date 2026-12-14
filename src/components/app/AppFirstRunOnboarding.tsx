@@ -28,7 +28,8 @@ import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
 import { useHardGateAdPass } from './useHardGateAdPass';
 import { ExistingHardGate } from './ExistingHardGate';
-import { oneStockRun, type AskMoment, type OneStockSession } from '@/lib/app/oneStock';
+import { day0Attempt, day0Target, type Day0Attempt } from '@/lib/app/day0';
+import { oneStockProgress, oneStockRun, type AskMoment, type OneStockSession } from '@/lib/app/oneStock';
 import { adPassDay, adPassGranted } from '@/lib/app/hardGateAdPass';
 import { useDashboardAsk, useOneStockOffer, usePublishedOneStock } from './useOneStock';
 import { useOneStockAutoOpen } from './useOneStockAutoOpen';
@@ -42,6 +43,7 @@ const FirstRunValueStep = dynamic(() => import('./FirstRunValueStep').then((m) =
 const FirstRunNotifStep = dynamic(() => import('./FirstRunValueStep').then((m) => m.FirstRunNotifStep), { ssr: false, loading: () => null });
 const ValuePrefetch = dynamic(() => import('./FirstRunValueStep').then((m) => m.ValuePrefetch), { ssr: false, loading: () => null });
 // ★11/16 첫 실행이 끝난 직후 1회 «7일 무료 체험» 페이월 — 마친 순간에만 불러온다(lib/app/firstRunPaywall · 조건 아니면 아무것도 안 그림)
+const Day0TrialPaywall = dynamic(() => import('./Day0TrialPaywall').then(m => m.Day0TrialPaywall), { ssr: false, loading: () => null });
 const FirstRunTrialPaywall = dynamic(() => import('./FirstRunTrialPaywall').then((m) => m.FirstRunTrialPaywall), { ssr: false, loading: () => null });
 import styles from './AppFirstRunOnboarding.module.css';
 
@@ -300,6 +302,20 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const [trialPaywall, setTrialPaywall] = useState(false);
   const [finishedRun, setFinishedRun] = useState(finishedHardGateRun);
   const [run, setRun] = useState<HardGateRun | null>(null);
+  // 관문 설정·무료 종목 준비와 병렬. 재마운트에도 같은 실행의 응답과 마침 시각을 쓴다.
+  const [day0Switch, setDay0Switch] = useState<{ attempt: Day0Attempt; on: boolean } | null>(null);
+  const day0Run = day0Target(run, shellPlatform()) ? run : null;
+  const day0 = day0Run && day0Switch?.attempt.run === day0Run ? day0Switch : null;
+  const completionTime = useRef<number | null>(null);
+  useEffect(() => {
+    if (!day0Run) return;
+    let live = true;
+    const attempt = day0Attempt(day0Run);
+    void attempt.enabled.then(on => {
+      if (live && hardGateRuns.current === day0Run) setDay0Switch({ attempt, on });
+    });
+    return () => { live = false; };
+  }, [day0Run]);
   const gateFinished = !!run && run === finishedRun;
   const [settings, setSettings] = useState<{ run: HardGateRun; config: Awaited<ReturnType<typeof hardGateConfig>> } | null>(null);
   const config = settings && settings.run === run ? settings.config : null;
@@ -658,6 +674,17 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 신규 관문을 준비하거나 웹 PRO인 동안 자동 페이월이 그 위에 열리지 않게 한다.
   // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
   // 다음 회차의 설정을 읽는 동안 이미 열린 결제 화면은 유지한다.
+  const day0Active = !!day0?.on && day0.attempt.completedAt != null && scheduledGateSwitch === false;
+  useLayoutEffect(() => {
+    if (!day0Active || !day0Run) return;
+    oneStockProgress(day0Run).day0 = true;
+    setTrialPaywall(false); // 다음 회차 설정이 바뀌어도 이전 즉시 판정을 되살리지 않는다.
+  }, [day0Active, day0Run]);
+  useEffect(() => {
+    if (!day0 || day0.on || day0.attempt.completedAt == null || day0.attempt.reported.has('d0_off')) return;
+    day0.attempt.reported.add('d0_off');
+    trackFunnel('fr_judge', { src: 'd0_off' });
+  }, [day0, afterOnboarding]);
   const oneStockTarget = !gateFinished && oneStockRun(run, config, shellPlatform());
   const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat', config?.ask === true && config.delay === 2, config?.ask === true);
   const sample = oneStock.prepared;
@@ -683,7 +710,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const published = afterOnboarding && !adPass.passed && !webEntitled
     ? (gateActive ? gateSheet?.blockedSession : null) ?? sample?.session ?? null : null;
   usePublishedOneStock(published);
-  const autoOpen = useOneStockAutoOpen(run, oneStockTarget && config?.freshOneStock === true, pathname, afterOnboarding,
+  const { start: autoOpen, pending: autoOpening } = useOneStockAutoOpen(run, oneStockTarget && config?.freshOneStock === true, pathname, afterOnboarding,
     webEntitled || adPass.passed || gateActive || !!(sample && !sample.session), published);
   // 화면에 걸림은 무료 종목 세션마다 한 번(긴 복귀로 회차가 바뀌어도 같은 세션이면 다시 세지 않는다).
   useEffect(() => {
@@ -833,6 +860,14 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     </div>;
   }
 
+  if (mounted && !visible && afterOnboarding && day0Active && day0) {
+    // OS 알림 권한 응답이 45초보다 늦어도 자동 열기가 먼저다.
+    if (autoOpening) return null;
+    return <Day0TrialPaywall attempt={day0.attempt} locale={locale} path={pathname ?? ''} ticker={published?.ticker ?? null} />;
+  }
+  // 스위치 응답 전에는 기존 즉시 판정만 잠시 보류한다. 무료 종목 자동 열기는 독립적이다.
+  if (day0Run && !day0 && trialPaywall && !visible) return null;
+
   const firstRunAllowed = !delayedCohort || (due === 'pass' && (run.count ?? 1) === 1 && tierDecision === 'revenuecat');
   if (!oneStock.replaceTrial && mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
     return <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />;
@@ -858,6 +893,9 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     // 이미 완료한 안내 상태는 순간적인 브리지 응답과 독립적으로 보존한다.
     setOnboarded(true);
     if (isNativeShell()) {
+      if (day0Run && day0Run === hardGateRuns.current) {
+        day0Attempt(day0Run).completedAt ??= completionTime.current ?? Date.now();
+      }
       autoOpen();
       setTrialPaywall(true);
     }
@@ -865,6 +903,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   /** 첫 안내를 마쳤다고 적고 닫는다 — 옛 흐름의 finish() 첫 줄과 같은 저장 */
   const markDone = () => {
+    completionTime.current ??= Date.now();
     clearOnbDraft(sessionStore());
     try {
       const first = window.localStorage.getItem(STORAGE_KEY) !== 'accepted';

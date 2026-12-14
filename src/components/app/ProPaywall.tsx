@@ -659,10 +659,11 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const closeNormally = useCallback(() => {
     if (dismissAsk && (busy || purchasePending)) return;
     firstAction('close');
+    if (funnelSrc === 'day0' && !closedByUser.current) void funnel().then(m => m.trackFunnel('close', { src: 'day0' })).catch(() => {});
     closedByUser.current = true;
     if (dismissAsk) { onAskAction?.('close'); dismissAsk(); }
     else onClose();
-  }, [onClose, dismissAsk, busy, purchasePending, onAskAction, firstAction]);
+  }, [onClose, dismissAsk, busy, purchasePending, onAskAction, firstAction, funnelSrc]);
   // ★11/12 할인 카드가 있으면 그것이 기본 선택 — 갱신을 끈 체험자에게 첫 결제 장벽(₩89,000 일시불)보다 낮은 입구가 실결제자 수에 맞다. 연간 카드는 그대로 고를 수 있다
   const [offerOn, setOfferOn] = useState(true);
   // 새 관문 할인이 처음 열릴 때만 기본 선택·노출 기록을 초기화한다. 약관 화면을 다녀와 같은 할인이 다시 보이면
