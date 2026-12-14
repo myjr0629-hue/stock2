@@ -37,7 +37,7 @@ import {
   type PlanOffer,
 } from '@/services/revenueCat';
 
-export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanOffer[]) {
+export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanOffer[], reuseShownOffers = false) {
   const locale = screenLocale === 'ko' || screenLocale === 'ja' ? screenLocale : 'en';
   const [isPro, setIsPro] = useState(false);
   const storeFlowActive = useSyncExternalStore(subscribeStoreFlow, isStoreFlowActive, () => false);
@@ -58,6 +58,8 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
   const [offers, setOffers] = useState<PlanOffer[]>([]);
   /** ★11/16 체험 자격(trialDays) 확인이 끝났다 — 첫 실행 체험 페이월이 이것을 기다린다(그 전엔 «체험 없음»으로 단정하지 않는다) */
   const [trialsReady, setTrialsReady] = useState(!IAP_LIVE);
+  // day0은 무료 종목 준비에서 받은 체험 상품을 그대로 쓴다. 권한 조회·리스너는 유지한다.
+  const [prepared] = useState(() => reuseShownOffers && shownOffers?.length ? [...shownOffers] : null);
 
   useEffect(() => {
     if (!IAP_LIVE) return;
@@ -99,19 +101,23 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
       } catch {
         // leave isPro false
       }
-      let raw: PlanOffer[] = [];
-      try {
-        raw = await rawProOffers();
-        if (!cancelled) setOffers(raw);
-      } catch {
-        // 오퍼링을 못 받으면 페이월이 «구매 불가» 상태로 그려진다 (가격 거짓말 금지)
+      if (prepared) {
+        if (!cancelled) { setOffers(prepared); setReady(true); setTrialsReady(true); }
+      } else {
+        let raw: PlanOffer[] = [];
+        try {
+          raw = await rawProOffers();
+          if (!cancelled) setOffers(raw);
+        } catch {
+          // 오퍼링을 못 받으면 페이월이 «구매 불가» 상태로 그려진다 (가격 거짓말 금지)
+        }
+        if (!cancelled) setReady(true);
+        // ★11/16 체험 자격은 ready 뒤에 붙인다(iOS 자격 조회 최대 3초가 PRO·광고 상태 확정을 늦추지 않게 — 관문 11161258)
+        void Promise.resolve().then(() => withTrials(raw))
+          .then((list) => { if (!cancelled && list.length && list.some((o) => o.trialDays)) setOffers((cur) => (cur === raw ? list : cur)); })
+          .catch(() => {})
+          .finally(() => { if (!cancelled) setTrialsReady(true); });
       }
-      if (!cancelled) setReady(true);
-      // ★11/16 체험 자격은 ready 뒤에 붙인다(iOS 자격 조회 최대 3초가 PRO·광고 상태 확정을 늦추지 않게 — 관문 11161258)
-      void Promise.resolve().then(() => withTrials(raw))
-        .then((list) => { if (!cancelled && list.length && list.some((o) => o.trialDays)) setOffers((cur) => (cur === raw ? list : cur)); })
-        .catch(() => {})
-        .finally(() => { if (!cancelled) setTrialsReady(true); });
       listenerId = await Purchases.addCustomerInfoUpdateListener((info) => apply(info));
     })();
 
@@ -125,7 +131,7 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
           .catch(() => {});
       }
     };
-  }, []);
+  }, [prepared]);
 
   // src = 이 결제·복원을 부른 화면(퍼널 측정용). 없으면 가장 최근에 연 페이월·시트(funnel.ts noteFunnelSrc).
   //   결과는 여기 «한 곳»에서 센다 — 호출부가 4곳(페이월·가치 벽·«내 종목» 시트·설정)이라 빠지는 곳이 없게.
@@ -187,14 +193,14 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
    * 다시 받는다 — 성공했으면 아무 일도 하지 않는다.
    */
   const refreshOffers = useCallback(async () => {
-    if (!IAP_LIVE) return;
+    if (!IAP_LIVE || prepared) return;
     try {
       const list = await getProOffers();
       if (list.length) setOffers(list);
     } catch {
       // 실패하면 «가격 없음»을 유지한다. 지어낸 가격을 보여주지 않는다.
     }
-  }, []);
+  }, [prepared]);
 
   return { isPro, ready, offers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, iapAvailable, refreshOffers, trialsReady };
 }

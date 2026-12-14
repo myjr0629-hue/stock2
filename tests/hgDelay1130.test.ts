@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type Module from 'node:module';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { fromMain } from './helpers/fromMain';
 import { act, createElement as h, lazy, Profiler, Suspense, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -156,6 +156,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let autoOpen = false;
   let day0 = false;
   let day0Card = true;
+  let day0Response: Promise<Response> | null = null;
+  let day0Reads = 0;
+  let refreshes = 0;
   let launchUrl: Promise<{ url: string } | undefined> = Promise.resolve(undefined);
   let weeklyCardDelay: Promise<void> | null = null;
   let missingCard = false;
@@ -204,8 +207,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   t.mock.method(Date, 'now', () => now);
   t.mock.method(performance, 'now', () => now - start);
   const appFetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
-    if (url === '/api/app/day0') return Response.json({ on: day0 });
+    if (url === '/api/app/day0') return day0Response ?? Response.json({ on: day0 });
     if (day0 && url.startsWith('/api/today-picks?loc=ko&gateValue=1') && !url.includes('ask=1')) {
+      day0Reads++;
       await cardDelay;
       return Response.json({ card:day0Card ? { locale:'ko', ticker:'MSFT', why:'시험 데이터' } : null });
     }
@@ -263,7 +267,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   mockModule('../src/services/revenueCat', { fetchProStatus: async () => { queriedStore++; return (await storeResponse) ?? false; }, initRevenueCat: async () => true,
     isProFromCustomerInfo: () => storeEntitled, isStoreFlowActive: () => purchasePending, subscribeStoreFlow(fn: () => void) { flowListeners.add(fn); return () => flowListeners.delete(fn); }, getProOffers: async () => { checks++; return hasOffers ? offers : []; } });
   mockModule('@capacitor/core', { Capacitor: cap });
-  mockModule('@revenuecat/purchases-capacitor', { Purchases: { presentCodeRedemptionSheet: async () => {}, invalidateCustomerInfoCache: async () => {}, getCustomerInfo: async () => { await infoResponse; return { customerInfo: { entitlements: { active: {} } } }; } } });
+  mockModule('@revenuecat/purchases-capacitor', { Purchases: { presentCodeRedemptionSheet: async () => {}, invalidateCustomerInfoCache: async () => { refreshes++; }, getCustomerInfo: async () => { await infoResponse; return { customerInfo: { entitlements: { active: {} } } }; } } });
   let finish!: () => void;
   let allow!: () => Promise<void>;
   mockModule('../src/components/app/FirstRunValueStep', { FirstRunNotifStep: ({ onLater, onAllow }: { onLater: () => void; onAllow: () => Promise<void> }) => {
@@ -784,30 +788,99 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     assert.deepEqual(await capture(false), main);
   });
 
-  for (const scenario of ['자동 열기', '권한 지연', '수동 열기', '45초', '시트', '백그라운드', '기존 결제 화면', '카드 없음', '회차 교체', '코드 PRO', '조회 중 시트']) {
+  function installClock(t: TestContext) {
+    // 이전 WebView의 clearTimeout과 새 가상 타이머의 번호가 겹치지 않게 객체로 구분한다.
+    const clock = new Map<object, { at: number; fire(): void }>();
+    t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms = 0) => {
+      const id = {};
+      clock.set(id, { at: now + ms, fire: fn });
+      return id;
+    });
+    t.mock.method(globalThis, 'clearTimeout', (id: object) => clock.delete(id));
+    return async (ms: number) => {
+      now += ms;
+      await act(async () => {
+        for (const [id, entry] of [...clock].sort((a, b) => a[1].at - b[1].at)) {
+          if (entry.at <= now && clock.delete(id)) entry.fire();
+        }
+      });
+    };
+  }
+
+  await t.test('day0 · 종목 OFF·준비 실패 시 스위치와 무관하게 main과 같은 시각·HTML·열림 횟수', async t => {
+    const tick = installClock(t);
+    t.after(() => { day0Response = null; oneStock = false; hasOffers = true; });
+    page = 'dash'; route = '/app-view/dash'; delay = 2;
+    enabled = true; ask = autoOpen = false;
+    const capture = async (baseline: boolean, mode: string) => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); events.length = 0;
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      let release!: (value: Response) => void;
+      day0Response = mode === '지연' || mode === '시간 초과' ? new Promise(resolve => { release = resolve; })
+        : mode === '실패' ? Promise.resolve(new Response(null, { status: 503 }))
+        : Promise.resolve(Response.json({ on: mode === '켜짐' }));
+      await renderCold(baseline);
+      await tick(500);
+      await act(async () => finish());
+      const frames = [];
+      for (const ms of [0, 249, 1, 1250, 45000]) {
+        await tick(ms);
+        frames.push({ html:container.toString(), opens:events.filter(e => e.startsWith('open/')), dialogs:dialogs() });
+        if (ms === 1 && mode === '지연') await act(async () => release(Response.json({ on:true })));
+      }
+      return frames;
+    };
+    for (platform of ['ios', 'android']) for (oneStock of [false, true]) {
+      hasOffers = !oneStock; // 무료 세션 준비 실패 뒤 기존 체험 훅은 정상 응답
+      const main = await capture(true, '꺼짐');
+      assert.deepEqual(main.map(f => f.dialogs), [0, 0, 1, 1, 1]);
+      assert.deepEqual(main.at(-1)?.opens, ['open/first_run']);
+      for (const mode of ['지연', '실패', '꺼짐', '시간 초과', '켜짐']) {
+        assert.deepEqual(await capture(false, mode), main, platform + '/' + oneStock + '/' + mode);
+      }
+    }
+  });
+
+  for (const scenario of ['자동 열기', '권한 지연', '수동 열기', '45초', '시트', '백그라운드', '기존 결제 화면', '카드 없음', '회차 교체', '코드 PRO', '조회 중 시트',
+    '이용약관', '개인정보처리방침', '다른 종목 B', '조회 중 왕복', '미열람 왕복', '다른 탭', '저장된 종목', '시트 중간 진입', '체험 없음', '연간 단독 실제 훅']) {
     await t.test('day0 · ' + scenario, async t => {
       await act(async () => root.render(null));
       storage.clear(); session.clear(); pushes.length = why.length = events.length = 0;
       platform = scenario === '자동 열기' ? 'ios' : 'android';
       page = 'dash'; route = '/app-view/dash';
-      // 이전 WebView의 clearTimeout과 새 가상 타이머의 번호가 겹치지 않게 객체로 구분한다.
-      const clock = new Map<object, { at: number; fire(): void }>();
-      t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms = 0) => {
-        const id = {};
-        clock.set(id, { at: now + ms, fire: fn });
-        return id;
-      });
-      t.mock.method(globalThis, 'clearTimeout', (id: object) => clock.delete(id));
-      const tick = async (ms: number) => {
-        now += ms;
-        await act(async () => {
-          for (const [id, entry] of [...clock].sort((a, b) => a[1].at - b[1].at)) {
-            if (entry.at <= now && clock.delete(id)) entry.fire();
-          }
-        });
-      };
+      const tick = installClock(t);
+      const startChecks = checks;
+      day0Reads = refreshes = 0;
       day0 = enabled = hasOffers = true;
-      ask = oneStock = scenario !== '45초';
+      ask = oneStock = true;
+      if (scenario === '저장된 종목') storage.setItem('signumhq.app.oneStock.v1', JSON.stringify({ ticker:'MSFT', at: now }));
+      if (scenario === '체험 없음') {
+        offers.forEach(offer => { offer.trialDays = 0; });
+        t.after(() => { offers.forEach(offer => { offer.trialDays = 7; }); });
+      }
+      if (scenario === '연간 단독 실제 훅') {
+        // 주입 상품이 월간을 포함하지 않아도 마운트와 refreshOffers 양쪽에서 재조회하지 않는다.
+        const hook = require.resolve('../src/hooks/useProStatus');
+        const previousHook = require.cache[hook];
+        const monthly = offers.shift()!;
+        delete require.cache[hook];
+        const rc = require('../src/services/revenueCat');
+        const purchases = require('@revenuecat/purchases-capacitor').Purchases;
+        let reads = 0, listeners = 0;
+        rc.rawProOffers = async () => { reads++; return []; };
+        purchases.addCustomerInfoUpdateListener = async () => { listeners++; return 'test'; };
+        purchases.removeCustomerInfoUpdateListener = async () => {};
+        t.after(async () => {
+          await act(async () => root.render(null));
+          require.cache[hook] = previousHook;
+          offers.unshift(monthly);
+          delete rc.rawProOffers;
+          delete purchases.addCustomerInfoUpdateListener;
+          delete purchases.removeCustomerInfoUpdateListener;
+          assert.deepEqual([reads, listeners], [0, 1]);
+        });
+      }
       day0Card = scenario !== '카드 없음';
       delay = 2;
       autoOpen = scenario === '자동 열기' || scenario === '권한 지연';
@@ -837,19 +910,57 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         await act(async () => release());
         assert.deepEqual(pushes, ['/ko/app-view/cmd?t=MSFT']);
         weeklyCardDelay = null;
+        await tick(50000); // router.push 뒤 경로 커밋 지연은 권한 대기와 별개
+        assert.equal(day0Reads, 0);
       } else await act(async () => finish());
       const opens = () => events.filter(e => e.startsWith('open/'));
       assert.deepEqual(opens(), []);
-      if (autoOpen || scenario === '수동 열기') {
+      if (scenario === '저장된 종목') {
+        await tick(60000);
+        assert.deepEqual(opens(), []);
+      }
+      if (autoOpen || ['수동 열기', '다른 종목 B', '조회 중 왕복', '저장된 종목', '이용약관', '개인정보처리방침'].includes(scenario)) {
         if (autoOpen) assert.deepEqual(pushes, ['/ko/app-view/cmd?t=MSFT']);
         page = 'MSFT'; await draw();
         assert.match(container.toString(), /sample-open/);
         await tick(46000);
         await act(async () => { scroller.dispatchEvent(new Event('scroll')); });
         assert.deepEqual(opens(), []);
+        let release!: () => void;
+        if (scenario === '조회 중 왕복') cardDelay = new Promise(resolve => { release = resolve; });
         page = 'dash'; await draw();
+        if (scenario === '조회 중 왕복') {
+          for (let i = 0; i < 5; i++) {
+            assert.deepEqual(opens(), []);
+            page = 'MSFT'; await draw();
+            if (i === 4) await act(async () => release());
+            assert.deepEqual(opens(), []);
+            page = 'dash'; await draw();
+          }
+          cardDelay = null;
+        }
         assert.ok(appFetch.mock.calls.some(c => String(c.arguments[0]).includes('sample=MSFT')));
       } else {
+        if (scenario === '다른 탭' || scenario === '미열람 왕복') {
+          await tick(44000);
+          if (scenario === '다른 탭') {
+            require('../src/instrumentation-client').onRouterTransitionStart('/ko/app-view/guardian');
+            await tick(60000);
+            assert.deepEqual(opens(), []);
+            route = '/app-view/guardian';
+          }
+          else { quoteReady = false; page = 'MSFT'; }
+          await draw(); await tick(60000);
+          assert.deepEqual(opens(), []);
+          route = '/app-view/dash'; page = 'dash'; quoteReady = true;
+          await draw();
+        }
+        if (scenario === '시트 중간 진입') {
+          await tick(42000);
+          endSheet = beginPaymentSheetRequest();
+          await tick(500);
+          endSheet();
+        }
         await tick(44999);
         assert.deepEqual(opens(), []);
         if (scenario === '기존 결제 화면') storage.setItem('signumhq.paywall.open_at', String(now));
@@ -867,14 +978,26 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
           await tick(2000);
           assert.deepEqual(opens(), []);
           endSheet();
-          await tick(400);
+          await tick(44999);
+          assert.deepEqual(opens(), []);
+          await tick(1);
         }
         if (scenario === '백그라운드' || scenario === '회차 교체') {
           assert.deepEqual(opens(), []);
           if (scenario === '회차 교체') now += 31 * minute;
           await act(async () => { doc.dispatchEvent(new Event('app:resume')); });
+          if (scenario === '백그라운드') {
+            await tick(44999);
+            assert.deepEqual(opens(), []);
+            await tick(1);
+          }
         }
         if (scenario === '회차 교체') { assert.deepEqual(opens(), ['open/hard_gate']); return; }
+        if (scenario === '체험 없음') {
+          assert.deepEqual(opens(), []);
+          assert.ok(events.includes('fr_judge/d0_trial'));
+          return;
+        }
         if (['기존 결제 화면', '코드 PRO', '카드 없음'].includes(scenario)) {
           assert.deepEqual(opens(), []);
           assert.ok(events.includes('fr_judge/' + (scenario === '코드 PRO' ? 'd0_pro' : day0Card ? 'd0_seen' : 'd0_nocard')));
@@ -884,6 +1007,23 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       assert.deepEqual(opens(), ['open/day0']);
       assert.match(container.toString(), /시험 데이터/);
       assert.equal(dialogs(), 1);
+      assert.deepEqual([checks - startChecks, day0Reads, refreshes], [1, 1, 1]);
+      if (scenario === '연간 단독 실제 훅') {
+        assert.match(container.toString(), /7일 무료로 시작/);
+        return;
+      }
+      if (scenario === '이용약관' || scenario === '개인정보처리방침') {
+        const link = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.textContent === scenario)!;
+        const props = Object.keys(link).find(k => k.startsWith('__reactProps$'))!;
+        await act(async () => (link as any)[props].onClick());
+        assert.equal(route, '/ko/app-view/' + (scenario === '이용약관' ? 'terms' : 'privacy'));
+        await draw();
+        assert.equal(dialogs(), 0);
+        route = '/app-view/dash'; await draw();
+        assert.equal(dialogs(), 0);
+        assert.deepEqual(opens(), ['open/day0']);
+        return;
+      }
       if (scenario === '수동 열기') {
         const cta = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.textContent === '7일 무료로 시작')!;
         const click = Object.keys(cta).find(k => k.startsWith('__reactProps$'))!;
@@ -895,6 +1035,12 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       await act(async () => (close as any)[props].onClick());
       assert.equal(dialogs(), 0);
       assert.ok(events.includes('close/day0'));
+      if (scenario === '다른 종목 B') {
+        page = 'AMD'; await draw();
+        assert.deepEqual(opens(), ['open/day0', 'open/hard_gate_onestock']);
+        assert.match(container.toString(), /방금 본 MSFT 분석/);
+        return;
+      }
       await tick(50000);
       await backgroundTrip(minute);
       page = 'MSFT'; await draw(); page = 'dash'; await draw();

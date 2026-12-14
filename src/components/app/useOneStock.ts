@@ -88,7 +88,7 @@ function competingSheet() {
   return coveringSheet() || redeemReturnActive();
 }
 
-function subscribeCompetingSheet(update: () => void) {
+export function subscribeCompetingSheet(update: () => void) {
   const cleanups = [subscribePaymentSheetActivity(update), wlUI.subscribe(update), couponGuide.subscribe(update)];
   return () => cleanups.forEach(clean => clean());
 }
@@ -163,13 +163,14 @@ export function useOneStockCommand(ticker: string, rendered: boolean, loadFailed
     if (loadFailed || cardVisit.current?.session !== session || cardVisit.current?.ticker !== ticker) cardVisit.current = null;
   }, [session, ticker, loadFailed]);
   useEffect(() => {
-    if (!rendered || !available || covered || session.ticker || !foreground || !pathname?.endsWith('/app-view/cmd')) return;
+    if (!rendered || !available || covered || !foreground || !pathname?.endsWith('/app-view/cmd')) return;
     if (!inForeground() || (afterC && coveringSheet())) return;
     if (afterC && document.querySelector('[aria-modal="true"]')) {
       // 시트가 닫히는 동안 종목이 바뀔 수 있으므로 최신 상세에서 다시 판정한다.
       return waitForOtherModal(document, () => setModalClosed(count => count + 1));
     }
-    session.open(ticker, cardVisit.current ? 'card' : 'self');
+    if (!session.ticker) session.open(ticker, cardVisit.current ? 'card' : 'self');
+    session.noteDetail(ticker);
   }, [session, available, ticker, rendered, covered, afterC, foreground, pathname, modalClosed]);
   const reading = !!available && session?.ticker === ticker;
   useEffect(() => {

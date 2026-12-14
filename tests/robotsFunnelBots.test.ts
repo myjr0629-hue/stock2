@@ -99,7 +99,7 @@ async function main() {
   assert.ok(below, '서버가 신규 관문 iOS 노출 단계를 집계한다');
   const day = below.split(':').pop();
   const rows = await paywallCtaRows('fxp', [day, 'other-day'], async (keys: string[]) => keys.map(key => writes.get(key)));
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 8);
   assert.match(rows[2], /신규 설치 관문 · ios \| 0\/1\/1 \| cta 0 · code 0 · restore 1 · close 0 · plan_change 0 · ad 0/);
   assert.ok(rows.filter((_: string, index: number) => index !== 2).every((row: string) => row.includes('0/0/0') && row.includes('restore 0')));
   console.log('✓ funnel: 새 단계와 첫 동작 저장·플랫폼별 리포트');

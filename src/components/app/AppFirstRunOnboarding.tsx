@@ -28,7 +28,7 @@ import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
 import { useHardGateAdPass } from './useHardGateAdPass';
 import { ExistingHardGate } from './ExistingHardGate';
-import { day0Attempt, day0Target, type Day0Attempt } from '@/lib/app/day0';
+import { day0Attempt, day0Target, isDay0Dashboard, type Day0Attempt } from '@/lib/app/day0';
 import { oneStockProgress, oneStockRun, type AskMoment, type OneStockSession } from '@/lib/app/oneStock';
 import { adPassDay, adPassGranted } from '@/lib/app/hardGateAdPass';
 import { useDashboardAsk, useOneStockOffer, usePublishedOneStock } from './useOneStock';
@@ -302,11 +302,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const [trialPaywall, setTrialPaywall] = useState(false);
   const [finishedRun, setFinishedRun] = useState(finishedHardGateRun);
   const [run, setRun] = useState<HardGateRun | null>(null);
-  // 관문 설정·무료 종목 준비와 병렬. 재마운트에도 같은 실행의 응답과 마침 시각을 쓴다.
+  // 관문 설정·무료 종목 준비와 병렬. 재마운트에도 같은 실행의 응답과 마침 여부를 쓴다.
   const [day0Switch, setDay0Switch] = useState<{ attempt: Day0Attempt; on: boolean } | null>(null);
   const day0Run = day0Target(run, shellPlatform()) ? run : null;
   const day0 = day0Run && day0Switch?.attempt.run === day0Run ? day0Switch : null;
-  const completionTime = useRef<number | null>(null);
   useEffect(() => {
     if (!day0Run) return;
     let live = true;
@@ -674,20 +673,20 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 신규 관문을 준비하거나 웹 PRO인 동안 자동 페이월이 그 위에 열리지 않게 한다.
   // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
   // 다음 회차의 설정을 읽는 동안 이미 열린 결제 화면은 유지한다.
-  const day0Active = !!day0?.on && day0.attempt.completedAt != null && scheduledGateSwitch === false;
-  useLayoutEffect(() => {
-    if (!day0Active || !day0Run) return;
-    oneStockProgress(day0Run).day0 = true;
-    setTrialPaywall(false); // 다음 회차 설정이 바뀌어도 이전 즉시 판정을 되살리지 않는다.
-  }, [day0Active, day0Run]);
-  useEffect(() => {
-    if (!day0 || day0.on || day0.attempt.completedAt == null || day0.attempt.reported.has('d0_off')) return;
-    day0.attempt.reported.add('d0_off');
-    trackFunnel('fr_judge', { src: 'd0_off' });
-  }, [day0, afterOnboarding]);
   const oneStockTarget = !gateFinished && oneStockRun(run, config, shellPlatform());
   const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat', config?.ask === true && config.delay === 2, config?.ask === true);
   const sample = oneStock.prepared;
+  // 기존 체험 판정을 대체하는 무료 종목 세션에서만 A·C를 day0으로 바꾼다.
+  const day0Eligible = oneStock.replaceTrial && !!sample?.session && scheduledGateSwitch === false && day0?.attempt.completed;
+  const day0Active = day0Eligible && day0?.on;
+  useLayoutEffect(() => {
+    if (day0Active && day0Run) oneStockProgress(day0Run).day0 = true;
+  }, [day0Active, day0Run]);
+  useEffect(() => {
+    if (!day0Eligible || !day0 || day0.on || day0.attempt.reported.has('d0_off')) return;
+    day0.attempt.reported.add('d0_off');
+    trackFunnel('fr_judge', { src: 'd0_off' });
+  }, [day0, day0Eligible]);
   useEffect(() => {
     if (!run || !config || run.count !== 1 || !config.on || due !== 'pass') return;
     const platform = shellPlatform();
@@ -721,6 +720,14 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   useLayoutEffect(() => {
     if (!pathname?.endsWith('/app-view/cmd')) published?.takeCardTarget();
   }, [pathname, published]);
+  useLayoutEffect(() => {
+    if (!day0Run || !pathname) return;
+    const progress = oneStockProgress(day0Run);
+    if (!isDay0Dashboard(pathname)) { progress.navigating = false; return; }
+    const leave = () => { progress.navigating = true; };
+    document.addEventListener('app:dashboard-leave', leave);
+    return () => document.removeEventListener('app:dashboard-leave', leave);
+  }, [day0Run, pathname]);
   const readDetail = useRef<OneStockSession | null>(null);
   useLayoutEffect(() => {
     if (!published?.askEnabled) { readDetail.current = null; return; }
@@ -860,17 +867,14 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     </div>;
   }
 
-  if (mounted && !visible && afterOnboarding && day0Active && day0) {
-    // OS 알림 권한 응답이 45초보다 늦어도 자동 열기가 먼저다.
-    if (autoOpening) return null;
-    return <Day0TrialPaywall attempt={day0.attempt} locale={locale} path={pathname ?? ''} ticker={published?.ticker ?? null} />;
-  }
-  // 스위치 응답 전에는 기존 즉시 판정만 잠시 보류한다. 무료 종목 자동 열기는 독립적이다.
-  if (day0Run && !day0 && trialPaywall && !visible) return null;
-
   const firstRunAllowed = !delayedCohort || (due === 'pass' && (run.count ?? 1) === 1 && tierDecision === 'revenuecat');
   if (!oneStock.replaceTrial && mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
     return <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />;
+  }
+
+  if (mounted && !visible && afterOnboarding && day0Active && day0 && published && sample?.plans &&
+      !autoOpening && !isDocumentRoute && isDay0Dashboard(pathname)) {
+    return <Day0TrialPaywall attempt={day0.attempt} locale={locale} session={published} plans={sample.plans} />;
   }
 
   if (!mounted || !visible || isDocumentRoute) return null;
@@ -894,7 +898,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     setOnboarded(true);
     if (isNativeShell()) {
       if (day0Run && day0Run === hardGateRuns.current) {
-        day0Attempt(day0Run).completedAt ??= completionTime.current ?? Date.now();
+        day0Attempt(day0Run).completed = true;
       }
       autoOpen();
       setTrialPaywall(true);
@@ -903,7 +907,6 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   /** 첫 안내를 마쳤다고 적고 닫는다 — 옛 흐름의 finish() 첫 줄과 같은 저장 */
   const markDone = () => {
-    completionTime.current ??= Date.now();
     clearOnbDraft(sessionStore());
     try {
       const first = window.localStorage.getItem(STORAGE_KEY) !== 'accepted';

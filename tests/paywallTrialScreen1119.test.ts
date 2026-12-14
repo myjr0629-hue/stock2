@@ -145,8 +145,8 @@ test('관문·첫 실행의 실제 카드와 같은 화면의 open/shown/cta · 
   const trial = [{ ...M, trialDays: 7, pkg: { product: { identifier: 'monthly' } } }];
   const doc = (globalThis as any).document;
   doc.visibilityState = 'visible';
-  for (const locale of ['ko', 'en', 'ja']) for (const src of ['hard_gate', 'hard_gate_all', 'first_run']) {
-    const props = { locale, src, trialHead: true, hardGate: src !== 'first_run', offers: trial, onClose() {} };
+  for (const locale of ['ko', 'en', 'ja']) for (const src of ['hard_gate', 'hard_gate_all', 'first_run', 'day0']) {
+    const props = { locale, src, trialHead: true, hardGate: src.startsWith('hard_gate'), offers: trial, onClose() {} };
     for (const value of [false, true]) {
       const gateValue = value ? { locale, why: 'SAMPLE', ticker: 'NVDA' } : null;
       cursor = 0; slots = []; effects.length = 0; events.length = 0; collectEffects = true;
@@ -206,7 +206,7 @@ function controls(src: string) {
 }
 
 test('마운트마다 처음 고른 동작 하나만 기존 출처로 보낸다', async () => {
-  for (const src of ['first_run', 'hard_gate', 'hard_gate_all']) {
+  for (const src of ['first_run', 'hard_gate', 'hard_gate_all', 'day0']) {
     for (const action of ['cta', 'code', 'restore', 'close', 'plan_change', 'ad'] as const) {
       const { actions } = controls(src);
       await actions[action]();
@@ -315,7 +315,7 @@ function assertReceiptEvents(src: string, withReceipt: boolean, variant = 'value
 }
 
 test('관문 카드 렌더링만으로 즉시 shown/cta를 동일하게 표시 · 기존 여백과 본문 순서 유지', async () => {
-  for (const src of ['hard_gate', 'hard_gate_all', 'first_run']) for (const kind of ['mine', undefined]) {
+  for (const src of ['hard_gate', 'hard_gate_all', 'first_run', 'day0']) for (const kind of ['mine', undefined]) {
     for (const withReceipt of [false, true]) {
       events.length = 0;
       const sheet = mountReceipt(src, withReceipt, kind);
@@ -415,4 +415,13 @@ test('375×667 · 시트의 첫 스크롤 영역과 주 버튼 하단 비교 (ko
 test('12/14 영수증은 iOS 만 — 안드는 카드 데이터가 있어도 줄을 그리지 않고 rcpt 도 없다', () => {
   const sheet = mountReceipt('hard_gate', true, undefined, false, 'android');
   assert.equal(sheet.markup.match(/data-gate-receipt/g)?.length ?? 0, 0);
+});
+
+test('day0 안드로이드 영수증 노출·집계 없음', async () => {
+  events.length = 0;
+  const sheet = mountReceipt('day0', true, 'mine', false, 'android');
+  assert.doesNotMatch(sheet.markup, /data-gate-receipt/);
+  await sheet.click();
+  assertReceiptEvents('day0', false, 'mine');
+  sheet.unmount();
 });

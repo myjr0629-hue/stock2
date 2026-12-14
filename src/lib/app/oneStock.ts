@@ -22,7 +22,7 @@ type Source = 'card' | 'self';
 export type AskMoment = 'a' | 'b' | 'c';
 export type AskAction = 'show' | 'cta' | 'buy' | 'close' | 'ad' | 'code' | 'restore' | 'terms' | 'privacy' | 'monthly' | 'annual' | 'lifetime';
 type AskCOpportunity = { destination?: string | null };
-type Progress = { day0?: boolean; day0CardAt?: number; askC?: AskCOpportunity; ask?: AskMoment; askedA?: boolean; askedC?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
+type Progress = { day0?: boolean; navigating?: boolean; detailTicker?: string; askC?: AskCOpportunity; ask?: AskMoment; askedA?: boolean; askedC?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
 const progressByRun = new WeakMap<HardGateRun, Progress>();
 export function oneStockProgress(run: HardGateRun) {
   const progress = progressByRun.get(run) ?? {};
@@ -118,7 +118,7 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
     // 자동 열기 직후 같은 카드의 중복 이동은 OneStockCard 의 짧은 시간 중복 무시로 막는다.
     fromCard(target: string) {
       // 화면 재연결로 cardTarget이 먼저 지워져도 이동 중인 카드 위에 day0을 열지 않는다.
-      if (progress.day0) progress.day0CardAt = performance.now();
+      progress.navigating = true;
       cardTarget = target;
       return true;
     },
@@ -126,6 +126,10 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
       const matches = cardTarget !== null && target === cardTarget;
       cardTarget = null;
       return matches;
+    },
+    // 저장소에서 복원한 ticker만으로는 이번 회차의 실제 상세 열람을 알 수 없다.
+    noteDetail(target: string) {
+      if (ticker === target) progress.detailTicker = target;
     },
     open(raw: string, source: Source = 'self') {
       const target = normalizeTicker(raw);

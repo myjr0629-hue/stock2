@@ -207,7 +207,8 @@ export function isPrepaidHiddenReason(value: unknown): value is PrepaidHiddenRea
 export const FUNNEL_PLATFORMS = ['ios', 'android', 'web'] as const;
 export type FunnelPlatform = (typeof FUNNEL_PLATFORMS)[number];
 
-export const isGateValueSurface = (src: unknown) => src === 'hard_gate' || src === 'hard_gate_all' || src === 'first_run' || src === 'day0';
+export const isFirstRunTrialSource = (src: unknown) => src === 'first_run' || src === 'day0';
+export const isGateValueSurface = (src: unknown) => src === 'hard_gate' || src === 'hard_gate_all' || isFirstRunTrialSource(src);
 export type GateVariant = 'value' | 'base' | 'mine';   // mine = ★12/10 «내 종목 다음 사건» 카드
 export type GateLocale = 'ko' | 'en' | 'ja';
 
@@ -221,7 +222,7 @@ export type PurchaseDetail = {
 
 export function isPlayNoticeSource(src: FunnelSrc) {
   return src === 'hard_gate' || src === 'hard_gate_all' || src === 'hard_gate_onestock' ||
-    src === 'first_run' || src === 'gate_first' || src === 'ad_nofill' || src === 'dash_gate' || src === 'value_wall';
+    isFirstRunTrialSource(src) || src === 'gate_first' || src === 'ad_nofill' || src === 'dash_gate' || src === 'value_wall';
 }
 
 export function isBuyResult(stage: FunnelStage) {

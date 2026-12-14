@@ -154,7 +154,7 @@ const lpad = (s, n) => String(s).padStart(n);
 
 async function gateReceiptRow(ns, dates, readKeys) {
   const keys = ['gate_value_shown', 'cta'].flatMap(stage =>
-    ['hard_gate', 'hard_gate_all', 'first_run'].flatMap(src =>
+    ['hard_gate', 'hard_gate_all', 'first_run', 'day0'].flatMap(src =>
       ['ios', 'android'].flatMap(platform => dates.map(day => `${ns}:${stage}:${src}:${platform}:${day}:rcpt:1`))));
   const miss = { n: 0 };
   const values = await readKeys(keys, miss);
@@ -165,7 +165,7 @@ async function gateReceiptRow(ns, dates, readKeys) {
 
 async function paywallCtaRows(ns, dates, readKeys) {
   const rows = [];
-  for (const src of ['first_run', 'hard_gate', 'hard_gate_all']) for (const platform of ['ios', 'android']) {
+  for (const src of ['first_run', 'hard_gate', 'hard_gate_all', 'day0']) for (const platform of ['ios', 'android']) {
     const keys = [
       ...CTA_VISIBILITY.flatMap(stage => dates.map(day => `${ns}:${stage}:${src}:${platform}:${day}`)),
       ...FIRST_ACTIONS.flatMap(action => dates.map(day => `${ns}:first_act:${src}:${platform}:${day}:act:${action}`)),

@@ -184,7 +184,7 @@ test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매�
     if (offline) throw Error('offline');
     return Response.json({ on });
   });
-  for (const scenario of ['off', 'control', 'android', 'ios', 'web', 'paid', 'code', 'noFreePhase', 'shortTrial', 'gateTerms', 'offline', 'ko', 'ja']) {
+  for (const scenario of ['off', 'control', 'android', 'day0', 'ios', 'web', 'paid', 'code', 'noFreePhase', 'shortTrial', 'gateTerms', 'offline', 'ko', 'ja']) {
     slots = []; trace.length = 0;
     require('../src/lib/app/playNotice').resetPlayNoticeSwitchForTest();   // 스위치는 페이지당 한 번 읽는다 — 시나리오마다 새 페이지
     platform = ['ios', 'web'].includes(scenario) ? scenario : 'android';
@@ -192,7 +192,7 @@ test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매�
     on = scenario !== 'off'; arm = scenario === 'control' ? 'c' : 't';
     const offer = { ...monthly, trialDays: scenario === 'paid' ? 0 : scenario === 'shortTrial' ? 3 : 7,
       pkg: { product: { currencyCode: 'INR', defaultOption: { freePhase: scenario === 'noFreePhase' ? null : { billingPeriod: { iso8601: 'P7D' } } } } } };
-    const props = { locale: scenario === 'ko' || scenario === 'ja' ? scenario : 'en', src: scenario === 'code' ? 'code_miss' : scenario === 'gateTerms' ? 'gate_first' : 'first_run',
+    const props = { locale: scenario === 'ko' || scenario === 'ja' ? scenario : 'en', src: scenario === 'day0' ? 'day0' : scenario === 'code' ? 'code_miss' : scenario === 'gateTerms' ? 'gate_first' : 'first_run',
       trialHead: scenario !== 'gateTerms', offers: [offer], onClose() {} };
     cursor = 0; effects.length = 0;
     const baseline = renderToStaticMarkup(Main(props));
@@ -204,7 +204,7 @@ test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매�
       tree = draw(props);
     }
     const html = renderToStaticMarkup(tree);
-    const treated = ['android', 'gateTerms', 'ko', 'ja'].includes(scenario);
+    const treated = ['android', 'day0', 'gateTerms', 'ko', 'ja'].includes(scenario);
     if (treated) {
       assert.match(html, scenario === 'ko' ? /무료 체험을 시작할 때 Google Play가 결제 수단을 확인합니다./ :
         scenario === 'ja' ? /無料体験の開始時にGoogle Playがお支払い方法を確認します。/ : /Google Play checks your payment method/);
@@ -246,4 +246,29 @@ test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매�
   tree = await settle();
   assert.match(renderToStaticMarkup(tree), /data-play-notice/);
   assert.equal(trace.filter(([st, opts]) => st === 'open' && opts.arm).length, 1);
+});
+
+test('첫 실행 두 출처 · 체험 조합·스위치·상품 순서별 기본 플랜·버튼·선택 패키지 동일', async t => {
+  Object.assign(globalThis, { window: { setTimeout: () => 0, clearTimeout() {} },
+    document: { activeElement: null, body: {}, visibilityState: 'visible' }, HTMLElement: class {} });
+  t.after(() => { for (const k of ['window', 'document', 'HTMLElement']) Reflect.deleteProperty(globalThis, k); });
+  for (const annualOn of [true, false]) for (const trials of ['monthly', 'annual', 'both']) {
+    const list = [monthly, annual].map(p => ({ ...p, trialDays: trials === 'both' || trials === p.plan ? 7 : null }));
+    const expected = trials === 'annual' || (trials === 'both' && annualOn) ? annual : monthly;
+    for (const offers of [list, [...list].reverse()]) {
+      let baseline = '';
+      for (const src of ['first_run', 'day0']) {
+        slots = [];
+        const tree = draw({ src, trialHead: true, annualTrialDefault: annualOn, offers });
+        for (const effect of effects) effect();
+        const html = renderToStaticMarkup(tree);
+        if (baseline) assert.equal(html, baseline);
+        baseline = html;
+        assert.ok(html.includes('aria-checked="true" data-plan="' + expected.plan + '"'));
+        assert.ok(html.includes('7일 무료로 시작'));
+        await buttons(tree).find(el => el.props.className === 'cta')!.props.onClick!();
+        assert.deepEqual(purchases.at(-1), [expected.plan, src, expected.pkg, undefined]);
+      }
+    }
+  }
 });

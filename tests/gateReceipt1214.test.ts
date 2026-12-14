@@ -151,8 +151,8 @@ test('rcpt=1은 지정 표면 value·mine의 카드 표시와 버튼만 · 판�
   assert.equal(gateFunnelDetail('gate_value_shown', 'hard_gate_onestock', 'en', 'mine', 1)?.rcpt, undefined);
   const { gateReceiptRow } = require('../scripts/mkt-funnel.js');
   assert.equal(await gateReceiptRow('fxp', ['day'], (keys: string[]) => keys.map(k => {
-    assert.match(k, /^fxp:(gate_value_shown|cta):(hard_gate|hard_gate_all|first_run):(ios|android):day:rcpt:1$/);
+    assert.match(k, /^fxp:(gate_value_shown|cta):(hard_gate|hard_gate_all|first_run|day0):(ios|android):day:rcpt:1$/);
     return k.includes(':cta:') ? 1 : 4;
-  })), '관문 영수증 줄 보임 → 버튼 | 24 → 6 (25%)');
+  })), '관문 영수증 줄 보임 → 버튼 | 32 → 8 (25%)');
   assert.match(await gateReceiptRow('fxp', ['day'], (_: string[], miss: { n: number }) => { miss.n++; return []; }), /미조회/);
 });

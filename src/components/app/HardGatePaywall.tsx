@@ -24,7 +24,7 @@ import { ProPaywall } from './ProPaywall';
 const sharedProNow = () => storeProSignal.active() || getProSnapshot().isPro;
 const purchasePending = () => proPurchaseState.getSnapshot() || isStoreFlowActive();
 
-async function currentPro(refresh = false) {
+export async function currentPro(refresh = false) {
   const { Purchases } = await import('@revenuecat/purchases-capacitor');
   const askedAt = Date.now();
   if (refresh) await Purchases.invalidateCustomerInfoCache();

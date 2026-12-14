@@ -40,7 +40,7 @@ import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT, type CodeMissInli
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { gateReceiptCopy } from '@/lib/app/gateReceiptCopy';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
-import { isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
+import { isFirstRunTrialSource, isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
 import { couponGuide } from '@/lib/app/couponGuide';
@@ -489,7 +489,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const loc: PaywallLocale = locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en';
   const t = SHOWN[loc];
 
-  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus(loc, offersProp);
+  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus(loc, offersProp, src === 'day0');
   const priceAnswer = context?.priceAnswer;
   const available = offersProp && offersProp.length ? offersProp : hookOffers;
   // 관문 할인은 정가 월간 카드가 «지금» 있을 때만 그린다 — 연 뒤 상품 목록이 바뀌어 월간이 사라지면 할인도 내린다.
@@ -542,6 +542,8 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
         if (scheduledRun && opened.current.run !== scheduledRun) retainedGateRuns.add(scheduledRun);
         return;
       }
+      // 출처와 관계없이 실제 표시된 결제 화면만 기기에서 한 번 기록한다.
+      try { notePaywallOpened(window.localStorage); } catch { /* 저장소 막힘 */ }
       onAskAction?.('show');
       const sampleShown = funnelSrc === 'hard_gate_onestock' && currentOneStock()?.claimGateView();
       const run = hardGateRuns.current;
@@ -598,8 +600,6 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   }, [onAskAction, gateVisible, card, funnelSrc, loc]);
   useEffect(() => {
     void funnel().then((m) => m.noteFunnelSrc(funnelSrc)).catch(() => {});
-    // ★11/16 밤 «오늘 페이월 봄» 표식 — 기존 사용자 체험 안내(trial_announce)가 같은 날 겹치지 않게(lib/app/trialAnnounce · 화면 영향 없음)
-    try { notePaywallOpened(window.localStorage); } catch { /* 저장소 막힘 */ }
     const run = hardGate && funnelSrc === 'hard_gate' ? activeHardGateRun() : null;
     if (run && !judgedHardGateRuns.has(run)) judgedHardGateRuns.add(run);
     else return;
@@ -699,9 +699,10 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const plans: PaywallPlan[] = (previewPlans ?? offers).filter((p) => !subscriptionOnly || p.plan !== 'lifetime');
   iosTrialShown.current = plans.some((p) => (p.trialDays ?? 0) > 0);
   const defaultTrial = trialHead && !context && !keepOpenWhilePro ? trialDefaultPlan(plans, annualTrialDefault) : null;
-  // 코드 대안은 첫 선택부터 실제 무료 체험이어야 한다(연간만 자격이 있는 경우 포함).
-  const trialFirst = src === 'code_miss' && !plans.some(p => p.plan === defaultTrial && p.trialDays && p.priceString)
-    ? plans.find(p => p.plan !== 'lifetime' && p.trialDays && p.priceString)?.plan ?? null : defaultTrial;
+  // 첫 실행·코드 대안은 연간 기본이 꺼져 있어도 체험 없는 월간을 먼저 고르지 않는다.
+  const preferTrial = isFirstRunTrialSource(src) || src === 'code_miss';
+  const trialFirst = preferTrial && !plans.some(p => p.plan === defaultTrial && (p.trialDays ?? 0) > 0 && p.priceString)
+    ? plans.find(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0 && p.priceString)?.plan ?? null : defaultTrial;
   const { multi, selected: pickedPlan } = paywallSelection(plans, picked ?? trialFirst);
   // 기본 선택 = 연간(있으면) — 없으면 월간 — 둘 다 없으면 첫 플랜(평생)
   const selected: PlanId = pickedPlan;

@@ -16,11 +16,13 @@ test('신규 관문 표식의 첫 회차 · 셸만 허용', () => {
 });
 
 test('상세 복귀는 대시보드만, 미열람은 45초 이후, 법적 문서·상세 위에는 열지 않음', () => {
-  for (const path of ['terms', 'privacy', 'onboarding', 'cmd', 'settings']) {
+  for (const path of ['terms', 'privacy', 'onboarding', 'cmd', 'settings', 'flow']) {
     for (const ticker of ['AMD', null]) assert.equal(day0Time('/ko/app-view/' + path, ticker, 60000), null);
   }
   assert.equal(day0Time('/app-view/flow', 'AMD', 60000), null);
-  assert.equal(day0Time('/app-view/dash/', 'AMD', 500), 0);
+  assert.equal(day0Time('/app-view/dash/', 'AMD', 60000), null);
+  assert.equal(day0Time('/app-view/dash/', 'AMD', 60000, 'MSFT'), null);
+  assert.equal(day0Time('/app-view/dash/', 'AMD', 500, 'AMD'), 0);
   assert.equal(day0Time('/app-view/dash', null, 44999), 1);
   assert.equal(day0Time('/app-view/dash', null, 45000), 0);
 });
@@ -38,6 +40,8 @@ test('PRO·구매·광고·다른 페이월·시트·백그라운드, 기기 1�
   assert.equal(day0Blocker(base), 'd0_seen');
   device.set(PAYWALL_OPEN_KEY, '999');
   assert.equal(day0Blocker(base), null);
+  assert.equal(day0Blocker({ ...base, store: null }), 'unavailable');
+  assert.equal(day0Blocker({ ...base, store: { ...store, getItem() { throw Error(); } } }), 'unavailable');
   assert.ok(!claimDay0(null));
   assert.ok(!claimDay0({ ...store, setItem() {} }));
   assert.ok(!claimDay0({ ...store, getItem() { throw Error(); } }));
@@ -92,4 +96,36 @@ test('두 플랫폼의 day0 단계·카드·보고서 출처', () => {
     }
   }
   assert.deepEqual(gateFunnelDetail('gate_value_shown', 'day0', 'ko', 'mine'), { locale: 'ko', variant: 'mine' });
+});
+
+test('설정 변경·안내·실험 차원은 결제 열람에서 제외하고 별도 판매 시트는 포함', async t => {
+  Object.assign(globalThis, { window: {} });
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+  t.mock.method(globalThis, 'fetch', async () => new Response());
+  const { trackFunnel, paymentSeenThisLaunch } = require('../src/lib/app/funnelBeacon');
+  for (const src of ['promo_on', 'promo_off', 'bf_and_noopt', 'bf_pw']) trackFunnel('open', { src });
+  trackFunnel('open', { src: 'day0', remind_line: 1 });
+  trackFunnel('open', { src: 'day0', arm: 't' });
+  assert.equal(paymentSeenThisLaunch(), false);
+  trackFunnel('open', { src: 'wl_upsell' });
+  assert.equal(paymentSeenThisLaunch(), true);
+  await new Promise(resolve => setImmediate(resolve));
+});
+
+test('day0 전용 모의 집계 · CTA 가시성·첫 동작·iOS 영수증 및 Play 실험 양군', async () => {
+  const { gateReceiptRow, paywallCtaRows } = require('../scripts/mkt-funnel.js');
+  const { playNoticeArm } = require('../src/lib/app/funnelSchema');
+  const data = new Map([
+    ['fx:gate_value_shown:day0:ios:d:rcpt:1', 4], ['fx:cta:day0:ios:d:rcpt:1', 2],
+    ['fx:cta_seen:day0:android:d', 3], ['fx:cta_below:day0:android:d', 2],
+    ['fx:cta_scrolled:day0:android:d', 1], ['fx:first_act:day0:android:d:act:restore', 2],
+  ]);
+  const read = (keys: string[]) => keys.map(k => data.get(k));
+  assert.match(await gateReceiptRow('fx', ['d'], read), /4 → 2 .*50%/);
+  const rows = await paywallCtaRows('fx', ['d'], read);
+  assert.ok(rows.some((row: string) => /day0 · android .*3\/2\/1 .*restore 2/.test(row)));
+  for (const arm of ['c', 't']) for (const stage of ['open', 'cta', 'buy_ok', 'buy_cancel', 'buy_err']) {
+    assert.equal(playNoticeArm(stage, 'day0', 'android', arm), arm);
+    assert.equal(playNoticeArm(stage, 'day0', 'ios', arm), undefined);
+  }
 });

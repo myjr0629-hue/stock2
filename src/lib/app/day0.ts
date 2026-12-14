@@ -1,6 +1,6 @@
 import type { HardGateRun } from './hardGateDelay';
 import { fetchResponseWithDeadline } from './requestDeadline';
-import { PAYWALL_OPEN_KEY, trialAnnounceRouteOk, type MiniStore } from './trialAnnounce';
+import { PAYWALL_OPEN_KEY, type MiniStore } from './trialAnnounce';
 
 export const DAY0_KEY = 'signumhq.app.day0.v1';
 export const DAY0_DELAY = 45_000;
@@ -14,7 +14,7 @@ export function day0Target(run: HardGateRun | null, platform: string): run is Ha
 export type Day0Attempt = {
   run: HardGateRun;
   enabled: Promise<boolean>;
-  completedAt?: number;
+  completed?: boolean;
   ended?: boolean;
   reported: Set<Day0Reason>;
 };
@@ -30,21 +30,26 @@ export function day0Attempt(run: HardGateRun): Day0Attempt {
   return attempt;
 }
 
-export function day0Time(path: string, ticker: string | null, elapsed: number) {
-  if (ticker) return /\/app-view\/dash\/?$/.test(path) ? 0 : null;
-  if (!trialAnnounceRouteOk(path) || /\/app-view\/cmd\/?$/.test(path)) return null;
+export function isDay0Dashboard(path: string | null) {
+  return /\/app-view\/dash\/?$/.test(path ?? '');
+}
+
+export function day0Time(path: string, ticker: string | null, elapsed: number, detailTicker?: string) {
+  if (!isDay0Dashboard(path)) return null;
+  if (ticker) return ticker === detailTicker ? 0 : null;
   return Math.max(0, DAY0_DELAY - elapsed);
 }
 
 export function day0Blocker(s: {
   pro: boolean; pending: boolean; adPass: boolean; otherPaywall: boolean;
   foreground: boolean; sheet: boolean; store: MiniStore | null; run: HardGateRun;
-}): Day0Reason | null {
+}): Day0Reason | 'unavailable' | null {
   if (s.pro || s.pending || s.adPass) return 'd0_pro';
   try {
-    if (s.otherPaywall || !s.store || s.store.getItem(DAY0_KEY) !== null ||
+    if (!s.store) return 'unavailable';
+    if (s.otherPaywall || s.store.getItem(DAY0_KEY) !== null ||
         Number(s.store.getItem(PAYWALL_OPEN_KEY)) >= s.run.at) return 'd0_seen';
-  } catch { return 'd0_seen'; }
+  } catch { return 'unavailable'; }
   if (!s.foreground) return 'd0_bg';
   return s.sheet ? 'd0_sheet' : null;
 }
