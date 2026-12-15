@@ -169,6 +169,45 @@ test('연간 자격 모름은 월간, 체험 없는 정가 페이월은 스위�
   }
 });
 
+test('기존 관문만 7일 상품 우선 · 직접 선택 유지 · 신규 관문과 같은 선택의 HTML은 그대로', async t => {
+  const Main = require('./helpers/fromMain').fromMain('src/components/app/ProPaywall.tsx', '03516d563').ProPaywall;
+  Object.assign(globalThis, { window: { setTimeout: () => 0, clearTimeout() {} },
+    document: { activeElement: null, body: {}, visibilityState: 'visible' }, HTMLElement: class {} });
+  t.after(() => { for (const k of ['window', 'document', 'HTMLElement']) Reflect.deleteProperty(globalThis, k); });
+  for (const annualTrialDefault of [false, true]) for (const trials of ['monthly', 'annual', 'both', 'none']) {
+    const list = [monthly, annual].map(p => ({ ...p, trialDays: trials === 'both' || trials === p.plan ? 7 : null }));
+    for (const offers of [list, [...list].reverse()]) for (const src of ['hard_gate', 'hard_gate_all']) {
+      const props = { locale: 'ko', onClose() {}, src, hardGate: true, trialHead: true, annualTrialDefault, offers };
+      const corrected = src === 'hard_gate_all' && trials === 'annual' && !annualTrialDefault;
+      slots = []; cursor = 0;
+      // 바뀌는 한 조합도 기존 화면에서 연간을 직접 고른 결과와 대조한다.
+      let before = Main(props);
+      if (corrected) {
+        buttons(before).find(el => el.props['data-plan'] === 'annual')!.props.onClick!();
+        cursor = 0;
+        before = Main(props);
+      }
+      slots = []; events.length = 0;
+      const tree = draw(props);
+      const html = renderToStaticMarkup(tree);
+      assert.equal(html, renderToStaticMarkup(before));
+      if (src !== 'hard_gate_all') continue;
+      const expected = trials === 'monthly' || (trials === 'both' && !annualTrialDefault) ? monthly : annual;
+      assert.ok(html.includes(`aria-checked="true" data-plan="${expected.plan}"`));
+      for (const effect of effects) effect();
+      await new Promise(r => setImmediate(r));
+      assert.deepEqual(events.filter(e => e.startsWith('trial_default_')),
+        trials === 'none' ? [] : [`trial_default_${expected.plan}/hard_gate_all`]);
+      if (corrected) {
+        await buttons(tree).find(el => el.props.className === 'cta')!.props.onClick!();
+        assert.deepEqual(purchases.at(-1), ['annual', src, annual.pkg, undefined]);
+        buttons(tree).find(el => el.props['data-plan'] === 'monthly')!.props.onClick!();
+        assert.match(renderToStaticMarkup(draw(props)), /aria-checked="true" data-plan="monthly"/);
+      }
+    }
+  }
+});
+
 test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매군', async t => {
   const Main = require('./helpers/fromMain').fromMain('src/components/app/ProPaywall.tsx', 'a47fef6a7').ProPaywall;
   const trace: any[] = [];

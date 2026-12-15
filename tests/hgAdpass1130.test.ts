@@ -390,6 +390,10 @@ test('mkt-funnel 실제 출력 · 출처·플랫폼별 광고 완료와 체험 �
       const keys = new URL(url).searchParams.get('keys')!.split(',');
       return { ok: true, json: async () => ({ results: keys.map(k => {
         const [, stage, src, platform] = k.split(':');
+        if (['open', 'trial_default_annual', 'trial_default_monthly'].includes(stage)) {
+          if (src !== 'hard_gate_all') return 99;
+          return stage === 'open' ? 10 : stage === 'trial_default_annual' ? 2 : platform === 'ios' ? 3 : 1;
+        }
         if (stage === 'c') return { 'hg_adpass_fail|android|blocked_pending': 4, 'hg_adpass_fail|ios|unavailable': 2, 'buy_err|ios|rc11': 7 };
         if (stage === 'v') return { 'hg_adpass_fail|android|1.2': 6 };
         if (stage === 'fr_judge' && ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached'].includes(src)) {
@@ -407,6 +411,7 @@ test('mkt-funnel 실제 출력 · 출처·플랫폼별 광고 완료와 체험 �
       }) }) };
     },
   });
+  assert.deepEqual(lines.filter(l => l.startsWith('체험 기본 선택/열림')), ['체험 기본 선택/열림  ios 5/10 · android 3/10']);
   assert.deepEqual(lines.filter(l => l.includes('설정 읽기(회차당 각 1회)')), [
     '     설정 읽기(회차당 각 1회)  첫 읽기 실패 8 · 재시도 성공 5 · 24시간 내 저장값 사용 2',
     '     설정 읽기(회차당 각 1회)  첫 읽기 실패 0 · 재시도 성공 0 · 24시간 내 저장값 사용 0',

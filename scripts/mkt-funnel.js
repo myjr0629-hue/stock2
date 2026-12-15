@@ -684,6 +684,9 @@ async function main() {
     const keys = [];
     for (const day of dates) for (const p of ['ios', 'android']) {
       keys.push([`${ns}:hg_all_check:hard_gate_all:${p}:${day}`, p, 'hg_all_check']);
+      for (const stage of ['trial_default_annual', 'trial_default_monthly']) {
+        keys.push([`${ns}:${stage}:hard_gate_all:${p}:${day}`, p, 'trial_default']);
+      }
       for (const src of Object.keys(HG_ALL_SKIPS)) keys.push([`${ns}:hg_all_skip:${src}:${p}:${day}`, p, `all_${src}`]);
       for (const src of Object.keys(HG_DIAG)) keys.push([`${ns}:fr_judge:${src}:${p}:${day}`, p, src]);
       for (const src of [...Object.keys(HG_UNOPENED), ...HG_CONFIG_SRCS, ...HG_SKIP_REASONS, ...HG_RUN_SRCS]) keys.push([`${ns}:fr_judge:${src}:${p}:${day}`, p, src]);
@@ -758,6 +761,8 @@ async function main() {
       oneStockRows.forEach(printFunnelRow);
     }
     console.log('\n── 기존 사용자 관문 (횟수) ──');
+    console.log('체험 기본 선택/열림  ' + ['ios', 'android'].map(p =>
+      `${p} ${counts[p].trial_default}/${agg.hard_gate_all?.[p]?.open || 0}`).join(' · '));
     for (const p of ['ios', 'android']) {
       const r = agg.hard_gate_all?.[p] || {};
       const skips = Object.entries(HG_ALL_SKIPS).map(([src, label]) => `${label} ${counts[p][`all_${src}`] || 0}`);
