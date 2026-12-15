@@ -20,7 +20,7 @@ import { toWlLocale } from '@/lib/app/watchlistInsights';
 import { UI } from '@/lib/todayPicks/copy';
 import { resetTodayPicksScroll } from '@/lib/todayPicks/navigation';
 import { canReadWhy } from '@/lib/todayPicks/appList';
-import { useWatchlistPro } from '@/lib/app/proEntitlement';
+import { useFeaturePro } from '@/lib/app/proEntitlement';
 import { TodaySummary } from '@/components/app/TodaySummary';
 import s from './today.module.css';
 import row from '@/components/app/TodayPicksCard.module.css';
@@ -32,7 +32,7 @@ export default function AppTodayPage() {
   const ui = UI[loc];
   const router = useRouter();
   const st = useTodayPicks(loc);
-  const { isPro } = useWatchlistPro();
+  const { unlocked } = useFeaturePro();
   const ready = st.status === 'ready';
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -76,7 +76,7 @@ export default function AppTodayPage() {
         <div className={s.sub}>{ready && st.view.pickedAt ? ui.updated(st.view.pickedAt) : ' '}</div>
       </div>
 
-      <TodaySummary legacyIds={ready ? st.view.legacyIds : undefined} isPro={isPro} locale={loc} items={ready ? st.view.items : null} />
+      <TodaySummary legacyIds={ready ? st.view.legacyIds : undefined} isPro={unlocked} locale={loc} items={ready ? st.view.items : null} />
 
       <div className={`${n9.e9Surf} ${n9.e9Quick} ${s.earnings}`}>
         <EarningsCalendarCard locale={loc} />
@@ -98,7 +98,7 @@ export default function AppTodayPage() {
       {st.status === 'ready' && (
         <>
           <div className={s.surf} data-testid="today-picks-page">
-            {st.view.items.map((p, index) => <TodayPickItem locked={!canReadWhy(index, isPro, p.id, st.view.legacyIds)} key={p.id} p={p} ui={ui} locale={loc} onOpen={open} />)}
+            {st.view.items.map((p, index) => <TodayPickItem locked={!canReadWhy(index, unlocked, p.id, st.view.legacyIds)} key={p.id} p={p} ui={ui} locale={loc} onOpen={open} />)}
           </div>
           <p className={s.note}>{ui.howRule}{st.view.hasFinra ? ` ${ui.sourceFinra}.` : ''}</p>
         </>

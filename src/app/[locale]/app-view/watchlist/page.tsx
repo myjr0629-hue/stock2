@@ -286,7 +286,7 @@ function WatchlistInner() {
   const alertsRaw = useSyncExternalStore(subscribeAlerts, getAlertsRaw, () => '');
   const [editing, setEditing] = useState(params.get('edit') === '1');
   const [searchOpen, setSearchOpen] = useState(false);
-  const isPro = wl.isPro;
+  const { isPro, unlocked } = wl;
   // 구독 여부가 정해지기 전엔 권유(잠금 벨·PRO 카드·N/5 미터)를 그리지 않는다 — 구독자에게 «업그레이드»가 번쩍이지 않게
   const proKnown = wl.proReady;
   const proSettled = proKnown || grace;
@@ -354,9 +354,9 @@ function WatchlistInner() {
   // 해석 기한 타이머 — 가장 이른 기한에 한 번 다시 계산(분 단위 시계를 기다리지 않는다)
   const [insightTick, setInsightTick] = useState(0);
   const rows = useMemo(
-    () => (now ? buildRows(wl.tickers, loc, now, isPro, proKnown && !isPro, data, aiGet, ai.getWhy) : []),
+    () => (now ? buildRows(wl.tickers, loc, now, unlocked, proKnown && !unlocked, data, aiGet, ai.getWhy) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [wl.tickers, loc, now, isPro, proKnown, data, aiGet, ai.getWhy, insightTick],
+    [wl.tickers, loc, now, unlocked, proKnown, data, aiGet, ai.getWhy, insightTick],
   );
 
   // AI 한 줄 — 지형이 바뀐 글은 서버에 다시 써 달라고(종목당 10분에 한 번) · 처음 보인 줄은 한 번 센다(하루 합계만, 종목은 싣지 않는다)
@@ -471,7 +471,7 @@ function WatchlistInner() {
     // 칩 줄은 값이 오는 동안만 26px 자리를 잡는다. 다 받았는데 세울 칩이 없으면(벨도 없으면) 접는다.
     //   «칩이 하나라도 서는가»는 구독 여부와 무관하다(1개 한도에서 0개면 2개 한도에서도 0개) — 구독 확인을 기다리지 않는다.
     //   기억해 둔 값으로 그리는 재방문은 첫 그림부터 접힌 채(움직임 없음) · 처음 받는 경우에만 부드럽게 접힌다.
-    const next = !r.why?.next ? null : index === 0 || isPro ? { text: r.why.next } :
+    const next = !r.why?.next ? null : index === 0 || unlocked ? { text: r.why.next } :
       proKnown ? { locked: true as const } : null;
     const noLine = !factsWait && !next && r.chips.length === 0;
     const ch = rt?.changePct ?? null;

@@ -14,7 +14,7 @@ export const VIEW_SCREENS = ['dash', 'earnings', 'flow', 'intel', 'guardian', 'h
 export type ViewScreen = typeof VIEW_SCREENS[number];
 
 export const FUNNEL_STAGES = [
-  'native_open',
+  'native_open', 'reverse24_assign', 'reverse24_start',
   'return2_enrolled', 'return2_open_72h',
   'onestock_card_shown', 'onestock_open', 'onestock_gate',
   'onestock_why',  // ★12/6 종목 1개 무료 진단(실행당 한 번씩): os_target 대상 · os_switch_off 스위치 꺼짐(라우트가 저장소 실패도 꺼짐으로 답함) · os_switch_fail 스위치 HTTP 실패·무응답 · os_tier 웹 권한·판정 불가 · os_session 무료 종목 준비됨 · os_fallback 준비 단계 판정 실패·시간 초과(첫 종목 열 때 표식 쓰기 실패는 미포함) · os_skip PRO·결제 중 · os_adpass 광고 하루 이용 중 · os_pub 세션 연결(세션당 1 · 카드 표시 전 단계, 실제 표시는 onestock_card_shown) · os_nocard 카드 후보 없음(콜드 스타트당 1 · HTTP 실패 제외, 원천 실패로 null 인 경우 포함) · os_card_seen 카드 면적 50% 이상 1초 보임(12/8 · 콜드 스타트당 1) · os_card_tap 카드 누름(12/8 · 콜드 스타트당 1)
@@ -69,7 +69,7 @@ export type FunnelStage = (typeof FUNNEL_STAGES)[number];
 
 export const NEWBIE_RANK_SRCS = ['push_newbie_d1_d1r2', 'push_newbie_d1_d1r3', 'push_newbie_d1_d1r4'] as const;
 const CODE_PURCHASE_SRCS = [
-  'hard_gate_code', 'hard_gate_all_code', 'hard_gate_onestock_code', 'first_run_code', 'day0_code', 'reoffer_code',
+  'hard_gate_code', 'hard_gate_all_code', 'hard_gate_onestock_code', 'first_run_code', 'day0_code', 'reoffer_code', 'reverse24_code',
   'gate_first_code', 'ad_nofill_code', 'dash_gate_code', 'value_wall_code', 'trial_expired_code',
   'settings_code', 'wl_limit_code', 'wl_upsell_code', 'wl_paywall_code', 'daily_open_code', 'trial_announce_code', 'coupon_code',
 ] as const;
@@ -134,7 +134,7 @@ export const FUNNEL_SRCS = [
   'hg_pass12', 'hg_reach3', 'hg_age72', 'hg_trial12', 'hg_run1', 'hg_run2', 'hg_run3', 'hg_run4p', 'hg_run_unknown',
   'first_run',                      // ★11/16 첫 실행이 끝난 직후 1회 «7일 무료 체험» 페이월(lib/app/firstRunPaywall — 체험 자격 확인된 무료 사용자만)
   ...CODE_PURCHASE_SRCS,
-  'reoffer', 'day0', 'd0_off', 'd0_pro', 'd0_seen', 'd0_sheet', 'd0_bg', 'd0_nocard', 'd0_trial',
+  'reoffer', 'reverse24', 'day0', 'd0_off', 'd0_pro', 'd0_seen', 'd0_sheet', 'd0_bg', 'd0_nocard', 'd0_trial',
   'code_miss', 'cm_noelig', 'cm_noprice', 'cm_day', 'cm_sheet', 'cm_pro', 'cm_busy', 'cm_onb', 'cm_store', 'cm_unknown', 'cm_inline', 'cm_inline_cta',   // ★12/9 c29 열린 결제 화면 안 «코드가 안 됐나요» 보임·그 뒤 체험 버튼
   'trial_announce',                 // ★11/16 밤 기존 무료 사용자 1회 «새로 생긴 7일 무료 체험» 페이월(lib/app/trialAnnounce — 체험 자격·이력 0 확인된 무료 사용자만, 앱 포그라운드 때)
   'tpush_ai', 'tpush_day1',         // ★11/18 체험자 알림 다시 묻기의 트리거(trial_push_* 전용 — 구매 출처로 쓰지 않는다): 내 종목 첫 AI 한 줄 · 체험 다음 날 첫 실행
@@ -172,6 +172,19 @@ export type FunnelSrc = (typeof FUNNEL_SRCS)[number];
 export function codePurchaseSrc(src?: FunnelSrc): FunnelSrc {
   const code = `${src}_code`;
   return CODE_PURCHASE_SRCS.find(value => value === code) ?? 'coupon_code';
+}
+
+// 양쪽 모두 신규 제안과 이후 신규 관문만 비교한다. 복원·코드·별도 할인·설정은 제외.
+export function reverse24Metric(stage: FunnelStage, src: FunnelSrc, platform: FunnelPlatform, arm: unknown, moment?: unknown) {
+  if (platform === 'web' || (arm !== 'c' && arm !== 'r')) return null;
+  if (stage === 'reverse24_assign' && src === 'app') return { arm, metric: 'assign' };
+  if (stage === 'reverse24_start' && src === 'app' && arm === 'r') return { arm, metric: 'start' };
+  if (!['open', 'cta', 'buy_ok', 'buy_cancel'].includes(stage) ||
+    !['reverse24', 'day0', 'first_run', 'hard_gate', 'hard_gate_onestock'].includes(src)) return null;
+  if (src === 'reverse24' && arm !== 'r') return null;
+  const route = src === 'reverse24' && stage === 'open' && (moment === 'detail' || moment === 'save' || moment === 'expiry')
+    ? moment : undefined;
+  return { arm, metric: stage, route };
 }
 
 export const DAY0_ROUTES = ['detail_timer', 'detail_leave', 'dashboard', 'resume', 'no_stock_timer'] as const;

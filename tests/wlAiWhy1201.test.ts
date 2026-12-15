@@ -288,7 +288,7 @@ test('관심종목 전체 HTML. off 기준본과 동일, 무료 첫 표시 행·
     Date.now = () => at;
     React.useSyncExternalStore = (_sub: unknown, snapshot: Function) => snapshot();
     require.extensions['.css'] = m => { m.exports = new Proxy({}, { get: (_o,k) => k === '__esModule' ? false : String(k) }); };
-    let pro = false, loc = 'ko', on = false, next = true, expired = false;
+    let pro = false, reverse = false, alerts = false, loc = 'ko', on = false, next = true, expired = false;
     const tickers = ['NVDA','AAPL'];
     const data = { rows: { NVDA: rt, AAPL: { ...rt, changePct: 2 } }, earnings: {}, whales: {}, darkPool: {},
         levelsReadyFor: () => true, extrasReadyFor: () => true, isRowStale: () => false, session: 'reg' };
@@ -299,8 +299,8 @@ test('관심종목 전체 HTML. off 기준본과 동일, 무료 첫 표시 행·
     stub('@/components/ui/PriceDisplay', { FlashPrice: ({children}: any) => children });
     stub('@/components/app/InviteShareButton', { InviteShareButton: () => null });
     stub('@/components/app/watchlist/useLongPress', { useStarLongPress: () => () => ({}), lpRowClass: 'lp' });
-    stub('@/lib/app/watchlistFlags', { useWatchlistAlertsEnabled: () => false, WATCHLIST_CHIP_TIERING: false });
-    stub('@/lib/app/watchlist', { useAppWatchlist: () => ({ tickers, count: 2, isPro: pro, proReady: true }), FREE_LIMIT: 5, MAX_ITEMS: 100 });
+    stub('@/lib/app/watchlistFlags', { useWatchlistAlertsEnabled: () => alerts, WATCHLIST_CHIP_TIERING: false });
+    stub('@/lib/app/watchlist', { useAppWatchlist: () => ({ tickers, count: 2, isPro: pro, unlocked: pro || reverse, proReady: true }), FREE_LIMIT: 5, MAX_ITEMS: 100 });
     stub('@/components/app/watchlist/useWatchlistData', { useWatchlistData: () => data, useWlNow: () => at, wlTickerName: () => '' });
     stub('@/components/app/watchlist/useWatchlistAiLines', { useWatchlistAiLines: () => ({
         get: () => ({ text: 'Max Pain {MP}', insight: 'Legacy insight', chain: day,
@@ -323,8 +323,19 @@ test('관심종목 전체 HTML. off 기준본과 동일, 무료 첫 표시 행·
         const free = render();
         assert.ok(free.includes('WHY-AAPL') && free.includes('WHY-NVDA') && free.includes('NEXT-AAPL'));
         assert.ok(!free.includes('NEXT-NVDA') && free.includes('chipPro'));
+        alerts = true;
+        const withBell = render();
+        reverse = true;
+        const unlocked = render();
+        assert.ok(unlocked.includes('NEXT-AAPL') && unlocked.includes('NEXT-NVDA'));
+        assert.ok(withBell.includes('pxBellLk') && unlocked.includes('pxBellLk'));
+        const title = (html: string) => html.match(/<h1>.*?<\/h1>.*?<\/div>/)?.[0];
+        assert.ok(title(withBell)?.includes('2/5'));
+        assert.equal(title(unlocked), title(withBell));
+        reverse = alerts = false;
         pro = true;
         const full = render();
+        assert.ok(title(full)?.includes('>PRO<'));
         assert.ok(full.includes('NEXT-AAPL') && full.includes('NEXT-NVDA'));
         next = false;
         assert.ok(!render().includes('NEXT-'));

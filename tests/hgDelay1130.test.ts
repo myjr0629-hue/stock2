@@ -161,6 +161,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   let day0Response: Promise<Response> | null = null;
   let day0Reads = 0;
   let refreshes = 0;
+  let infoReads = 0;
   let launchUrl: Promise<{ url: string } | undefined> = Promise.resolve(undefined);
   let weeklyCardDelay: Promise<void> | null = null;
   let missingCard = false;
@@ -205,6 +206,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   // ★12/6 진단 onestock_why 는 흐름 순서 비교에서 빼고 따로 모은다(화면·흐름 무관).
   const why: string[] = [];
   const day0Routes: string[] = [];
+  let reverseOn = false;
+  let reverseResponse: Promise<Response> | null = null;
   const trackFunnel = (st: string, { src, day0Route }: { src: string; day0Route?: string }) => {
     if (st === 'open' && src === 'day0') day0Routes.push(day0Route!);
     return st === 'onestock_why' ? why.push(src) : events.push(st + '/' + src);
@@ -214,6 +217,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   t.mock.method(performance, 'now', () => now - start);
   const appFetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url.startsWith('/api/funnel-hit?')) return new Response();
+    if (url === '/api/app/reverse24') return reverseResponse ?? Response.json({ on: reverseOn });
     if (url === '/api/app/day0') return day0Response ?? Response.json({ on: day0 });
     if (day0 && url.startsWith('/api/today-picks?loc=ko&gateValue=1') && !url.includes('ask=1')) {
       day0Reads++;
@@ -275,7 +279,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   mockModule('../src/services/revenueCat', { fetchProStatus: async () => { queriedStore++; return (await storeResponse) ?? false; }, initRevenueCat: async () => true,
     isProFromCustomerInfo: () => storeEntitled, isStoreFlowActive: () => purchasePending, subscribeStoreFlow(fn: () => void) { flowListeners.add(fn); return () => flowListeners.delete(fn); }, getProOffers: async () => { checks++; return hasOffers ? offers.map(offer => ({ ...offer })) : []; } });
   mockModule('@capacitor/core', { Capacitor: cap });
-  mockModule('@revenuecat/purchases-capacitor', { Purchases: { presentCodeRedemptionSheet: async () => {}, invalidateCustomerInfoCache: async () => { refreshes++; }, getCustomerInfo: async () => { await infoResponse; return { customerInfo: { entitlements: { active: {} } } }; } } });
+  mockModule('@revenuecat/purchases-capacitor', { Purchases: { presentCodeRedemptionSheet: async () => {}, invalidateCustomerInfoCache: async () => { refreshes++; }, getCustomerInfo: async () => { infoReads++; await infoResponse; return { customerInfo: { entitlements: { active: {} } } }; } } });
   let finish!: () => void;
   let allow!: () => Promise<void>;
   mockModule('../src/components/app/FirstRunValueStep', { FirstRunNotifStep: ({ onLater, onAllow }: { onLater: () => void; onAllow: () => Promise<void> }) => {
@@ -318,6 +322,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     // 콜드 스타트에는 이전 WebView의 타이머와 문서 리스너가 넘어가지 않는다.
     discardTimers();
     resetDocumentEvents();
+    // 같은 모듈을 참조하는 기능·비콘도 새 WebView의 역체험 상태를 구독한다.
+    const { reverse24, createReverse24 } = require('../src/lib/app/reverse24');
+    Object.assign(reverse24, createReverse24());
     delete require.cache[beaconPath];
     const beacon = require(beaconPath);
     sheetBeacon = beacon.trackFunnel;
@@ -765,9 +772,10 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     const after = await capture(false);
     assert.ok(after.urls.includes('/api/app/one-stock-switch'));
     assert.ok(!after.urls.includes('/api/app/one-stock-autoopen'));
-    // main에도 day0 스위치가 있어 전체 요청과 순서를 그대로 대조한다.
+    // 신규 스위치 1회만 추가된다. 기존 요청은 순서·횟수까지 같아야 한다.
+    assert.equal(after.urls.filter(url => url === '/api/app/reverse24').length, 1);
     assert.equal(after.urls.filter(url => url === '/api/app/day0').length, 1);
-    assert.deepEqual(after, before);
+    assert.deepEqual({ ...after, urls: after.urls.filter(url => url !== '/api/app/reverse24') }, before);
     t.diagnostic('종목 OFF 첫 실행 ' + after.urls.join(' → '));
   });
 
@@ -790,7 +798,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       const urls = appFetch.mock.calls.map(call => call.arguments[0]);
       assert.equal(urls.filter(url => url === '/api/app/day0').length, 1);
       assert.equal(events.filter(e => e === 'fr_judge/d0_off').length, 1);
-      return { detail, dash:container.toString(), urls:urls.filter(url => url !== '/api/app/day0'),
+      assert.equal(urls.filter(url => url === '/api/app/reverse24').length, baseline ? 0 : 1);
+      return { detail, dash:container.toString(), urls:urls.filter(url => url !== '/api/app/day0' && url !== '/api/app/reverse24'),
         events:events.filter(e => e !== 'fr_judge/d0_off'), why:[...why] };
     };
     const main = await capture(true);
@@ -814,6 +823,257 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         }
       });
     };
+  }
+
+  for (const mode of ['off', 'c', '늦은 r', '시간 초과']) {
+    await t.test('역체험 스위치 지연 · ' + mode + ' · main과 같은 자동 열기 1회', async t => {
+      const tick = installClock(t);
+      const { reverseArm, REVERSE24_PERSIST_KEYS, reverse24 } = require('../src/lib/app/reverse24');
+      t.after(() => { reverseResponse = null; ask = autoOpen = false; });
+      platform = 'ios'; delay = 2; oneStock = ask = autoOpen = enabled = hasOffers = true;
+      page = 'dash'; route = '/app-view/dash';
+      const capture = async (baseline: boolean) => {
+        await act(async () => root.render(null));
+        storage.clear(); session.clear(); pushes.length = why.length = events.length = 0;
+        storage.setItem(REVERSE24_PERSIST_KEYS[1], ['test-0', 'test-1'].find(id => reverseArm(id) === (mode === 'c' ? 'c' : 'r'))!);
+        session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+        let release!: (value: Response) => void;
+        reverseResponse = new Promise(resolve => { release = resolve; });
+        await renderCold(baseline);
+        await act(async () => finish());
+        await tick(mode === '시간 초과' ? 2100 : 1600);
+        assert.deepEqual(pushes, ['/ko/app-view/cmd?t=MSFT']);
+        await act(async () => release(Response.json({ on: mode !== 'off' })));
+        await tick(500);
+        assert.equal(why.filter(src => src === 'os_autoopen').length, 1);
+        if (!baseline) {
+          assert.equal(JSON.parse(storage.getItem(REVERSE24_PERSIST_KEYS[0])!).arm, 'none');
+          assert.equal(reverse24.arm(), undefined);
+          assert.ok(!events.includes('reverse24_assign/app'));
+          assert.equal(reverse24.active(), false);
+          assert.equal(events.includes('reverse24_start/app'), false);
+        }
+        return { pushes: [...pushes], why: [...why], html: container.toString(),
+          events: events.filter(e => !e.startsWith('reverse24_')) };
+      };
+      const main = await capture(true);
+      assert.deepEqual(await capture(false), main);
+    });
+  }
+
+  for (const scenario of ['결제 취소', '복원 종료', '조회 중 복원', '지연 중 화면 이동', '광고 패스 후 복귀', '장시간 복귀 결제', '장시간 복귀 복원', '31분 복귀 지연', '저장 약관 왕복', '조회 중 광고 패스']) {
+    await t.test('역체험 만료 · ' + scenario, async t => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); events.length = why.length = refreshes = 0;
+      const tick = installClock(t);
+      const { reverseArm, REVERSE24_MS, REVERSE24_PERSIST_KEYS, reverse24 } = require('../src/lib/app/reverse24');
+      const { adPassDay, recordAdPassReward } = require('../src/lib/app/hardGateAdPass');
+      const { proPurchaseState } = require('../src/lib/app/proPurchaseState');
+      const grant = () => assert.equal(recordAdPassReward({ day: adPassDay(), required: 1 }, 'hard_gate'), 'granted');
+      storage.setItem(REVERSE24_PERSIST_KEYS[1], ['test-0', 'test-1'].find(id => reverseArm(id) === 'r')!);
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      platform = 'ios'; page = 'dash'; route = '/app-view/dash'; delay = 2;
+      reverseOn = enabled = hasOffers = true;
+      ask = oneStock = autoOpen = day0 = false;
+      adPassRequired = 1;
+      let release!: () => void;
+      const flow = (on: boolean) => { purchasePending = on; flowListeners.forEach(fn => fn()); };
+      t.after(async () => {
+        await act(async () => { root.render(null); release?.(); flow(false); });
+        reverseOn = false; reverseResponse = infoResponse = null; adPassRequired = 0;
+        route = '/app-view/dash';
+      });
+      await renderCold();
+      assert.equal(reverse24.active(), true);
+      await act(async () => finish());
+      const reads = () => appFetch.mock.calls.filter(c => c.arguments[0] === '/api/app/reverse24').length;
+      const assignedReads = reads();
+      if (scenario === '광고 패스 후 복귀') {
+        await backgroundTrip(REVERSE24_MS + 1);
+        await act(async () => grant());
+        await tick(3500);
+        assert.equal(reverse24.phase(), 'done');
+        assert.equal(refreshes, 0);
+        assert.doesNotMatch(container.toString(), /data-hard-gate/);
+        assert.ok(!events.includes('open/reverse24'));
+        return;
+      }
+      if (scenario === '31분 복귀 지연') {
+        reverseResponse = new Promise(resolve => setTimeout(() => resolve(Response.json({ on:true })), 1000));
+        const before = appFetch.mock.calls.length;
+        await backgroundTrip(31 * minute);
+        assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '2');
+        for (const ms of [0, 1000, 5000]) {
+          await tick(ms);
+          assert.ok(reverse24.active());
+          assert.equal(reads(), assignedReads);
+          assert.doesNotMatch(container.toString(), /data-hard-gate/);
+          assert.ok(!events.includes('open/hard_gate'));
+          assert.ok(!events.includes('open/reoffer'));
+        }
+        assert.ok(!appFetch.mock.calls.slice(before).some(c => c.arguments[0] === '/api/app/reoffer'));
+        return;
+      }
+      if (scenario === '저장 약관 왕복') {
+        infoResponse = new Promise<void>(resolve => { release = resolve; });
+        const before = infoReads;
+        await act(async () => reverse24.saved());
+        await tick(500);
+        for (let i = 0; i < 3; i++) {
+          route = '/app-view/terms';
+          await draw();
+          await tick(500);
+          route = '/app-view/dash';
+          await draw();
+          await tick(500);
+          assert.equal(refreshes, 1);
+          assert.equal(infoReads - before, 1);
+        }
+        await act(async () => release());
+        await tick(500);
+        assert.equal(events.filter(e => e === 'open/reverse24').length, 1);
+        assert.equal(reads(), assignedReads);
+        return;
+      }
+      if (scenario.startsWith('장시간 복귀')) {
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        await act(async () => {
+          if (scenario.endsWith('복원')) flow(true);
+          else void proPurchaseState.run(async () => {
+            await pending;
+            return { ok:false, isPro:false, cancelled:true };
+          }, async () => false);
+        });
+        reverseResponse = new Promise(() => {});
+        await backgroundTrip(REVERSE24_MS + minute);
+        await tick(8500);
+        assert.equal(reads(), assignedReads);
+        assert.equal(reverse24.pending(), 'expiry');
+        assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '2');
+        assert.doesNotMatch(container.toString(), /data-hard-gate/);
+        route = '/app-view/terms';
+        await draw();
+        await act(async () => { release(); flow(false); });
+        await tick(500);
+        assert.equal(reverse24.pending(), 'expiry');
+        route = '/app-view/dash';
+        await draw();
+        await tick(500);
+        assert.equal(reverse24.phase(), 'done');
+        assert.equal(refreshes, 0);
+        assert.ok(!events.includes('open/reverse24'));
+        assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+        assert.match(container.toString(), /data-hard-gate/);
+        return;
+      }
+      await backgroundTrip(31 * minute);
+      assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '2');
+      const pending = new Promise<void>(resolve => { release = resolve; });
+      const duringRead = scenario.startsWith('조회 중') || scenario === '지연 중 화면 이동';
+      if (duringRead) infoResponse = pending;
+      else if (scenario === '결제 취소') {
+        await act(async () => {
+          void proPurchaseState.run(async () => {
+            await pending;
+            return { ok:false, isPro:false, cancelled:true };
+          }, async () => false);
+        });
+      } else await act(async () => flow(true));
+      await tick(REVERSE24_MS - 31 * minute);
+      await tick(400);
+      assert.equal(reverse24.pending(), 'expiry');
+      assert.equal(refreshes, duringRead ? 1 : 0);
+      if (scenario === '지연 중 화면 이동') {
+        for (const path of ['flow', 'terms', 'dash', 'watchlist']) {
+          route = '/app-view/' + path;
+          await draw();
+          await tick(path === 'watchlist' ? 199 : 800);
+          assert.equal(refreshes, 1);
+        }
+        assert.equal(reverse24.pending(), 'expiry');
+        await tick(1);
+        assert.equal(reverse24.phase(), 'done');
+        assert.match(container.toString(), /data-hard-gate/);
+        await act(async () => release());
+      } else if (scenario === '조회 중 광고 패스') {
+        await act(async () => { grant(); release(); });
+        await tick(500);
+        assert.equal(reverse24.phase(), 'done');
+        assert.doesNotMatch(container.toString(), /data-hard-gate/);
+        assert.ok(!events.includes('open/reverse24'));
+        return;
+      } else {
+        if (duringRead) await act(async () => { flow(true); release(); });
+        await tick(8500);
+        assert.equal(reverse24.pending(), 'expiry');
+        assert.doesNotMatch(container.toString(), /data-hard-gate/);
+        await act(async () => { release(); flow(false); });
+      }
+      await tick(500);
+      assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '2');
+      assert.equal(reverse24.pending(), null);
+      assert.equal(refreshes, duringRead ? 1 : 0);
+      assert.ok(!events.includes('open/reverse24'));
+      assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+      assert.match(container.toString(), /data-hard-gate/);
+    });
+  }
+
+  for (const scenario of ['c', '저장', '스토어 PRO', '웹 PRO', '결제 중', '체험 없음', '스토어 미확인']) {
+    await t.test('역체험 첫 실행 · ' + scenario, async t => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); events.length = why.length = 0;
+      const tick = installClock(t);
+      const { reverseArm, REVERSE24_PERSIST_KEYS, reverse24 } = require('../src/lib/app/reverse24');
+      const arm = scenario === 'c' ? 'c' : 'r';
+      storage.setItem(REVERSE24_PERSIST_KEYS[1], ['test-0', 'test-1'].find(id => reverseArm(id) === arm)!);
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      platform = 'ios'; page = 'dash'; route = '/app-view/dash'; delay = 2;
+      reverseOn = day0 = enabled = hasOffers = oneStock = true;
+      ask = autoOpen = false;
+      t.after(() => {
+        reverseOn = day0 = storeEntitled = stripeEntitled = purchasePending = false;
+        offers.forEach(offer => { offer.trialDays = 7; });
+      });
+      const signal = require('../src/lib/app/gatePaywall').storeProSignal;
+      const entitlement = require('../src/lib/app/proEntitlement');
+      if (scenario === '스토어 미확인') t.mock.method(signal, 'latest', () => null);
+      if (scenario === '스토어 PRO') {
+        storeEntitled = true;
+        signal.mark(++now);
+        entitlement.notifyProPurchased(true);
+        t.after(async () => { await act(async () => entitlement.confirmExpiredStorePro(++now)); });
+      }
+      stripeEntitled = scenario === '웹 PRO';
+      purchasePending = scenario === '결제 중';
+      await renderCold();
+      assert.equal(events.includes('reverse24_start/app'), false);
+      await act(async () => finish());
+      await draw();
+      assert.equal(events.filter(e => e === 'reverse24_assign/app').length, 1);
+      const starts = scenario === '저장' || scenario === '체험 없음';
+      assert.equal(events.filter(e => e === 'reverse24_start/app').length, starts ? 1 : 0);
+      if (scenario === '스토어 미확인') return;
+      assert.equal(why.includes('os_pub'), arm === 'c');
+      if (arm === 'c') {
+        await tick(45_000);
+        assert.ok(events.includes('open/day0'));
+        return;
+      }
+      assert.equal(policy, 'none');
+      if (scenario === '체험 없음') offers.forEach(offer => { offer.trialDays = 0; });
+      await draw();
+      const { createWatchlistStore } = require('../src/lib/app/watchlist');
+      const list = createWatchlistStore({ storage: () => storage, onAdded: reverse24.saved });
+      await act(async () => { list.add('MSFT', 'star', 5); });
+      await tick(500);
+      await tick(45_000);
+      assert.deepEqual(events.filter(e => e.startsWith('open/')), scenario === '저장' ? ['open/reverse24'] : []);
+      if (scenario === '저장') {
+        assert.match(container.toString(), /7일 무료로 시작/);
+        assert.match(container.toString(), /aria-label="닫기"/);
+      }
+    });
   }
 
   await t.test('day0 · 종목 OFF·준비 실패 시 스위치와 무관하게 main과 같은 시각·HTML·열림 횟수', async t => {

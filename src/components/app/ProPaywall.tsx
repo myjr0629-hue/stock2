@@ -425,13 +425,14 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { weekPeriod?: string; priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, day0Route, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, day0Route, reverseMoment, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
   gateExit?: ReturnType<typeof useGateExitOffer>;
   dashboardAsk?: boolean;
   locale: string;
   /** 퍼널 측정 — 이 페이월을 연 화면. 없으면 lead 로 짐작한다(«내 종목» 호스트 = wl_paywall · 프리뷰 가격 = preview) */
   src?: FunnelSrc;
   day0Route?: Day0Route;
+  reverseMoment?: import('@/lib/app/reverse24').ReverseMoment;
   onClose: () => void;
   hardGate?: boolean;
   dismissAsk?: () => void;
@@ -492,7 +493,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const loc: PaywallLocale = locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en';
   const t = SHOWN[loc];
 
-  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus(loc, offersProp, src === 'day0' || src === 'reoffer');
+  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus(loc, offersProp, src === 'day0' || src === 'reoffer' || src === 'reverse24');
   const priceAnswer = context?.priceAnswer;
   const available = offersProp && offersProp.length ? offersProp : hookOffers;
   // 관문 할인은 정가 월간 카드가 «지금» 있을 때만 그린다 — 연 뒤 상품 목록이 바뀌어 월간이 사라지면 할인도 내린다.
@@ -551,7 +552,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       const sampleShown = funnelSrc === 'hard_gate_onestock' && currentOneStock()?.claimGateView();
       const run = hardGateRuns.current;
       const surface = variant ? { locale: loc, variant } : {};
-      const detail = day0Route ? { ...surface, day0Route } : surface;
+      const detail = reverseMoment ? { ...surface, reverseMoment } : day0Route ? { ...surface, day0Route } : surface;
       const shownDetail = receipt ? { ...surface, rcpt: 1 as const } : surface;
       opened.current = { run, detail: shownDetail };
       if (run && (funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock')) {
@@ -586,7 +587,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       document.addEventListener('visibilitychange', record);
       return () => document.removeEventListener('visibilitychange', record);
     }
-  }, [waitingForC, gateVisible, funnelSrc, variant, card, receipt, loc, scheduledRun, onAskAction, hardGate, day0Route]);
+  }, [waitingForC, gateVisible, funnelSrc, variant, card, receipt, loc, scheduledRun, onAskAction, hardGate, day0Route, reverseMoment]);
 
   const askCardShown = useRef(false);
   useLayoutEffect(() => {
@@ -705,7 +706,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const defaults = src === 'reoffer' ? plans.filter(p => p.trialDays === 7 && p.priceString) : plans;
   const defaultTrial = trialHead && !context && !keepOpenWhilePro ? trialDefaultPlan(defaults, annualTrialDefault) : null;
   // day0·코드 대안은 연간 기본이 꺼져 있어도 체험 없는 월간을 먼저 고르지 않는다(first_run 은 main 그대로 — 관문 12140957 #1).
-  const preferTrial = src === 'day0' || src === 'code_miss';
+  const preferTrial = src === 'reverse24' || src === 'day0' || src === 'code_miss';
   const trialFirst = preferTrial && !plans.some(p => p.plan === defaultTrial && (p.trialDays ?? 0) > 0 && p.priceString)
     ? plans.find(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0 && p.priceString)?.plan ?? null : defaultTrial;
   const { multi, selected: pickedPlan } = paywallSelection(plans, picked ?? trialFirst);

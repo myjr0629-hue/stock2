@@ -36,7 +36,7 @@ const react = {
     }
   },
 };
-let entitled = false;
+let entitled = false, reverse = false;
 let openedPaywalls = 0;
 const router = {
   push: (s: string) => routes.push(s), replace: (s: string) => routes.push(`replace:${s}`),
@@ -49,7 +49,10 @@ const loader = (Module as any)._load;
   if (request === 'next-intl') return { useLocale: () => locale };
   if (request === 'next/navigation') return { useRouter: () => router, useSearchParams: () => params };
   if (request === '@/lib/app/watchlistUI') return { wlUI: { openPaywall: () => { openedPaywalls++; } } };
-  if (request === '@/lib/app/proEntitlement') return { useWatchlistPro: () => ({ isPro: entitled, ready: true }) };
+  if (request === '@/lib/app/proEntitlement') return {
+    useWatchlistPro: () => ({ isPro: entitled, ready: true }),
+    useFeaturePro: () => ({ isPro: entitled, ready: true, unlocked: entitled || reverse }),
+  };
   if (request === '@/components/app/useTodayPicks') return { useTodayPicks: () => state };
   if (request === '@/components/app/AppTickerLogo') return { AppTickerLogo: () => null };
   if (request === '@/components/app/InviteShareButton') return { InviteShareButton: () => null };
@@ -192,6 +195,10 @@ try {
       assert.equal(openedPaywalls - opens, entitled ? 0 : 1);
     }
     entitled = false;
+    reverse = true;
+    assert.equal(find(render(), n => n.type === TodayPickItem)[2].props.locked, false);
+    reverse = false;
+    assert.equal(find(render(), n => n.type === TodayPickItem)[2].props.locked, true);
   });
   test('실적 카드: 로딩·빈 목록·정상 목록 모두 상단, 메인 하단과 같은 컴포넌트', () => {
     for (state of [{ status: 'loading' }, { status: 'empty' }, ready([pick('a')])]) {

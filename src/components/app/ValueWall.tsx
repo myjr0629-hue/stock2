@@ -2,6 +2,7 @@
 
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import styles from './ValueWall.module.css';
+import { reverse24, useReverse24 } from '@/lib/app/reverse24';
 import { useProStatus } from '@/hooks/useProStatus';
 import { gateLockedFeature, gateOtherStock } from '@/lib/app/oneStock';
 import { useOneStockSession } from './useOneStock';
@@ -217,6 +218,7 @@ export function useAdUnlockGate(locale?: string, onUnlock?: () => void, unlockSc
   const { unlocked, unlock } = useUnlockState(scopeName);
   // Pro (paid, ad-free) is inert while IAP_LIVE=false: isPro stays false, no SDK.
   const { isPro, ready, offers, purchase, restore, iapAvailable } = useProStatus(locale);
+  const reverse = useReverse24();
   // ★11/16 게이트 흐름의 스토어 재조회(proCheck)가 PRO 를 확인했는데 이 훅의 isPro 가 아직 무료면(초기 조회 실패·갱신 지연) 그 값으로 연다 — 잠금에 가두지 않는다
   //   광고 잠금해제와 같은 1시간만 유효(그 사이 만료·회수돼도 영구히 열린 채 남지 않게) — 그 뒤는 훅의 isPro(스토어 갱신)를 따른다.
   //   ★11/16 밤 — 확인된 PRO 는 모듈 신호(storeProSignal)로 «모든 게이트»가 같이 본다: 다른 탭에서 새로 마운트된 게이트도
@@ -243,7 +245,7 @@ export function useAdUnlockGate(locale?: string, onUnlock?: () => void, unlockSc
   hookProRef.current = isPro;
   /** 지금 이 순간의 PRO 판정(동기) — 콜백 안에서도 최신 신호를 읽는다 */
   const gateProNow = () => { const l = sigMounted.current ? storeProSignal.latest() : null; return l === null ? hookProRef.current : l; };
-  const gatePro = gateProNow();
+  const gatePro = reverse || gateProNow();
   // A Pro subscriber bypasses the wall permanently (no ad, no timer).
   const isUnlocked = unlocked || gatePro;
   // ★11/17 대체 창이 닫혔거나(어느 경로든) 잠금이 풀려 창이 그려지지 않으면 창 몫 자리를 놓는다(관문 11170640)
@@ -334,7 +336,7 @@ export function useAdUnlockGate(locale?: string, onUnlock?: () => void, unlockSc
   /** 광고 시도 → 안 나오면 (②) 페이월 또는 대체 창. 'paywall' = 페이월을 열었다(흐름이 닫힘까지 이어진다) */
   const runUnlock = useCallback(async (shownThisTap: boolean): Promise<'paywall' | 'done'> => {
     // State alone does not exclude two taps before React commits the next render.
-    if (unlockPending.current) return 'done';
+    if (reverse24.active() || unlockPending.current) return 'done';
     unlockPending.current = true;
     setUnlocking(true);
 
@@ -394,6 +396,7 @@ export function useAdUnlockGate(locale?: string, onUnlock?: () => void, unlockSc
   }, [onUnlock, proCheck, unlock]);
 
   const handleUnlockPress = useCallback(async () => {
+    if (reverse24.active()) return;
     if (unlockPending.current || gateBusy()) return;
     // ★11/17 다른 게이트의 흐름(재조회·광고 준비/표시·페이월)이 도는 중이면 이 탭은 넘긴다 — 게이트 흐름은 앱 전역 하나(관문 11170644 ①: A 광고 중 B 의 ad_nofill·gate_first 겹침)
     //   ★11/20 잠금해제는 범위마다(lib/app/adUnlockScope) — A 의 흐름은 A 만 연다. B 는 A 의 흐름이 끝난 뒤 다시 누르면 된다. 흐름 표식은 2분 상한·흐름 끝·언마운트에 지운다.
@@ -515,7 +518,7 @@ export function useAdUnlockGate(locale?: string, onUnlock?: () => void, unlockSc
   );
 
   return {
-    // isPro 는 origin/main 그대로 이 훅의 값(대가 렌즈 PRO 전용 자리는 데이터도 proEntitlement 를 따르므로 이번 수리 범위 밖)
+    // isPro는 서버에서 구독을 재검증하는 선물 급변·대가 렌즈가 사용한다.
     isUnlocked, unlocked, isPro, iapAvailable,
     unlocking, purchasing, proError, proNothing,
     handleUnlockPress, openPaywall, handleRestore, finishUnlock,

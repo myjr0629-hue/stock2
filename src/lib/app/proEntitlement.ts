@@ -13,6 +13,7 @@
 //   (운영 도메인에서는 절대 켜지지 않는다 — 결제 우회 통로가 되면 안 된다).
 // ============================================================================
 
+import { useReverse24 } from '@/lib/app/reverse24';
 import { useSyncExternalStore } from 'react';
 import { IAP_LIVE } from '@/config/iap';
 import { initRevenueCat, isProFromCustomerInfo } from '@/services/revenueCat';
@@ -143,6 +144,13 @@ export function notifyProPurchased(isPro: boolean) {
 // 캐시를 비운 뒤 스토어가 기존 PRO 만료를 확인했다. 조회 도중 도착한 구매·복원 신호가 우선한다.
 export function confirmExpiredStorePro(askedAt: number) {
   if (storeProSignal.revoke(askedAt)) applyReal(false);
+}
+
+/** 기능 화면만 사용한다. 결제·복원·서버 권한 확인은 원래 스토어 상태를 읽는다. */
+export function useFeaturePro() {
+  const pro = useWatchlistPro();
+  const reverse = useReverse24();
+  return { ...pro, unlocked: pro.isPro || reverse };
 }
 
 export function useWatchlistPro(): ProState {

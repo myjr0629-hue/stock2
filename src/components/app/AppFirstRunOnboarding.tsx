@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { useLocale } from 'next-intl';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePathname } from '@/i18n/routing';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
 import { markPushPermOff, markSignalSynced, saveDevicePushToken, signalSyncExtras } from '@/lib/app/signalSync';
 import dynamic from 'next/dynamic';
+import { reverse24 } from '@/lib/app/reverse24';
+import { useReverse24Offer } from './useReverse24Offer';
 import { return2 } from '@/lib/app/return2';
 import { observeFunnelPlatform, trackFunnel } from '@/lib/app/funnelBeacon';
 import {
@@ -303,6 +305,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const [trialPaywall, setTrialPaywall] = useState(false);
   const [finishedRun, setFinishedRun] = useState(finishedHardGateRun);
   const [run, setRun] = useState<HardGateRun | null>(null);
+  const phase = useSyncExternalStore(reverse24.subscribe, reverse24.phase, () => 'off' as const);
+  const reverseArm = phase === 'active' || phase === 'expired' || phase === 'done';
   // 관문 설정·무료 종목 준비와 병렬. 재마운트에도 같은 실행의 응답과 마침 여부를 쓴다.
   const [day0Switch, setDay0Switch] = useState<{ attempt: Day0Attempt; on: boolean } | null>(null);
   const [resumeRun, setResumeRun] = useState<HardGateRun | null>(null);
@@ -322,9 +326,16 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const config = settings && settings.run === run ? settings.config : null;
   const delayedCohort = !!run && config?.on === true;
   const due = run && config && !config.readFailed ? hardGateDue(run, config.delay) : 'pass';
-  const scheduledGateSwitch = run && !config ? null : delayedCohort && !gateFinished && due !== 'pass';
-  const [existing, setExisting] = useState(false);
   const [onboarded, setOnboarded] = useState(false);
+  const afterOnboarding = trialPaywall || onboarded;
+  const isDocumentRoute = pathname?.includes('/app-view/terms') ||
+    pathname?.includes('/app-view/privacy') ||
+    pathname?.includes('/app-view/onboarding');
+  const { reverseSheet, waitingForStore } = useReverse24Offer(phase, afterOnboarding && !visible,
+    !!(run && config && afterOnboarding && !visible && pathname && !isDocumentRoute), locale);
+  const reverseHold = phase === 'active' || phase === 'expired' || !!reverseSheet;
+  const scheduledGateSwitch = reverseHold ? false : run && !config ? null : delayedCohort && !gateFinished && due !== 'pass';
+  const [existing, setExisting] = useState(false);
   const gateStarted = useRef<number | null>(null);
   const [gateSheet, setGateSheet] = useState<GateSheet | null>(null);
   const sheetOpen = useRef(false);
@@ -362,9 +373,6 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   //   새로 올라온 화면이 법적 고지에 머무는데 «마침»만 기록되던 불일치(관문 c28 1차)
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const isDocumentRoute = pathname?.includes('/app-view/terms') ||
-    pathname?.includes('/app-view/privacy') ||
-    pathname?.includes('/app-view/onboarding');
 
   useEffect(() => {
     setMounted(true);
@@ -374,10 +382,12 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     const detect = (resume = false) => {
       const platform = observeFunnelPlatform();
       if (document.visibilityState !== 'hidden') void return2.enter(localStore(), sessionStore(), platform);
+      let fresh = false;
       if (!classified && platform !== 'web') {
         if (!hardGateRuns.current) flushPreviousGateReach();
         const cohort = hardGateCohort(localStore(), show, () => reportHardGateSkip(hardGateRuns.current, 'hg_off_mark'));
         classified = true;
+        fresh = cohort === 'new';
         marked = cohort !== 'existing';
         setExisting(!marked);
         if (cohort === 'new') trackFunnel('fr_judge', { src: 'hg_mark' });
@@ -385,6 +395,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       if (marked) {
         const previous = hardGateRuns.current;
         const next = hardGateRuns.enter(localStore(), resume);
+        void reverse24.enter(next, localStore(), fresh, platform, () => trackFunnel('reverse24_assign', { src: 'app' }));
         // 첫 회차 객체가 생기기 전에 기록한 표식 실패도 같은 실행의 사유다.
         if (previous && previous !== next) {
           flushPreviousGateReach();
@@ -447,7 +458,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     let alive = true;
     gateStarted.current = null;
     void hardGateConfig().then(config => {
-      if (alive && run === hardGateRuns.current) setSettings({ run, config });
+      if (alive && run === hardGateRuns.current) {
+        reverse24.decideGate();
+        setSettings({ run, config });
+      }
     });
     return () => { alive = false; };
   }, [run]);
@@ -671,23 +685,22 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (claimOnbShow(LEGAL_LOCALE_DONE_GUARD, ss)) trackFunnel('onb_done', { src: legalDoneLocaleSrc(ss, locale) });
   }, [step, locale]);
 
-  const afterOnboarding = trialPaywall || onboarded;
   const tierDecision = useHardGateTier();
   const webEntitled = tierDecision === 'entitled';
   useEffect(() => {
-    if (!delayedCohort || !run || reportedRuns.has(run)) return;
+    if (reverseHold || !delayedCohort || !run || reportedRuns.has(run)) return;
     reportedRuns.add(run);
     if (run.count === config?.delay) {
       watchGateReach(run);
       trackFunnel('fr_judge', { src: 'hg_reach3' });
     }
     if (due === 'pass' && (run.count === 1 || run.count === 2)) trackFunnel('fr_judge', { src: 'hg_pass12' });
-  }, [delayedCohort, run, due, config]);
+  }, [reverseHold, delayedCohort, run, due, config]);
 
   // 신규 관문을 준비하거나 웹 PRO인 동안 자동 페이월이 그 위에 열리지 않게 한다.
   // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
   // 다음 회차의 설정을 읽는 동안 이미 열린 결제 화면은 유지한다.
-  const oneStockTarget = !gateFinished && oneStockRun(run, config, shellPlatform());
+  const oneStockTarget = !reverseArm && !gateFinished && oneStockRun(run, config, shellPlatform());
   const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat', config?.ask === true && config.delay === 2, config?.ask === true);
   const sample = oneStock.prepared;
   // 기존 체험 판정을 대체하는 무료 종목 세션에서만 A·C를 day0으로 바꾼다.
@@ -705,11 +718,11 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     trackFunnel('fr_judge', { src: 'd0_off' });
   }, [day0, day0Eligible]);
   useEffect(() => {
-    if (!run || !config || run.count !== 1 || !config.on || due !== 'pass') return;
+    if (reverseArm || !run || !config || run.count !== 1 || !config.on || due !== 'pass') return;
     const platform = shellPlatform();
     if (platform !== 'ios' && platform !== 'android') return;
     reportOneStockWhy(run, config.oneStock ? 'os_target' : config.oneStockRead === 'off' ? 'os_switch_off' : 'os_switch_fail');
-  }, [run, config, due]);
+  }, [reverseArm, run, config, due]);
   useEffect(() => {
     if (run && oneStockTarget && tierDecision !== 'loading' && tierDecision !== 'revenuecat') reportOneStockWhy(run, 'os_tier');
   }, [run, oneStockTarget, tierDecision]);
@@ -771,7 +784,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
         ask, gateValue: null, oneStockTicker: sample.session?.ticker, blockedSession: sample.session });
     }
   }, [sampleGate, ask, sample, adPass.passed]);
-  const paywalls: NewGatePaywalls = adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
+  const paywalls: NewGatePaywalls = reverseHold || adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
     : due === 'pass' && config && tierDecision === 'revenuecat' && (run.count ?? 0) > 1 ? 'daily' : 'none';
   useEffect(() => {
     onNewGatePaywalls?.(paywalls);
@@ -795,8 +808,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   }, [run, existing, afterOnboarding, oneStockTarget, sampleGate, adPass.passed, gateSwitch, legalDoc, adPass.checkingGrant, tierDecision]);
   useEffect(() => () => noteGateBlocker(run, 'hg_nr_unmount'), [run]);
 
+  const waitBeforeGate = waitingForStore && !gateSheet;
   const checkGate = !sampleGate && gateSwitch === true && afterOnboarding && !adPass.passed;
   useEffect(() => {
+    if (waitBeforeGate) { gateStarted.current = null; return; }
     if (adPass.passed || !afterOnboarding || gateSwitch === false) {
       setGateSheet(null);
       gateStarted.current = null;
@@ -853,7 +868,13 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       finishGate();
     });
     return () => { alive = false; endJudgement(); };
-  }, [run, afterOnboarding, checkGate, gateSwitch, locale, finishGate, webEntitled, adPass.passed]);
+  }, [run, afterOnboarding, checkGate, gateSwitch, locale, finishGate, webEntitled, adPass.passed, waitBeforeGate]);
+
+  // 역체험 중에는 아래 reoffer도 마운트하지 않는다.
+  if (mounted && afterOnboarding && !visible && reverseHold) {
+    // 약관에서 돌아와도 같은 구매 화면·선택으로 복귀(기존 관문과 같은 방식) — 문서 경로에선 숨기기만 한다.
+    return reverseSheet ? <div hidden={isDocumentRoute}>{cloneElement(reverseSheet, { visible: !isDocumentRoute })}</div> : null;
+  }
 
   // 기존 관문은 꺼짐이 확인돼야 children을 렌더한다. 신규 관문·day0도 아래에서 먼저 처리한다.
   const reoffer = mounted && onboarded && !visible && !isDocumentRoute && pathname && !webEntitled &&
@@ -890,11 +911,11 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   }
 
   const firstRunAllowed = !delayedCohort || (due === 'pass' && (run.count ?? 1) === 1 && tierDecision === 'revenuecat');
-  if (!oneStock.replaceTrial && mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
+  if (!reverseArm && !oneStock.replaceTrial && mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
     return <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />;
   }
 
-  if (mounted && !visible && afterOnboarding && day0?.on && !autoOpening && !isDocumentRoute && pathname) {
+  if (!reverseArm && mounted && !visible && afterOnboarding && day0?.on && !autoOpening && !isDocumentRoute && pathname) {
     const props = { attempt: day0.attempt, locale, pathname, resumes: day0.attempt.resumes };
     if (day0Active && published && sample?.plans) {
       return <Day0TrialPaywall {...props} session={published} />;
@@ -927,13 +948,14 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       if (day0Run && day0Run === hardGateRuns.current) {
         day0Attempt(day0Run).completed = true;
       }
-      autoOpen();
+      if (!reverse24.active()) autoOpen();
       setTrialPaywall(true);
     }
   };
 
   /** 첫 안내를 마쳤다고 적고 닫는다 — 옛 흐름의 finish() 첫 줄과 같은 저장 */
   const markDone = () => {
+    reverse24.finishOnboarding();
     clearOnbDraft(sessionStore());
     try {
       const first = window.localStorage.getItem(STORAGE_KEY) !== 'accepted';

@@ -19,7 +19,8 @@
 // ============================================================================
 
 import { useMemo, useSyncExternalStore } from 'react';
-import { useWatchlistPro } from '@/lib/app/proEntitlement';
+import { reverse24, REVERSE24_PERSIST_KEYS } from '@/lib/app/reverse24';
+import { useFeaturePro } from '@/lib/app/proEntitlement';
 
 /** ★ 무료 한도 — 대표 결정(9/29) 5. 바꿀 때는 이 숫자 하나만 고친다. */
 export const FREE_LIMIT = 5;
@@ -37,6 +38,7 @@ export const WATCHLIST_CHANGE_EVENT = 'sg:watchlist';
 /** 설정 «캐시 지우기»가 남겨야 하는 키 — settings/page.tsx 의 keysToKeep 이 이걸 펼친다. */
 export const WATCHLIST_PERSIST_KEYS = [
   WATCHLIST_STORAGE_KEY,
+  ...REVERSE24_PERSIST_KEYS,   // 담기 한도와 첫 저장 제안을 결정하는 설치 기록
   'sg-watchlist-alerts-v1',   // 종목별 알림 설정(플래그 켜졌을 때만 쓰인다)
   'sg-watchlist-sort-v1',     // 목록 정렬 칩(뷰어 편의)
 ] as const;
@@ -161,6 +163,7 @@ export function createWatchlistStore(opts: {
   key?: string;
   /** 쓰기 뒤 호출 — 브라우저 싱글톤이 커스텀 이벤트를 쏘는 데 쓴다 */
   onPersist?: () => void;
+  onAdded?: () => void;
 } = {}): WatchlistStore {
   const key = opts.key ?? WATCHLIST_STORAGE_KEY;
   const now = opts.now ?? (() => Date.now());
@@ -220,6 +223,7 @@ export function createWatchlistStore(opts: {
       const cap = Math.min(limit, MAX_ITEMS);
       if (items.length >= cap) return { ok: false, reason: 'limit', count: items.length, limit };
       commit([...items, { t: n, addedAt: now(), src: String(src || '').slice(0, 24) }]);
+      if (!memoryOnly) opts.onAdded?.();
       return { ok: true, added: true, count: items.length };
     },
     remove(t) {
@@ -290,6 +294,7 @@ export function getWatchlistStore(): WatchlistStore {
   const isBrowser = typeof window !== 'undefined';
   singleton = createWatchlistStore({
     storage: () => (isBrowser ? window.localStorage : null),
+    onAdded: reverse24.saved,
     onPersist: () => {
       if (!isBrowser) return;
       try {
@@ -323,11 +328,12 @@ export interface AppWatchlist {
   items: readonly WatchlistItem[];
   tickers: string[];
   count: number;
-  /** 무료 FREE_LIMIT · PRO Infinity(저장소가 MAX_ITEMS 에서 막는다 — 담기 결과 'max') */
+  /** 저장 동작 한도. 표시에는 실제 구독 상태와 FREE_LIMIT를 사용한다. */
   limit: number;
   isPro: boolean;
   /** PRO 여부를 아직 확인 중인가(한도 판정 전에 기다릴지 결정) */
   proReady: boolean;
+  unlocked: boolean;
   has(t: string): boolean;
   add(t: string, src: WatchlistSource | string): AddResult;
   remove(t: string): UndoToken | null;
@@ -342,8 +348,8 @@ export interface AppWatchlist {
 export function useAppWatchlist(): AppWatchlist {
   const store = getWatchlistStore();
   const items = useSyncExternalStore(store.subscribe, store.getSnapshot, getServerSnapshot);
-  const pro = useWatchlistPro();
-  const limit = pro.isPro ? Infinity : FREE_LIMIT;
+  const pro = useFeaturePro();
+  const limit = pro.unlocked ? Infinity : FREE_LIMIT;
   return useMemo(() => {
     const set = new Set(items.map((i) => i.t));
     return {
@@ -353,13 +359,14 @@ export function useAppWatchlist(): AppWatchlist {
       limit,
       isPro: pro.isPro,
       proReady: pro.ready,
+      unlocked: pro.unlocked,
       has: (t: string) => { const n = normalizeTicker(t); return !!n && set.has(n); },
       add: (t: string, src: string) => store.add(t, src, limit),
       remove: (t: string) => store.remove(t),
       restore: (token: UndoToken) => store.restore(token, limit),
       move: (from: number, to: number) => store.move(from, to),
     };
-  }, [items, limit, pro.isPro, pro.ready, store]);
+  }, [items, limit, pro.isPro, pro.ready, pro.unlocked, store]);
 }
 
 /** ★12/10 관문 카드 요청에 싣는 이 기기 관심 종목(최대 10) — 읽기 실패면 빈 목록(= 기존 카드) */

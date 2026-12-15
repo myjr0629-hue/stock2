@@ -4,7 +4,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  day0OpenRoute, NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -118,6 +118,7 @@ export async function POST(req: NextRequest) {
       const elapsed = q.get('elapsed');
       if (st !== 'onb_show' && isLegalTimeBucket(elapsed)) legalTime = `${k.main}:elapsed:${elapsed}`;
     }
+    const reverse = reverse24Metric(st, s, p, q.get('r24'), q.get('moment'));
     const arm = playNoticeArm(st, s, p, q.get('arm'));
     const buy = purchaseDetail(st, p, q.get('plan'), q.get('trial'), q.get('currency'), q.get('locale'));
     after(async () => {
@@ -137,6 +138,11 @@ export async function POST(req: NextRequest) {
           return;
         }
         await bump(k.main);
+        if (reverse) {
+          const key = `${ns}:reverse24:${reverse.arm}:${p}:${day}:${reverse.metric}`;
+          await bump(key);
+          if (reverse.route) await bump(key + ':' + reverse.route);
+        }
         if (st === 'push_open' && NEWBIE_RANK_SRCS.some(src => src === s))
           await bump(funnelKeys(ns, day, st, 'push_newbie_d1', p).main);
         if (breakdown) await bump(breakdown);

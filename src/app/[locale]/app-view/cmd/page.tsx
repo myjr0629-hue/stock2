@@ -15,6 +15,7 @@ import { GuruLensChip, GuruLensWhy, useTickerLens } from '@/components/app/GuruL
 import { SwipeableTabs } from '@/components/app/SwipeableTabs';
 import { FollowEarningButton } from '@/components/app/FollowEarning';
 import { useOneStockCommand, useOneStockCommandBlocked } from '@/components/app/useOneStock';
+import { reverse24, useReverse24 } from '@/lib/app/reverse24';
 import { gateLockedFeature, currentOneStock, oneStockCopy } from '@/lib/app/oneStock';
 import oneStockStyles from '@/components/app/OneStockCard.module.css';
 import { ValueWall, adScopeUnlockedNow } from '@/components/app/ValueWall';
@@ -3194,6 +3195,10 @@ function CmdDetail({ ticker }: { ticker: string }) {
 
   // ★ [2026-10-07 앱 강화] 받은 적 없는 종목의 시세가 안 왔다 — 영원한 스켈레톤도, «$0.00 +0.00%» 0 값 화면도 아니다.
   const hasQuote = data?.ticker === ticker && displayPrice > 0;
+  const reverse = useReverse24();
+  useEffect(() => {
+    if (reverse && !loading && hasQuote) reverse24.detail(ticker);
+  }, [reverse, loading, hasQuote, ticker]);
   const quoteFailed = !loading && loadFailed && !hasQuote;
   const sampleTicker = useOneStockCommand(ticker, !loading && hasQuote, quoteFailed);
   const openAnalysisTab = (tab: typeof activeTab) => {

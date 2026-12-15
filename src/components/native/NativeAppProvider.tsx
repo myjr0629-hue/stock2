@@ -9,6 +9,7 @@ import { publishAppActivity } from '@/lib/native/appActivity';
 import { matchesReportTarget } from '@/lib/app/reportLink';
 import React, { useEffect, useState, useCallback, createContext, useContext } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useReverse24 } from '@/lib/app/reverse24';
 import { useProStatus } from '@/hooks/useProStatus';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { dispatchOnbBack, onbBackAction, onboardingOpenNow } from '@/lib/app/onbBack';
@@ -77,6 +78,7 @@ export function NativeAppProvider({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
   // Pro (ad-free) status — inert while IAP_LIVE=false (isPro=false, ready=true instantly).
   const { isPro, ready: proReady } = useProStatus();
+  const reverse = useReverse24();
 
   // Single driver of banner visibility: only once Pro status is KNOWN (proReady) do we
   // decide show (non-Pro) vs hide (Pro). This is why init() no longer shows the banner
@@ -84,8 +86,8 @@ export function NativeAppProvider({ children }: { children: React.ReactNode }) {
   // Also gates interstitials. setPro is safe before adManager.init() completes.
   useEffect(() => {
     if (!_isNative || !proReady) return;
-    import('@/services/adManager').then(({ adManager }) => adManager.setPro(isPro)).catch(() => {});
-  }, [isPro, proReady]);
+    import('@/services/adManager').then(({ adManager }) => adManager.setPro(isPro, reverse)).catch(() => {});
+  }, [isPro, proReady, reverse]);
 
   // --- 앱 첫 진입 시 모바일 전용 뷰(/app-view/dash)로 리다이렉트 ---
   useEffect(() => {

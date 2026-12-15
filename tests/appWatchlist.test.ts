@@ -43,6 +43,9 @@ t('FREE_LIMIT 는 대표 결정 5 · 저장 키는 sg-watchlist-v1', () => {
   assert.equal(FREE_LIMIT, 5);
   assert.equal(WATCHLIST_STORAGE_KEY, 'sg-watchlist-v1');
   assert.ok((WATCHLIST_PERSIST_KEYS as readonly string[]).includes('sg-watchlist-v1'), '캐시 지우기가 남길 키에 들어 있어야 한다');
+  for (const key of require('../src/lib/app/reverse24').REVERSE24_PERSIST_KEYS) {
+    assert.ok((WATCHLIST_PERSIST_KEYS as readonly string[]).includes(key), '캐시 삭제 시 역체험 배정·저장 이력을 보존한다');
+  }
 });
 t('티커 정규화: 소문자·공백 → 대문자, BRK.B·BF-B 허용, 이상한 값은 null', () => {
   assert.equal(normalizeTicker(' nvda '), 'NVDA');

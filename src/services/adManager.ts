@@ -215,6 +215,7 @@ class AdManagerService {
   private interstitialLoadFailures = 0;
   private bannerSuppressed = false;
   private privacyOptionsRequired = false; // 구글 UMP 가 «철회 진입점»을 요구하는가
+  private storeSubscriber = false;
   private proActive = false; // Pro (ad-free) subscriber → suppress banner + interstitial
   private proKnown = false; // true once Pro status has been reported at least once (setPro called)
   private wantBanner = false; // derived desired banner visibility (recomputeWantBanner)
@@ -610,7 +611,9 @@ class AdManagerService {
    * subscribers). Non-Pro → show banner; Pro → hide. Also gates interstitials.
    * Safe to call before init() (the desired state is applied when init finishes).
    */
-  async setPro(isPro: boolean) {
+  async setPro(subscriber: boolean, reverse = false) {
+    this.storeSubscriber = subscriber;
+    const isPro = subscriber || reverse;
     const startPreloads = !this.proKnown || this.proActive;
     this.proActive = isPro;
     this.proKnown = true;
@@ -637,7 +640,8 @@ class AdManagerService {
   }
 
   isProActive(): boolean {
-    return this.proActive;
+    // 광고 억제와 스토어 권한 신호를 분리한다.
+    return this.storeSubscriber;
   }
 
   // --- Interstitial Ad (전면, 페이지 전환 시) ---

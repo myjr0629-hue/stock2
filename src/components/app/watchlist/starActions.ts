@@ -19,6 +19,7 @@
 import {
   FREE_LIMIT, MAX_ITEMS, addOutcome, getWatchlistStore, normalizeTicker, type UndoToken, type WatchlistSource,
 } from '@/lib/app/watchlist';
+import { reverse24 } from '@/lib/app/reverse24';
 import { getProSnapshot, whenProReady } from '@/lib/app/proEntitlement';
 import { wlUI } from '@/lib/app/watchlistUI';
 import { trackWatchlist } from '@/lib/app/watchlistAnalytics';
@@ -29,7 +30,7 @@ import { WL_COPY, type WlCopy } from './copy';
 async function currentLimit(): Promise<number> {
   let pro = getProSnapshot();
   // 권한 확인 전에 5개가 차 있으면 «PRO 인데 한도 시트»가 뜰 수 있다 → 잠깐 기다린다
-  if (!pro.ready && getWatchlistStore().count() >= FREE_LIMIT) pro = await whenProReady(2500);
+  if (!pro.ready && !reverse24.active() && getWatchlistStore().count() >= FREE_LIMIT) pro = await whenProReady(2500);
   return pro.isPro ? Infinity : FREE_LIMIT;
 }
 
@@ -71,7 +72,7 @@ export async function addStar(
   const store = getWatchlistStore();
   if (store.has(t)) return 'already';
   const limit = await currentLimit();
-  const r = store.add(t, src, limit);
+  const r = store.add(t, src, reverse24.active() ? Infinity : limit);
   const out = addOutcome(r);
   // 확인(PRO)을 기다리는 사이 다른 누름이 먼저 담았다 — 두 번째 누름은 토스트·진동 없이 끝낸다
   if (out === 'already' || out === 'invalid') return out;
@@ -124,7 +125,7 @@ export async function toggleStar(raw: string, src: WatchlistSource, trigger?: HT
  */
 export async function undoRemove(token: UndoToken): Promise<StarOutcome> {
   const limit = await currentLimit();
-  const r = getWatchlistStore().restore(token, limit);
+  const r = getWatchlistStore().restore(token, reverse24.active() ? Infinity : limit);
   const out = addOutcome(r);
   if (out === 'invalid') return 'invalid';
   if (out === 'max') { showMaxToast(); return 'max'; }
