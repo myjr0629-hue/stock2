@@ -40,7 +40,7 @@ import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT, type CodeMissInli
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { gateReceiptCopy } from '@/lib/app/gateReceiptCopy';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
-import { isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
+import { type Day0Route, isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
 import { couponGuide } from '@/lib/app/couponGuide';
@@ -424,12 +424,13 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { weekPeriod?: string; priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, day0Route, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
   gateExit?: ReturnType<typeof useGateExitOffer>;
   dashboardAsk?: boolean;
   locale: string;
   /** 퍼널 측정 — 이 페이월을 연 화면. 없으면 lead 로 짐작한다(«내 종목» 호스트 = wl_paywall · 프리뷰 가격 = preview) */
   src?: FunnelSrc;
+  day0Route?: Day0Route;
   onClose: () => void;
   hardGate?: boolean;
   dismissAsk?: () => void;
@@ -547,8 +548,9 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       onAskAction?.('show');
       const sampleShown = funnelSrc === 'hard_gate_onestock' && currentOneStock()?.claimGateView();
       const run = hardGateRuns.current;
-      const detail = variant ? { locale: loc, variant } : {};
-      const shownDetail = receipt ? { ...detail, rcpt: 1 as const } : detail;
+      const surface = variant ? { locale: loc, variant } : {};
+      const detail = day0Route ? { ...surface, day0Route } : surface;
+      const shownDetail = receipt ? { ...surface, rcpt: 1 as const } : surface;
       opened.current = { run, detail: shownDetail };
       if (run && (funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock')) {
         // 같은 회차에서 재마운트되면 열림을 다시 세지 않는다(12/7 g6 검토 2)
@@ -582,7 +584,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       document.addEventListener('visibilitychange', record);
       return () => document.removeEventListener('visibilitychange', record);
     }
-  }, [waitingForC, gateVisible, funnelSrc, variant, card, receipt, loc, scheduledRun, onAskAction, hardGate]);
+  }, [waitingForC, gateVisible, funnelSrc, variant, card, receipt, loc, scheduledRun, onAskAction, hardGate, day0Route]);
 
   const askCardShown = useRef(false);
   useLayoutEffect(() => {

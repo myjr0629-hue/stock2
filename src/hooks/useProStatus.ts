@@ -58,7 +58,7 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
   const [offers, setOffers] = useState<PlanOffer[]>([]);
   /** ★11/16 체험 자격(trialDays) 확인이 끝났다 — 첫 실행 체험 페이월이 이것을 기다린다(그 전엔 «체험 없음»으로 단정하지 않는다) */
   const [trialsReady, setTrialsReady] = useState(!IAP_LIVE);
-  // day0은 무료 종목 준비에서 받은 체험 상품을 그대로 쓴다. 권한 조회·리스너는 유지한다.
+  // day0은 표시 직전에 재확인한 체험 상품을 쓴다. 권한 조회·리스너는 유지한다.
   const [prepared] = useState(() => reuseShownOffers && shownOffers?.length ? [...shownOffers] : null);
 
   useEffect(() => {
@@ -140,7 +140,8 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
 
   const purchase = useCallback(async (plan: PlanId = 'monthly', src?: FunnelSrc, pkg?: PlanOffer['pkg'], arm?: PlayNoticeArm): Promise<PurchaseOutcome> => {
     // ★11/16 pkg = 페이월이 체험을 그린 그 패키지(있을 때만 — 없으면 예전처럼 플랜으로 다시 찾는다)
-    // 관문 쿠폰 시트도 같은 src를 쓰지만 표시 패키지를 넘기는 관문 구매 버튼만 시간을 잰다.
+    // 결과 비콘만 코드 경로를 분리한다. 광고 패스 등 스토어 동작에는 원래 관문을 전달한다.
+    const gate = src?.endsWith('_code') ? src.slice(0, -5) : src;
     const detail: PurchaseDetail & { arm?: PlayNoticeArm } = { plan, locale, arm, trial: 0, currency: 'xx' };
     const platform = shellPlatform();
     const recordPackage = (actual: PlanOffer['pkg']) => {
@@ -150,7 +151,7 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
       detail.trial = (platform === 'android' ? !!actual.product?.defaultOption?.freePhase : !!offer?.trialDays) ? 1 : 0;
     };
     if (pkg) recordPackage(pkg); // 스토어 초기화 전 오류도 버튼에 표시한 패키지 기준으로 센다.
-    const result = await proPurchaseState.run(() => purchasePro(plan, pkg, isHardGateSource(src) ? src : undefined, recordPackage), async () => {
+    const result = await proPurchaseState.run(() => purchasePro(plan, pkg, isHardGateSource(gate) ? gate : undefined, recordPackage), async () => {
       // 권한 지연 때만 기존 재조회 경로를 읽는다. 정상 구매·초기 화면에는 추가 조회가 없다.
       const { refreshProAfterRedeem } = await import('@/lib/app/redeem');
       return refreshProAfterRedeem('sheet');

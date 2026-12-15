@@ -28,7 +28,7 @@ import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { PlanOffer } from '@/services/revenueCat';
 import { useHardGateAdPass } from './useHardGateAdPass';
 import { ExistingHardGate } from './ExistingHardGate';
-import { day0Attempt, day0Target, isDay0Dashboard, type Day0Attempt } from '@/lib/app/day0';
+import { day0Activity, day0Attempt, day0ResumeTarget, day0Target, rememberDay0, isDay0Dashboard, type Day0Attempt } from '@/lib/app/day0';
 import { oneStockProgress, oneStockRun, type AskMoment, type OneStockSession } from '@/lib/app/oneStock';
 import { adPassDay, adPassGranted } from '@/lib/app/hardGateAdPass';
 import { useDashboardAsk, useOneStockOffer, usePublishedOneStock } from './useOneStock';
@@ -304,7 +304,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const [run, setRun] = useState<HardGateRun | null>(null);
   // 관문 설정·무료 종목 준비와 병렬. 재마운트에도 같은 실행의 응답과 마침 여부를 쓴다.
   const [day0Switch, setDay0Switch] = useState<{ attempt: Day0Attempt; on: boolean } | null>(null);
-  const day0Run = day0Target(run, shellPlatform()) ? run : null;
+  const [resumeRun, setResumeRun] = useState<HardGateRun | null>(null);
+  const day0Run = day0Target(run, shellPlatform()) ? run : resumeRun === run ? resumeRun : null;
   const day0 = day0Run && day0Switch?.attempt.run === day0Run ? day0Switch : null;
   useEffect(() => {
     if (!day0Run) return;
@@ -388,6 +389,12 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
           flushPreviousGateReach();
           skipReported = false;
         }
+        if (previous !== next || !resume) {
+          setResumeRun(day0ResumeTarget(next, localStore()) ? next : null);
+        }
+        if (resume && day0Activity(next, true)) {
+          setDay0Switch(current => current?.on && current.attempt.run === next ? { ...current } : current);
+        }
         setRun(next);
       }
     };
@@ -400,7 +407,13 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       show = false;
     }
     const foreground = () => detect(true);
-    const background = () => { return2.leave(); if (marked) hardGateRuns.leave(); };
+    const background = () => {
+      return2.leave();
+      if (marked) {
+        hardGateRuns.leave();
+        if (hardGateRuns.current) day0Activity(hardGateRuns.current, false);
+      }
+    };
     const visibility = () => { if (document.visibilityState === 'hidden') background(); else foreground(); };
     if (document.visibilityState === 'hidden') background();
     // 늦게 주입되는 네이티브 브리지와 중복 복귀 이벤트를 모두 처리한다.
@@ -680,7 +693,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const day0Eligible = oneStock.replaceTrial && !!sample?.session && scheduledGateSwitch === false && day0?.attempt.completed;
   const day0Active = day0Eligible && day0?.on;
   useLayoutEffect(() => {
-    if (day0Active && day0Run) oneStockProgress(day0Run).day0 = true;
+    if (day0Active && day0Run) {
+      oneStockProgress(day0Run).day0 = true;
+      rememberDay0(day0Run, localStore());
+    }
   }, [day0Active, day0Run]);
   useEffect(() => {
     if (!day0Eligible || !day0 || day0.on || day0.attempt.reported.has('d0_off')) return;
@@ -872,9 +888,14 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     return <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />;
   }
 
-  if (mounted && !visible && afterOnboarding && day0Active && day0 && published && sample?.plans &&
-      !autoOpening && !isDocumentRoute && isDay0Dashboard(pathname)) {
-    return <Day0TrialPaywall attempt={day0.attempt} locale={locale} session={published} plans={sample.plans} />;
+  if (mounted && !visible && afterOnboarding && day0?.on && !autoOpening && !isDocumentRoute && pathname) {
+    const props = { attempt: day0.attempt, locale, pathname, resumes: day0.attempt.resumes };
+    if (day0Active && published && sample?.plans) {
+      return <Day0TrialPaywall {...props} session={published} />;
+    }
+    if (resumeRun === run && delayedCohort && due === 'pass' && tierDecision === 'revenuecat' && !adPass.passed) {
+      return <Day0TrialPaywall {...props} session={null} />;
+    }
   }
 
   if (!mounted || !visible || isDocumentRoute) return null;

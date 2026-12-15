@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DAY0_KEY, claimDay0, day0Attempt, day0Blocker, day0Target, day0Time } from '@/lib/app/day0';
+import { DAY0_KEY, claimDay0, day0Attempt, day0Blocker, day0Target, day0Timing, rememberDay0, day0ResumeTarget } from '@/lib/app/day0';
 import { PAYWALL_OPEN_KEY } from '@/lib/app/trialAnnounce';
-import { gateFunnelDetail, isFunnelSrc, isFunnelStage, funnelKeys } from '@/lib/app/funnelSchema';
+import { DAY0_ROUTES, day0OpenRoute, codePurchaseSrc, gateFunnelDetail, isFunnelSrc, isFunnelStage, funnelKeys } from '@/lib/app/funnelSchema';
 
 const run = { count: 1, at: 1000, markedAt: 1000 };
 
@@ -15,19 +15,46 @@ test('신규 관문 표식의 첫 회차 · 셸만 허용', () => {
   assert.ok(!day0Target(run, 'web'));
 });
 
-test('상세 복귀는 대시보드만, 미열람은 45초 이후, 법적 문서·상세 위에는 열지 않음', () => {
-  for (const path of ['terms', 'privacy', 'onboarding', 'cmd', 'settings', 'flow']) {
-    for (const ticker of ['AMD', null]) assert.equal(day0Time('/ko/app-view/' + path, ticker, 60000), null);
+test('실제 같은 종목 열람 시각부터 18초 · 대시보드나 다른 탭 이탈 즉시 · 미선택 45초', () => {
+  const read = { detailTicker: 'AMD', detailAt: 1000 };
+  const time = (page: string, now: number, resumed = false) =>
+    day0Timing('/ko/app-view/' + page, 'AMD', 0, read, resumed, now);
+  for (const page of ['terms', 'privacy', 'onboarding']) {
+    assert.equal(time(page, 60000), null);
+    assert.equal(time(page, 60000, true), null);
   }
-  assert.equal(day0Time('/app-view/flow', 'AMD', 60000), null);
-  assert.equal(day0Time('/app-view/dash/', 'AMD', 60000), null);
-  assert.equal(day0Time('/app-view/dash/', 'AMD', 60000, 'MSFT'), null);
-  assert.equal(day0Time('/app-view/dash/', 'AMD', 500, 'AMD'), 0);
-  assert.equal(day0Time('/app-view/dash', null, 44999), 1);
-  assert.equal(day0Time('/app-view/dash', null, 45000), 0);
+  for (const page of ['cmd', 'settings', 'flow', 'dash']) {
+    const path = '/app-view/' + page;
+    assert.equal(day0Timing(path, 'AMD', 60000, {}, false), null);
+    assert.equal(day0Timing(path, 'MSFT', 60000, read, false), null);
+    assert.deepEqual(time(page, 1001, true), { route:'resume', delay:0 });
+    if (page !== 'dash') assert.equal(day0Timing(path, null, 60000, {}, false), null);
+  }
+  assert.deepEqual(time('cmd', 18999), { route:'detail_timer', delay:1 });
+  assert.deepEqual(time('cmd', 19000), { route:'detail_timer', delay:0 });
+  assert.deepEqual(time('flow', 1001), { route:'detail_leave', delay:0 });
+  assert.deepEqual(time('dash/', 1001), { route:'dashboard', delay:0 });
+  for (const elapsed of [44999, 45000]) assert.deepEqual(day0Timing('/app-view/dash', null, elapsed, {}, false),
+    { route:'no_stock_timer', delay:45000 - elapsed });
 });
 
-test('PRO·구매·광고·다른 페이월·시트·백그라운드, 기기 1회 및 저장 실패', () => {
+test('당일 무료 세션만 재실행 대상 · 이전 회차 다른 결제 열림·다음날·이미 본 기기 제외', () => {
+  const device = new Map<string, string>();
+  const store = { getItem: (k: string) => device.get(k) ?? null, setItem: (k: string, v: string) => { device.set(k, v); } };
+  const next = { ...run, count: 2, at: 5000 };
+  assert.ok(!day0ResumeTarget(next, store, 5000));
+  rememberDay0(run, store);
+  assert.ok(day0ResumeTarget(next, store, 5000));
+  assert.ok(!day0ResumeTarget(next, store, 86401000));
+  device.set(PAYWALL_OPEN_KEY, '2000');
+  assert.ok(!day0ResumeTarget(next, store, 5000));
+  device.delete(PAYWALL_OPEN_KEY);
+  assert.ok(claimDay0(store));
+  assert.ok(!day0ResumeTarget(next, store, 5000));
+});
+
+test('PRO·구매·광고·다른 페이월·시트·백그라운드, 기기 1회 및 저장 실패', t => {
+  t.mock.method(Date, 'now', () => run.at);
   const device = new Map<string, string>();
   const store = { getItem: (k: string) => device.get(k) ?? null, setItem: (k: string, v: string) => { device.set(k, v); } };
   const base = { store, run, pro: false, pending: false, adPass: false, otherPaywall: false, sheet: false, foreground: true };
@@ -127,5 +154,109 @@ test('day0 전용 모의 집계 · CTA 가시성·첫 동작·iOS 영수증 및 
   for (const arm of ['c', 't']) for (const stage of ['open', 'cta', 'buy_ok', 'buy_cancel', 'buy_err']) {
     assert.equal(playNoticeArm(stage, 'day0', 'android', arm), arm);
     assert.equal(playNoticeArm(stage, 'day0', 'ios', arm), undefined);
+  }
+});
+
+test('day0 열림만 경로 허용 · 두 플랫폼별 옛 키와 분리된 코드 구매 결과', async () => {
+  const { day0Row, gatePurchaseRows, SRCS } = require('../scripts/mkt-funnel.js');
+  for (const route of DAY0_ROUTES) {
+    assert.equal(day0OpenRoute('open', 'day0', route), route);
+    assert.equal(day0OpenRoute('cta', 'day0', route), undefined);
+    assert.equal(day0OpenRoute('open', 'first_run', route), undefined);
+  }
+  assert.equal(day0OpenRoute('open', 'day0', 'unknown'), undefined);
+  for (const platform of ['ios', 'android']) {
+    const data = new Map(DAY0_ROUTES.map((route, i) => ['fx:open:day0:' + platform + ':d:route:' + route, i + 1]));
+    data.set('fx:close:day0:' + platform + ':c', 7);
+    const row = await day0Row('fx', ['c','d'], platform, (keys: string[]) => keys.map(k => data.get(k)));
+    DAY0_ROUTES.forEach((route, i) => assert.ok(row.includes(route + ' ' + (i + 1))));
+    assert.match(row, /닫기 7/);
+    for (const src of ['hard_gate', 'hard_gate_all', 'hard_gate_onestock', 'first_run', 'day0', 'trial_expired'] as const) {
+      const code = codePurchaseSrc(src);
+      assert.equal(code, src + '_code');
+      assert.ok(isFunnelSrc(code) && SRCS.includes(code));
+      const agg = { [src]: { [platform]: { buy_ok:1, buy_cancel:2, buy_err:3 } },
+        [code]: { [platform]: { buy_ok:4, buy_cancel:5, buy_err:6 } } };
+      assert.ok(gatePurchaseRows(agg, platform).includes(platform + ' ' + src + ' · 일반 CTA 1/2/3 · 코드 경로 4/5/6'));
+    }
+  }
+  assert.equal(codePurchaseSrc(), 'coupon_code');
+});
+
+test('구독 합계는 일반 버튼과 코드 계속을 각각 분모로 쓴다', () => {
+  const { funnelTotalRows } = require('../scripts/mkt-funnel.js');
+  for (const [cta, code_cta, regularRate, codeRate] of [[1, 1, '100%', '100%'], [2, 4, '50%', '25%'], [0, 0, '—', '—']]) {
+    const [regular, code] = funnelTotalRows([
+      ['hard_gate_onestock', 'ios', { open: 2, cta, buy_ok: 1, buy_cancel: 2 }],
+      ['trial_expired', 'android', { code_cta }],
+      ['trial_expired_code', 'android', { buy_ok: 1, buy_err: 3 }],
+      ['coupon_code', 'android', { buy_cancel: 4 }],
+    ]);
+    assert.ok(regular.endsWith(regularRate + ' (일반 성공/버튼)'));
+    assert.ok(code.endsWith(codeRate + ' (성공/코드계속)'));
+    assert.match(regular, /^합계\s+2\s+\d+\s+1\s+2\s+0\s/);
+    assert.match(code, /코드 합계\s+0\s+0\s+1\s+4\s+3\s/);
+  }
+});
+
+test('실제 비콘과 수신기 · 열림 총계 1회와 경로 세부 키, 일반·코드 구매 결과 분리', async t => {
+  const memory = new Map<string, unknown>();
+  const pending: Promise<void>[] = [];
+  const server = require('next/server');
+  function stub(path: string, exports: object) {
+    const id = require.resolve(path);
+    const saved = require.cache[id];
+    require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
+    t.after(() => { if (saved) require.cache[id] = saved; else delete require.cache[id]; });
+  }
+  stub('next/server', { ...server, after: (fn: () => Promise<void>) => pending.push(fn()) });
+  stub('../src/services/redisClient', {
+    getFromCache: async (key: string) => memory.get(key),
+    setInCache: async (key: string, value: unknown) => memory.set(key, value),
+  });
+  stub('@capacitor/app', { App: { getInfo: async () => ({ version:'1.0' }) } });
+  stub('@revenuecat/purchases-capacitor', { Purchases: { getStorefront: async () => ({}) } });
+  const { POST } = require('../src/app/api/funnel-hit/route');
+  const urls: string[] = [];
+  Object.assign(globalThis, { window: { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' } } });
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+  t.mock.method(globalThis, 'fetch', async (url: string) => { urls.push(url); return new Response(); });
+  const { trackFunnel } = require('../src/lib/app/funnel');
+  const gates: string[] = [];
+  let outcome: { ok: boolean; isPro: boolean; cancelled?: boolean };
+  stub('../src/services/revenueCat', {
+    purchasePro: async (_plan: string, _pkg: unknown, gate: string) => { gates.push(gate); return outcome; },
+    isStoreFlowActive: () => false, subscribeStoreFlow: () => () => {},
+  });
+  const { useProStatus } = require('../src/hooks/useProStatus');
+  let purchase!: ReturnType<typeof useProStatus>['purchase'];
+  require('react-dom/server').renderToStaticMarkup(require('react').createElement(function Screen() {
+    purchase = useProStatus('ko').purchase;
+    return null;
+  }));
+  trackFunnel('open', { src:'day0', day0Route:'detail_timer', locale:'ko', variant:'mine' });
+  trackFunnel('open', { src:'day0', day0Route:'detail_timer', arm:'t' });
+  trackFunnel('open', { src:'day0', day0Route:'detail_timer', remind_line:1 });
+  for (const src of ['hard_gate', codePurchaseSrc('hard_gate')]) {
+    for (outcome of [{ ok:true, isPro:true }, { ok:false, isPro:false, cancelled:true }, { ok:false, isPro:false }]) {
+      await purchase('monthly', src);
+    }
+  }
+  assert.deepEqual(gates, Array(6).fill('hard_gate'));
+  for (outcome of [{ ok:true, isPro:true }, { ok:false, isPro:false, cancelled:true }, { ok:false, isPro:false }]) {
+    await purchase('monthly', codePurchaseSrc('trial_expired'));
+  }
+  assert.deepEqual(gates.slice(6), [undefined, undefined, undefined]);
+  await new Promise(resolve => setImmediate(resolve));
+  for (const url of urls) {
+    await POST(new server.NextRequest(new URL(url, 'https://local.test')));
+    await Promise.all(pending.splice(0));
+  }
+  const main = [...memory.keys()].find(k => /:open:day0:android:[0-9-]+$/.test(k))!;
+  assert.equal(memory.get(main), 1);
+  assert.equal(memory.get(main + ':route:detail_timer'), 1);
+  assert.equal(memory.get(main + ':gate:ko:mine'), 1);
+  for (const src of ['hard_gate', 'hard_gate_code', 'trial_expired_code']) for (const stage of ['buy_ok', 'buy_cancel', 'buy_err']) {
+    assert.equal(memory.get(main.replace('open:day0', stage + ':' + src)), 1);
   }
 });

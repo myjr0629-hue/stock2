@@ -185,7 +185,7 @@ async function test(name: string, fn: () => Promise<void> | void) {
       await redeem(render()).props.onClick();
       checkbox(render()).props.onChange({ target: { checked: true } });
       await subscribe(render()).props.onClick();
-      assert.deepEqual(purchases, [['monthly', 'settings']]);
+      assert.deepEqual(purchases, [['monthly', 'settings_code']]);
       assert.equal(closed, outcome.isPro ? 1 : 0);
       if (!outcome.isPro) {
         const copy = couponGuideCopy('ko');
@@ -210,9 +210,16 @@ async function test(name: string, fn: () => Promise<void> | void) {
     const tree = render();
     assert.equal(subscribe(tree).props.disabled, false);
     await subscribe(tree).props.onClick();
-    assert.deepEqual(purchases, [['monthly', 'settings']]);
+    assert.deepEqual(purchases, [['monthly', 'settings_code']]);
     assert.equal(subscribe(render()).props.disabled, true);
     assert.equal(closed, 0);
+  });
+  await test('안드 체험 만료 화면의 쿠폰 구매는 원래 출처를 보존한다', async () => {
+    const expired = () => render('ko', 'trial_expired');
+    await redeem(expired()).props.onClick();
+    checkbox(expired()).props.onChange({ target: { checked: true } });
+    await subscribe(expired()).props.onClick();
+    assert.deepEqual(purchases, [['monthly', 'trial_expired_code']]);
   });
   for (const src of ['hard_gate', 'hard_gate_all', 'hard_gate_onestock']) {
     await test(`${src} 광고 하루 이용 켜짐 · 쿠폰 결제 취소 뒤 위에 남은 안내 시트를 닫는다`, async () => {
@@ -221,7 +228,7 @@ async function test(name: string, fn: () => Promise<void> | void) {
       await redeem(gate()).props.onClick();
       checkbox(gate()).props.onChange({ target: { checked: true } });
       await subscribe(gate()).props.onClick();
-      assert.deepEqual(purchases, [['monthly', src]]);
+      assert.deepEqual(purchases, [['monthly', src + '_code']]);
       assert.equal(closed, 1);
     });
     await test(`${src} 광고 하루 이용 꺼짐 · 쿠폰 결제 취소 뒤 같은 안내에서 다시 확인해 재시도`, async () => {
@@ -230,7 +237,7 @@ async function test(name: string, fn: () => Promise<void> | void) {
       await redeem(gate()).props.onClick();
       checkbox(gate()).props.onChange({ target: { checked: true } });
       await subscribe(gate()).props.onClick();
-      assert.deepEqual(purchases, [['monthly', src]]);
+      assert.deepEqual(purchases, [['monthly', src + '_code']]);
       assert.equal(closed, 0);
       assert.equal(subscribe(gate()).props.disabled, true);
       checkbox(gate()).props.onChange({ target: { checked: true } });
@@ -305,7 +312,7 @@ async function test(name: string, fn: () => Promise<void> | void) {
       const nodes = elements(tree);
       assert.equal(nodes[nodes.findIndex((el) => 'data-coupon-subscribe' in (el.props || {})) - 1].props.children, couponGuideCopy(locale, undefined, monthlyPrice).warning);
       await Promise.all([btn.props.onClick(), btn.props.onClick()]);
-      assert.deepEqual(purchases, [['monthly', 'settings']]);
+      assert.deepEqual(purchases, [['monthly', 'settings_code']]);
       assert.equal(subscribe(render(locale)).props.disabled, true);
     }
   });
@@ -327,7 +334,7 @@ async function test(name: string, fn: () => Promise<void> | void) {
         await Promise.all([buy(), buy()]);
         assert.deepEqual(events, outcome.ok ? ['os_ask_' + moment + '_buy'] : []);
       }
-      assert.deepEqual(purchases, Array(3).fill(['monthly', 'hard_gate_onestock']));
+      assert.deepEqual(purchases, Array(3).fill(['monthly', 'hard_gate_onestock_code']));
     }
   });
   await test('새 안내 문구만 ko/en/ja에 추가', () => {

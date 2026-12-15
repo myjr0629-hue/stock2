@@ -22,7 +22,7 @@ type Source = 'card' | 'self';
 export type AskMoment = 'a' | 'b' | 'c';
 export type AskAction = 'show' | 'cta' | 'buy' | 'close' | 'ad' | 'code' | 'restore' | 'terms' | 'privacy' | 'monthly' | 'annual' | 'lifetime';
 type AskCOpportunity = { destination?: string | null };
-type Progress = { day0?: boolean; navigating?: boolean; detailTicker?: string; askC?: AskCOpportunity; ask?: AskMoment; askedA?: boolean; askedC?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
+type Progress = { day0?: boolean; navigating?: boolean; detailTicker?: string; detailAt?: number; askC?: AskCOpportunity; ask?: AskMoment; askedA?: boolean; askedC?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
 const progressByRun = new WeakMap<HardGateRun, Progress>();
 export function oneStockProgress(run: HardGateRun) {
   const progress = progressByRun.get(run) ?? {};
@@ -129,7 +129,10 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
     },
     // 저장소에서 복원한 ticker만으로는 이번 회차의 실제 상세 열람을 알 수 없다.
     noteDetail(target: string) {
-      if (ticker === target) progress.detailTicker = target;
+      if (ticker !== target || progress.detailTicker === target) return;
+      progress.detailTicker = target;
+      progress.detailAt = performance.now();
+      if (progress.day0) changed();
     },
     open(raw: string, source: Source = 'self') {
       const target = normalizeTicker(raw);

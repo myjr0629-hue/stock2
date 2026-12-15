@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { claimLegalTiming } from './legalTiming';
-import { playNoticeArm, purchaseDetail, type PurchaseDetail, type PlayNoticeArm, cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { day0OpenRoute, type Day0Route, playNoticeArm, purchaseDetail, type PurchaseDetail, type PlayNoticeArm, cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -75,7 +75,7 @@ async function androidCancelCountry() {
   finally { clearTimeout(timer); }
 }
 
-type FunnelOptions = Partial<PurchaseDetail> & { cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; rcpt?: 1; reason?: PrepaidSkipReason | PrepaidHiddenReason };
+type FunnelOptions = Partial<PurchaseDetail> & { day0Route?: Day0Route; cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; rcpt?: 1; reason?: PrepaidSkipReason | PrepaidHiddenReason };
 type Return2Stage = 'return2_enrolled' | 'return2_open_72h';
 
 /** 퍼널 이벤트 하나. 재실행 계측은 전송 큐 수락 여부를 확인한다. */
@@ -92,6 +92,7 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
     if (cohort && (plat === 'web' || src !== 'app' || !/^\d{4}-\d{2}-\d{2}$/.test(opts.cohort ?? ''))) return;
     const cohortParam = cohort ? `&cohort=${opts.cohort}` : '';
     const code = opts.code ? normalizeCode(opts.code, stage) : '';
+    const route = day0OpenRoute(stage, src, opts.day0Route);
     const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant, opts.rcpt);
     if (stage === 'gate_value_shown' && !gate) return;
     if (stage === 'first_act' && !isFirstAction(opts.action)) return;
@@ -116,7 +117,7 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
       return fetch(q, { method: 'POST', keepalive: true }).then(r => r.ok, () => false);
     };
     const queued = appVersion(plat).then((v) =>
-      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}${cohortParam}`)
+      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}${cohortParam}${route ? '&route=' + route : ''}`)
     ).catch(() => false);
     if (cohort) return queued;
     // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country

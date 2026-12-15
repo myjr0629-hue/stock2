@@ -63,9 +63,14 @@ export async function foregroundProSync(deps: ForegroundSyncDeps, st = session):
 }
 
 /** 시험용 — 세션 상태 비우기 */
-export function _resetForegroundSyncForTest() { session.lastAt = null; session.inflight = false; }
+export function _resetForegroundSyncForTest() { session.lastAt = null; session.inflight = false; resumeState = 'idle'; }
 
 let started = false;
+// app:resume 직후 SDK 모듈을 기다리는 시간도 포함한다. 실패한 복귀에서는 무료로 단정하지 않는다.
+let resumeState: 'idle' | 'pending' | 'failed' = 'idle';
+export function foregroundSyncState() {
+  return session.inflight ? 'pending' : resumeState;
+}
 
 /**
  * 안드로이드 앱에서 한 번만 건다(NativeAppProvider 초기화). 웹·iOS·IAP 꺼짐이면 아무것도 하지 않는다.
@@ -84,13 +89,16 @@ export async function startForegroundProSync(): Promise<void> {
   started = true;
 
   const run = async () => {
+    if (resumeState === 'pending') return;
+    const previous = resumeState;
+    resumeState = 'pending';
     try {
       const rc = await import('@/services/revenueCat');
-      if (!(await rc.initRevenueCat())) return;
+      if (!(await rc.initRevenueCat())) { resumeState = 'failed'; return; }
       const { Purchases } = await import('@revenuecat/purchases-capacitor');
       const { notifyProPurchased } = await import('@/lib/app/proEntitlement');
       const { storeProSignal } = await import('@/lib/app/gatePaywall');
-      await foregroundProSync({
+      const result = await foregroundProSync({
         isPro: async () => {
           const askedAt = Date.now();
           const { customerInfo } = await Purchases.getCustomerInfo();
@@ -104,7 +112,9 @@ export async function startForegroundProSync(): Promise<void> {
         notifyPro: () => notifyProPurchased(true),
         storeFlow: rc.isStoreFlowActive,
       });
-    } catch { /* 동기화 실패는 조용히 — SDK 의 자동 동기화가 다음 복귀에 또 돈다 */ }
+      // 10분 간격 때문에 건너뛴 경우 직전 동기화 실패를 무료 확인으로 바꾸지 않는다.
+      resumeState = result === 'skip' ? previous : result === 'error' ? 'failed' : 'idle';
+    } catch { resumeState = 'failed'; }
   };
   document.addEventListener('app:resume', () => { void run(); });
 }

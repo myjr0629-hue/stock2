@@ -4,7 +4,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  day0OpenRoute, NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -102,7 +102,8 @@ export async function POST(req: NextRequest) {
     if (st === 'prepaid_skip' && (p !== 'android' || !isPrepaidSkipReason(reason))) return new NextResponse(null, { status: 204 });
     if (st === 'cancel_country' && p !== 'android') return new NextResponse(null, { status: 204 });
     const mystock = notifMystockDetail(st, s, q.get('mystock'));
-    let breakdown: string | undefined;
+    const route = day0OpenRoute(st, s, q.get('route'));
+    let breakdown = route ? `${k.main}:route:${route}` : undefined;
     if (mystock !== null) breakdown = `${k.main}:mystock:${mystock}`;
     // The country arrives as its own event so the existing buy_cancel beacon is never delayed.
     if (st === 'cancel_country') breakdown = `${ns}:buy_cancel:android:${day}:country:${cancelCountry(q.get('country'))}`;

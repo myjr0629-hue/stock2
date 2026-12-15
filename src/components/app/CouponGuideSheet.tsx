@@ -13,6 +13,7 @@
 //   · 맨 위 층만 Esc·Tab(useLayer — 아래 «내 종목» 시트는 inert) · 열리면 닫기 단추에 초점, 닫히면 누른 자리로.
 // ============================================================================
 
+import { codePurchaseSrc } from '@/lib/app/funnelSchema';
 import { isHardGateSource } from '@/lib/app/hardGateAdPass';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import p from './ProPaywall.module.css';
@@ -128,7 +129,7 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
       redeemOpened: redeemOpenedRef.current,
       codeAppliedConfirmed,
       purchase: async () => {
-        const result = await purchase('monthly', req.src);
+        const result = await purchase('monthly', codePurchaseSrc(req.src));
         if (result.ok) req.onPurchased?.();
         return result;
       },
