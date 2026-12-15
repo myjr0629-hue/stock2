@@ -5,13 +5,20 @@ export const TTL_SECONDS = 120 * 86400;
 export const PREFIX = 'rc:cohort:v1';
 const TYPES = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'CANCELLATION', 'UNCANCELLATION', 'EXPIRATION', 'NON_RENEWING_PURCHASE']);
 const REASONS = new Set(['UNSUBSCRIBE', 'BILLING_ERROR', 'DEVELOPER_INITIATED', 'PRICE_INCREASE', 'CUSTOMER_SUPPORT', 'UNKNOWN', 'PRODUCT_CHANGE']);
-export type RecordEvent = { user: string; transaction: string | null; type: string; period: string; at: number; purchased: number | null; expires: number | null; reason: string | null; environment: string };
+type TrialOffer = 'code' | 'no_code' | 'unknown';
+export type RecordEvent = { offerType?: TrialOffer; presentedOffering?: boolean; user: string; transaction: string | null; type: string; period: string; at: number; purchased: number | null; expires: number | null; reason: string | null; environment: string };
 const timestamp = (v: unknown): number | null => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= 8640000000000000 ? v : null;
 const id = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024;
 export function authorized(header: string | null, secret: string): boolean {
   if (!secret || !header) return false;
   const a = Buffer.from(header), b = Buffer.from(secret);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+// 코드·오퍼링 식별자는 저장하지 않는다. 오퍼링 표시만으로 코드 사용 여부를 단정할 수 없다.
+function trialOffer(e: Record<string, unknown>) {
+  const offerType: TrialOffer = id(e.offer_code) && e.offer_code.trim() ? 'code'
+    : e.offer_code === null ? 'no_code' : 'unknown';
+  return { offerType, presentedOffering: id(e.presented_offering_id) || id(e.presented_offering) };
 }
 export function normalize(body: unknown, secret: string): { key: string; event: RecordEvent } | 'ignore' | null {
   if (!secret || !body || typeof body !== 'object') return null;
@@ -23,6 +30,7 @@ export function normalize(body: unknown, secret: string): { key: string; event: 
   const environment = e.environment === 'PRODUCTION' ? 'PRODUCTION' : e.environment === 'SANDBOX' ? 'SANDBOX' : 'UNKNOWN';
   const hash = (kind: string, value: string) => pseudonym(`rc-cohort-${kind}`, value, secret);
   return { key: `${PREFIX}:event:${hash('event', e.id)}`, event: {
+    ...(e.type === 'INITIAL_PURCHASE' && period === 'TRIAL' ? trialOffer(e) : {}),
     user: hash('user', e.app_user_id), transaction: id(e.original_transaction_id) ? hash('transaction', e.original_transaction_id) : null,
     type: e.type, period, at: timestamp(e.event_timestamp_ms)!, purchased: timestamp(e.purchased_at_ms), expires: timestamp(e.expiration_at_ms),
     reason: typeof e.cancel_reason === 'string' && REASONS.has(e.cancel_reason) ? e.cancel_reason :

@@ -10,6 +10,7 @@
 // ============================================================================
 
 import { useEffect, useState } from 'react';
+import { holdReoffer } from '@/lib/app/reofferPriority';
 import dynamic from 'next/dynamic';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { gateFlowActive, PAYWALL_OPEN_KEY } from '@/lib/app/trialAnnounce';
@@ -42,6 +43,7 @@ const run = { done: false };
 
 export function PromoAskGate() {
   const [show, setShow] = useState<{ loc: string; src: PromoAskSrc } | null>(null);
+  useEffect(() => { if (show) return holdReoffer(); }, [show]);
   const [toast, setToast] = useState('');
 
   useEffect(() => {
@@ -59,7 +61,8 @@ export function PromoAskGate() {
     let streak = 0;
     let tickT = 0;
 
-    const finish = () => { run.done = true; if (tickT) { window.clearInterval(tickT); tickT = 0; } };
+    const release = holdReoffer();
+    const finish = () => { release(); run.done = true; if (tickT) { window.clearInterval(tickT); tickT = 0; } };
 
     const readPerm = async () => {
       if (permReading) return;
@@ -147,6 +150,7 @@ export function PromoAskGate() {
     tickT = window.setInterval(tick, PROMO_ASK_TICK_MS);
     return () => {
       alive = false;
+      release();
       if (tickT) { window.clearInterval(tickT); tickT = 0; }
       document.removeEventListener('visibilitychange', onFg);
       document.removeEventListener('app:resume', onFg);

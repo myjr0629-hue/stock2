@@ -9,6 +9,7 @@
 // ============================================================================
 
 import { useEffect, useRef, useState } from 'react';
+import { holdReoffer } from '@/lib/app/reofferPriority';
 import { usePathname } from 'next/navigation';
 import { useProStatus } from '@/hooks/useProStatus';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
@@ -74,7 +75,8 @@ export function TrialAnnounceGate() {
     });
     const step = trialAnnounceStep(state());
     if (step === 'stop') { run.done = true; return; }
-    if (step !== 'check') return; // wait·later — 상태가 바뀌거나 다음 포그라운드에 다시
+    if (step !== 'check') return holdReoffer(); // wait·later — 상태가 바뀌거나 다음 포그라운드에 다시
+    const release = holdReoffer();
     checking.current = true;
     const timer = window.setTimeout(() => {
       void (async () => {
@@ -93,9 +95,9 @@ export function TrialAnnounceGate() {
         // 오늘 게이트 «하루 첫 탭» 페이월(gate_first)은 쉬게 한다 — 같은 날 페이월을 두 번 들이밀지 않는다(게이트 자신의 하루 표식 · 내일 다시)
         markGateDay(localDay());
         setShow({ locale: window.location.pathname.split('/')[1] || 'en', annualOn, offers });
-      })();
+      })().finally(release);
     }, TRIAL_ANNOUNCE_DELAY_MS);
-    return () => { window.clearTimeout(timer); checking.current = false; };
+    return () => { window.clearTimeout(timer); checking.current = false; release(); };
   }, [iapAvailable, ready, trialsReady, isPro, offers, show, fg, pathname]);
 
   if (!show) return null;

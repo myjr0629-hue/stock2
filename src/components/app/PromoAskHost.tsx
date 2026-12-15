@@ -9,11 +9,12 @@
 
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { ReofferPending } from './ReofferPending';
 import { isNativeShell } from '@/lib/app/onboardingConfig';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
 import { askDue, deviceTz, nativePlatformNow, needsAsk, pathLoc, readAsk, type MiniStore } from '@/lib/app/promoAsk';
 
-const PromoAskGate = dynamic(() => import('./PromoAskGate').then((m) => m.PromoAskGate), { ssr: false, loading: () => null });
+const PromoAskGate = dynamic(() => import('./PromoAskGate').then((m) => m.PromoAskGate), { ssr: false, loading: ReofferPending });
 
 function localStore(): MiniStore | null {
   try { return window.localStorage; } catch { return null; }

@@ -10,6 +10,7 @@
 // ============================================================================
 
 import { useEffect, useRef, useState } from 'react';
+import { holdReoffer } from '@/lib/app/reofferPriority';
 import { usePathname } from 'next/navigation';
 import { useProStatus } from '@/hooks/useProStatus';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
@@ -152,7 +153,8 @@ export function DailyPaywallGate() {
     };
     const step = dailyStep(state());
     if (step === 'stop') { run.done = true; return; }
-    if (step !== 'check') return; // wait·later — 상태가 바뀌거나 다음 포그라운드에 다시
+    if (step !== 'check') return holdReoffer(); // wait·later — 상태가 바뀌거나 다음 포그라운드에 다시
+    const release = holdReoffer();
     checking.current = true;
     const timer = window.setTimeout(() => {
       void (async () => {
@@ -194,9 +196,9 @@ export function DailyPaywallGate() {
         } finally {
           checking.current = false;
         }
-      })();
+      })().finally(release);
     }, DAILY_PAYWALL_DELAY_MS);
-    return () => { window.clearTimeout(timer); checking.current = false; };
+    return () => { window.clearTimeout(timer); checking.current = false; release(); };
   }, [iapAvailable, ready, trialsReady, isPro, offers, show, fg, pathname]);
 
   if (!show) return null;

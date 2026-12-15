@@ -10,12 +10,13 @@
 
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { ReofferPending } from './ReofferPending';
 import { isNativeShell } from '@/lib/app/onboardingConfig';
 import { previewFlag } from '@/lib/app/proEntitlement';
 import { readOnboardedAt } from '@/lib/app/trialAnnounce';
 import { dailyPreGate, type MiniStore } from '@/lib/app/dailyPaywall';
 
-const DailyPaywallGate = dynamic(() => import('./DailyPaywallGate').then((m) => m.DailyPaywallGate), { ssr: false, loading: () => null });
+const DailyPaywallGate = dynamic(() => import('./DailyPaywallGate').then((m) => m.DailyPaywallGate), { ssr: false, loading: ReofferPending });
 
 function localStore(): MiniStore | null {
   try { return window.localStorage; } catch { return null; }

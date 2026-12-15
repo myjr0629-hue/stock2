@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { holdReoffer } from '@/lib/app/reofferPriority';
 import dynamic from 'next/dynamic';
 import { afterSheetHistory, useBackToClose, useLayer } from '@/components/app/watchlist/BottomSheet';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
@@ -172,6 +173,9 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
     // 같은 탭·날짜·체험 기간에서는 실패·진행 중 요청도 재사용한다. 구매 시 재검증은 별도다.
     let weekLookup: { key: string; result: ReturnType<typeof resolveCodeuserWeek> } | undefined;
     let suspended = document.visibilityState !== 'visible';
+    // 판정부터 채점·가격·동적 화면 로딩까지 하나로 묶는다. 표시를 결정하면 이 호스트가 떠날 때까지 양보받는다.
+    let release: (() => void) | undefined;
+    let paidSelected = false;
     let stopWaiting: (() => void) | undefined;
     const hp = priceOnly ? null : hostPreview();
     const previewParam = process.env.NODE_ENV === 'development' ? new URLSearchParams(location.search).get('trialOffPreview') : hp ? (hp.kind === 'window' ? '1' : 'early') : null;
@@ -186,6 +190,8 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
         stopWaiting = waitForOtherModal(document, () => { stopWaiting = undefined; void enter(); });
         return;
       }
+      // 이미 열린 결제 창의 복귀는 위에서 닫힐 때까지 기다린다.
+      release ??= holdReoffer();
       // 관리 복귀 첫 조회만 귀속한다. 예외·중단 시 이후 복귀로 성과를 소급하지 않는다.
       const managed = managementPeriod.current;
       managementPeriod.current = null;
@@ -264,6 +270,7 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
               stopWaiting = waitForOtherModal(document, () => { stopWaiting = undefined; void enter(); });
               return;
             }
+            paidSelected = true;
             setView(prepared);
           }
           return;
@@ -338,6 +345,12 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
         current.current = next;
         setView(next);
       } catch { /* failed fresh reads are ineligible */ }
+      finally {
+        if (run === generation && !stopWaiting && !paidSelected && !current.current && !expiredOpen.current) {
+          release?.();
+          release = undefined;
+        }
+      }
     };
     const suspend = () => { suspended = true; ++generation; stopWaiting?.(); stopWaiting = undefined; current.current = null; setView(null); };
     const resume = () => {
@@ -355,7 +368,7 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
     void import('@capacitor/app').then(({ App }) => App.addListener('appStateChange', ({ isActive }) => {
       if (isActive) resume(); else suspend();
     })).then((listener) => { if (disposed) void listener.remove(); else removeNative = () => { void listener.remove(); }; }).catch(() => {});
-    return () => { disposed = true; ++generation; stopWaiting?.(); removeNative?.(); releaseWeekSlot(); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('app:resume', resume); };
+    return () => { disposed = true; ++generation; release?.(); stopWaiting?.(); removeNative?.(); releaseWeekSlot(); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('app:resume', resume); };
   }, [priceOnly, releaseWeekSlot]);
   const close = useCallback((stage: 'trial_off_close' | 'trial_off_manage' | 'trial_off_expired' | 'trial_off_plans') => {
     const active = current.current;

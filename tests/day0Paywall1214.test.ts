@@ -234,6 +234,7 @@ test('실제 비콘과 수신기 · 열림 총계 1회와 경로 세부 키, 일
     purchase = useProStatus('ko').purchase;
     return null;
   }));
+  trackFunnel('open', { src:'reoffer' });
   trackFunnel('open', { src:'day0', day0Route:'detail_timer', locale:'ko', variant:'mine' });
   trackFunnel('open', { src:'day0', day0Route:'detail_timer', arm:'t' });
   trackFunnel('open', { src:'day0', day0Route:'detail_timer', remind_line:1 });
@@ -252,6 +253,7 @@ test('실제 비콘과 수신기 · 열림 총계 1회와 경로 세부 키, 일
     await POST(new server.NextRequest(new URL(url, 'https://local.test')));
     await Promise.all(pending.splice(0));
   }
+  assert.equal([...memory].find(([key]) => /:open:reoffer:android:[0-9-]+$/.test(key))?.[1], 1);
   const main = [...memory.keys()].find(k => /:open:day0:android:[0-9-]+$/.test(k))!;
   assert.equal(memory.get(main), 1);
   assert.equal(memory.get(main + ':route:detail_timer'), 1);

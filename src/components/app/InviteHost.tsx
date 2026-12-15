@@ -14,6 +14,7 @@
 // ============================================================================
 
 import { useEffect, useRef, useState } from 'react';
+import { holdReoffer } from '@/lib/app/reofferPriority';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import { isDashPath, localeFromPath, readOnboarded, type StoreLike } from '@/lib/gift/giftAnnounce';
@@ -77,14 +78,19 @@ export function InviteHost() {
   // ② 선물함 — 대시보드에서(다른 화면에서 하던 일을 끊지 않는다)
   useEffect(() => {
     if (!isNativeApp() || notice || !isDashPath(window.location.pathname)) return;
+    const release = holdReoffer();
     let t = 0;
     let dead = false;
     const show = (retried: boolean) => {
       const box = pending.current;
-      if (dead || !box) return;
-      if (dialogOpen()) { if (!retried) t = window.setTimeout(() => show(true), 5000); return; }
+      if (dead || !box) { release(); return; }
+      if (dialogOpen()) {
+        if (!retried) t = window.setTimeout(() => show(true), 5000);
+        else release();
+        return;
+      }
       const fresh = newItems(box.items, readSeen());
-      if (!fresh.length) return;
+      if (!fresh.length) { release(); return; }
       markSeen(fresh.map((i) => i.code));
       pending.current = null;
       setNotice({ box, locale: localeFromPath(window.location.pathname) });
@@ -98,11 +104,11 @@ export function InviteHost() {
       }
       boxCheckedAt = Date.now();
       const box = await fetchInbox();
-      if (dead || !box) return;
+      if (dead || !box) { release(); return; }
       if (newItems(box.items, readSeen()).length) { pending.current = box; t = window.setTimeout(() => show(false), 3500); }
     };
-    void run();
-    return () => { dead = true; window.clearTimeout(t); };
+    void run().finally(() => { if (!t) release(); });
+    return () => { dead = true; window.clearTimeout(t); release(); };
   }, [pathname, notice]);
 
   // 화면을 옮기면(탭 이동·알림 딥링크) 떠 있던 알림은 닫는다 — 같은 번호는 다시 알리지 않는다(이미 «봤다» 표식)
@@ -113,6 +119,7 @@ export function InviteHost() {
     setNotice(null);
   }, [pathname]);
 
+  useEffect(() => { if (notice) return holdReoffer(); }, [notice]);
   if (!notice) return null;
   return <InviteBoxSheet locale={notice.locale} box={notice.box} notice onClose={() => setNotice(null)} />;
 }

@@ -9,10 +9,11 @@
 
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { ReofferPending } from './ReofferPending';
 import { isNativeShell } from '@/lib/app/onboardingConfig';
 import { readOnboardedAt, trialAnnouncePreGate, type MiniStore } from '@/lib/app/trialAnnounce';
 
-const TrialAnnounceGate = dynamic(() => import('./TrialAnnounceGate').then((m) => m.TrialAnnounceGate), { ssr: false, loading: () => null });
+const TrialAnnounceGate = dynamic(() => import('./TrialAnnounceGate').then((m) => m.TrialAnnounceGate), { ssr: false, loading: ReofferPending });
 
 function localStore(): MiniStore | null {
   try { return window.localStorage; } catch { return null; }

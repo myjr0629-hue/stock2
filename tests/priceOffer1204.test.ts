@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PRO_MONTHLY_PRODUCT_ID as monthly, PRO_ANNUAL_PRODUCT_ID as annual } from '../src/config/iap';
 import { claimPriceOffer, priceOfferState, rememberPriceTrial } from '../src/lib/app/priceOffer';
+import { reofferBlocked } from '../src/lib/app/reofferPriority';
 
 function stub(name: string, exports: unknown) {
   const id = require.resolve(name);
@@ -169,7 +170,7 @@ test('만료 첫 복귀 호스트가 같은 Play 체험의 실구매 옵션을 �
     if (name.includes('services/codeuserWeek')) return { resolveCodeuserWeek: async () => null };
     if (name.includes('services/trialRenewalOff')) return { beginTrialRenewalOffEntry() {}, loadFreshTrialRenewalOff: async () => snap };
     if (name === 'react/jsx-runtime' || name.includes('lib/app/priceOffer') || name.includes('services/priceOffer') ||
-        name.includes('lib/app/trialExpired')) return require(name);
+        name.includes('lib/app/trialExpired') || name.includes('lib/app/reofferPriority')) return require(name);
     return {};
   };
   const out: any = {};
@@ -180,10 +181,13 @@ test('만료 첫 복귀 호스트가 같은 Play 체험의 실구매 옵션을 �
   await preparePriceAnswer();
   now = end + 1; snap = snapshot('android', annual, false, false, 'annual');
   const enter = async () => {
+    const before = views.length;
     out.TrialRenewalOffNotice({ locale: 'ja', priceOnly: true });
     const cleanup = effects.shift()!();
     await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reofferBlocked(), views.length > before);
     cleanup();
+    assert.ok(!reofferBlocked());
   };
   flag = false; await enter(); assert.deepEqual(views, []);
   flag = true; available = false; await enter(); assert.deepEqual(views, []);

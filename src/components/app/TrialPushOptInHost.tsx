@@ -10,10 +10,11 @@
 
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { ReofferPending } from './ReofferPending';
 import { isNativeShell } from '@/lib/app/onboardingConfig';
 import { readShown, type MiniStore } from '@/lib/app/trialPushOptIn';
 
-const TrialPushOptInGate = dynamic(() => import('./TrialPushOptInGate').then((m) => m.TrialPushOptInGate), { ssr: false, loading: () => null });
+const TrialPushOptInGate = dynamic(() => import('./TrialPushOptInGate').then((m) => m.TrialPushOptInGate), { ssr: false, loading: ReofferPending });
 
 function localStore(): MiniStore | null {
   try { return window.localStorage; } catch { return null; }

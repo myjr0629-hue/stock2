@@ -69,7 +69,7 @@ export type FunnelStage = (typeof FUNNEL_STAGES)[number];
 
 export const NEWBIE_RANK_SRCS = ['push_newbie_d1_d1r2', 'push_newbie_d1_d1r3', 'push_newbie_d1_d1r4'] as const;
 const CODE_PURCHASE_SRCS = [
-  'hard_gate_code', 'hard_gate_all_code', 'hard_gate_onestock_code', 'first_run_code', 'day0_code',
+  'hard_gate_code', 'hard_gate_all_code', 'hard_gate_onestock_code', 'first_run_code', 'day0_code', 'reoffer_code',
   'gate_first_code', 'ad_nofill_code', 'dash_gate_code', 'value_wall_code', 'trial_expired_code',
   'settings_code', 'wl_limit_code', 'wl_upsell_code', 'wl_paywall_code', 'daily_open_code', 'trial_announce_code', 'coupon_code',
 ] as const;
@@ -134,7 +134,7 @@ export const FUNNEL_SRCS = [
   'hg_pass12', 'hg_reach3', 'hg_age72', 'hg_trial12', 'hg_run1', 'hg_run2', 'hg_run3', 'hg_run4p', 'hg_run_unknown',
   'first_run',                      // ★11/16 첫 실행이 끝난 직후 1회 «7일 무료 체험» 페이월(lib/app/firstRunPaywall — 체험 자격 확인된 무료 사용자만)
   ...CODE_PURCHASE_SRCS,
-  'day0', 'd0_off', 'd0_pro', 'd0_seen', 'd0_sheet', 'd0_bg', 'd0_nocard', 'd0_trial',
+  'reoffer', 'day0', 'd0_off', 'd0_pro', 'd0_seen', 'd0_sheet', 'd0_bg', 'd0_nocard', 'd0_trial',
   'code_miss', 'cm_noelig', 'cm_noprice', 'cm_day', 'cm_sheet', 'cm_pro', 'cm_busy', 'cm_onb', 'cm_store', 'cm_unknown', 'cm_inline', 'cm_inline_cta',   // ★12/9 c29 열린 결제 화면 안 «코드가 안 됐나요» 보임·그 뒤 체험 버튼
   'trial_announce',                 // ★11/16 밤 기존 무료 사용자 1회 «새로 생긴 7일 무료 체험» 페이월(lib/app/trialAnnounce — 체험 자격·이력 0 확인된 무료 사용자만, 앱 포그라운드 때)
   'tpush_ai', 'tpush_day1',         // ★11/18 체험자 알림 다시 묻기의 트리거(trial_push_* 전용 — 구매 출처로 쓰지 않는다): 내 종목 첫 AI 한 줄 · 체험 다음 날 첫 실행

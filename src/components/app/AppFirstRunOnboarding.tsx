@@ -43,6 +43,7 @@ const FirstRunValueStep = dynamic(() => import('./FirstRunValueStep').then((m) =
 const FirstRunNotifStep = dynamic(() => import('./FirstRunValueStep').then((m) => m.FirstRunNotifStep), { ssr: false, loading: () => null });
 const ValuePrefetch = dynamic(() => import('./FirstRunValueStep').then((m) => m.ValuePrefetch), { ssr: false, loading: () => null });
 // ★11/16 첫 실행이 끝난 직후 1회 «7일 무료 체험» 페이월 — 마친 순간에만 불러온다(lib/app/firstRunPaywall · 조건 아니면 아무것도 안 그림)
+const ReofferPaywall = dynamic(() => import('./ReofferPaywall').then(m => m.ReofferPaywall), { ssr: false, loading: () => null });
 const Day0TrialPaywall = dynamic(() => import('./Day0TrialPaywall').then(m => m.Day0TrialPaywall), { ssr: false, loading: () => null });
 const FirstRunTrialPaywall = dynamic(() => import('./FirstRunTrialPaywall').then((m) => m.FirstRunTrialPaywall), { ssr: false, loading: () => null });
 import styles from './AppFirstRunOnboarding.module.css';
@@ -854,10 +855,15 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     return () => { alive = false; endJudgement(); };
   }, [run, afterOnboarding, checkGate, gateSwitch, locale, finishGate, webEntitled, adPass.passed]);
 
+  // 기존 관문은 꺼짐이 확인돼야 children을 렌더한다. 신규 관문·day0도 아래에서 먼저 처리한다.
+  const reoffer = mounted && onboarded && !visible && !isDocumentRoute && pathname && !webEntitled &&
+    !autoOpening && !published && !adPass.passed && (!day0Run || day0?.on === false) &&
+    (existing || (!!run && gateSwitch === false))
+    ? <ReofferPaywall locale={locale} pathname={pathname} /> : null;
   if (mounted && existing && afterOnboarding) {
     return <ExistingHardGate locale={locale} documentRoute={legalDoc} onSwitch={onExistingGateSwitch} tierDecision={tierDecision}>
-      {trialPaywall && !visible && !isDocumentRoute &&
-        <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />}
+      {trialPaywall && !visible && !isDocumentRoute
+        ? <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} /> : reoffer}
     </ExistingHardGate>;
   }
 
@@ -898,7 +904,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
   }
 
-  if (!mounted || !visible || isDocumentRoute) return null;
+  if (!mounted || !visible || isDocumentRoute) return reoffer;
 
   // 기기 언어로 바뀌는 중 — 같은 오버레이 배경 위 글자 없는 로딩 고리(앱 화면은 계속 가려 둔다)
   if (localePending) {

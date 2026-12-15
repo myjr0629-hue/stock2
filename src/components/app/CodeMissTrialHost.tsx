@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { holdReoffer } from '@/lib/app/reofferPriority';
 import { useLocale } from 'next-intl';
 import { usePathname } from 'next/navigation';
 import { useTier } from '@/contexts/TierContext';
@@ -83,6 +84,7 @@ export function CodeMissTrialHost() {
       //   자격·가격·PRO 는 아래와 똑같이 지금 다시 확인하고, 화면이 받아 주지 않으면 예전처럼 cm_sheet 로 센다.
       const inline = before === 'cm_sheet' && inlineCandidate();
       if (before && !inline) { trackFunnel('fr_judge', { src: before }); return; }
+      const release = inline ? undefined : holdReoffer();
       // 인라인 판정이 안내 없이 끝나면(자격 없음·가격 없음·PRO·조회 실패·화면 거절) 이미 떠 있는 안내도 거둔다
       const dropInline = () => { if (inline) document.dispatchEvent(new Event(CODE_MISS_INLINE_CLEAR_EVENT)); };
       try {
@@ -120,6 +122,7 @@ export function CodeMissTrialHost() {
         } catch { trackFunnel('fr_judge', { src: 'cm_store' }); return; }
         setOffer({ Sheet, offers: priced, annualOn, pathname });
       } catch { if (active) { trackFunnel('fr_judge', { src: 'cm_unknown' }); dropInline(); } }
+      finally { release?.(); }
     };
     // 계정이 PRO 로 바뀌면 열린 화면 안의 안내를 거둔다(관문 12090737 ②)
     if (accountPro) document.dispatchEvent(new Event(CODE_MISS_INLINE_CLEAR_EVENT));

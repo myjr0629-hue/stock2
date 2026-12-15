@@ -25,6 +25,7 @@
 // ============================================================================
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { holdReoffer } from '@/lib/app/reofferPriority';
 import { useRouter } from 'next/navigation';
 import s from './ProPaywall.module.css';
 import { TrialReminderLine } from './TrialReminderLine';
@@ -479,18 +480,19 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
 }) {
   const [waitingForC, setWaitingForC] = useState(() => !dashboardAsk && currentOneStock()?.ask === 'c');
   useLayoutEffect(() => {
-    if (dashboardAsk) return;
+    const release = src !== 'reoffer' ? holdReoffer() : undefined;
+    if (dashboardAsk) return release;
     const finish = beginPaymentSheetRequest();
     const session = currentOneStock();
     if (session?.ask === 'c') session.dismissAsk();
     setWaitingForC(false);
-    return finish;
-  }, [dashboardAsk]);
+    return () => { finish(); release?.(); };
+  }, [dashboardAsk, src]);
   const router = useRouter();
   const loc: PaywallLocale = locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en';
   const t = SHOWN[loc];
 
-  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus(loc, offersProp, src === 'day0');
+  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus(loc, offersProp, src === 'day0' || src === 'reoffer');
   const priceAnswer = context?.priceAnswer;
   const available = offersProp && offersProp.length ? offersProp : hookOffers;
   // 관문 할인은 정가 월간 카드가 «지금» 있을 때만 그린다 — 연 뒤 상품 목록이 바뀌어 월간이 사라지면 할인도 내린다.
@@ -700,7 +702,8 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   //   selectedOffer=monthly=null → 버튼이 잠겨 아무것도 살 수 없었다. 이제 월간이 아닌 플랜이 하나라도 오면 카드로 그리고 그 플랜을 산다.
   const plans: PaywallPlan[] = (previewPlans ?? offers).filter((p) => !subscriptionOnly || p.plan !== 'lifetime');
   iosTrialShown.current = plans.some((p) => (p.trialDays ?? 0) > 0);
-  const defaultTrial = trialHead && !context && !keepOpenWhilePro ? trialDefaultPlan(plans, annualTrialDefault) : null;
+  const defaults = src === 'reoffer' ? plans.filter(p => p.trialDays === 7 && p.priceString) : plans;
+  const defaultTrial = trialHead && !context && !keepOpenWhilePro ? trialDefaultPlan(defaults, annualTrialDefault) : null;
   // day0·코드 대안은 연간 기본이 꺼져 있어도 체험 없는 월간을 먼저 고르지 않는다(first_run 은 main 그대로 — 관문 12140957 #1).
   const preferTrial = src === 'day0' || src === 'code_miss';
   const trialFirst = preferTrial && !plans.some(p => p.plan === defaultTrial && (p.trialDays ?? 0) > 0 && p.priceString)

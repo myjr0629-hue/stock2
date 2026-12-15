@@ -11,9 +11,10 @@
 // ============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { holdReoffer } from '@/lib/app/reofferPriority';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
-import { useGiftConfig } from '@/lib/gift/useGift';
+import { loadGiftConfig, type GiftConfig } from '@/lib/gift/useGift';
 import { useGiftMoment } from '@/lib/gift/useGiftMoment';
 import { loadReannounceConfig } from '@/lib/gift/reannounceConfig';
 import { reviewRequestedAt } from '@/hooks/useReviewPrompt';
@@ -54,7 +55,13 @@ function onboardedAtStart(): boolean {
 }
 
 export function GiftAnnounceHost() {
-  const cfg = useGiftConfig();
+  const [cfg, setCfg] = useState<GiftConfig | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const release = holdReoffer();
+    void loadGiftConfig().then(value => { if (alive) setCfg(value); }).finally(release);
+    return () => { alive = false; release(); };
+  }, []);
   const pathname = usePathname();
   const [locale, setLocale] = useState<string | null>(null);
   /** 재안내 회차가 켜졌다(설정 조회 3초 안에 enabled:true) — 그 전·실패·꺼짐은 false 로 남아 ③·④ 가 돌지 않는다 */
@@ -108,16 +115,18 @@ export function GiftAnnounceHost() {
     const pre = giftAnnounceBlock({ ...input(), dialogOpen: false });
     if (pre === 'route') return;              // 대시보드로 오면 다시 잰다
     if (pre) { run.dashDone = true; countBlock(pre); return; }
+    const release = holdReoffer();
     let retried = false;
     let t = 0;
     const fire = () => {
       const why = giftAnnounceBlock(input());
       if (why === 'busy' && !retried) { retried = true; t = window.setTimeout(fire, GIFT_ANNOUNCE_RETRY_MS); return; }
+      release();
       if (why) { if (why !== 'route') { run.dashDone = true; countBlock(why); } return; }
       show('dash');
     };
     t = window.setTimeout(fire, GIFT_ANNOUNCE_DELAY_MS);
-    return () => window.clearTimeout(t);
+    return () => { window.clearTimeout(t); release(); };
   }, [cfg, pathname, locale, input, countBlock, show]);
 
   // ② «좋은 순간» 입구 — 그 화면에서 머문 뒤 useGiftMoment 가 쏜다
@@ -142,7 +151,9 @@ export function GiftAnnounceHost() {
   useEffect(() => {
     if (!cfg || re.on !== null) return;
     if (readReannounced(localStore()) !== false) { re.on = false; return; }
-    return loadReannounceConfig((on) => { re.on = on; if (on) setReOn(true); });
+    const release = holdReoffer();
+    const cancel = loadReannounceConfig((on) => { re.on = on; if (on) setReOn(true); release(); });
+    return () => { cancel(); release(); };
   }, [cfg]);
 
   // ④ 재안내 입구 — 켜졌을 때만. 대시보드(3.5초)·좋은 순간 둘 다, 기존 안내가 이번 실행에 이미 떴으면(run.shown) 다음 실행에.
@@ -151,17 +162,19 @@ export function GiftAnnounceHost() {
     const pre = giftReannounceBlock({ ...input(), dialogOpen: false });
     if (pre === 'route') return;
     if (pre) { re.dashDone = true; return; }
+    const release = holdReoffer();
     let retried = false;
     let t = 0;
     const fire = () => {
       if (run.shown) return;
       const why = giftReannounceBlock(input());
       if (why === 'busy' && !retried) { retried = true; t = window.setTimeout(fire, GIFT_ANNOUNCE_RETRY_MS); return; }
+      release();
       if (why) { if (why !== 'route') re.dashDone = true; return; }
       showRe('dash');
     };
     t = window.setTimeout(fire, GIFT_ANNOUNCE_DELAY_MS);
-    return () => window.clearTimeout(t);
+    return () => { window.clearTimeout(t); release(); };
   }, [cfg, reOn, pathname, locale, input, showRe]);
   useEffect(() => {
     if (!cfg || !reOn) return;

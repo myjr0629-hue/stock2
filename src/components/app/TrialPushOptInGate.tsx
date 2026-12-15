@@ -12,6 +12,7 @@
 // ============================================================================
 
 import { useEffect, useState } from 'react';
+import { holdReoffer } from '@/lib/app/reofferPriority';
 import dynamic from 'next/dynamic';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { gateFlowActive } from '@/lib/app/trialAnnounce';
@@ -48,6 +49,7 @@ export function TrialPushOptInGate() {
     let perm: PermState = 'unknown';
     let trial: TrialInfo | null = null;
     let readAt = 0;
+    let release: (() => void) | undefined;
     let reading = false;
     let rereadAfter = false;
     let tickT = 0;
@@ -112,6 +114,7 @@ export function TrialPushOptInGate() {
       if (!alive || run.done) return;
       if (reading) { rereadAfter = true; return; }
       if (!force && readAt && Date.now() - readAt < REFRESH_MIN_MS) { if (trial && perm === 'prompt') startTick(); return; }
+      if (!document.querySelector('[aria-modal="true"]')) release ??= holdReoffer();
       reading = true;
       try {
         const p = await checkPushPerm();
@@ -141,6 +144,7 @@ export function TrialPushOptInGate() {
         readAt = Date.now();
         if (trial) startTick(); else stopTick();
       } catch { /* 읽기 실패 = 안 보인다 */ } finally {
+        if (!trial && (!retryT || run.done)) { release?.(); release = undefined; }
         reading = false;
         if (rereadAfter && alive && !run.done) { rereadAfter = false; void read(true); }
       }
@@ -157,6 +161,7 @@ export function TrialPushOptInGate() {
     void read(true);
     return () => {
       alive = false;
+      release?.();
       stopTick();
       if (retryT) window.clearTimeout(retryT);
       window.removeEventListener(TRIAL_VALUE_EVENT, onValue);
