@@ -17,6 +17,7 @@ import { hardGateRuns, openedHardGateRuns } from '@/lib/app/hardGateDelay';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { currentOneStock, oneStockProgress, type OneStockSession } from '@/lib/app/oneStock';
 import { getProSnapshot, useWatchlistPro } from '@/lib/app/proEntitlement';
+import { keepPlayRetryOnReturn } from '@/lib/app/playRetry';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { redeemReturnActive } from '@/lib/app/redeem';
 import { withinDeadline } from '@/lib/app/requestDeadline';
@@ -185,7 +186,7 @@ export function Day0TrialPaywall({ attempt, locale, pathname, resumes, session }
   useLayoutEffect(() => {
     if (!sheet) return;
     const close = () => {
-      if (document.visibilityState === 'hidden' || proPurchaseState.getSnapshot() || isStoreFlowActive()) return;
+      if (document.visibilityState === 'hidden' || keepPlayRetryOnReturn(sheet.offers) || proPurchaseState.getSnapshot() || isStoreFlowActive()) return;
       setSheet(null);
     };
     document.addEventListener('app:resume', close);

@@ -1,0 +1,58 @@
+/* Google Play 취소 직후에만 기존 시트 위로 올린다. */
+.retryShade {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(2, 6, 16, .72);
+}
+.retryPanel {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 318px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 20px 16px 8px;
+  border: 1px solid #344458;
+  border-radius: 22px;
+  background: #101c2b;
+  color: #f8fafc;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.retryTitle {
+  margin: 0 0 14px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.45;
+  outline: none;
+}
+.retryDetail {
+  margin: 0 0 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #d3e1ed;
+}
+.retryChoice, .retryPrimary, .retryClose {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 8px;
+  border-radius: 13px;
+  border: 1px solid #354659;
+  background: #1c2c40;
+  color: #f1f5f9;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 600;
+  cursor: pointer;
+}
+.retryChoice + .retryChoice, .retryChoice + .retryPrimary { margin-top: 8px; }
+.retryPrimary { background: #34d399; color: #04271f; border: none; }
+.retryClose { background: transparent; border: none; color: #b1c3d5; }
+.retryChoice:active, .retryPrimary:active, .retryClose:active { opacity: .8; }
+.retryDetail:lang(ko) { word-break: keep-all; }

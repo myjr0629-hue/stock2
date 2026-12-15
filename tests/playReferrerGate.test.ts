@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import Module from 'node:module';
+import { mock } from 'node:test';
 import { NextRequest } from 'next/server';
 
 const nsPath = require.resolve('next/server');
@@ -30,16 +31,20 @@ async function main() {
   });
   await test('campaign form and QR preserve normalized source', async () => {
     process.env.GIFT_SHARE_ENABLED = '1';
-    for (const source of ['SHARE-test', 'gift']) {
-      const normalized = source === 'gift' ? 'gift' : 'share_test';
-      const path = `/app?camp=weekend-1101&from=${source}&l=ko`;
-      const html = await (await route.GET(req(path))).text();
-      assert.ok(html.includes(`name="from" value="${normalized}"`));
-      const pc = await (await route.GET(req(path, desktop))).text();
-      assert.ok(pc.includes(`&amp;from=${normalized}&amp;l=ko&amp;via=qr`));
-      const result = await campaignRoute.POST(new NextRequest('https://www.signumhq.com/api/gift/campaign', { method: 'POST', headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ camp: 'weekend-1101', from: normalized, l: 'ko' }) }));
-      assert.ok((await result.text()).includes(encoded(normalized, 'campaign', 'weekend-1101')));
-    }
+    // 캠페인이 열린 기간에만 입력 폼과 QR이 있다. 마감 뒤의 안내 화면과 구분한다.
+    const clock = mock.method(Date, 'now', () => Date.parse('2026-11-02T00:00:00+09:00'));
+    try {
+      for (const source of ['SHARE-test', 'gift']) {
+        const normalized = source === 'gift' ? 'gift' : 'share_test';
+        const path = `/app?camp=weekend-1101&from=${source}&l=ko`;
+        const html = await (await route.GET(req(path))).text();
+        assert.ok(html.includes(`name="from" value="${normalized}"`));
+        const pc = await (await route.GET(req(path, desktop))).text();
+        assert.ok(pc.includes(`&amp;from=${normalized}&amp;l=ko&amp;via=qr`));
+        const result = await campaignRoute.POST(new NextRequest('https://www.signumhq.com/api/gift/campaign', { method: 'POST', headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ camp: 'weekend-1101', from: normalized, l: 'ko' }) }));
+        assert.ok((await result.text()).includes(encoded(normalized, 'campaign', 'weekend-1101')));
+      }
+    } finally { clock.mock.restore(); }
   });
   await test('gift form fallback preserves source', async () => {
     process.env.GIFT_SHARE_ENABLED = '1';

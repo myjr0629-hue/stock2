@@ -13,12 +13,28 @@
 export const VIEW_SCREENS = ['dash', 'earnings', 'flow', 'intel', 'guardian', 'heatmap', 'rankings', 'lenses', 'movers', 'cmd'] as const;
 export type ViewScreen = typeof VIEW_SCREENS[number];
 
+export const PLAY_RETRY_STAGES = ['play_cancel_reason', 'retry_cta', 'retry_ok', 'retry_cancel'] as const;
+export type PlayRetryStage = typeof PLAY_RETRY_STAGES[number];
+export type PlayCancelReason = 'payment' | 'price' | 'more' | 'other';
+export function isPlayRetrySource(src: FunnelSrc) {
+  return src === 'hard_gate' || src === 'hard_gate_onestock' || src === 'first_run' ||
+    src === 'day0' || src === 'reverse24' || src === 'reoffer';
+}
+export function isPlayRetryStage(stage: FunnelStage): stage is PlayRetryStage {
+  return PLAY_RETRY_STAGES.some(s => s === stage);
+}
+export function validPlayRetry(stage: PlayRetryStage, src: FunnelSrc, platform: FunnelPlatform, reason: unknown) {
+  return platform === 'android' && isPlayRetrySource(src) &&
+    (reason === 'payment' || reason === 'price' || (stage === 'play_cancel_reason' && (reason === 'more' || reason === 'other')));
+}
+
 export const FUNNEL_STAGES = [
   'native_open', 'reverse24_assign', 'reverse24_start',
   'return2_enrolled', 'return2_open_72h',
   'onestock_card_shown', 'onestock_open', 'onestock_gate',
   'onestock_why',  // ★12/6 종목 1개 무료 진단(실행당 한 번씩): os_target 대상 · os_switch_off 스위치 꺼짐(라우트가 저장소 실패도 꺼짐으로 답함) · os_switch_fail 스위치 HTTP 실패·무응답 · os_tier 웹 권한·판정 불가 · os_session 무료 종목 준비됨 · os_fallback 준비 단계 판정 실패·시간 초과(첫 종목 열 때 표식 쓰기 실패는 미포함) · os_skip PRO·결제 중 · os_adpass 광고 하루 이용 중 · os_pub 세션 연결(세션당 1 · 카드 표시 전 단계, 실제 표시는 onestock_card_shown) · os_nocard 카드 후보 없음(콜드 스타트당 1 · HTTP 실패 제외, 원천 실패로 null 인 경우 포함) · os_card_seen 카드 면적 50% 이상 1초 보임(12/8 · 콜드 스타트당 1) · os_card_tap 카드 누름(12/8 · 콜드 스타트당 1)
   'prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prepaid_cancel', 'prepaid_pending', 'prepaid_error', 'prepaid_pending_ent', 'prepaid_hidden_mismatch', 'prepaid_skip', 'cancel_country',
+  ...PLAY_RETRY_STAGES,
   'shock_card_shown', 'shock_card_expand', 'shock_card_paywall',
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다

@@ -9,7 +9,7 @@
 import { reverse24, type ReverseMoment } from './reverse24';
 import { reverse24Metric } from './funnelSchema';
 import { claimLegalTiming } from './legalTiming';
-import { day0OpenRoute, type Day0Route, playNoticeArm, purchaseDetail, type PurchaseDetail, type PlayNoticeArm, cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { type PlayCancelReason, isPlayRetryStage, validPlayRetry, day0OpenRoute, type Day0Route, playNoticeArm, purchaseDetail, type PurchaseDetail, type PlayNoticeArm, cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -77,7 +77,7 @@ async function androidCancelCountry() {
   finally { clearTimeout(timer); }
 }
 
-type FunnelOptions = Partial<PurchaseDetail> & { reverseMoment?: ReverseMoment; day0Route?: Day0Route; cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; rcpt?: 1; reason?: PrepaidSkipReason | PrepaidHiddenReason };
+type FunnelOptions = Partial<PurchaseDetail> & { reverseMoment?: ReverseMoment; day0Route?: Day0Route; cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; rcpt?: 1; reason?: PrepaidSkipReason | PrepaidHiddenReason | PlayCancelReason };
 type Return2Stage = 'return2_enrolled' | 'return2_open_72h';
 
 /** 퍼널 이벤트 하나. 재실행 계측은 전송 큐 수락 여부를 확인한다. */
@@ -111,7 +111,9 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
     const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}${gate.rcpt ? '&rcpt=1' : ''}` : '';
     if ((stage === 'prepaid_skip' || stage === 'cancel_country') && plat !== 'android') return;
     if (stage === 'prepaid_skip' && !isPrepaidSkipReason(opts.reason)) return;
-    const reason = (stage === 'prepaid_skip' || (stage === 'prepaid_hidden_mismatch' && plat === 'android' && isPrepaidHiddenReason(opts.reason)))
+    const retry = isPlayRetryStage(stage);
+    if (retry && !validPlayRetry(stage, src, plat, opts.reason)) return;
+    const reason = (retry || stage === 'prepaid_skip' || (stage === 'prepaid_hidden_mismatch' && plat === 'android' && isPrepaidHiddenReason(opts.reason)))
       ? `&reason=${opts.reason}` : '';
     const elapsed = isAndroidLegalEvent(stage, src, plat) ? claimLegalTiming(stage) : null;
     if (elapsed === false) return;

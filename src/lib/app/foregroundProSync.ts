@@ -72,6 +72,12 @@ export function foregroundSyncState() {
   return session.inflight ? 'pending' : resumeState;
 }
 
+const listeners = new Set<() => void>();
+export function subscribeForegroundSync(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 /**
  * 안드로이드 앱에서 한 번만 건다(NativeAppProvider 초기화). 웹·iOS·IAP 꺼짐이면 아무것도 하지 않는다.
  * 'app:resume' = NativeAppProvider 의 @capacitor/app appStateChange(isActive) — 리스너를 하나 더 만들지 않고 그 신호를 쓴다.
@@ -92,6 +98,7 @@ export async function startForegroundProSync(): Promise<void> {
     if (resumeState === 'pending') return;
     const previous = resumeState;
     resumeState = 'pending';
+    listeners.forEach(listener => listener());
     try {
       const rc = await import('@/services/revenueCat');
       if (!(await rc.initRevenueCat())) { resumeState = 'failed'; return; }
@@ -115,6 +122,7 @@ export async function startForegroundProSync(): Promise<void> {
       // 10분 간격 때문에 건너뛴 경우 직전 동기화 실패를 무료 확인으로 바꾸지 않는다.
       resumeState = result === 'skip' ? previous : result === 'error' ? 'failed' : 'idle';
     } catch { resumeState = 'failed'; }
+    finally { listeners.forEach(listener => listener()); }
   };
   document.addEventListener('app:resume', () => { void run(); });
 }

@@ -217,6 +217,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   t.mock.method(performance, 'now', () => now - start);
   const appFetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url.startsWith('/api/funnel-hit?')) return new Response();
+    if (url === '/api/app/play-retry') return Response.json({ on: false });
     if (url === '/api/app/reverse24') return reverseResponse ?? Response.json({ on: reverseOn });
     if (url === '/api/app/day0') return day0Response ?? Response.json({ on: day0 });
     if (day0 && url.startsWith('/api/today-picks?loc=ko&gateValue=1') && !url.includes('ask=1')) {
@@ -335,7 +336,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       '../src/lib/app/oneStockAutoOpen', '../src/components/app/useOneStockAutoOpen']) delete require.cache[require.resolve(path)];
     if (baseline) {
       for (const file of ['lib/app/hardGate.ts', 'components/app/useOneStockAutoOpen.ts', 'components/app/OneStockCard.tsx', 'components/app/AppFirstRunOnboarding.tsx']) {
-        mockModule('../src/' + file, fromMain('src/' + file));
+        // 역체험 추가 전의 요청 순서 대조. origin/main에는 이미 reverse24가 포함되어 있다.
+        mockModule('../src/' + file, fromMain('src/' + file, '1b5b50922'));
       }
     }
     if (autoOpen) {

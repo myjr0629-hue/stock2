@@ -157,7 +157,7 @@ test('관문·첫 실행의 실제 카드와 같은 화면의 open/shown/cta · 
       assert.equal(markup.includes(GATE_VALUE_BRIDGE[locale]), value);
       if (value) assert.ok(markup.indexOf('SAMPLE') < markup.indexOf('data-trial-vals'));
       for (const effect of effects) effect();
-      const button = tree.props.children.props.children.find((n: any) => n?.props?.className === 'cta');
+      const button = tree.props.children[0].props.children.find((n: any) => n?.props?.className === 'cta');
       await button.props.onClick();
       await new Promise<void>(r => setImmediate(r));
       const relevant = events.filter(([st]) => ['open', 'cta', 'gate_value_shown'].includes(st));
@@ -297,7 +297,7 @@ function mountReceipt(src: string, withReceipt: boolean, kind?: string, hidden =
   collectEffects = false;
   if (prevCap === undefined) delete win.Capacitor; else win.Capacitor = prevCap;
   const markup = renderToStaticMarkup(tree);
-  const sheet = tree.props.children.props;
+  const sheet = tree.props.children[0].props;
   const cleanup = effects.map(run => run());
   return {
     markup,

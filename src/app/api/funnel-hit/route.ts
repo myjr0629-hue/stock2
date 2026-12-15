@@ -4,7 +4,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -99,6 +99,8 @@ export async function POST(req: NextRequest) {
       return new NextResponse(null, { status: 503 });
     }
     const reason = q.get('reason');
+    const retry = isPlayRetryStage(st);
+    if (retry && !validPlayRetry(st, s, p, reason)) return new NextResponse(null, { status: 204 });
     if (st === 'prepaid_skip' && (p !== 'android' || !isPrepaidSkipReason(reason))) return new NextResponse(null, { status: 204 });
     if (st === 'cancel_country' && p !== 'android') return new NextResponse(null, { status: 204 });
     const mystock = notifMystockDetail(st, s, q.get('mystock'));
@@ -107,7 +109,7 @@ export async function POST(req: NextRequest) {
     if (mystock !== null) breakdown = `${k.main}:mystock:${mystock}`;
     // The country arrives as its own event so the existing buy_cancel beacon is never delayed.
     if (st === 'cancel_country') breakdown = `${ns}:buy_cancel:android:${day}:country:${cancelCountry(q.get('country'))}`;
-    if (st === 'prepaid_skip' || (p === 'android' && st === 'prepaid_hidden_mismatch' && isPrepaidHiddenReason(reason))) {
+    if (retry || st === 'prepaid_skip' || (p === 'android' && st === 'prepaid_hidden_mismatch' && isPrepaidHiddenReason(reason))) {
       breakdown = `${ns}:${st}:android:${day}:reason:${reason}`;
     }
     let legalTime: string | undefined;
@@ -155,7 +157,7 @@ export async function POST(req: NextRequest) {
         // entry). Their counts live in their own keys. Note: like every funnel counter here, the keys are
         // plain get/set (EC2 proxy has no INCR) — simultaneous hits on one key can undercount.
         // ★12/11 관문 단계 소요(hg_ms_*)는 자기 키로만 — 같은 버전표를 결제 비콘과 동시에 덮지 않게.
-        if (st !== 'cancel_country' && st !== 'prepaid_skip' && st !== 'hg_ios_trial' && st !== 'hg_ios_plain' && !s.startsWith('hg_ms_')) {
+        if (!retry && st !== 'cancel_country' && st !== 'prepaid_skip' && st !== 'hg_ios_trial' && st !== 'hg_ios_plain' && !s.startsWith('hg_ms_')) {
           await bumpField(k.ver, `${st}|${p}|${v}`);
           if (c) await bumpField(k.code, `${st}|${p}|${c}`);
         }

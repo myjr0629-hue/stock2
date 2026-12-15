@@ -15,6 +15,7 @@ import { adPassDay, adPassGranted } from '@/lib/app/hardGateAdPass';
 import { hardGateRuns, openedHardGateRuns } from '@/lib/app/hardGateDelay';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { getProSnapshot, useWatchlistPro } from '@/lib/app/proEntitlement';
+import { keepPlayRetryOnReturn } from '@/lib/app/playRetry';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { redeemReturnActive } from '@/lib/app/redeem';
 import { canReoffer, checkDue, checkReofferOnce, claimReoffer, freeForReoffer, reofferEnabled } from '@/lib/app/reoffer';
@@ -56,7 +57,7 @@ export function ReofferPaywall({ locale, pathname }: { locale: string; pathname:
     if (entitled || blocked) { setSheet(null); return; }
     if (sheet) {
       const close = () => {
-        if (document.visibilityState !== 'hidden' && !purchasing()) setSheet(null);
+        if (document.visibilityState !== 'hidden' && !keepPlayRetryOnReturn(sheet.offers) && !purchasing()) setSheet(null);
       };
       document.addEventListener('app:resume', close);
       document.addEventListener('visibilitychange', close);

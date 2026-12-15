@@ -28,6 +28,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { holdReoffer } from '@/lib/app/reofferPriority';
 import { useRouter } from 'next/navigation';
 import s from './ProPaywall.module.css';
+import { PlayRetrySheet } from './PlayRetrySheet';
+import { usePlayRetry } from './usePlayRetry';
+import { playDiscountId } from '@/lib/app/playRetry';
 import { TrialReminderLine } from './TrialReminderLine';
 import { IndiaPrepaidCard } from './IndiaPrepaidCard';
 import redeemStyles from './RedeemCodeLink.module.css';
@@ -828,8 +831,26 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     else if (isPro && !keepOpenWhilePro) onClose();
   }, [isPro, onClose, keepOpenWhilePro, onProConfirmed]);
 
-  const handleSubscribe = useCallback(async () => {
+  const retry = usePlayRetry(funnelSrc, offers,
+    gateVisible && !waitingForC && !isPro && !previewPlans && !previewPrice && !adPass?.busy,
+    busy || purchasePending, offerSelected ? exitOffer : null);
+  const retryAnnual = retry.annual;
+  const closeRetry = () => {
+    retry.dismiss();
+    ctaRef.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (!retry.prompt) return;
+    const back = (e: Event) => { e.preventDefault(); closeRetry(); };
+    document.addEventListener('app:prepaid-back', back);
+    return () => document.removeEventListener('app:prepaid-back', back);
+  }, [retry.prompt, closeRetry]);
+
+  const subscribe = useCallback(async (selectedOffer: PlanOffer | null, offerSelected: boolean, attempt?: Awaited<ReturnType<typeof retry.take>>) => {
     if (busy || purchasePending) return;
+    const retryReason = attempt?.reason;
+    if (attempt && (!attempt.valid() || bfSelected)) return;
+    if (attempt?.discount && (!exitOffer || !preparedOffer || !offerSelected)) { attempt.reject(); return; }
     firstAction('cta');
     const gateDetail = opened.current?.detail;
     if (bfSelected) {
@@ -854,29 +875,42 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       void funnel().then((m) => { if (!exitOffer) m.trackFunnel('cta', { src: funnelSrc, ...gateDetail }); m.trackFunnel('cta', { src: offerSrc }); }).catch(() => {});
       setBusy(true);
       setNote(null);
+      // 관문 할인은 buyPriceOffer가 자격을 다시 확인하고 넘긴 실제 구매 옵션만 기록한다.
+      let actualDiscount: string | null = null;
+      let submitted = false;
+      const buy: typeof purchaseOffer = async (fresh, source) => {
+        if (attempt && !attempt.start(fresh)) return { ok: false, isPro: false, error: 'offer_unavailable' };
+        submitted = true;
+        actualDiscount = playDiscountId(fresh);
+        return purchaseOffer(fresh, source);
+      };
       const r = preparedOffer
-        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(preparedOffer, offerSrc, purchaseOffer, () => alive.current && !closedByUser.current && (offerSrc !== 'codeuser_week' || (offerOnNow.current && hasRegularMonthly.current)) && (!exitOffer || (gateExit?.stillShowing(exitOffer) === true && hasRegularMonthly.current && offerOnNow.current))))
+        ? await import('@/services/priceOffer').then(m => m.buyPriceOffer(preparedOffer, offerSrc, exitOffer ? buy : purchaseOffer, () => alive.current && !closedByUser.current && (!attempt || attempt.valid()) && (offerSrc !== 'codeuser_week' || (offerOnNow.current && hasRegularMonthly.current)) && (!exitOffer || (gateExit?.stillShowing(exitOffer) === true && hasRegularMonthly.current && offerOnNow.current))))
         : await purchaseOffer(offerReal, 'trial_expired_offer');
       priceBuying.current = false;
       if (alive.current) setBusy(false);
+      if (attempt && !submitted) { attempt.reject(); return; }
+      if (retryReason) retry.result(retryReason, r);
       if (exitOffer && r.ok) onAskAction?.('buy');
       // 정가 결제와 같게 — 스토어 승인 뒤 권한 동기화가 늦어도 관문에 가두지 않는다(관문 12100220 ①).
       if (hardGate && r.ok && !r.isPro) { onClose(); return; }
       if (r.busy || (r.ok && r.isPro)) return; // 위 effect 가 닫는다
+      if (r.cancelled && exitOffer && !retryReason && !closedByUser.current && retry.ask(actualDiscount)) return;
       if (r.cancelled) showPrepaid();
       if (!r.ok && !r.cancelled) { markSessionError(); setNote(t.failed); }
       return;
     }
-    if (!selectedOffer) return;
+    if (!selectedOffer || (attempt && !attempt.start())) return;
     onAskAction?.('cta');
+    const purchaseTrial = retryReason === 'price' ? selectedOffer.trialDays : trialDays;
     const inlineAtTap = trialScreen && inlineMissRef.current;   // 누른 순간 값 — 비동기 계측 전에 구매 진행으로 숨겨질 수 있다
     void funnel().then((m) => {
       m.trackFunnel('cta', { src: funnelSrc, ...(noticeArm && { arm: noticeArm }), ...gateDetail });
       if (hardGate && funnelSrc === 'hard_gate') {
-        const event = hardGateOfferEvent(selectedOffer.plan, !!trialDays, shellPlatform(), selectedOffer.pkg.product);
+        const event = hardGateOfferEvent(selectedOffer.plan, !!purchaseTrial, shellPlatform(), selectedOffer.pkg.product);
         if (event) m.trackFunnel(event.stage, { src: event.src });
       }
-      if (trialScreen) m.trackFunnel(selectedOffer.plan === 'annual' ? 'trial_cta_annual' : 'trial_cta_monthly', { src: funnelSrc });
+      if (trialScreen || retryReason === 'price') m.trackFunnel(selectedOffer.plan === 'annual' ? 'trial_cta_annual' : 'trial_cta_monthly', { src: funnelSrc });
       if (inlineAtTap) m.trackFunnel('fr_judge', { src: 'cm_inline_cta' });
     }).catch(() => {});
     setBusy(true);
@@ -884,16 +918,18 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     // ★11/12 신규 체험이면 «내 종목»으로 한 번(lib/app/trialStartWatchlist). 알림 벨 경로(onProConfirmed)는 그 종목 설정으로 가므로 제외.
     //   구매 전 읽기를 기다리는 사이 닫았으면 구매 창을 열지 않는다(관문 11112153 ②)
     const out = await purchaseWithTrialStart({
+      read: attempt?.read,
       plan: onProConfirmed || keepOpenWhilePro ? 'none' : selectedOffer.plan,
       product: selectedOffer.pkg?.product?.identifier,
       // ★11/16 체험을 보여 준 화면이면 «그 화면에 그린 패키지»로 산다(그 사이 오퍼링이 바뀌어 다른 조건이 열리지 않게, 관문 11161253 ①)
       // ★12/8 체험 화면에서 체험 없는 플랜을 골라도 마찬가지 — 화면에 그린 가격의 패키지를 산다(관문 12080941: 표시 $50·요청 $90).
       //   purchasePro 가 «같은 플랜일 때만» 받으므로 항상 넘겨도 안전하다.
       purchase: () => purchase(selectedOffer.plan, funnelSrc, selectedOffer.pkg ?? undefined, noticeArm),
-      stillOpen: () => alive.current && !closedByUser.current,
+      stillOpen: () => alive.current && !closedByUser.current && (!attempt || attempt.valid()),
     });
     if (!out) { if (alive.current) setBusy(false); return; }
     const res = out.res;
+    if (retryReason) retry.result(retryReason, res);
     if (res.ok) onAskAction?.('buy');
     if (hardGate && res.ok && !res.isPro) { onClose(); return; } // 스토어 승인 뒤 권한 동기화 중에는 다시 결제시키지 않는다.
     if (out.claimed) {
@@ -910,11 +946,20 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     if (res.ok && res.isPro) { if (onProConfirmed) onProConfirmed(); else if (keepOpenWhilePro) onClose(); return; } // 평소엔 위 effect 가 닫는다
     // 사용자가 스토어 시트를 직접 닫은 경우는 «실패»가 아니다 — 조용히 둔다.
     if (res.cancelled) {
+      if (!retryReason && !closedByUser.current && retry.ask(selectedOffer)) return;
       showPrepaid();
       if (hardGate && alive.current && !closedByUser.current && !exitOffer && (shellPlatform() === 'android' || shellPlatform() === 'ios')) gateExit?.tryOpen(undefined, () => hasRegularMonthly.current);
     }
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
-  }, [busy, purchasePending, selectedOffer, purchase, noticeArm, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerSelected, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, onAskAction, showPrepaid, firstAction]);
+  }, [busy, purchasePending, retry, purchase, noticeArm, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, onAskAction, showPrepaid, firstAction]);
+
+  const handleSubscribe = () => subscribe(selectedOffer, offerSelected);
+  const handleRetry = async () => {
+    const next = await retry.take();
+    if (!next) return;
+    if (next.reason === 'price') { setPicked('annual'); setOfferOn(false); }
+    return subscribe(next.target, !!next.discount, next);
+  };
 
   const handleRestore = useCallback(async () => {
     if (busy) return;
@@ -995,6 +1040,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
 
   // ── Tab 을 페이월 안에서만 돈다(마지막 → 처음, 처음 → 마지막) ──
   const trapTab = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (retry.prompt && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeRetry(); return; }
     if (hardGate && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeByUser(); return; }
     if (e.key !== 'Tab') return;
     const f = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
@@ -1004,7 +1050,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     const first = f[0], last = f[f.length - 1];
     if (e.shiftKey && (document.activeElement === first || (hardGate && document.activeElement === sheetRef.current))) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-  }, [hardGate, dismissAsk, closeByUser]);
+  }, [hardGate, dismissAsk, closeByUser, retry.prompt, closeRetry]);
 
   // 열린 자리의 말로 이어 간다 — «내 종목» 한도 시트·PRO 카드에서 «광고 없이 봅니다»로 갑자기 바뀌지 않게.
   // 설정·가치 벽(기본 'ads')은 예전 그대로(+ «내 종목 100개» 한 줄). 알림 플래그가 꺼진 빌드의 'alerts' 는 «내 종목»으로 연다.
@@ -1044,7 +1090,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
     <div ref={overlayRef} className={s.overlay} data-pro-paywall data-paywall-src={context ? funnelSrc : undefined} onClickCapture={prepaid ? e => {
       if (e.target instanceof Element && e.target.closest('button') && !e.target.closest('[data-india-prepaid]')) setPrepaid(false);
     } : undefined} role="dialog" aria-modal="true" aria-label={head.title} onKeyDown={trapTab}>
-      <div className={s.sheet} inert={adPass?.busy || undefined} ref={sheetRef} tabIndex={hardGate ? -1 : undefined} style={hardGate ? { outline: 'none' } : undefined}>
+      <div className={s.sheet} inert={adPass?.busy || !!retry.prompt || undefined} ref={sheetRef} tabIndex={hardGate ? -1 : undefined} style={hardGate ? { outline: 'none' } : undefined}>
         {/* 닫기 — 첫 페인트에 보이고 44×44 이상 (Play 요건) */}
         {(!hardGate || dismissAsk || exitOffer) && <button ref={closeBtnRef} type="button" className={s.close} onClick={closeByUser} disabled={dismissAsk || exitOffer ? busy || purchasePending : undefined} data-ask-dismiss={dismissAsk ? '' : undefined} aria-label={t.close}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1260,6 +1306,16 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
           <button type="button" className={s.link} onClick={() => go('privacy')}>{t.privacy}</button>
         </div>
       </div>
+      {retry.prompt && <PlayRetrySheet locale={loc} reason={retry.prompt.reason} blocked={retry.blocked} waiting={retry.waiting}
+        annual={retryAnnual && {
+          price: t.planAnnual + ' · ' + t.monthlyEq(retryAnnual.pricePerMonthString!),
+          terms: t.trialTerms(7, retryAnnual.priceString, 'annual'), cta: t.ctaTrial(7),
+        }}
+        choose={choice => {
+          if (retry.choose(choice) && (!hardGate || dismissAsk)) closeNormally();
+          else if (choice === 'more') ctaRef.current?.focus({ preventScroll: true });
+        }}
+        manage={retry.manage} retry={handleRetry} close={closeRetry} />}
     </div>
   );
 }

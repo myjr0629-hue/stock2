@@ -38,16 +38,19 @@ const flow = 'src/lib/app/flowEmptyStates.ts';
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 // 현재 구매 함수는 체험 구매 래퍼를 거친다. 실제 구매 대신 호출해 SDK 결과를 그대로 돌려준다.
 const purchaseContext = {
-  firstAction() {}, onAskAction: undefined, mode: 'limit', bfSelected: false, offerSelected: false, selectedOffer: { plan: 'monthly' },
+  retry: { ask: () => false }, firstAction() {}, onAskAction: undefined, mode: 'limit', bfSelected: false, offerSelected: false, selectedOffer: { plan: 'monthly' },
   opened: { current: { detail: {} } }, noticeArm: undefined, hardGate: false, trialScreen: false, trialDays: null, variant: undefined,
   onProConfirmed: undefined, keepOpenWhilePro: false, alive: { current: true }, closedByUser: { current: false },
   purchaseWithTrialStart: async ({ purchase, stillOpen }) => stillOpen() ? { res: await purchase(), claimed: false } : null,
   markSessionError() {},
 };
 for (const [file, name, working] of [[paywall, 'handleSubscribe', 'ctaBusy'], [upsell, 'onStart', 'busy']]) {
+  // 일반 CTA와 재시도가 같은 구매 콜백을 사용한다. 여기서는 기존 일반 CTA의 인수로 검증한다.
+  const callbackName = !baseline && file === paywall ? 'subscribe' : name;
+  const args = callbackName === 'subscribe' ? [purchaseContext.selectedOffer, false] : [];
   test(`4: ${name} 승인 후 권한 지연에 기존 처리 문구 유지`, async () => {
     const root = ast(file);
-    const decl = find(root, n => ts.isVariableDeclaration(n) && n.name.getText(root) === name);
+    const decl = find(root, n => ts.isVariableDeclaration(n) && n.name.getText(root) === callbackName);
     const callback = decl.initializer.arguments[0].getText(root);
     let note = null;
     const fn = run(`(${callback})`, {
@@ -56,13 +59,13 @@ for (const [file, name, working] of [[paywall, 'handleSubscribe', 'ctaBusy'], [u
       setBusy() {}, setNote: v => { note = v; }, purchase: async () => ({ ok: true, isPro: false }),
       t: { ctaBusy: '처리 중…' }, c: { busy: '처리 중…' },
     });
-    await fn(); assert.equal(note, null); // 새 안내 줄을 열지 않는다.
+    await fn(...args); assert.equal(note, null); // 새 안내 줄을 열지 않는다.
     const label=find(root,n=>ts.isJsxExpression(n)&&n.expression&&n.expression.getText(root).startsWith('busy')&&n.expression.getText(root).includes(`? ${file===paywall?'t.ctaBusy':'c.busy'} :`));
     assert.equal(run(`(${label.expression.getText(root)})`,{busy:false,purchasePending:true,t:{ctaBusy:'처리 중…'},head:{cta:'구매'},c:{busy:'처리 중…',cta:'구매'}}),'처리 중…');
   });
   test(`4: ${name} 정상 성공·취소·오류 유지`, async () => {
     const root = ast(file);
-    const decl = find(root, n => ts.isVariableDeclaration(n) && n.name.getText(root) === name);
+    const decl = find(root, n => ts.isVariableDeclaration(n) && n.name.getText(root) === callbackName);
     for (const [result, expected] of [[{ok:true,isPro:true},null], [{ok:false,isPro:false,cancelled:true},null], [{ok:false,isPro:false},'기존 실패 문구']]) {
       let note, prepaidRequests = 0;
       const fn = run(`(${decl.initializer.arguments[0].getText(root)})`, {
@@ -71,7 +74,7 @@ for (const [file, name, working] of [[paywall, 'handleSubscribe', 'ctaBusy'], [u
         funnel:async()=>({trackFunnel(){}}),trackWatchlist(){},setBusy(){},setNote:v=>{note=v;},purchase:async()=>result,
         t:{failed:'기존 실패 문구'},c:{purchaseFailed:'기존 실패 문구'},
       });
-      await fn(); assert.equal(note,expected);
+      await fn(...args); assert.equal(note,expected);
       assert.equal(prepaidRequests, Number(!baseline && file === paywall && !!result.cancelled));
     }
   });
@@ -180,6 +183,7 @@ if(!baseline) {
         }ts.forEachChild(n,visit);}visit(root);return out;};
       const expected = signatures(before);
       if (file === paywall) {
+        expected.push(['PlayRetrySheet', ['locale', 'reason', 'blocked', 'waiting', 'annual', 'choose', 'manage', 'retry', 'close']]);
         // 승인된 취소 카드와 그 카드를 닫는 입력만 기존 구조에 추가한다.
         // iOS 코드 실패 체험 시트 머리에만 추가된 안내 한 줄.
         const eyebrow = expected.findIndex(([tag]) => tag === 'span');

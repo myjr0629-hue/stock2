@@ -12,6 +12,7 @@ import { storeProSignal } from '@/lib/app/gatePaywall';
 import { HARD_GATE_WAIT_MS } from '@/lib/app/hardGate';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { getProSnapshot, subscribePro } from '@/lib/app/proEntitlement';
+import { keepPlayRetryOnReturn } from '@/lib/app/playRetry';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { redeemReturnActive } from '@/lib/app/redeem';
 import { withinDeadline } from '@/lib/app/requestDeadline';
@@ -85,7 +86,7 @@ export function useReverse24Offer(phase: ReturnType<typeof reverse24.phase>, onb
 
   useEffect(() => {
     if (!sheet) return;
-    const close = () => { if (!buying() && isAppInForeground()) setSheet(null); };
+    const close = () => { if (!buying() && isAppInForeground() && !keepPlayRetryOnReturn(sheet.offers)) setSheet(null); };
     const check = () => { if (entitled()) setSheet(null); };
     if (webPro || !reverse || (phase === 'expired' && !busy)) setSheet(null);
     check();
