@@ -6,7 +6,7 @@ import { act, createElement as h, Fragment, useState, type ReactNode } from 'rea
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fromMain } from './helpers/fromMain';
-import { assertGateHtml, beforeGateTrialNotice, gateNotices } from './helpers/hardGateNotice';
+import { assertGateHtml, beforeGateTrialNotice, gateNotices, stripTrustLine } from './helpers/hardGateNotice';
 import { HARD_GATE_KEY, hardGateCohort, hardGateDecision } from '../src/lib/app/hardGate';
 import { ONBOARDED_KEY } from '../src/lib/app/trialAnnounce';
 
@@ -89,7 +89,7 @@ test('양쪽 실제 관문 HTML 일치 · 체험 자격 및 정가 · 쿠폰/복
       const html = renderToStaticMarkup(h(ProPaywall, same));
       const baseline = renderToStaticMarkup(h(mainPaywall, same));
       if (src === 'settings') {
-        assert.equal(html, baseline);
+        assert.equal(stripTrustLine(html), baseline);
       } else {
         const notice = gateNotices[locale];
         const expected = trialDays === 7 ? notice.trial : notice.paid;
@@ -121,8 +121,11 @@ for (const os of ['ios', 'android']) for (const locale of ['ko', 'en', 'ja'] as 
       ] as unknown as Parameters<typeof HardGatePaywall>[0]['offers'];
       const html = renderToStaticMarkup(h(HardGatePaywall, { locale, offers, annualOn: false, onDone() {} }));
       if (scenario === '연간만 체험') {
-        assert.match(html, /aria-checked="true" data-plan="monthly"/);
-        assert.match(html, /aria-checked="false" data-plan="annual"/);
+        // 12/17 신규 관문도 체험 있는 연간을 먼저 고른다(기존 관문 hard_gate_all 과 같은 규칙) — 체험 없는 월간 정가를 먼저 보이지 않는다.
+        assert.match(html, /aria-checked="false" data-plan="monthly"/);
+        assert.match(html, /aria-checked="true" data-plan="annual"/);
+        assert.match(html, /data-trust-line=""/);
+        return;
       }
       if (monthlyDays === 7) assert.ok(html.includes(os === 'ios' ? 'App Store' : 'Google Play'));
       const baseline = renderToStaticMarkup(h(mainPaywall, { locale, offers, hardGate: true, src: 'hard_gate',

@@ -32,6 +32,12 @@ import { PlayRetrySheet } from './PlayRetrySheet';
 import { usePlayRetry } from './usePlayRetry';
 import { playDiscountId } from '@/lib/app/playRetry';
 import { TrialReminderLine } from './TrialReminderLine';
+
+const TRUST_LINE = {
+  ko: '오늘은 결제되지 않아요 · 언제든 해지 가능',
+  en: 'No charge today · Cancel anytime',
+  ja: '本日のお支払いなし · いつでも解約OK',
+} as const;
 import { IndiaPrepaidCard } from './IndiaPrepaidCard';
 import redeemStyles from './RedeemCodeLink.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
@@ -707,7 +713,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const plans: PaywallPlan[] = (previewPlans ?? offers).filter((p) => !subscriptionOnly || p.plan !== 'lifetime');
   iosTrialShown.current = plans.some((p) => (p.trialDays ?? 0) > 0);
   // 기존 관문은 확인된 7일 상품이 있을 때만 기본 선택 후보를 좁힌다. 표시·직접 선택은 전체 상품을 유지한다.
-  const weekTrials = src === 'reoffer' || src === 'hard_gate_all' ? plans.filter(p => p.trialDays === 7 && p.priceString) : [];
+  const weekTrials = src === 'reoffer' || src === 'hard_gate_all' || src === 'hard_gate' ? plans.filter(p => p.trialDays === 7 && p.priceString) : [];
   const defaults = src === 'reoffer' || weekTrials.length > 0 ? weekTrials : plans;
   const defaultTrial = trialHead && !context && !keepOpenWhilePro ? trialDefaultPlan(defaults, annualTrialDefault) : null;
   // day0·코드 대안은 연간 기본이 꺼져 있어도 체험 없는 월간을 먼저 고르지 않는다(first_run 은 main 그대로 — 관문 12140957 #1).
@@ -1265,6 +1271,8 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
         ) : null}
 
         {noticeArm === 't' && <p className={s.playNotice} data-play-notice="">{PLAY_NOTICE_COPY[loc]}</p>}
+        {/* ★12/17 대표 «체험 극단적으로» — 결제 버튼 바로 위 신뢰 한 줄. 조건은 아래 «오늘은 결제되지 않습니다» 안내(trialFine)와 같다 */}
+        {trialDays && trialPlan && !offerSelected && !bfSelected ? <p className={s.trustLine} data-trust-line="">{TRUST_LINE[loc]}</p> : null}
 
         <button
           type="button"

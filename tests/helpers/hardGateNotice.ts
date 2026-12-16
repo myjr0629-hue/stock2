@@ -28,7 +28,11 @@ export function assertGateNotice(html: string, expected: string) {
   assert.equal(noticeParagraph(html)[2], expected);
 }
 
+// 12/17 결제 버튼 위 신뢰 한 줄은 기준 화면(main)에 없다 — 비교 전에 뺀다.
+export const stripTrustLine = (html: string) => html.replace(/<p(?: class="[^"]*")? data-trust-line="">[^<]*<\/p>/, '');
+
 export function assertGateHtml(actual: string, baseline: string, previousNotice: string, expectedNotice: string) {
+  actual = stripTrustLine(actual);
   const [paragraph, opening, originalText] = noticeParagraph(baseline);
   assert.equal(originalText, previousNotice);
   assertGateNotice(actual, expectedNotice);

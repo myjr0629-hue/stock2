@@ -202,6 +202,8 @@ if(!baseline) {
         const terms = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('data-trial-days'));
         assert.equal(expected[terms + 1][0], 'button');
         expected.splice(terms + 1, 0, ['p', ['className', 'data-play-notice']]);
+        // 12/17 결제 버튼 바로 위 신뢰 한 줄(예고 다음·버튼 앞).
+        expected.splice(terms + 2, 0, ['p', ['className', 'data-trust-line']]);
         const note = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('role'));
         assert.ok(note >= 0);
         expected.splice(note, 0, ['IndiaPrepaidCard', ['locale', 'dismiss', 'shown', 'paywallOpen', 'busy', 'onStart', 'onError']]);
@@ -324,7 +326,7 @@ if(!baseline) {
         assert.ok(current.startsWith(before), '기존 페이월 CSS 바이트 보존');
         const added = require('postcss').parse(current.slice(before.length));
         assert.deepEqual(added.nodes.map(n => [n.type, n.selector]), [
-          ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'], ['rule', '.codeMiss'], ['rule', '.playNotice'],
+          ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'], ['rule', '.codeMiss'], ['rule', '.playNotice'], ['rule', '.trustLine'],
         ]);
       } else assert.equal(current, before, `원본 보존: ${file}`);
     }

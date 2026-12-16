@@ -1,3 +1,4 @@
+import { stripTrustLine } from './helpers/hardGateNotice';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type Module from 'node:module';
@@ -178,7 +179,7 @@ test('기존 관문만 7일 상품 우선 · 직접 선택 유지 · 신규 관�
     const list = [monthly, annual].map(p => ({ ...p, trialDays: trials === 'both' || trials === p.plan ? 7 : null }));
     for (const offers of [list, [...list].reverse()]) for (const src of ['hard_gate', 'hard_gate_all']) {
       const props = { locale: 'ko', onClose() {}, src, hardGate: true, trialHead: true, annualTrialDefault, offers };
-      const corrected = src === 'hard_gate_all' && trials === 'annual' && !annualTrialDefault;
+      const corrected = trials === 'annual' && !annualTrialDefault;   // 12/17 신규 관문(hard_gate)도 같은 규칙
       slots = []; cursor = 0;
       // 바뀌는 한 조합도 기존 화면에서 연간을 직접 고른 결과와 대조한다.
       let before = Main(props);
@@ -190,14 +191,13 @@ test('기존 관문만 7일 상품 우선 · 직접 선택 유지 · 신규 관�
       slots = []; events.length = 0;
       const tree = draw(props);
       const html = renderToStaticMarkup(tree);
-      assert.equal(html, renderToStaticMarkup(before));
-      if (src !== 'hard_gate_all') continue;
+      assert.equal(stripTrustLine(html), renderToStaticMarkup(before));
       const expected = trials === 'monthly' || (trials === 'both' && !annualTrialDefault) ? monthly : annual;
       assert.ok(html.includes(`aria-checked="true" data-plan="${expected.plan}"`));
       for (const effect of effects) effect();
       await new Promise(r => setImmediate(r));
       assert.deepEqual(events.filter(e => e.startsWith('trial_default_')),
-        trials === 'none' ? [] : [`trial_default_${expected.plan}/hard_gate_all`]);
+        trials === 'none' ? [] : [`trial_default_${expected.plan}/${src}`]);
       if (corrected) {
         await buttons(tree).find(el => el.props.className === 'cta')!.props.onClick!();
         assert.deepEqual(purchases.at(-1), ['annual', src, annual.pkg, undefined]);
@@ -247,9 +247,9 @@ test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매�
     if (treated) {
       assert.match(html, scenario === 'ko' ? /무료 체험을 시작할 때 Google Play가 결제 수단을 확인합니다./ :
         scenario === 'ja' ? /無料体験の開始時にGoogle Playがお支払い方法を確認します。/ : /Google Play checks your payment method/);
-      assert.equal(html.replace(/<p class="playNotice" data-play-notice="">[^<]+<\/p>/, ''), baseline);
+      assert.equal(stripTrustLine(html.replace(/<p class="playNotice" data-play-notice="">[^<]+<\/p>/, '')), baseline);
     }
-    else assert.equal(html, baseline, scenario);
+    else assert.equal(stripTrustLine(html), baseline, scenario);
     assert.equal(trace.filter(([st, o]) => st === 'open' && o.arm === arm).length, treated || scenario === 'control' ? 1 : 0, scenario);
     if (treated || scenario === 'control') {
       await buttons(tree).find(b => b.props.className === 'cta')!.props.onClick!();
