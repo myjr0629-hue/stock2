@@ -129,6 +129,14 @@ export async function initRevenueCat(): Promise<boolean> {
     }
     await Purchases.configure({ apiKey });
     configured = true;
+    if (platform === 'android') {
+      // Older shells have no plugin. Never wait for attribution on the purchase path.
+      void (async () => {
+        if (!cap.isPluginAvailable('FirebaseAttribution')) return;
+        const attribution = cap.registerPlugin<{ linkRevenueCat(): Promise<void> }>('FirebaseAttribution');
+        await attribution.linkRevenueCat();
+      })().catch(() => {});
+    }
     return true;
   })();
 

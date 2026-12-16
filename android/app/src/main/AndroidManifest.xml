@@ -10,6 +10,12 @@
         <!-- AdMob App ID. Release builds require ADMOB_ANDROID_APP_ID. -->
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${adMobAppId}" />
 
+        <!-- Keep automatic Analytics events. AdMob manages its own consent and AD_ID access. -->
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_storage" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_user_data" android:value="eu_consent_policy" />
+        <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
+
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
