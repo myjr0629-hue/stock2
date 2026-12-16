@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import type { Redis } from '@upstash/redis';
 import { FLASH_KEYS } from '../src/lib/signals/earningsFlash';
 import { devKey, SIG_KEYS } from '../src/lib/signals/plan';
 import { runNewbieD1 } from '../src/lib/push/runNewbieD1';
+import { ANN_KEYS } from '../src/lib/push/announce';
 import type { SignalPushItem, SendOutcome } from '../src/lib/push/sendSignal';
 import { TRIAL_PUSH_OWNER_KEY } from '../src/lib/push/trialVerify';
 
-const { runLua } = require('./_giftLuaMock.mjs');
+// ts-node의 CommonJS 변환과 별개로 기존 ESM 모의 모듈을 로드한다.
+const loadModule = new Function('url', 'return import(url)');
+const luaModule = loadModule(pathToFileURL(require.resolve('./_giftLuaMock.mjs')).href);
 const day = '2026-12-10';
 const now = Date.parse(day + 'T17:43:00Z');
 const firstSeen = (hours: number) => new Date(now - hours * 3600_000).toISOString();
@@ -26,7 +30,7 @@ function fixture(count = 1) {
   tokens.forEach(token => register({}, token));
   let queue = Promise.resolve();
   const lua = (readOnly: boolean) => (script: string, keys: string[], args: (string | number)[]) => {
-    const exec = queue.then(() => runLua(script, keys, args, (op: string, k: string, ...args: string[]) => {
+    const exec = queue.then(async () => (await luaModule).runLua(script, keys, args, (op: string, k: string, ...args: string[]) => {
       if (op === 'GET') return kv.get(k) ?? false;
       if (op === 'EXISTS') return Number(kv.has(k));
       assert.ok(!readOnly);
@@ -110,6 +114,20 @@ test('나이·권한·설정·종목·앱·실데이터·체험·당일 발송�
     const before = [...f.kv];
     for (const dry of [true, false]) assert.equal((await f.run(dry)).skipped[reason], 1);
     assert.deepEqual([...f.kv], before); assert.deepEqual(f.sent, []);
+  }
+});
+
+test('[5] 실적 7일 기록이 있으면 신규 기본·확장 모두 건너뛰고 만료 뒤 허용', async () => {
+  for (const wide of [false, true]) {
+    const f = fixture();
+    if (wide) f.kv.set('newbie-d1-wide:on', '1');
+    const gap = ANN_KEYS.dev(devKey(f.tokens[0]));
+    f.kv.set(gap, 'earn');
+    for (const dry of [true, false]) assert.equal((await f.run(dry)).skipped.earn_recent, 1);
+    assert.equal(f.sent.length + f.ttl.size, 0);
+    assert.equal(f.kv.get(gap), 'earn');
+    f.kv.delete(gap);
+    assert.equal((await f.run()).wouldSend, 1);
   }
 });
 

@@ -14,6 +14,10 @@ export function nextPreviewWeek(now: number) {
 
 export interface PreviewStock { ticker: string; pct: number; marketCap: number | null }
 
+// 주·언어 단위 완료 표식과 별개로, 전송에 성공한 기기와 발표만 기록한다.
+export const weeklyStockSentKey = (dev: string, ticker: string, date: string) =>
+  `push:weekly:stock:${dev}:${ticker}:${date}`;
+
 export function topWeeklyStocks<T extends PreviewStock>(stocks: T[]) {
   const eligible = stocks.filter(s => Number.isFinite(s.pct) && s.pct > 0);
   eligible.sort((a, b) => (b.marketCap ?? 0) - (a.marketCap ?? 0) || a.ticker.localeCompare(b.ticker));

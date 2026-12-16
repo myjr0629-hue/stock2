@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import Module from 'node:module';
 import { runInNewContext } from 'node:vm';
-import { nextPreviewWeek, topWeeklyStocks, weeklyPayload } from '../src/lib/push/weeklyPreview';
+import { devKey } from '../src/lib/signals/plan';
+import { ANN_KEYS } from '../src/lib/push/announce';
+import { nextPreviewWeek, topWeeklyStocks, weeklyPayload, weeklyStockSentKey } from '../src/lib/push/weeklyPreview';
 
 const now = Date.parse('2026-12-06T11:07:00Z');
 Date.now = () => now;
@@ -64,9 +66,27 @@ let plans = 0;
 const claims = new Set<string>();
 const locks = new Map<string, string>();
 const counts = new Map<string, number>();
+const history = new Set<string>();
+const promoMarks = new Map<string, string>();
+let historyFails = false;
 const redis = {
+  pipeline: () => {
+    const keys: string[] = [];
+    return {
+      set: (k: string, value: string, opts: { ex: number }) => {
+        assert.equal(value, '1');
+        assert.equal(opts.ex, 14 * 86400);
+        keys.push(k);
+      },
+      exec: async () => {
+        if (historyFails) throw Error();
+        for (const k of keys) history.add(k);
+      },
+    };
+  },
   smembers: async (key: string) => { assert.equal(key, 'push:token_list'); plans++; return [...devices.keys()]; },
-  mget: async (...keys: string[]) => keys.map(k => devices.get(k.slice('push:tokens:'.length))),
+  mget: async (...keys: string[]) => keys.map(k => k.startsWith('push:tokens:')
+    ? devices.get(k.slice('push:tokens:'.length)) : promoMarks.get(k)),
   eval: async (script: string, keys: string[], [owner]: string[]) => {
     if (keys.length === 2) {
       assert.match(script, /'NX', 'EX', 900/);
@@ -323,12 +343,21 @@ async function main() {
   assert.equal(short.reason, 'insufficient-stocks'); assert.equal(short.payload, null);
   assert.equal(claims.size, 0);
   cache.set(packKey, pack);
+  assert.equal(history.size, 0);
+  // [5] 실적 7일 기록이 있는 기기는 미리보기와 실발송 모두 제외한다.
+  devices.set('ios-recent', { locale: 'ko' });
+  promoMarks.set(ANN_KEYS.dev(devKey('ios-recent')), 'earn');
+  promoMarks.set(ANN_KEYS.dev(devKey('ios-a')), 'other-announcement');
+  assert.equal((await (await call('dry=1&locale=ko')).json()).previews.ko.targets, 2);
   const real = await Promise.all([call('locale=ko'), call('locale=ko')]);
   const results = await Promise.all(real.map(r => r.json()));
   assert.ok(results.some(r => r.sent === 1 && r.fail === 1));
   assert.ok(results.some(r => r.reason === 'in-progress'));
   assert.equal((await (await call('locale=ko')).json()).reason, 'already-sent');
   assert.deepEqual(deliveries, ['ios-a', 'android:b']);
+  promoMarks.clear();
+  assert.equal((await (await call('dry=1&locale=ko')).json()).previews.ko.targets, 3);
+  assert.deepEqual([...history], ['ONE', 'THREE', 'FOUR'].map(ticker => weeklyStockSentKey(devKey('ios-a'), ticker, day)));
   assert.equal((await (await call('locale=ja')).json()).sent, 1);
   assert.deepEqual([...claims], ['push:sent:weekly:2026-12-07:ko', 'push:sent:weekly:2026-12-07:ja']);
   assert.equal(counts.get('targets'), 3); assert.equal(counts.get('ko_fail'), 1); assert.equal(counts.get('sent'), 2);
@@ -337,6 +366,7 @@ async function main() {
   const failed = await call('locale=en');
   assert.equal(failed.status, 503);
   assert.equal((await failed.json()).fail, 1);
+  assert.equal(history.size, 6);
   assert.equal(locks.size, 0); assert.ok(!claims.has(enMark));
   failAll = false;
   for (let i = 0; i < 44; i++) devices.set('bulk-' + i, { locale: 'en' });
@@ -406,8 +436,10 @@ async function main() {
   assert.equal(unsent.status, 503);
   assert.deepEqual((await unsent.json()).warnings, ['weekly-stats-failed']);
   assert.ok(!claims.has(enMark));
-  failAll = false; statsFailure = null; releaseFails = true;
-  assert.equal((await call('locale=en')).status, 200);
+  failAll = false; statsFailure = null; releaseFails = true; historyFails = true;
+  const lostHistory = await call('locale=en');
+  assert.equal(lostHistory.status, 200);
+  assert.deepEqual((await lostHistory.json()).warnings, ['weekly-history-failed']);
   assert.equal((await (await call('locale=en')).json()).reason, 'already-sent');
   assert.equal(network, 0);
 

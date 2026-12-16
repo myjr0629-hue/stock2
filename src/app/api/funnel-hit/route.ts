@@ -1,3 +1,4 @@
+import { earnGate, EARN_SRC } from '@/lib/app/earnPush';
 import { readGateKey } from '@/services/gateConfigRead';
 import { reportDate } from '@/lib/app/reportLink';
 import { NextRequest, NextResponse, after } from 'next/server';
@@ -140,6 +141,18 @@ export async function POST(req: NextRequest) {
           return;
         }
         await bump(k.main);
+        // 원래 관문 출처·버전 합계를 보존하고, 푸시 경유분만 별도로 센다.
+        if (p !== 'web' && q.get('via') === EARN_SRC && earnGate(s, st))
+          await bump(funnelKeys(ns, day, st, EARN_SRC, p).main);
+        if (ns === 'fx' && p !== 'web' && st === 'push_open' && s === EARN_SRC) {
+          const locale = q.get('locale');
+          if (locale === 'ko' || locale === 'en' || locale === 'ja') {
+            try {
+              const [{ Redis }, { saveCampaignStats }] = await Promise.all([import('@upstash/redis'), import('@/lib/push/campaignStats')]);
+              await saveCampaignStats(Redis.fromEnv(), `push:stats:earn:${day}`, locale, { sent: 0, fail: 0, tap: 1 });
+            } catch { /* 퍼널 집계는 계속한다 */ }
+          }
+        }
         if (reverse) {
           const key = `${ns}:reverse24:${reverse.arm}:${p}:${day}:${reverse.metric}`;
           await bump(key);

@@ -6,6 +6,7 @@
 // funnel.ts 가 전부 다시 내보낸다 — 기존 호출부·시험은 그대로.
 // ============================================================================
 
+import { earnSession, EARN_SRC } from './earnPush';
 import { reverse24, type ReverseMoment } from './reverse24';
 import { reverse24Metric } from './funnelSchema';
 import { claimLegalTiming } from './legalTiming';
@@ -122,8 +123,10 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
       try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return true; } catch { /* 폴백 */ }
       return fetch(q, { method: 'POST', keepalive: true }).then(r => r.ok, () => false);
     };
+    const earn = stage === 'push_open' && src === EARN_SRC ? `&locale=${opts.locale ?? 'en'}`
+      : plat !== 'web' && !reminder && !arm && earnSession.take(src, stage, Date.now()) ? '&via=push_earn' : '';
     const queued = appVersion(plat).then((v) =>
-      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}${reverseParam}${cohortParam}${route ? '&route=' + route : ''}`)
+      send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}${reverseParam}${cohortParam}${earn}${route ? '&route=' + route : ''}`)
     ).catch(() => false);
     if (cohort) return queued;
     // ★12/8 The existing buy_cancel beacon above leaves without waiting. The store country

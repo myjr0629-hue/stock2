@@ -29,6 +29,7 @@ import { nightPushPath, reportPushPath, weeklyPushPath, REPORT_OPEN_EVENT } from
 import { resolveAppLocale } from '@/lib/appLocale';
 import { watchBottomSafe } from '@/utils/androidBottomInset';
 import { claimScreenView } from '@/lib/app/screenView';
+import { earnSession, earnTapPath, EARN_SRC } from '@/lib/app/earnPush';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { etDay } from '@/lib/app/funnelSchema';
 import { getWatchlistStore, WATCHLIST_CHANGE_EVENT } from '@/lib/app/watchlist';
@@ -134,6 +135,11 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             const wlPath = type === 'watchlist_alert' && WATCHLIST_ALERTS_BUILD_FLAG
               ? watchlistAlertPath(action?.notification?.data?.path)
               : null;
+            const earnTarget = earnTapPath(action?.notification?.data, loc);
+            if (earnTarget) {
+              earnSession.tap(Date.now());
+              trackFunnel('push_open', { src: EARN_SRC, locale: loc });
+            } else earnSession.clear();
             const newbie = newbieTap(action?.notification?.data, loc);
             if (newbie) trackFunnel('push_open', { src: newbie.src });
             const sigPath = type === 'wl_signal' ? signalTapPath(action?.notification?.data?.path) : null;
@@ -172,6 +178,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
               || (type === 'night' ? nightPushPath(loc, getWatchlistStore().tickers()) : null)
               || (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
               || reportPushPath(type, loc, action?.notification?.data?.date)
+              || earnTarget
               || newbie?.target
               || (sigPath ? `/${loc}${sigPath}` : wlPath ? `/${loc}${wlPath}` : trialPath ? `/${loc}${trialPath}` : annPath ? `/${loc}${annPath}` : tvPath ? `/${loc}${tvPath}` : null);
             if (!target) return;

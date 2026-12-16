@@ -3,7 +3,9 @@ import { Redis } from '@upstash/redis';
 import { PUSH_LOCALES, type PushLocale } from '@/lib/push/aiLine';
 import { planPush } from '@/lib/push/send';
 import { sendSignalPushes, type SignalPushItem } from '@/lib/push/sendSignal';
-import { nextPreviewWeek, weeklyPayload } from '@/lib/push/weeklyPreview';
+import { nextPreviewWeek, weeklyPayload, weeklyStockSentKey } from '@/lib/push/weeklyPreview';
+import { devKey } from '@/lib/signals/plan';
+import { ANN_KEYS } from '@/lib/push/announce';
 import { saveCampaignStats } from '@/lib/push/campaignStats';
 import { getAuthoritativeCache } from '@/services/redisClient';
 import { readWeeklyStocks } from '@/services/weeklyPreviewStocks';
@@ -61,9 +63,24 @@ export async function GET(request: Request) {
     const stocks = await readWeeklyStocks(week, now);
     if (!dry && stocks.length < 2) return skip('insufficient-stocks');
     const { targets } = await planPush('morning', now);
+    const redis = Redis.fromEnv();
+    // 실적 전날 푸시의 7일 제한만 적용한다. 일반 모닝·마감 계획은 바꾸지 않는다.
+    const locales = locale ? [locale] : PUSH_LOCALES;
+    for (const loc of locales) {
+      for (const platform of ['ios', 'android'] as const) {
+        const tokens = targets[platform][loc];
+        const eligible: string[] = [];
+        for (let i = 0; i < tokens.length; i += 100) {
+          const batch = tokens.slice(i, i + 100);
+          const marks = await redis.mget<unknown[]>(...batch.map(token => ANN_KEYS.dev(devKey(token))));
+          eligible.push(...batch.filter((_, j) => marks[j] !== 'earn'));
+        }
+        targets[platform][loc] = eligible;
+      }
+    }
     const count = (loc: PushLocale) => targets.ios[loc].length + targets.android[loc].length;
     if (dry) {
-      const previews = Object.fromEntries((locale ? [locale] : PUSH_LOCALES).map(loc => [
+      const previews = Object.fromEntries(locales.map(loc => [
         loc, { targets: count(loc), payload: weeklyPayload(loc, week, stocks), reason: stocks.length < 2 ? 'insufficient-stocks' : null },
       ]));
       return Response.json({ ...base, stocks, previews });
@@ -80,7 +97,6 @@ export async function GET(request: Request) {
       }
     }
     if (!items.length) return skip('no-targets');
-    const redis = Redis.fromEnv();
     const doneKey = `push:sent:weekly:${week.start}:${loc}`;
     const lockKey = `push:lock:weekly:${week.start}:${loc}`;
     const owner = randomUUID();
@@ -99,20 +115,29 @@ export async function GET(request: Request) {
         const outcomes = await sendSignalPushes(batch).catch(() => null);
         attempted += batch.length;
         if (!outcomes) break;
-        for (const item of batch) {
-          if (outcomes.get(item.id) === 'ok') {
-            sent++;
-            platformSent[item.platform]++;
-          }
-        }
+        const delivered = batch.filter(item => outcomes.get(item.id) === 'ok');
+        sent += delivered.length;
+        for (const item of delivered) platformSent[item.platform]++;
         // 첫 성공 묶음 직후 고정한다. 다음 묶음·통계가 실패해도 이미 받은 기기에 다시 보내지 않는다.
         if (sent && !marked) {
           marked = await markWeeklyDone(redis, doneKey);
           if (!marked) {
             warnings.push('weekly-mark-failed');
             console.error('[weekly-preview] weekly-mark-failed', week.start, loc, sent);
-            break;
           }
+        }
+        if (delivered.length) {
+          try {
+            const history = redis.pipeline();
+            for (const item of delivered) {
+              const dev = devKey(item.token);
+              for (const stock of stocks) history.set(weeklyStockSentKey(dev, stock.ticker, stock.date), '1', { ex: 14 * 86400 });
+            }
+            await history.exec();
+          } catch {
+            if (!warnings.includes('weekly-history-failed')) warnings.push('weekly-history-failed');
+          }
+          if (!marked) break;
         }
       }
 
