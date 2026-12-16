@@ -151,10 +151,10 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
       detail.trial = (platform === 'android' ? !!actual.product?.defaultOption?.freePhase : !!offer?.trialDays) ? 1 : 0;
     };
     if (pkg) recordPackage(pkg); // 스토어 초기화 전 오류도 버튼에 표시한 패키지 기준으로 센다.
-    const result = await proPurchaseState.run(() => purchasePro(plan, pkg, isHardGateSource(gate) ? gate : undefined, recordPackage), async () => {
+    const result = await proPurchaseState.run(() => purchasePro(plan, pkg, isHardGateSource(gate) ? gate : undefined, recordPackage), async onProInfo => {
       // 권한 지연 때만 기존 재조회 경로를 읽는다. 정상 구매·초기 화면에는 추가 조회가 없다.
       const { refreshProAfterRedeem } = await import('@/lib/app/redeem');
-      return refreshProAfterRedeem('sheet');
+      return refreshProAfterRedeem('sheet', undefined, false, onProInfo);
     });
     // 결제·체험 시작 성공 = 평점 «좋은 순간»(11/11) — 표식만 남기고, 요청은 페이월이 닫힌 뒤 앱 레이아웃이 한다(복원은 제외)
     if (result.ok && result.isPro) { proPurchaseState.confirm(); setIsPro(true); announceProActivated(); }
@@ -165,9 +165,9 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
 
   /** ★11/12 체험 만료자 첫 달 할인 — 만료 1회 페이월만 부른다(ProPaywall discountOffer). 결과·권한 지연 처리는 purchase 와 같다 */
   const purchaseOffer = useCallback(async (offer: ExpiredOffer, src?: FunnelSrc): Promise<PurchaseOutcome> => {
-    const result = await proPurchaseState.run(() => purchaseExpiredOffer(offer), async () => {
+    const result = await proPurchaseState.run(() => purchaseExpiredOffer(offer), async onProInfo => {
       const { refreshProAfterRedeem } = await import('@/lib/app/redeem');
-      return refreshProAfterRedeem('sheet');
+      return refreshProAfterRedeem('sheet', undefined, false, onProInfo);
     });
     if (result.ok && result.isPro) { proPurchaseState.confirm(); setIsPro(true); announceProActivated(); }
     if (result.ok && result.isPro) storeProSignal.mark(); // 구매 성공 = 지금의 PRO 응답 — 모든 게이트에 공유

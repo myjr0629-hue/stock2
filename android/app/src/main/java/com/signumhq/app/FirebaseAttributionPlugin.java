@@ -1,5 +1,6 @@
 package com.signumhq.app;
 
+import android.os.Bundle;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -13,6 +14,30 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @CapacitorPlugin(name = "FirebaseAttribution")
 public class FirebaseAttributionPlugin extends Plugin {
     private static final AtomicBoolean started = new AtomicBoolean();
+
+    @PluginMethod
+    public void logEvent(PluginCall call) {
+        call.resolve();
+        try {
+            String name = call.getString("name");
+            Bundle params = null;
+            if (FirebaseAnalytics.Event.PURCHASE.equals(name)) {
+                String currency = call.getString("currency");
+                Double value = call.getDouble("value");
+                if (currency != null && currency.matches("[A-Z]{3}") &&
+                        value != null && Double.isFinite(value) && value > 0) {
+                    params = new Bundle();
+                    params.putString(FirebaseAnalytics.Param.CURRENCY, currency);
+                    params.putDouble(FirebaseAnalytics.Param.VALUE, value);
+                }
+            } else if (!"trial_start".equals(name)) {
+                return;
+            }
+            FirebaseAnalytics.getInstance(getContext().getApplicationContext()).logEvent(name, params);
+        } catch (RuntimeException ignored) {
+            // Analytics must never interrupt purchases.
+        }
+    }
 
     @PluginMethod
     public void linkRevenueCat(PluginCall call) {

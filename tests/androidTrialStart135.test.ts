@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+function stub(id: string, exports: unknown) {
+  const filename = require.resolve(id);
+  require.cache[filename] = { id: filename, filename, loaded: true, exports } as NodeModule;
+}
+
+const phase = (amountMicros: number, currencyCode: string) => ({ price: { amountMicros, currencyCode } });
+const regular = { fullPricePhase: phase(9_990_000, 'USD'), freePhase: phase(0, 'USD') };
+const promo = { introPhase: phase(2_500_000, 'EUR'), fullPricePhase: phase(12_000_000, 'GBP') };
+const pkg = { packageType: 'MONTHLY', product: {
+  identifier: 'sub:monthly', price: 99, currencyCode: 'JPY', defaultOption: regular,
+} };
+
+function setup() {
+  const storage = new Map<string, string>();
+  const events: unknown[] = [];
+  let at = Date.now();
+  const state = { delayed: false, reads: 0, platform: 'android', fail: false, blocked: false };
+  const cap = {
+    isNativePlatform: () => true, getPlatform: () => state.platform, isPluginAvailable: () => true,
+    registerPlugin: () => ({
+      linkRevenueCat: async () => {},
+      logEvent: async (event: unknown) => {
+        events.push(event);
+        if (state.fail) throw Error('unavailable');
+      },
+    }),
+  };
+  const localStorage = {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem(k: string, v: string) {
+      if (state.blocked) throw Error('storage blocked');
+      storage.set(k, v);
+    },
+  };
+  Object.assign(globalThis, { window: { Capacitor: cap, localStorage } });
+  stub('@capacitor/core', { Capacitor: cap });
+  stub('../src/config/iap', { IAP_LIVE: true, RC_API_KEY_ANDROID: true, RC_API_KEY_IOS: true,
+    PRO_ENTITLEMENT_ID: 'pro', INDIA_PREPAID_BASE_PLAN_ID: 'weekly' });
+  stub('../src/lib/app/funnel', { trackFunnelOutcome() {} });
+  stub('../src/lib/app/ratingMoments', { announceProActivated() {} });
+  stub('../src/lib/app/hardGate', { activeHardGateRun: () => null });
+  let pro: Record<string, unknown>;
+  function next(periodType: string, overrides = {}) {
+    const date = new Date(at++).toISOString();
+    pro = { isActive: true, isSandbox: false, ownershipType: 'PURCHASED', store: 'PLAY_STORE',
+      productIdentifier: 'sub', productPlanIdentifier: 'monthly', periodType,
+      originalPurchaseDate: date, latestPurchaseDate: date, ...overrides };
+  }
+  const info = (empty = false) => ({ customerInfo: { entitlements: { active: empty ? {} : { pro } } } });
+  const buy = async () => info(state.delayed);
+  stub('@revenuecat/purchases-capacitor', { LOG_LEVEL: {}, Purchases: {
+    setLogLevel: async () => {}, configure: async () => {}, purchasePackage: buy, purchaseSubscriptionOption: buy,
+    invalidateCustomerInfoCache: async () => {}, getCustomerInfo: async () => { state.reads++; return info(); },
+    restorePurchases: async () => info(),
+  } });
+  function restart() {
+    // 새 구매 모듈과 훅에서 같은 WebView 저장소를 사용한다.
+    for (const id of ['../src/services/revenueCat', '../src/hooks/useProStatus',
+      '../src/lib/app/proPurchaseState', '../src/lib/app/redeem']) delete require.cache[require.resolve(id)];
+    const { useProStatus } = require('../src/hooks/useProStatus');
+    let hook: ReturnType<typeof useProStatus>;
+    renderToStaticMarkup(createElement(function Probe() { hook = useProStatus('ko'); return null; }));
+    return {
+      buy: () => hook.purchase('monthly', 'settings', pkg),
+      offer: (option: unknown = promo) => hook.purchaseOffer({ platform: 'android', pkg, option }, 'trial_expired_offer'),
+      restore: () => hook.restore('settings'),
+    };
+  }
+  return { state, events, restart, next };
+}
+
+test('즉시 체험·재조회 할인 결제 → 같은 구매를 모듈 재시작 후 반대 경로로 재입력해도 각 1회', async () => {
+  const { state, events, restart, next } = setup();
+  let hook = restart();
+  next('TRIAL');
+  assert.deepEqual(await hook.buy(), { ok: true, isPro: true });
+  await hook.buy();
+  assert.equal(state.reads, 0);
+  state.delayed = true;
+  hook = restart();
+  assert.deepEqual(await hook.buy(), { ok: true, isPro: true });
+  next('INTRO');
+  assert.deepEqual(await hook.offer(), { ok: true, isPro: true });
+  assert.equal(state.reads, 2);
+  state.delayed = false;
+  await restart().offer();
+  assert.deepEqual(events, [{ name: 'trial_start' }, { name: 'purchase', currency: 'EUR', value: 2.5 }]);
+});
+
+test('실제 기간과 구매 옵션에 맞는 금액·통화만 사용하고 불명확하면 둘 다 생략', async () => {
+  const { events, restart, next } = setup();
+  const hook = restart();
+  next('NORMAL'); await hook.buy();
+  next('NORMAL'); await hook.offer();
+  next('INTRO'); await hook.buy();
+  next('NORMAL'); await hook.offer({ introPhase: promo.introPhase });
+  next('INTRO'); await hook.offer({ introPhase: phase(0, 'EUR') });
+  next('INTRO'); await hook.offer({ introPhase: phase(100, 'xx') });
+  next('TRIAL'); await hook.offer();
+  assert.deepEqual(events, [
+    { name: 'purchase', currency: 'USD', value: 9.99 }, { name: 'purchase', currency: 'GBP', value: 12 },
+    { name: 'purchase' }, { name: 'purchase' }, { name: 'purchase' }, { name: 'purchase' }, { name: 'trial_start' },
+  ]);
+});
+
+test('재조회에서 처음 확인한 체험은 금액 없이 1회, 재시작 후에도 같은 최초 구매는 제외', async () => {
+  const { state, events, restart, next } = setup();
+  state.delayed = true;
+  const originalPurchaseDate = new Date().toISOString();
+  next('TRIAL', { originalPurchaseDate, latestPurchaseDate: originalPurchaseDate });
+  assert.deepEqual(await restart().buy(), { ok: true, isPro: true });
+  assert.deepEqual(events, [{ name: 'trial_start' }]);
+  next('TRIAL', { originalPurchaseDate, latestPurchaseDate: new Date(Date.now() + 1000).toISOString() });
+  await restart().buy();
+  assert.equal(state.reads, 2);
+  assert.equal(events.length, 1);
+});
+
+test('샌드박스·갱신·다른 상품/요금제·과거 권한·복원·iOS는 전송하지 않는다', async () => {
+  const { state, events, restart, next } = setup();
+  const hook = restart();
+  next('TRIAL', { isSandbox: true }); await hook.buy();
+  next('NORMAL', { originalPurchaseDate: new Date(0).toISOString() }); await hook.buy();
+  next('TRIAL', { productIdentifier: 'other' }); await hook.buy();
+  next('TRIAL', { productPlanIdentifier: 'annual' }); await hook.buy();
+  next('TRIAL', { latestPurchaseDate: new Date(0).toISOString() }); await hook.buy();
+  next('NORMAL'); await hook.restore();
+  state.delayed = true;
+  next('INTRO', { isSandbox: true }); await hook.offer();
+  assert.equal(state.reads, 1);
+  state.platform = 'ios';
+  next('TRIAL'); assert.deepEqual(await restart().buy(), { ok: true, isPro: true });
+  assert.deepEqual(events, []);
+});
+
+test('저장소 차단·전송 거부에도 구매 성공 유지, 같은 모듈에서 재전송 없음', async () => {
+  const { state, events, restart, next } = setup();
+  state.blocked = state.fail = true;
+  const hook = restart();
+  next('TRIAL');
+  assert.deepEqual(await hook.buy(), { ok: true, isPro: true });
+  assert.deepEqual(await hook.buy(), { ok: true, isPro: true });
+  assert.deepEqual(events, [{ name: 'trial_start' }]);
+});

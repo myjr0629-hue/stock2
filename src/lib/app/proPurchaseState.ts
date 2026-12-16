@@ -29,7 +29,7 @@ export function createProPurchaseState() {
         finally { publish(null); }
       })();
     },
-    run(purchase: () => Promise<PurchaseOutcome>, recheck: () => Promise<boolean>): Promise<PurchaseOutcome> {
+    run(purchase: () => Promise<PurchaseOutcome>, recheck: (onProInfo?: PurchaseOutcome['onProInfo']) => Promise<boolean>): Promise<PurchaseOutcome> {
       if (pending || flight) return Promise.resolve({ ok: false, isPro: false, busy: true });
       publish('standard');
       flight = Promise.resolve().then(async () => {
@@ -37,9 +37,10 @@ export function createProPurchaseState() {
           const result = await purchase();
           if (!result.ok || result.isPro) { confirm(); return result; }
           // 기존 쿠폰 경로의 읽기 재확인(즉시·3초·8초)만 사용. 복원·재구매는 호출하지 않는다.
-          const pro = await recheckApprovedPurchase(recheck);
-          if (pro) { confirm(); return { ...result, isPro: true }; }
-          return result;
+          const { onProInfo, ...outcome } = result;
+          const pro = await recheckApprovedPurchase(() => recheck(onProInfo));
+          if (pro) { confirm(); return { ...outcome, isPro: true }; }
+          return outcome;
         } catch {
           confirm();
           return { ok: false, isPro: false };

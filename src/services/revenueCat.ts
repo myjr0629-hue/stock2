@@ -10,7 +10,7 @@
 
 'use client';
 
-import type { CustomerInfo, PurchasesPackage, PurchasesPromotionalOffer } from '@revenuecat/purchases-capacitor';
+import type { CustomerInfo, PurchasesPackage, PurchasesPromotionalOffer, SubscriptionOption } from '@revenuecat/purchases-capacitor';
 import {
   IAP_LIVE,
   RC_API_KEY_IOS,
@@ -34,6 +34,8 @@ import { trialDaysFor, type TrialProductLike } from '@/lib/app/proPlans';
 export type PurchaseOutcome = {
   ok: boolean;
   isPro: boolean;
+  /** 승인 직후 권한이 비어 있으면 기존 재조회에서 확인한 정보로 전환을 판정한다. */
+  onProInfo?: (info: unknown) => void;
   busy?: true;
   cancelled?: boolean;
   error?: string;
@@ -60,6 +62,9 @@ export function isPurchaseCancelled(e: unknown): boolean {
   return Boolean(err?.userCancelled || err?.data?.userCancelled) || rcCode(e) === 'rc1';
 }
 
+type Conversion = { name: 'trial_start' | 'purchase' } | { name: 'purchase'; currency: string; value: number };
+type Attribution = { linkRevenueCat(): Promise<void>; logEvent(event: Conversion): Promise<void> };
+let attribution: Attribution | undefined;
 let configured = false;
 let configuring: Promise<boolean> | null = null;
 
@@ -133,7 +138,7 @@ export async function initRevenueCat(): Promise<boolean> {
       // Older shells have no plugin. Never wait for attribution on the purchase path.
       void (async () => {
         if (!cap.isPluginAvailable('FirebaseAttribution')) return;
-        const attribution = cap.registerPlugin<{ linkRevenueCat(): Promise<void> }>('FirebaseAttribution');
+        attribution = cap.registerPlugin<Attribution>('FirebaseAttribution');
         await attribution.linkRevenueCat();
       })().catch(() => {});
     }
@@ -319,6 +324,56 @@ export async function fetchProStatus(): Promise<boolean> {
   return isProFromCustomerInfo(customerInfo);
 }
 
+// WebView 재시작에도 같은 상품의 최초 구매를 한 번만 전송한다. 저장소 차단 시에는 현재 모듈에서만 방어한다.
+const conversions = new Set<string>();
+function claimConversion(product: string, original: number): boolean {
+  const marker = `signum_firebase_purchase:${product}:${original}`;
+  if (conversions.has(marker)) return false;
+  try {
+    if (window.localStorage.getItem(marker)) return false;
+    window.localStorage.setItem(marker, '1');
+  } catch { /* 저장소 오류는 구매에 영향을 주지 않는다. */ }
+  conversions.add(marker);
+  return true;
+}
+
+function reportConversion(info: CustomerInfo, pkg: PurchasesPackage, started: number, explicit?: SubscriptionOption) {
+  try {
+    if (!attribution?.logEvent) return;
+    const pro = info?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
+    if (!pro?.isActive || pro.isSandbox !== false || pro.store !== 'PLAY_STORE' || pro.ownershipType !== 'PURCHASED') return;
+    const [product, plan] = pkg.product.identifier.split(':');
+    const [purchased, suffix] = pro.productIdentifier.split(':');
+    if (!product || product !== purchased || (plan && plan !== (pro.productPlanIdentifier ?? suffix))) return;
+    const latest = Date.parse(pro.latestPurchaseDate);
+    const original = Date.parse(pro.originalPurchaseDate);
+    if (!Number.isFinite(original) || !(latest >= started - 60_000 && latest <= Date.now() + 60_000)) return;
+
+    let event: Conversion;
+    if (pro.periodType === 'TRIAL') {
+      event = { name: 'trial_start' };
+    } else {
+      if (latest !== original || (pro.periodType !== 'NORMAL' && pro.periodType !== 'INTRO')) return;
+      // 실제 권한 기간에 맞는 단계만 쓴다. 상품 대표가나 다른 단계로 대체하지 않는다.
+      const option = explicit ?? pkg.product.defaultOption;
+      const price = (pro.periodType === 'INTRO' ? option?.introPhase : option?.fullPricePhase)?.price;
+      event = price && /^[A-Z]{3}$/.test(price.currencyCode) && Number.isSafeInteger(price.amountMicros) && price.amountMicros > 0
+        ? { name: 'purchase', currency: price.currencyCode, value: price.amountMicros / 1e6 }
+        : { name: 'purchase' };
+    }
+    if (claimConversion(product, original)) void attribution.logEvent(event).catch(() => {});
+  } catch { /* 1.3.4에는 linkRevenueCat만 있다. 계측 오류는 구매 결과와 분리한다. */ }
+}
+
+function approvedPurchase(info: CustomerInfo, pkg: PurchasesPackage, started: number, option?: SubscriptionOption): PurchaseOutcome {
+  const isPro = isProFromCustomerInfo(info);
+  if (attribution && !isPro) {
+    return { ok: true, isPro, onProInfo: fresh => reportConversion(fresh as CustomerInfo, pkg, started, option) };
+  }
+  if (attribution) reportConversion(info, pkg, started, option);
+  return { ok: true, isPro };
+}
+
 /**
  * Pro 구독 구매. 사용자 취소와 실제 실패를 구분한다.
  * ★ plan 을 «명시»해야 한다 — 어떤 상품이 결제되는지 호출부가 알고 있어야 한다.
@@ -352,7 +407,7 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
         }).catch(() => {});
       }
     }
-    return { ok: true, isPro: isProFromCustomerInfo(customerInfo) };
+    return approvedPurchase(customerInfo, pkg, purchaseAt);
   } catch (e) {
     const err = e as { message?: string };
     if (isPurchaseCancelled(e)) {
@@ -435,8 +490,9 @@ export async function purchaseExpiredOffer(offer: ExpiredOffer): Promise<Purchas
       const { customerInfo } = await Purchases.purchaseDiscountedPackage({ aPackage: offer.pkg, discount: signed });
       return { ok: true, isPro: isProFromCustomerInfo(customerInfo) };
     }
+    const started = Date.now();
     const { customerInfo } = await Purchases.purchaseSubscriptionOption({ subscriptionOption: offer.option });
-    return { ok: true, isPro: isProFromCustomerInfo(customerInfo) };
+    return approvedPurchase(customerInfo, offer.pkg, started, offer.option);
   } catch (e) {
     const err = e as { message?: string };
     if (isPurchaseCancelled(e)) {
