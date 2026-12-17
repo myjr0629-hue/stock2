@@ -309,9 +309,10 @@ async function androidFirstOpenRow(ns, dates, readKeys, miss) {
 }
 
 async function androidLegalRows(ns, dates, readKeys, miss) {
-  async function pairs(title, buckets, dimension, stages, separator) {
+  async function pairs(title, buckets, dimension, stages, separator, days = dates) {
+    if (!days.length) return title + ': 기록 없음';
     const keys = buckets.flatMap(bucket => stages.flatMap(stage =>
-      dates.map(day => `${ns}:${stage}:onb_legal:android:${day}:${dimension}:${bucket}`)));
+      days.map(day => `${ns}:${stage}:onb_legal:android:${day}:${dimension}:${bucket}`)));
     const before = miss.n;
     const values = await readKeys(keys, miss);
     if (miss.n > before) return title + ': 미조회';
@@ -319,8 +320,8 @@ async function androidLegalRows(ns, dates, readKeys, miss) {
     const counts = [];
     for (const [i, bucket] of buckets.entries()) {
       const pair = stages.map((_, j) => {
-        const from = (i * stages.length + j) * dates.length;
-        return values.slice(from, from + dates.length).reduce((sum, value) => sum + (Number(value) || 0), 0);
+        const from = (i * stages.length + j) * days.length;
+        return values.slice(from, from + days.length).reduce((sum, value) => sum + (Number(value) || 0), 0);
       });
       if (dimension === 'elapsed' || pair.some(Boolean)) counts.push(bucket + ' ' + pair.join(separator));
     }
@@ -328,6 +329,8 @@ async function androidLegalRows(ns, dates, readKeys, miss) {
   }
   return [
     await pairs('안드 법적 고지 국가 노출→마침→떠남', CANCEL_COUNTRIES, 'country', ['onb_show', 'onb_done', 'onb_hide'], '→'),
+    // 첫 만짐 국가 집계는 ET 2026-12-18 부터 — 노출도 같은 날짜만 센다(관문 12180136).
+    await pairs('안드 법적 고지 국가 노출→첫 만짐(12/18~)', CANCEL_COUNTRIES, 'country', ['onb_show', 'onb_tap'], '→', dates.filter(day => day >= '2026-12-18')),
     await pairs('안드 법적 고지 떠남/마침 시간', ['lt3', '3to10', '10to30', 'gt30'], 'elapsed', ['onb_hide', 'onb_done'], '/'),
   ];
 }

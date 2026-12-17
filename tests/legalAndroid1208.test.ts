@@ -93,12 +93,15 @@ test('국가는 요청 헤더만 사용하고 ET 1·7일을 실제 수집 키로
   await hit('onb_hide', 'US', 'lt3');
   await hit('onb_done', 'US', '10to30');
   await hit('onb_hide', 'USA', 'arbitrary');
+  await hit('onb_tap', 'US', 'lt3');   // ★12/18 첫 만짐 국가별(시간 버킷 없음)
   const countryOrTime = () => [...cache.entries()].filter(([key]) => /:(country|elapsed):/.test(key));
   const splits = countryOrTime();
   assert.equal(cache.get(`fxp:onb_hide:onb_legal:android:${today}:country:US`), 1);
   assert.equal(cache.get(`fxp:onb_hide:onb_legal:android:${today}:country:xx`), 1);
   assert.ok(!splits.some(([key]) => key.includes('arbitrary') || key.includes(':JP') || /onb_show.*:elapsed:/.test(key)));
-  for (const platform of ['ios', 'web']) for (const stage of ['onb_show', 'onb_hide', 'onb_done']) {
+  assert.equal(cache.get(`fxp:onb_tap:onb_legal:android:${today}:country:US`), 1);
+  assert.ok(!splits.some(([key]) => /onb_tap.*:elapsed:/.test(key)));
+  for (const platform of ['ios', 'web']) for (const stage of ['onb_show', 'onb_hide', 'onb_done', 'onb_tap']) {
     await hit(stage, 'US', 'lt3', platform);
   }
   await hit('onb_check', 'IN');
@@ -108,10 +111,23 @@ test('국가는 요청 헤더만 사용하고 ET 1·7일을 실제 수집 키로
     const dates = Array.from({ length: days }, (_, i) => etDay(new Date(Date.now() - i * 86400000)));
     assert.deepEqual(await rows(dates), [
       '안드 법적 고지 국가 노출→마침→떠남: ' + (days === 7 ? 'IN 1→1→0 · ' : '') + 'US 1→1→1 · other 1→0→0 · xx 1→0→1',
+      '안드 법적 고지 국가 노출→첫 만짐(12/18~): 기록 없음',   // 시험 날짜(12/8)는 집계 시작 전 — 노출도 세지 않는다
       '안드 법적 고지 떠남/마침 시간: lt3 1/0 · 3to10 0/0 · 10to30 0/1 · gt30 0/' + Number(days === 7),
     ]);
   }
   assert.ok((await rows(['2026-01-01'])).every((r: string) => r.endsWith('기록 없음')));
   const failed = await androidLegalRows('fxp', [today], async (_: string[], miss: { n: number }) => { miss.n++; return []; }, { n: 0 });
-  assert.ok(failed.every((r: string) => r.endsWith('미조회')));
+  // 첫 만짐 행은 12/18 이전 날짜면 읽지 않는다(기록 없음) — 나머지는 조회 실패 그대로.
+  assert.ok(failed.every((r: string) => r.includes('첫 만짐') ? r.endsWith('기록 없음') : r.endsWith('미조회')));
+});
+
+test('첫 만짐 국가 행은 ET 12/18 이후 노출만 센다(관문 12180136)', async () => {
+  const { androidLegalRows } = require('../scripts/mkt-funnel.js');
+  const data = new Map<string, number>([
+    ['fxp:onb_show:onb_legal:android:2026-12-17:country:US', 60],
+    ['fxp:onb_show:onb_legal:android:2026-12-18:country:US', 10],
+    ['fxp:onb_tap:onb_legal:android:2026-12-18:country:US', 7],
+  ]);
+  const rows = await androidLegalRows('fxp', ['2026-12-18', '2026-12-17'], async (keys: string[]) => keys.map(k => data.get(k)), { n: 0 });
+  assert.equal(rows[1], '안드 법적 고지 국가 노출→첫 만짐(12/18~): US 10→7');
 });

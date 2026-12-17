@@ -134,6 +134,11 @@ export async function POST(req: NextRequest) {
       const elapsed = q.get('elapsed');
       if (st !== 'onb_show' && isLegalTimeBucket(elapsed)) legalTime = `${k.main}:elapsed:${elapsed}`;
     }
+    // ★12/18 첫 만짐(onb_tap)도 국가별로 — 광고 국가별 «화면을 한 번도 안 만진 설치» 비율. 시간 버킷은 받지 않는다.
+    if (st === 'onb_tap' && s === 'onb_legal' && p === 'android') {
+      const country = req.headers.get('x-vercel-ip-country');
+      breakdown = `${k.main}:country:${cancelCountry(country && /^[A-Z]{2}$/.test(country) ? country : null)}`;
+    }
     const reverse = reverse24Metric(st, s, p, q.get('r24'), q.get('moment'));
     const arm = playNoticeArm(st, s, p, q.get('arm'));
     const buy = purchaseDetail(st, p, q.get('plan'), q.get('trial'), q.get('currency'), q.get('locale'));
