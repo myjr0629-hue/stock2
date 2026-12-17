@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { HARD_GATE_MARKED_AT_KEY, type HardGateRun } from './hardGateDelay';
 import { fetchResponseWithDeadline } from './requestDeadline';
-import { ONBOARDED_KEY, type MiniStore } from './trialAnnounce';
+import { ONBOARDED_KEY, PAYWALL_OPEN_KEY, type MiniStore } from './trialAnnounce';
 
 export const REVERSE24_MS = 24 * 3600_000;
 const KEY = 'signumhq.app.reverse24.v1';
@@ -23,10 +23,12 @@ export function reverseArm(id: string): ReverseArm {
   return hash & 1 ? 'r' : 'c';
 }
 
-async function readSwitch() {
+async function readSwitch(onS1?: () => void) {
   const res = await fetchResponseWithDeadline('/api/app/reverse24', 2000, { cache: 'no-store' });
-  const on = res.ok ? (await res.json())?.on : null;
+  const body = res.ok ? await res.json() : null;
+  const on = body?.on;
   if (typeof on !== 'boolean') throw new Error('reverse24 switch unavailable');
+  if (onS1 && body.s1 === true) { onS1(); return false; }
   return on;
 }
 
@@ -41,6 +43,7 @@ export function createReverse24(enabled = readSwitch, uuid: () => string = () =>
   // WebView 한 번에 한 번만 진입한다. 30분 복귀로 바뀌는 관문 회차와 독립적이다.
   let reading: Promise<void> | null = null;
   let closed = false;
+  let s1 = false;
   let gateDecided = false;
   let launchEnabled = true;
   let offer: { moment: ReverseMoment; until: number; interrupted: boolean } | null = null;
@@ -48,7 +51,7 @@ export function createReverse24(enabled = readSwitch, uuid: () => string = () =>
   let record: Record24 | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
-  const phase = () => reversePhase(launchEnabled ? record : null, Date.now());
+  const phase = (): Phase | 's1' => s1 ? 's1' : reversePhase(launchEnabled ? record : null, Date.now());
   const save = (next: Record24) => {
     try {
       const raw = JSON.stringify(next);
@@ -104,7 +107,15 @@ export function createReverse24(enabled = readSwitch, uuid: () => string = () =>
     const none = JSON.stringify({ arm: 'none', markedAt });
     storage.setItem(KEY, none);
     if (closed || storage.getItem(KEY) !== none || storage.getItem(ONBOARDED_KEY) === 'accepted') return;
-    if (!await enabled() || closed || !matches() || storage.getItem(KEY) !== none ||
+    // 새 표식만 S1 우선. 안내보다 응답이 늦어도 이미 열린 페이월을 교체하지 않는다.
+    // 기존 r의 비상 스위치 재조회에는 이 콜백을 넘기지 않는다.
+    const on = await enabled(() => {
+      if (matches() && storage.getItem(KEY) === none && Number(storage.getItem(PAYWALL_OPEN_KEY)) < markedAt) {
+        s1 = true;
+        refresh();
+      }
+    });
+    if (!on || closed || !matches() || storage.getItem(KEY) !== none ||
         storage.getItem(ONBOARDED_KEY) === 'accepted') return;
     const id = storage.getItem(DEVICE) || uuid();
     if (!id || Date.now() < markedAt) return;

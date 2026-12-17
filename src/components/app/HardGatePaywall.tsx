@@ -62,17 +62,21 @@ export async function prepareHardGate(started: number, refresh = false, timing: 
   return { ...verdict, offers, annualOn, pending } as const;
 }
 
-export function HardGatePaywall({ locale, offers, annualOn, onDone, gateValue, oneStockTicker, ask, askSession, adPassOffer = null, visible = true, src = 'hard_gate' }: {
+export function HardGatePaywall({ s1, locale, offers, annualOn, onDone, gateValue, oneStockTicker, ask, askSession, adPassOffer = null, visible = true, src = 'hard_gate' }: {
+  s1?: { onShown(): void; onFree(): void };
   ask?: AskMoment; askSession?: OneStockSession; locale: string; offers: PlanOffer[]; annualOn: boolean; gateValue?: GateValue | null; onDone: () => void; adPassOffer?: AdPassOffer | null; visible?: boolean; src?: HardGateSource; oneStockTicker?: string | null;
 }) {
   const shared = useSyncExternalStore(storeProSignal.subscribe, storeProSignal.active, () => false);
   const { isPro } = useWatchlistPro();
-  const adPass = useHardGateReward(adPassOffer, visible && !shared && !isPro, src, locale);
+  const adPass = useHardGateReward(adPassOffer, !s1 && visible && !shared && !isPro, src, locale);
   const { confirmedFree, loading } = useTier();
-  const gateExit = useGateExitOffer(visible && !shared && !isPro && !adPass?.busy && !loading && confirmedFree);
+  const gateExit = useGateExitOffer(!s1 && visible && !shared && !isPro && !adPass?.busy && !loading && confirmedFree);
   useBannerSuppression(true);
   useEffect(() => { if (shared || isPro) onDone(); }, [shared, isPro, onDone]);
   if (shared || isPro) return null;
+  // 첫 제안의 닫기는 할인·광고 시트를 거치지 않고 무료 종목으로 돌아간다.
+  if (s1) return <ProPaywall hardGate src="hard_gate" trialHead offers={offers} annualTrialDefault={annualOn}
+    locale={locale} gateVisible={visible} onS1Shown={s1.onShown} dismissAsk={s1.onFree} onClose={onDone} />;
   const sheet = wlUI.getSnapshot().sheet;
   const pendingBell = sheet?.oneStockPending && sheet.kind === 'alertUpsell';
   function recordAsk(action: AskAction) {

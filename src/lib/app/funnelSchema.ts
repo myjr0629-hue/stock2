@@ -29,6 +29,7 @@ export function validPlayRetry(stage: PlayRetryStage, src: FunnelSrc, platform: 
 }
 
 export const FUNNEL_STAGES = [
+  's1_offer_reach',
   'native_open', 'reverse24_assign', 'reverse24_start',
   'return2_enrolled', 'return2_open_72h',
   'onestock_card_shown', 'onestock_open', 'onestock_gate',
@@ -89,7 +90,10 @@ const CODE_PURCHASE_SRCS = [
   'gate_first_code', 'ad_nofill_code', 'dash_gate_code', 'value_wall_code', 'trial_expired_code',
   'settings_code', 'wl_limit_code', 'wl_upsell_code', 'wl_paywall_code', 'daily_open_code', 'trial_announce_code', 'coupon_code',
 ] as const;
+export const S1_OUTCOMES = ['s1_shown', 's1_pro', 's1_pending', 's1_noiap', 's1_status', 's1_nooffer', 's1_no_trial', 's1_timeout', 's1_error', 's1_adpass'] as const;
+export type S1Outcome = typeof S1_OUTCOMES[number];
 export const FUNNEL_SRCS = [
+  's1_start', ...S1_OUTCOMES,
   'settings',    // 설정 › SIGNUM Pro
   'value_wall',  // 프리미엄 데이터 가치 벽의 «광고 없이 보기»
   'ad_modal',    // 보상형 광고 창의 «매번 기다리지 않으려면»

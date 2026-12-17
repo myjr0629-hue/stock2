@@ -79,6 +79,7 @@ const judgedHardGateRuns = new WeakSet<object>();
 // 같은 회차의 재마운트에서도 첫 카드 렌더링 기준으로 노출과 버튼을 집계한다.
 type GateDetail = { locale?: PaywallLocale; variant?: GateVariant; rcpt?: 1 };
 const gateRunDetails = new WeakMap<HardGateRun, GateDetail>();
+const openedS1Runs = new WeakSet<HardGateRun>();
 import { goToWatchlistAfterTrial, purchaseWithTrialStart } from '@/lib/app/trialStartWatchlist';
 import { wlUI } from '@/lib/app/watchlistUI';
 import { afterSheetHistory } from '@/components/app/watchlist/BottomSheet';
@@ -434,7 +435,7 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { weekPeriod?: string; priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, day0Route, reverseMoment, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, day0Route, reverseMoment, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
   gateExit?: ReturnType<typeof useGateExitOffer>;
   dashboardAsk?: boolean;
   locale: string;
@@ -445,6 +446,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   onClose: () => void;
   hardGate?: boolean;
   dismissAsk?: () => void;
+  onS1Shown?: () => void;
   onAskAction?: (action: AskAction) => void;
   gateValue?: GateValue | null;
   oneStockTicker?: string | null;
@@ -502,7 +504,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   const loc: PaywallLocale = locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en';
   const t = SHOWN[loc];
 
-  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus(loc, offersProp, src === 'day0' || src === 'reoffer' || src === 'reverse24');
+  const { isPro, ready, offers: hookOffers, purchase, purchaseOffer, purchasePending, storeFlowActive, restore, refreshOffers } = useProStatus(loc, offersProp, !!onS1Shown || src === 'day0' || src === 'reoffer' || src === 'reverse24');
   const priceAnswer = context?.priceAnswer;
   const available = offersProp && offersProp.length ? offersProp : hookOffers;
   // 관문 할인은 정가 월간 카드가 «지금» 있을 때만 그린다 — 연 뒤 상품 목록이 바뀌어 월간이 사라지면 할인도 내린다.
@@ -545,10 +547,10 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
   // ★12/14 iOS 만 — 안드는 결제 수단 예고 실험(12/17 판독) 중이고, 영어+Play 안내에서 주 버튼이 375×667 첫 화면 밖으로 밀린다(fix2 계산 −31px).
   const [receiptIos] = useState(() => shellPlatform() === 'ios');
   const receipt = receiptIos && variant && card?.receipt ? gateReceiptCopy(card.receipt, loc) : null;
-  const scheduledRun = funnelSrc === 'hard_gate' ? hardGateRuns.current : null;
+  const scheduledRun = !onS1Shown && funnelSrc === 'hard_gate' ? hardGateRuns.current : null;
   const opened = useRef<{ run: typeof scheduledRun; detail: GateDetail } | null>(null);
   useLayoutEffect(() => {
-    const waitForVisible = !!variant || funnelSrc === 'hard_gate_onestock';
+    const waitForVisible = !!onS1Shown || !!variant || funnelSrc === 'hard_gate_onestock';
     const record = () => {
       if (waitingForC || !gateVisible || (waitForVisible && document.visibilityState === 'hidden')) return;
       if (opened.current) {
@@ -557,6 +559,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       }
       // 출처와 관계없이 실제 표시된 결제 화면만 기기에서 한 번 기록한다.
       try { notePaywallOpened(window.localStorage); } catch { /* 저장소 막힘 */ }
+      onS1Shown?.();
       onAskAction?.('show');
       const sampleShown = funnelSrc === 'hard_gate_onestock' && currentOneStock()?.claimGateView();
       const run = hardGateRuns.current;
@@ -565,8 +568,9 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       const shownDetail = receipt ? { ...surface, rcpt: 1 as const } : surface;
       opened.current = { run, detail: shownDetail };
       if (run && (funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_onestock')) {
-        // 같은 회차에서 재마운트되면 열림을 다시 세지 않는다(12/7 g6 검토 2)
-        if (openedHardGateRuns.has(run)) {
+        // S1이 뒤이은 두 번째 종목 관문의 열림을 소비하지 않게 회차 기록을 나눈다.
+        const openedRuns = onS1Shown ? openedS1Runs : openedHardGateRuns;
+        if (openedRuns.has(run)) {
           if (scheduledRun) {
             opened.current.detail = gateRunDetails.get(run) ?? {};
             retainedGateRuns.add(scheduledRun);
@@ -574,7 +578,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
           if (sampleShown) void funnel().then(m => m.trackFunnel('onestock_gate', { src: funnelSrc })).catch(() => {});
           return;
         }
-        openedHardGateRuns.add(run);
+        openedRuns.add(run);
         if (scheduledRun) gateRunDetails.set(run, shownDetail);
       }
       // 열린 순간의 플랫폼·표시를 잡아 둔다 — 비동기 전송 중 브리지가 끊겨도 누락하지 않게(관문 12100706 ②)
@@ -596,7 +600,7 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
       document.addEventListener('visibilitychange', record);
       return () => document.removeEventListener('visibilitychange', record);
     }
-  }, [waitingForC, gateVisible, funnelSrc, variant, card, receipt, loc, scheduledRun, onAskAction, hardGate, day0Route, reverseMoment]);
+  }, [waitingForC, gateVisible, funnelSrc, variant, card, receipt, loc, scheduledRun, onAskAction, onS1Shown, hardGate, day0Route, reverseMoment]);
 
   const askCardShown = useRef(false);
   useLayoutEffect(() => {
@@ -1283,6 +1287,10 @@ export function ProPaywall({ gateExit, dashboardAsk = false, locale, onClose, ha
         >
           {busy || purchasePending ? t.ctaBusy : offerSelected && week ? week.name : head.cta}
         </button>
+
+        {onS1Shown && <button type="button" className={s.s1Free} data-s1-free="" disabled={busy || purchasePending} onClick={closeByUser}>
+          {loc === 'ko' ? '먼저 1개 무료로 보기' : loc === 'ja' ? 'まず1銘柄を無料で見る' : 'View one stock for free first'}
+        </button>}
 
         {prepaid && prepaidEligible &&
           <IndiaPrepaidCard locale={locale === 'hi' ? 'hi' : loc} dismiss={() => setPrepaid(false)}

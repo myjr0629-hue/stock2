@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useLocale } from 'next-intl';
+import { useTier } from '@/contexts/TierContext';
 import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePathname } from '@/i18n/routing';
 import { resolveAppLocale } from '@/lib/appLocale';
@@ -11,6 +12,7 @@ import dynamic from 'next/dynamic';
 import { reverse24 } from '@/lib/app/reverse24';
 import { useReverse24Offer } from './useReverse24Offer';
 import { return2 } from '@/lib/app/return2';
+import type { S1Outcome } from '@/lib/app/funnelSchema';
 import { observeFunnelPlatform, trackFunnel } from '@/lib/app/funnelBeacon';
 import {
   ONB_LOCALE_WAIT_MS, ONB_NUMBERED_STEPS, claimOnbShow, clearOnbDraft, isNativeShell, onbLocalePending, onbStepNo, permSrc,
@@ -75,6 +77,13 @@ const STORAGE_KEY = 'signumhq.app.onboarding.v1';
 // 같은 회차의 React 재마운트에서도 실패 안전·권한 확인 결과를 유지한다.
 let finishedHardGateRun: HardGateRun | null = null;
 const reportedRuns = new WeakSet<HardGateRun>();
+const s1Started = new WeakSet<HardGateRun>();
+const s1Results = new WeakSet<HardGateRun>();
+function reportS1(run: HardGateRun, src: S1Outcome) {
+  if (run !== hardGateRuns.current || s1Results.has(run)) return;
+  s1Results.add(run);
+  trackFunnel('s1_offer_reach', { src });
+}
 let skipReported = false;
 function reportHardGateSkip(run: HardGateRun | null, src: HardGateSkipReason) {
   if (run !== hardGateRuns.current || skipReported || (run && openedHardGateRuns.has(run))) return;
@@ -700,18 +709,34 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 신규 관문을 준비하거나 웹 PRO인 동안 자동 페이월이 그 위에 열리지 않게 한다.
   // 유예 중 두 번째 실행부터는 하루 한 번 페이월의 기존 자격·날짜 규칙을 쓴다.
   // 다음 회차의 설정을 읽는 동안 이미 열린 결제 화면은 유지한다.
-  const oneStockTarget = !reverseArm && !gateFinished && oneStockRun(run, config, shellPlatform());
-  const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat', config?.ask === true && config.delay === 2, config?.ask === true);
+  // 설정 대기 중에는 다른 자동 제안을 막되 정규 관문 여부가 확정돼야 S1 판정을 시작한다.
+  // ★12/17 S1 은 «안내를 마친 순간 이미 S1 로 확정»이고 정규 관문 스위치가 켜져·읽힌 회차에서만(늦은 응답·관문 꺼짐·읽기 실패는 기존 흐름).
+  const s1AtFinish = useRef<{ run: HardGateRun; ok: boolean } | null>(null);
+  if (afterOnboarding && run && s1AtFinish.current?.run !== run) s1AtFinish.current = { run, ok: phase === 's1' };
+  const s1 = phase === 's1' && run?.count === 1 && due === 'pass' && config?.on === true && !config.readFailed
+    && !(s1AtFinish.current?.run === run && !s1AtFinish.current.ok);
+  const judgingS1 = s1 && !s1Results.has(run);
+  const { confirmedFree, loading } = useTier();
+  const statusUnknown = config?.readFailed || (tierDecision === 'revenuecat' && (loading || !confirmedFree));
+  const oneStockTarget = !reverseArm && !gateFinished && ((s1 && !!config) || oneStockRun(run, config, shellPlatform()));
+  const prepareNow = !judgingS1 || (afterOnboarding && !visible && !isDocumentRoute && !statusUnknown);
+  const oneStock = useOneStockOffer(run, oneStockTarget && tierDecision === 'revenuecat' && prepareNow,
+    config?.ask === true && config.delay === 2, config?.ask === true, judgingS1 ? 's1' : s1 ? 'settled' : 'normal');
   const sample = oneStock.prepared;
+  // 표시를 결정한 상품은 복원·결제 중에도 유지한다. 재마운트 때는 같은 회차의 결과를 따른다.
+  const [s1Sheet, setS1Sheet] = useState<typeof sample | 'done'>(null);
+  const s1Pending = s1 && afterOnboarding && s1Sheet !== 'done' && (s1Sheet?.run === run || !s1Results.has(run));
   // 기존 체험 판정을 대체하는 무료 종목 세션에서만 A·C를 day0으로 바꾼다.
-  const day0Eligible = oneStock.replaceTrial && !!sample?.session && scheduledGateSwitch === false && day0?.attempt.completed;
+  const day0Eligible = !s1 && oneStock.replaceTrial && !!sample?.session && scheduledGateSwitch === false && day0?.attempt.completed;
   const day0Active = day0Eligible && day0?.on;
   useLayoutEffect(() => {
+    // A·C는 자동 제안 소유자에게 양보한다. 잠긴 기능 B와 두 번째 종목은 그대로다.
+    if (s1 && run) oneStockProgress(run).s1 = true;
     if (day0Active && day0Run) {
       oneStockProgress(day0Run).day0 = true;
       rememberDay0(day0Run, localStore());
     }
-  }, [day0Active, day0Run]);
+  }, [day0Active, day0Run, s1, run]);
   useEffect(() => {
     if (!day0Eligible || !day0 || day0.on || day0.attempt.reported.has('d0_off')) return;
     day0.attempt.reported.add('d0_off');
@@ -736,11 +761,28 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const gateSwitch = sampleGate || scheduledGateSwitch;
   const gateActive = afterOnboarding && (gateSwitch ?? (gateSheet !== null));
   const adPass = useHardGateAdPass(gateActive);
-  const published = afterOnboarding && !adPass.passed && !webEntitled
+  const published = afterOnboarding && !s1Pending && !adPass.passed && !webEntitled
     ? (gateActive ? gateSheet?.blockedSession : null) ?? sample?.session ?? null : null;
   usePublishedOneStock(published);
-  const { start: autoOpen, pending: autoOpening } = useOneStockAutoOpen(run, oneStockTarget && config?.freshOneStock === true, pathname, afterOnboarding,
+  const { start: autoOpen, openS1Stock, pending: autoOpening } = useOneStockAutoOpen(run, oneStockTarget && (s1 || config?.freshOneStock === true), pathname, afterOnboarding,
     webEntitled || adPass.passed || gateActive || !!(sample && !sample.session), published);
+  const s1Skip = webEntitled ? 's1_pro' : statusUnknown ? 's1_status' : oneStock.skip;
+  useLayoutEffect(() => {
+    if (!s1Pending || !config || !run || run !== hardGateRuns.current || visible) return;
+    if (!s1Started.has(run)) {
+      s1Started.add(run);
+      trackFunnel('s1_offer_reach', { src: 's1_start' });
+    }
+    if (webEntitled && s1Results.has(run)) setS1Sheet('done');
+    if (s1Results.has(run)) return;
+    if (s1Skip) {
+      reportS1(run, s1Skip);
+      setS1Sheet('done');
+      if (sample?.session?.available) autoOpen();
+    } else if (sample?.session && !isDocumentRoute && oneStock.foreground) {
+      setS1Sheet(sample);
+    }
+  }, [s1Pending, run, config, visible, webEntitled, s1Skip, sample, autoOpen, isDocumentRoute, oneStock.foreground]);
   // 화면에 걸림은 무료 종목 세션마다 한 번(긴 복귀로 회차가 바뀌어도 같은 세션이면 다시 세지 않는다).
   useEffect(() => {
     if (!published || publishedSessions.has(published)) return;
@@ -784,7 +826,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
         ask, gateValue: null, oneStockTicker: sample.session?.ticker, blockedSession: sample.session });
     }
   }, [sampleGate, ask, sample, adPass.passed]);
-  const paywalls: NewGatePaywalls = reverseHold || adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
+  const paywalls: NewGatePaywalls = s1 || reverseHold || adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
     : due === 'pass' && config && tierDecision === 'revenuecat' && (run.count ?? 0) > 1 ? 'daily' : 'none';
   useEffect(() => {
     onNewGatePaywalls?.(paywalls);
@@ -877,7 +919,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   }
 
   // 기존 관문은 꺼짐이 확인돼야 children을 렌더한다. 신규 관문·day0도 아래에서 먼저 처리한다.
-  const reoffer = mounted && onboarded && !visible && !isDocumentRoute && pathname && !webEntitled &&
+  const reoffer = !s1 && mounted && onboarded && !visible && !isDocumentRoute && pathname && !webEntitled &&
     !autoOpening && !published && !adPass.passed && (!day0Run || day0?.on === false) &&
     (existing || (!!run && gateSwitch === false))
     ? <ReofferPaywall locale={locale} pathname={pathname} /> : null;
@@ -888,8 +930,15 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     </ExistingHardGate>;
   }
 
-  if (mounted && afterOnboarding && oneStockTarget && !legalDoc && !webEntitled &&
-      (tierDecision === 'loading' || !sample)) {
+  if (s1Pending && s1Sheet?.run === run && s1Sheet.Sheet && s1Sheet.plans && !webEntitled) {
+    const close = () => setS1Sheet('done');
+    return <div hidden={isDocumentRoute} data-hard-gate={isDocumentRoute ? undefined : ''}>
+      <s1Sheet.Sheet locale={locale} visible={!isDocumentRoute} offers={s1Sheet.plans.offers} annualOn={s1Sheet.plans.annualOn}
+        s1={{ onShown: () => reportS1(run, 's1_shown'), onFree: () => { close(); openS1Stock(s1Sheet.session); } }} onDone={close} />
+    </div>;
+  }
+  if (mounted && afterOnboarding && !legalDoc && !webEntitled &&
+      (s1Pending || (oneStockTarget && (tierDecision === 'loading' || !sample)))) {
     return <div className={styles.overlay} role="dialog" aria-modal="true" aria-busy="true">
       <div className={styles.shell}><div className={styles.localeWait} aria-hidden="true" /></div>
     </div>;
@@ -911,11 +960,11 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   }
 
   const firstRunAllowed = !delayedCohort || (due === 'pass' && (run.count ?? 1) === 1 && tierDecision === 'revenuecat');
-  if (!reverseArm && !oneStock.replaceTrial && mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
+  if (!s1 && !reverseArm && !oneStock.replaceTrial && mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
     return <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />;
   }
 
-  if (!reverseArm && mounted && !visible && afterOnboarding && day0?.on && !autoOpening && !isDocumentRoute && pathname) {
+  if (!s1 && !reverseArm && mounted && !visible && afterOnboarding && day0?.on && !autoOpening && !isDocumentRoute && pathname) {
     const props = { attempt: day0.attempt, locale, pathname, resumes: day0.attempt.resumes };
     if (day0Active && published && sample?.plans) {
       return <Day0TrialPaywall {...props} session={published} />;
@@ -948,8 +997,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       if (day0Run && day0Run === hardGateRuns.current) {
         day0Attempt(day0Run).completed = true;
       }
-      if (!reverse24.active()) autoOpen();
-      setTrialPaywall(true);
+      if (reverse24.phase() !== 's1') {
+        if (!reverse24.active()) autoOpen();
+        setTrialPaywall(true);
+      }
     }
   };
 

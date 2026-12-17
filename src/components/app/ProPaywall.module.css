@@ -424,3 +424,15 @@
   text-align: center;
   color: #34d399;
 }
+
+.s1Free.s1Free {
+  width: 100%;
+  min-height: 44px !important;
+  background: none;
+  border: none;
+  color: #cbd5e1;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.s1Free:disabled { opacity: 0.45; }

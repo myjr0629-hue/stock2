@@ -206,6 +206,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   // ★12/6 진단 onestock_why 는 흐름 순서 비교에서 빼고 따로 모은다(화면·흐름 무관).
   const why: string[] = [];
   const day0Routes: string[] = [];
+  let s1 = false;
+  let canPay = true;
   let reverseOn = false;
   let reverseResponse: Promise<Response> | null = null;
   const trackFunnel = (st: string, { src, day0Route }: { src: string; day0Route?: string }) => {
@@ -218,7 +220,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   const appFetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url.startsWith('/api/funnel-hit?')) return new Response();
     if (url === '/api/app/play-retry') return Response.json({ on: false });
-    if (url === '/api/app/reverse24') return reverseResponse ?? Response.json({ on: reverseOn });
+    if (url === '/api/app/reverse24') return reverseResponse ?? Response.json({ on: reverseOn, ...(s1 && { s1 }) });
     if (url === '/api/app/day0') return day0Response ?? Response.json({ on: day0 });
     if (day0 && url.startsWith('/api/today-picks?loc=ko&gateValue=1') && !url.includes('ask=1')) {
       day0Reads++;
@@ -277,7 +279,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     purchase: async () => ({ ok:purchaseApproved, isPro:false, cancelled:!purchaseApproved }),
     restore: async () => ({ ok:true, isPro:false }) }) });
   mockModule('../src/lib/app/annualTrialDefault', { ...require('../src/lib/app/annualTrialDefault'), readAnnualTrialSwitch: async () => true });
-  mockModule('../src/services/revenueCat', { fetchProStatus: async () => { queriedStore++; return (await storeResponse) ?? false; }, initRevenueCat: async () => true,
+  mockModule('../src/services/revenueCat', { fetchProStatus: async () => { queriedStore++; return (await storeResponse) ?? false; }, initRevenueCat: async () => canPay,
     isProFromCustomerInfo: () => storeEntitled, isStoreFlowActive: () => purchasePending, subscribeStoreFlow(fn: () => void) { flowListeners.add(fn); return () => flowListeners.delete(fn); }, getProOffers: async () => { checks++; return hasOffers ? offers.map(offer => ({ ...offer })) : []; } });
   mockModule('@capacitor/core', { Capacitor: cap });
   mockModule('@revenuecat/purchases-capacitor', { Purchases: { presentCodeRedemptionSheet: async () => {}, invalidateCustomerInfoCache: async () => { refreshes++; }, getCustomerInfo: async () => { infoReads++; await infoResponse; return { customerInfo: { entitlements: { active: {} } } }; } } });
@@ -318,14 +320,14 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         onExistingGateSwitch() {}, onNewGatePaywalls: (v: string) => { policy = v; },
       })))));
   };
-  const renderCold = async (baseline = false) => {
+  const renderCold = async (baseline: boolean | 'beforeS1' = false) => {
     await act(async () => root.render(null));
     // 콜드 스타트에는 이전 WebView의 타이머와 문서 리스너가 넘어가지 않는다.
     discardTimers();
     resetDocumentEvents();
     // 같은 모듈을 참조하는 기능·비콘도 새 WebView의 역체험 상태를 구독한다.
     const { reverse24, createReverse24 } = require('../src/lib/app/reverse24');
-    Object.assign(reverse24, createReverse24());
+    Object.assign(reverse24, baseline === 'beforeS1' ? fromMain('src/lib/app/reverse24.ts').createReverse24() : createReverse24());
     delete require.cache[beaconPath];
     const beacon = require(beaconPath);
     sheetBeacon = beacon.trackFunnel;
@@ -334,7 +336,11 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       '../src/components/app/HardGatePaywall', '../src/components/app/Day0TrialPaywall', '../src/components/app/AppFirstRunOnboarding',
       '../src/components/app/useOneStock', '../src/components/app/OneStockCard',
       '../src/lib/app/oneStockAutoOpen', '../src/components/app/useOneStockAutoOpen']) delete require.cache[require.resolve(path)];
-    if (baseline) {
+    if (baseline === 'beforeS1') {
+      for (const file of ['ProPaywall.tsx', 'HardGatePaywall.tsx', 'useOneStock.ts', 'AppFirstRunOnboarding.tsx']) {
+        mockModule('../src/components/app/' + file, fromMain('src/components/app/' + file));
+      }
+    } else if (baseline) {
       for (const file of ['lib/app/hardGate.ts', 'components/app/useOneStockAutoOpen.ts', 'components/app/OneStockCard.tsx', 'components/app/AppFirstRunOnboarding.tsx']) {
         // 역체험 추가 전의 요청 순서 대조. origin/main에는 이미 reverse24가 포함되어 있다.
         mockModule('../src/' + file, fromMain('src/' + file, '1b5b50922'));
@@ -1112,6 +1118,294 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       }
     }
   });
+
+  await t.test('S1 OFF · origin/main의 첫 안내·무료 열람·A 화면과 요청·이벤트 동일', async t => {
+    const before = now;
+    t.after(() => { now = before; ask = autoOpen = false; });
+    platform = 'ios'; delay = 2; enabled = oneStock = ask = autoOpen = true;
+    const capture = async (baseline: false | 'beforeS1') => {
+      await act(async () => root.render(null));
+      now += minute;
+      storage.clear(); session.clear(); appFetch.mock.resetCalls();
+      page = 'dash'; route = '/app-view/dash'; pushes.length = why.length = events.length = 0;
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      await renderCold(baseline);
+      const onboarding = container.toString();
+      await act(async () => finish());
+      page = 'MSFT'; await draw();
+      const detail = container.toString();
+      page = 'dash'; await draw();
+      assert.ok(why.includes('os_ask_a_show'));
+      return { onboarding, detail, dash:container.toString(), urls:appFetch.mock.calls.map(c => c.arguments[0]),
+        pushes:[...pushes], events:[...events], why:[...why] };
+    };
+    const main = await capture('beforeS1');
+    assert.deepEqual(await capture(false), main);
+  });
+
+  for (const scenario of ['닫기', '무료 보기', '종목 스위치 OFF', '스토어 PRO', '웹 PRO', '결제 중', '체험 없음', '다른 기간', '상품 없음', '결제 불가', '숨김', '약관', '지연', '스위치 지연', '재마운트', '회차 교체']) {
+    await t.test('S1 · ' + scenario, async t => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); pushes.length = why.length = events.length = 0;
+      // 기존 day0 시나리오가 ET 자정을 넘지 않도록 각 설치의 가상 시계를 복구한다.
+      const before = now;
+      platform = ['무료 보기', '결제 중', '숨김', '지연'].includes(scenario) ? 'android' : 'ios';
+      const tick = installClock(t);
+      page = 'dash'; route = '/app-view/dash'; delay = 2;
+      enabled = day0 = autoOpen = reverseOn = s1 = ask = true;
+      oneStock = scenario !== '종목 스위치 OFF';
+      stripeEntitled = scenario === '웹 PRO';
+      storeEntitled = scenario === '스토어 PRO';
+      hasOffers = scenario !== '상품 없음';
+      canPay = scenario !== '결제 불가';
+      offers[0].trialDays = scenario === '체험 없음' ? 0 : scenario === '다른 기간' ? 14 : 7;
+      offers[1].trialDays = 0;
+      let deliver!: (response: Response) => void;
+      if (scenario === '스위치 지연') reverseResponse = new Promise(resolve => { deliver = resolve; });
+      let release!: () => void;
+      if (['지연', '회차 교체'].includes(scenario)) infoResponse = new Promise(resolve => { release = resolve; });
+      t.after(async () => {
+        await act(async () => root.render(null));
+        reverseOn = s1 = ask = day0 = autoOpen = storeEntitled = stripeEntitled = purchasePending = false;
+        now = before; reverseResponse = infoResponse = null; hasOffers = canPay = true; doc.visibilityState = 'visible';
+        offers.forEach(o => { o.trialDays = 7; });
+      });
+      const opens = () => events.filter(e => e.startsWith('open/'));
+      const results = () => events.filter(e => e.startsWith('s1_offer_reach/') && !e.endsWith('/s1_start'));
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      await renderCold();
+      assert.deepEqual(results(), []);
+      assert.deepEqual(opens(), []);
+      assert.equal(require('../src/lib/app/reverse24').reverse24.arm(), undefined);
+      if (scenario === '숨김') doc.visibilityState = 'hidden';
+      if (scenario === '결제 중') purchasePending = true;
+      await act(async () => finish());
+      if (deliver) {
+        // 응답 전에는 OFF와 같은 자동 이동. 상세에 도착해도 S1은 한 번만 표시하고 닫을 때 다시 이동하지 않는다.
+        assert.deepEqual(pushes, ['/ko/app-view/cmd?t=MSFT']);
+        page = 'MSFT'; await draw();
+        await act(async () => deliver(Response.json({ on:true, s1:true })));
+        // ★12/17 안내를 마친 뒤 늦게 온 S1 은 쓰지 않는다 — 기존 흐름(자동 이동) 그대로, S1 계측·화면 없음.
+        assert.equal(events.filter(e => e.startsWith('s1_offer_reach/')).length, 0);
+        assert.doesNotMatch(container.toString(), /data-s1-free/);
+        return;
+      }
+      assert.equal(events.filter(e => e === 's1_offer_reach/s1_start').length, 1);
+      if (scenario === '숨김') {
+        assert.deepEqual(results(), []);
+        doc.visibilityState = 'visible';
+        await act(async () => { doc.dispatchEvent(new Event('visibilitychange')); });
+      }
+      if (release) {
+        assert.deepEqual(opens(), []);
+        if (scenario === '회차 교체') await backgroundTrip(31 * minute);
+        await act(async () => release());
+        if (scenario === '회차 교체') {
+          assert.deepEqual(results(), []);
+          assert.deepEqual(opens(), ['open/hard_gate']);
+          assert.doesNotMatch(container.toString(), /data-s1-free/);
+          return;
+        }
+      }
+      const skip = ({ '스토어 PRO':'pro', '웹 PRO':'pro', '결제 중':'pending', '체험 없음':'no_trial',
+        '다른 기간':'no_trial', '상품 없음':'nooffer', '결제 불가':'noiap' } as Record<string,string>)[scenario];
+      if (skip) {
+        await tick(50000);
+        assert.deepEqual(results(), ['s1_offer_reach/s1_' + skip]);
+        assert.deepEqual(opens(), []);
+        assert.equal(dialogs(), 0);
+        return;
+      }
+      assert.deepEqual(results(), ['s1_offer_reach/s1_shown']);
+      assert.deepEqual(opens(), ['open/hard_gate']);
+      assert.equal(dialogs(), 1);
+      assert.match(container.toString(), /aria-checked="true" data-plan="monthly"/);
+      assert.match(container.toString(), /data-trust-line/);
+      assert.match(container.toString(), /7일 무료로 시작/);
+      assert.match(container.toString(), /먼저 1개 무료로 보기/);
+      if (!deliver) assert.deepEqual(pushes, []);
+      if (scenario === '약관') {
+        route = '/app-view/terms'; await draw();
+        route = '/app-view/dash'; await draw();
+      }
+      await backgroundTrip(minute);
+      const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b =>
+        scenario === '무료 보기' ? b.hasAttribute('data-s1-free') : b.getAttribute('aria-label') === '닫기')!;
+      const key = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
+      await act(async () => (button as any)[key].onClick());
+      assert.equal(dialogs(), 0);
+      assert.deepEqual(pushes, ['/ko/app-view/cmd?t=MSFT']);
+      if (scenario === '재마운트') {
+        await act(async () => root.render(null));
+        await draw();
+      }
+      page = 'MSFT'; await draw();
+      assert.match(container.toString(), /sample-open/);
+      const stock = require('../src/lib/app/oneStock').currentOneStock();
+      assert.equal(stock.askC, null);
+      assert.equal(stock.requestAsk('a'), false);
+      await tick(50000);
+      page = 'dash'; await draw();
+      await backgroundTrip(minute);
+      await tick(50000);
+      assert.equal(dialogs(), 0);
+      assert.deepEqual(results(), ['s1_offer_reach/s1_shown']);
+      assert.deepEqual(opens(), ['open/hard_gate']);
+      assert.equal(why.some(e => /^os_ask_[ac]_show/.test(e)), false);
+      if (scenario === '무료 보기') {
+        page = 'AMD'; await draw();
+        assert.match(container.toString(), /sample-locked/);
+        assert.match(container.toString(), /방금 본 MSFT 분석/);
+        return;
+      }
+      await backgroundTrip(31 * minute);
+      assert.deepEqual(opens(), ['open/hard_gate', 'open/hard_gate']);
+      assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '2');
+      assert.doesNotMatch(container.toString(), /data-s1-free|aria-label="닫기"/);
+    });
+  }
+
+  for (const scenario of ['체험 소멸', '상품 소멸', '패키지 교체', '안내 중 PRO', '권한 오류', '권한 시간 초과',
+    '자동 OFF 무료 보기', '자동 OFF 닫기', '자동 만료', '카드 없음', '두 번째 종목', '늦은 delay=1']) {
+    await t.test('S1 재검토 · ' + scenario, async t => {
+      await act(async () => root.render(null));
+      storage.clear(); session.clear(); pushes.length = why.length = events.length = 0;
+      const before = now;
+      const tick = installClock(t);
+      const lateSwitch = ['체험 소멸', '상품 소멸', '패키지 교체', '자동 만료'].includes(scenario);
+      const status = ['안내 중 PRO', '권한 오류', '권한 시간 초과'].includes(scenario);
+      const regular = scenario === '늦은 delay=1';
+      platform = 'ios'; page = 'dash'; route = '/app-view/dash'; delay = regular ? 1 : 2;
+      enabled = oneStock = s1 = hasOffers = true;
+      autoOpen = scenario === '자동 만료';
+      missingCard = scenario === '카드 없음';
+      let deliver!: (res: Response) => void, release!: () => void, fail!: (err: Error) => void;
+      if (lateSwitch) reverseResponse = new Promise(resolve => { deliver = resolve; });
+      if (regular) configDelay = new Promise(resolve => { release = resolve; });
+      if (autoOpen) weeklyCardDelay = new Promise(resolve => { release = resolve; });
+
+      // 실제 상태 훅의 마운트 조회와 구매 요청까지 포함한다. 스토어만 모의 구현한다.
+      const hook = require.resolve('../src/hooks/useProStatus');
+      const previous = require.cache[hook];
+      delete require.cache[hook];
+      const rc = require('../src/services/revenueCat');
+      const purchases = require('@revenuecat/purchases-capacitor').Purchases;
+      const bought: unknown[] = [];
+      rc.purchasePro = async (_: string, pkg: unknown) => {
+        bought.push(pkg);
+        return { ok: false, isPro: false, cancelled: true };
+      };
+      rc.rawProOffers = async () => offers;
+      rc.withTrials = async (list: unknown) => list;
+      purchases.addCustomerInfoUpdateListener = async () => 'test';
+      purchases.removeCustomerInfoUpdateListener = async () => {};
+      const first = offers[0];
+      t.after(async () => {
+        await act(async () => root.render(null));
+        require.cache[hook] = previous;
+        delete rc.purchasePro; delete rc.rawProOffers; delete rc.withTrials;
+        delete purchases.addCustomerInfoUpdateListener; delete purchases.removeCustomerInfoUpdateListener;
+        offers[0] = first; offers.forEach(o => { o.trialDays = 7; });
+        reverseResponse = configDelay = weeklyCardDelay = infoResponse = null;
+        storeEntitled = missingCard = autoOpen = oneStock = s1 = false;
+        hasOffers = true; now = before; delay = 2;
+      });
+      const reach = () => events.filter(e => e.startsWith('s1_offer_reach/')).map(e => e.split('/')[1]);
+      const opens = () => events.filter(e => e.startsWith('open/'));
+      const click = async (select: (b: Element) => boolean) => {
+        const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(select);
+        assert.ok(button && !button.hasAttribute('disabled'));
+        const key = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
+        await act(async () => (button as any)[key].onClick());
+      };
+      const buy = () => click(b => b.textContent === '7일 무료로 시작');
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      const priorChecks = checks;
+      await renderCold();
+      if (lateSwitch) assert.equal(checks, priorChecks + 1);
+      if (status) {
+        await backgroundTrip(minute);
+        storeEntitled = scenario === '안내 중 PRO';
+        infoResponse = new Promise((resolve, reject) => { release = resolve; fail = reject; });
+      }
+      const priorRefreshes = refreshes;
+      await act(async () => finish());
+      if (regular) {
+        assert.deepEqual(reach(), []);
+        await act(async () => release());
+        assert.deepEqual(opens(), ['open/hard_gate']);
+        assert.deepEqual(reach(), []);
+        assert.doesNotMatch(container.toString(), /data-s1-free/);
+        return;
+      }
+      if (lateSwitch) {
+        if (autoOpen) {
+          await tick(1600);
+          assert.ok(why.includes('os_auto_timeout'));
+        }
+        if (scenario === '체험 소멸') offers.forEach(o => { o.trialDays = 0; });
+        if (scenario === '상품 소멸') hasOffers = false;
+        if (scenario === '패키지 교체') {
+          offers[0] = { ...first, priceString: '₩250', pkg: { product: { identifier: 'new-monthly' } } };
+          offers[1].trialDays = 0;
+        }
+        await act(async () => deliver(Response.json({ on:false, s1:true })));
+        // ★12/17 늦은 S1 응답은 쓰지 않는다 — 체험 소멸·상품 소멸·패키지 교체·자동 만료 모두 S1 화면·구매 0.
+        assert.deepEqual(reach(), []);
+        assert.doesNotMatch(container.toString(), /data-s1-free/);
+        assert.deepEqual(bought, []);
+        return;
+      }
+      assert.equal(refreshes, priorRefreshes + 1);
+      if (status) {
+        assert.deepEqual(reach(), ['s1_start']);
+        assert.deepEqual(opens(), []);
+        assert.equal(checks, priorChecks);
+        assert.doesNotMatch(container.toString(), /data-s1-free|7일 무료로 시작/);
+        if (scenario === '권한 시간 초과') {
+          await tick(8001);
+          assert.deepEqual(reach(), ['s1_start', 's1_status']);
+        }
+        await act(async () => scenario === '권한 오류' ? fail(Error('offline')) : release());
+      }
+      if (status || scenario.endsWith('소멸')) {
+        const reason = scenario === '안내 중 PRO' ? 's1_pro' : status ? 's1_status' :
+          scenario === '상품 소멸' ? 's1_nooffer' : 's1_no_trial';
+        assert.deepEqual(reach(), ['s1_start', reason]);
+        assert.deepEqual(opens(), []);
+        assert.doesNotMatch(container.toString(), /data-s1-free|7일 무료로 시작/);
+        assert.deepEqual(bought, []);
+        return;
+      }
+      assert.deepEqual(reach(), ['s1_start', 's1_shown']);
+      assert.deepEqual(opens(), ['open/hard_gate']);
+      if (scenario === '패키지 교체') {
+        assert.match(container.toString(), /₩250/);
+        await buy();
+        assert.equal(bought.length, 1);
+        assert.equal(bought[0], offers[0].pkg);
+        return;
+      }
+      const requests = appFetch.mock.calls.length;
+      await click(b => scenario === '자동 OFF 닫기' || scenario === '두 번째 종목'
+        ? b.getAttribute('aria-label') === '닫기' : b.hasAttribute('data-s1-free'));
+      if (autoOpen) await act(async () => release());
+      assert.ok(!appFetch.mock.calls.slice(requests).some(c => c.arguments[0] === '/api/app/one-stock-autoopen'));
+      assert.equal(dialogs(), 0);
+      assert.deepEqual(pushes, missingCard ? [] : ['/ko/app-view/cmd?t=MSFT']);
+      if (scenario === '두 번째 종목') {
+        page = 'MSFT'; await draw();
+        assert.match(container.toString(), /sample-open/);
+        page = 'AMD'; await draw();
+        assert.match(container.toString(), /sample-locked/);
+        await buy();
+        await draw();
+        assert.deepEqual(opens(), ['open/hard_gate', 'open/hard_gate_onestock']);
+        assert.deepEqual(events.filter(e => /^(onestock_gate|cta)\//.test(e)), ['onestock_gate/hard_gate_onestock', 'cta/hard_gate_onestock']);
+        assert.equal(bought.length, 1);
+      }
+    });
+  }
 
   for (const scenario of ['복귀 동기화 PRO', '복귀 동기화 무료', '복귀 동기화 실패', '열린 뒤 공용 PRO', '열린 뒤 스토어 PRO', '조회 중 결제', '복귀 자격 소멸', '최초 자격 실패', '자격 재시도',
     '3초 반복 복귀', '진행 중 반복 복귀', '한도 시트 닫기', 'PRO 안내 닫기', '당일 노출 후 재실행', '상세 18초', '상세 시트', '상세 이탈', '카드 재시도', '결제 중', '긴 복귀', '콜드 재실행', '재실행 OFF', '자동 열기', '권한 지연', '수동 열기', '45초', '시트', '백그라운드', '기존 결제 화면', '카드 없음', '회차 교체', '코드 PRO', '조회 중 시트',

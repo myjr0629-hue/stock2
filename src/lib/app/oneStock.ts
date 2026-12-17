@@ -22,7 +22,7 @@ type Source = 'card' | 'self';
 export type AskMoment = 'a' | 'b' | 'c';
 export type AskAction = 'show' | 'cta' | 'buy' | 'close' | 'ad' | 'code' | 'restore' | 'terms' | 'privacy' | 'monthly' | 'annual' | 'lifetime';
 type AskCOpportunity = { destination?: string | null };
-type Progress = { day0?: boolean; navigating?: boolean; detailTicker?: string; detailAt?: number; askC?: AskCOpportunity; ask?: AskMoment; askedA?: boolean; askedC?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
+type Progress = { s1?: boolean; day0?: boolean; navigating?: boolean; detailTicker?: string; detailAt?: number; askC?: AskCOpportunity; ask?: AskMoment; askedA?: boolean; askedC?: boolean; events?: Set<string>; gated?: boolean; stockGate?: boolean; shown?: boolean; gateCounted?: boolean };
 const progressByRun = new WeakMap<HardGateRun, Progress>();
 export function oneStockProgress(run: HardGateRun) {
   const progress = progressByRun.get(run) ?? {};
@@ -69,15 +69,15 @@ export function createOneStockSession(store: Store, allowed: () => boolean, chan
     lock,
     askEnabled,
     get askC(): AskCOpportunity | null {
-      if (progress.day0 || !askCEnabled || failed || progress.askedA || progress.askedC || progress.ask || progress.gated) return null;
+      if (progress.s1 || progress.day0 || !askCEnabled || failed || progress.askedA || progress.askedC || progress.ask || progress.gated) return null;
       return progress.askC ??= {};
     },
     get askedC() { return !!progress.askedC; },
     get openingCard() { return cardTarget !== null; },
     get ask() { return progress.ask; },
     requestAsk(moment: AskMoment, lockedTicker?: string | null) {
-      // 첫 회차 자동 제안(A·C)은 day0이 맡는다. 잠긴 기능·다른 종목의 접근 제한(B)은 유지한다.
-      if (progress.day0 && moment !== 'b') return false;
+      // 첫 회차 자동 제안(A·C)은 S1 또는 day0이 맡는다. 잠긴 기능·다른 종목의 접근 제한(B)은 유지한다.
+      if ((progress.s1 || progress.day0) && moment !== 'b') return false;
       if (!(moment === 'c' ? this.askC : askEnabled) || failed || !allowed() || document.visibilityState !== 'visible') return false;
       if (progress.ask === moment || progress.ask === 'b') return true;
       if (progress.gated) return false;

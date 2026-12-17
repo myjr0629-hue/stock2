@@ -193,11 +193,12 @@ test('Upstash GET은 1만 on, 미설정 off · 오류·기한 초과는 503, no-
   const { Redis } = require('@upstash/redis');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let value: unknown;
-  t.mock.method(Redis, 'fromEnv', () => ({ get(key: string) {
-    assert.equal(key, 'reverse24:on');
+  let s1: unknown;
+  t.mock.method(Redis, 'fromEnv', () => ({ mget(...keys: string[]) {
+    assert.deepEqual(keys, ['reverse24:on', 'gate:s1']);
     if (value === 'slow') return new Promise(noop);
     if (value === 'error') throw Error();
-    return Promise.resolve(value);
+    return Promise.resolve([value, s1]);
   } }));
   const { GET } = require('../src/app/api/app/reverse24/route');
   for (value of [1, '1', null, undefined, true, 0, 'error', 'slow']) {
@@ -206,7 +207,11 @@ test('Upstash GET은 1만 on, 미설정 off · 오류·기한 초과는 503, no-
     const response = await pending;
     assert.equal(response.status, value === 'error' || value === 'slow' ? 503 : 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(await response.json(), { on: value === 1 || value === '1' });
+    assert.equal(await response.text(), JSON.stringify({ on: value === 1 || value === '1' }));
+  }
+  value = 1;
+  for (s1 of [1, '1', 0, true, null, 'yes']) {
+    assert.equal(await (await GET()).text(), s1 === 1 || s1 === '1' ? '{"on":true,"s1":true}' : '{"on":true}');
   }
 });
 
@@ -402,4 +407,13 @@ test('실제 관문 2회차 · 역체험 중 기능 개방, 두 시점 제안, �
   await act(async () => close());
   assert.equal(container.textContent, 'freehard_gate');
   assert.deepEqual(calls, [true, true, false]);
+});
+
+test('S1 도달 보고서는 날짜별 shown·skip 합계를 플랫폼별로 구분한다', async () => {
+  const { s1Row } = require('../scripts/mkt-funnel.js');
+  const data = new Map([['fx:s1_offer_reach:s1_start:ios:d', 4], ['fx:s1_offer_reach:s1_shown:ios:d', 2],
+    ['fx:s1_offer_reach:s1_shown:ios:e', 1], ['fx:s1_offer_reach:s1_pending:ios:d', 1]]);
+  const read = (keys: string[]) => keys.map(k => data.get(k));
+  assert.match(await s1Row('fx', ['d','e'], 'ios', read), /판정 4 · 보임 3 · PRO 0 · 결제 중 1/);
+  assert.equal(await s1Row('fx', ['d','e'], 'android', read), '');
 });

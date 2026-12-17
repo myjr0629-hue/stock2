@@ -30,6 +30,7 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [candidate, setCandidate] = useState<Candidate | null>(null);
+  const [s1Stock, setS1Stock] = useState<OneStockSession | null>(null);
   const firstPath = useRef(true);
   const started = useRef(false);
   const current = useRef<Attempt | null>(null);
@@ -90,6 +91,40 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
     return () => { autoOpenCardReady.delete(session); };
   }, [attempt, session]);
 
+  // S1 닫기는 사용자 요청이다. 기존 자동 열기의 스위치·시간·사용 표식과 무관하게
+  // 닫은 뒤 연결된 무료 카드의 첫 응답만 사용한다. 다른 곳으로 이동하면 취소한다.
+  const openS1Stock = (target?: OneStockSession) => {
+    finish();
+    if (target?.available && !target.ticker && !target.openingCard && isDashboard(pathname) && plainDashboard()) {
+      setS1Stock(target);
+    }
+  };
+  useLayoutEffect(() => {
+    if (!s1Stock) return;
+    const cancel = () => setS1Stock(null);
+    if (session !== s1Stock || blocked || loading || !confirmedFree || !isDashboard(pathname) || launch === 'directed') {
+      cancel();
+      return;
+    }
+    autoOpenCardReady.set(session, offer => {
+      if (!offer) return;
+      cancel();
+      if (!session.available || session.ticker || session.openingCard || !validStockCard(offer.card)) return;
+      if (!plainDashboard() || launchStatus() === 'directed' || !isAppInForeground() || coveringSheet() ||
+          redeemReturnActive() || fullScreenAds.isBusy() || document.querySelector('[aria-modal="true"]')) return;
+      offer.open(offer.card.ticker);
+    });
+    document.addEventListener('pointerdown', cancel, true);
+    document.addEventListener('keydown', cancel, true);
+    document.addEventListener('app:pause', cancel);
+    return () => {
+      autoOpenCardReady.delete(session);
+      document.removeEventListener('pointerdown', cancel, true);
+      document.removeEventListener('keydown', cancel, true);
+      document.removeEventListener('app:pause', cancel);
+    };
+  }, [s1Stock, session, blocked, loading, confirmedFree, pathname, launch]);
+
   useLayoutEffect(() => {
     if (!enabled || !afterOnboarding || !attempt || !eligible || attempt.run !== run || run !== hardGateRuns.current) return;
     const destination = launchStatus();
@@ -120,5 +155,5 @@ export function useOneStockAutoOpen(run: HardGateRun | null, eligible: boolean, 
       setAttempt(next);
     }
   };
-  return { start, pending: !!attempt && attempt.run === run && eligible };
+  return { start, openS1Stock, pending: !!attempt && attempt.run === run && eligible };
 }

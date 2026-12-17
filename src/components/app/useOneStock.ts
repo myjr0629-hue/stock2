@@ -18,11 +18,12 @@ import { storeProSignal } from '@/lib/app/gatePaywall';
 import { getProSnapshot, subscribePro } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { isStoreFlowActive, subscribeStoreFlow } from '@/services/revenueCat';
+import type { S1Outcome } from '@/lib/app/funnelSchema';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { HardGatePaywall, prepareHardGate } from './HardGatePaywall';
 
-type Prepared = { run: HardGateRun; session?: OneStockSession; Sheet?: typeof HardGatePaywall;
+type Prepared = { skip?: S1Outcome; run: HardGateRun; session?: OneStockSession; Sheet?: typeof HardGatePaywall;
   plans?: Awaited<ReturnType<typeof prepareHardGate>>; fallback?: boolean };
 
 export function useOneStockSession() {
@@ -30,20 +31,30 @@ export function useOneStockSession() {
   return currentOneStock();
 }
 
-export function useOneStockOffer(run: HardGateRun | null, eligible: boolean, askEnabled = false, askCEnabled = askEnabled) {
-  const [result, setResult] = useState<Prepared | null>(null);
+export function useOneStockOffer(run: HardGateRun | null, target: boolean, askEnabled = false, askCEnabled = askEnabled,
+  mode: 'normal' | 's1' | 'settled' = 'normal') {
+  const s1 = mode !== 'normal';
+  const foreground = useSyncExternalStore(s1 ? subscribeForeground : noSubscription, s1 ? inForeground : noCompetingSheet, noCompetingSheet);
+  const eligible = target && (mode !== 's1' || foreground);
+  const [result, setResult] = useState<{ s1: boolean; value: Prepared } | null>(null);
   useOneStockSession();
   useEffect(() => {
     if (!eligible || !run) { setResult(null); return; }
     let alive = true;
     const allowed = () => alive && hardGateRuns.current === run && (!(askEnabled || askCEnabled) || shellPlatform() !== 'web') && !getProSnapshot().isPro && !storeProSignal.active()
       && !proPurchaseState.getSnapshot() && !isStoreFlowActive() && !adPassGranted(adPassDay());
+    const excluded = (): Prepared => ({ run, skip: proPurchaseState.getSnapshot() || isStoreFlowActive()
+      ? 's1_pending' : adPassGranted(adPassDay()) ? 's1_adpass' : 's1_pro' });
     const check = async (): Promise<Prepared> => {
       const started = performance.now();
       const { prepareHardGate, HardGatePaywall: Sheet } = await import('./HardGatePaywall');
-      const plans = await prepareHardGate(started);
-      if (!allowed() || plans.decision === 'entitled') return { run };
-      if (plans.decision !== 'gate') return { run, fallback: true };
+      // S1은 안내 마침 뒤 캐시를 무효화하고 비PRO 응답을 받은 다음 상품·체험 자격을 읽는다.
+      const plans = await prepareHardGate(started, s1);
+      if (!allowed() || plans.decision === 'entitled') return excluded();
+      if (plans.decision !== 'gate') {
+        const reasons = { off: 's1_noiap', hg_noiap: 's1_noiap', hg_status: 's1_status', hg_nooffer: 's1_nooffer', hg_timeout: 's1_status' } as const;
+        return { run, fallback: true, skip: reasons[plans.decision] };
+      }
       const session = createOneStockSession(window.localStorage, allowed, notifyOneStock,
         (stage, src) => trackFunnel(stage, { src }), oneStockProgress(run), askEnabled, askCEnabled);
       return { run, session, plans, Sheet };
@@ -58,20 +69,29 @@ export function useOneStockOffer(run: HardGateRun | null, eligible: boolean, ask
       const attempt = ++revision;
       notifyOneStock();
       if (finished) return;
-      if (!free) { setResult({ run }); return; }
+      if (!free) { setResult({ s1, value: excluded() }); return; }
       setResult(null);
-      void withinDeadline(check, HARD_GATE_WAIT_MS).catch((): Prepared => ({ run, fallback: true })).then(next => {
+      void withinDeadline(check, HARD_GATE_WAIT_MS).catch((error): Prepared => ({ run, fallback: true, skip: error?.name === 'AbortError' ? 's1_status' : 's1_error' })).then(next => {
         if (!alive || attempt !== revision) return;
         finished = !!next.session || !!next.fallback;
-        setResult(next);
+        setResult({ s1, value: next });
       });
     };
     const cleanups = [subscribePro(update), storeProSignal.subscribe(update), proPurchaseState.subscribe(update), subscribeStoreFlow(update)];
     update();
     return () => { alive = false; cleanups.forEach(clean => clean()); };
-  }, [eligible, run, askEnabled, askCEnabled]);
-  const prepared = eligible && result?.run === run ? result : null;
-  return { prepared, replaceTrial: eligible && !prepared?.fallback && !prepared?.session?.failed };
+  }, [eligible, run, askEnabled, askCEnabled, s1]);
+  // 스위치가 늦게 도착하면 같은 회차에도 기존 무료 종목 결과가 한 렌더 동안 남아 있다.
+  const prepared = eligible && result?.s1 === s1 && result.value.run === run ? result.value : null;
+  let skip = prepared?.skip;
+  if (s1 && prepared) {
+    if (proPurchaseState.getSnapshot() || isStoreFlowActive()) skip = 's1_pending';
+    else if (storeProSignal.active() || getProSnapshot().isPro) skip = 's1_pro';
+    else if (adPassGranted(adPassDay())) skip = 's1_adpass';
+    else if (shellPlatform() === 'web') skip = 's1_noiap';
+    else if (!skip && !prepared.plans?.offers.some(p => p.plan !== 'lifetime' && p.trialDays === 7)) skip = 's1_no_trial';
+  }
+  return { prepared, skip, foreground, replaceTrial: eligible && !prepared?.fallback && !prepared?.session?.failed };
 }
 
 export function usePublishedOneStock(session: OneStockSession | null) {
