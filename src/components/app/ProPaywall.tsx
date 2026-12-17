@@ -34,9 +34,9 @@ import { playDiscountId } from '@/lib/app/playRetry';
 import { TrialReminderLine } from './TrialReminderLine';
 
 const TRUST_LINE = {
-  ko: '오늘은 결제되지 않아요 · 언제든 해지 가능',
-  en: 'No charge today · Cancel anytime',
-  ja: '本日のお支払いなし · いつでも解約OK',
+  ko: '오늘은 결제되지 않아요',
+  en: 'No charge today',
+  ja: '本日のお支払いなし',
 } as const;
 import { IndiaPrepaidCard } from './IndiaPrepaidCard';
 import redeemStyles from './RedeemCodeLink.module.css';
@@ -773,6 +773,7 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
     !previewPrice && !previewPlans && trialDays === 7 && !!selectedOffer?.pkg?.product?.defaultOption?.freePhase &&
     shellPlatform() === 'android';
   const [assignment, setAssignment] = useState<{ src: FunnelSrc; arm?: PlayNoticeArm } | null>(null);
+  const reminderSeen = useRef(false);
   const noticeSeen = useRef(false);
   // 구매 중에 늦은 응답이 도착하면 현재 탭의 군을 바꾸지 않는다.
   useEffect(() => {
@@ -1276,7 +1277,12 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
 
         {noticeArm === 't' && <p className={s.playNotice} data-play-notice="">{PLAY_NOTICE_COPY[loc]}</p>}
         {/* ★12/17 대표 «체험 극단적으로» — 결제 버튼 바로 위 신뢰 한 줄. 조건은 아래 «오늘은 결제되지 않습니다» 안내(trialFine)와 같다 */}
-        {trialDays && trialPlan && !offerSelected && !bfSelected ? <p className={s.trustLine} data-trust-line="">{TRUST_LINE[loc]}</p> : null}
+        {trialDays && trialPlan && !offerSelected && !bfSelected ? (
+          <p className={s.trustLine} lang={loc} data-trust-line="">
+            {TRUST_LINE[loc]}
+            {gateVisible && !previewPlans && <TrialReminderLine eligible={trialDays === 7 && selectedOffer?.trialDays === 7} locale={loc} src={funnelSrc} counted={reminderSeen} />}
+          </p>
+        ) : null}
 
         <button
           type="button"
@@ -1307,7 +1313,6 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
         </RedeemCodeLink>
 
         <p className={s.fine} data-bf-pw-fine={bfSelected ? '' : undefined}>{bfSelected && bfCard ? bfc.fine(bfCard.offer, bfCard.regular) : offerSelected && offer ? (week ? week.terms(offer.regularPriceString) : oc.fine(offer.priceString, offer.regularPriceString)) : trialDays && trialPlan ? t.trialFine(trialDays, trialPlan.priceString, trialPlan.plan) : multi ? planFineLine(loc, t, selected) : fineLine(loc, t)}</p>
-        {gateVisible && !previewPlans && <TrialReminderLine eligible={trialDays === 7 && selectedOffer?.trialDays === 7} locale={loc} src={funnelSrc} />}
         {/* 관문(신규 설치 체험 필수) — Google Play 구독 정책: 앱 이용에 구독이 필요함을 분명히 고지 */}
         {/* ★12/10 «무료 체험 포함»은 표시된 플랜에 실제 체험이 있을 때만(자격 없는 계정에 체험 고지 금지 · 관문 12100647 ①) */}
         {hardGate && !dismissAsk && <p className={s.fine} data-hard-gate-notice>{samplePaidOnly || !plans.some((p) => (p.trialDays ?? 0) > 0)

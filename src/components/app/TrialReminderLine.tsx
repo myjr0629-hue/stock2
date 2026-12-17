@@ -9,29 +9,27 @@ import { readStoredPushPrefs } from '@/lib/push/prefs';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import type { FunnelSrc } from '@/lib/app/funnelSchema';
 import type { TrialSaveLocale } from '@/lib/app/trialSaveDate';
-import s from './ProPaywall.module.css';
 
 const copy = {
-  ko: '끝나기 2일 전에 알림으로 미리 알려드려요',
-  en: "We'll remind you 2 days before your trial ends",
-  ja: '終了の2日前に通知でお知らせします',
+  ko: '끝나기 2일 전에 알려드려요',
+  en: "We'll remind you 2 days before it ends",
+  ja: '終了2日前にお知らせします',
 };
 
-export function TrialReminderLine({ eligible, locale, src }: { eligible: boolean; locale: TrialSaveLocale; src: FunnelSrc }) {
+export function TrialReminderLine({ eligible, locale, src, counted }: { eligible: boolean; locale: TrialSaveLocale; src: FunnelSrc; counted: { current: boolean } }) {
   const registered = useSyncExternalStore(subscribePushRegistration, hasRegisteredPushToken, () => false);
   const [granted, setGranted] = useState(false);
-  const line = useRef<HTMLParagraphElement>(null);
-  const counted = useRef(false);
+  const line = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     setGranted(false);
-    if (shellPlatform() === 'web') return;
+    if (!eligible || shellPlatform() === 'web') return;
     let generation = 0;
     const check = () => {
       const turn = ++generation;
       setGranted(false);
       if (document.visibilityState !== 'visible') return;
       void readTrialReminder().then(async on => {
-        if (!on || turn !== generation || !eligible || readStoredPushPrefs()?.enabled === false) return;
+        if (!on || turn !== generation || readStoredPushPrefs()?.enabled === false) return;
         const permission = await checkPushPerm();
         if (turn === generation) setGranted(permission === 'granted');
       });
@@ -60,6 +58,6 @@ export function TrialReminderLine({ eligible, locale, src }: { eligible: boolean
     });
     observer.observe(line.current);
     return () => observer.disconnect();
-  }, [shown, src]);
-  return shown ? <p ref={line} className={s.fine}>{copy[locale]}</p> : null;
+  }, [shown, src, counted]);
+  return shown ? <span ref={line}> · {copy[locale]}</span> : null;
 }

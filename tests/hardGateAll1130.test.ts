@@ -402,6 +402,7 @@ test('검토 4 비상 관문은 알림 저장소를 기다리지 않고 main과 
 
 for (const issue of [2, 3]) test('검토 ' + issue + ' 약속 줄은 현재 등록·새 설정을 확인한다', async t => {
   const { root, container, storage } = mountAppDom(t);
+  const counted = { current: false };
   const { TrialReminderLine } = require('../src/components/app/TrialReminderLine');
   const { PUSH_TOKEN_KEY, SIGNAL_SYNC_KEY } = require('../src/lib/app/signalSync');
   let on = true;
@@ -411,9 +412,9 @@ for (const issue of [2, 3]) test('검토 ' + issue + ' 약속 줄은 현재 등�
     return Response.json({ on });
   });
   t.mock.method(require('../src/lib/native/pushPerm'), 'checkPushPerm', async () => 'granted');
-  const render = () => act(async () => root.render(h(TrialReminderLine, { eligible:true, locale:'ko', src:'settings' })));
+  const render = () => act(async () => root.render(h(TrialReminderLine, { counted, eligible:true, locale:'ko', src:'settings' })));
   const close = () => act(async () => root.render(null));
-  const openCopy = '끝나기 2일 전에 알림으로 미리 알려드려요';
+  const openCopy = ' · 끝나기 2일 전에 알려드려요';
   if (issue === 2) {
     await render(); assert.equal(container.textContent, ''); await close();
     storage.set(PUSH_TOKEN_KEY, 'device');
@@ -453,6 +454,7 @@ test('독립 알림 GET은 매번 원본을 읽고 시간 초과와 읽기 실�
 test('열린 페이월의 토큰 회전·권한·상품·언어 및 늦은 GET 응답', async t => {
   const { root, container, doc, storage } = mountAppDom(t);
   window.localStorage.setItem = (key, value) => { storage.set(key, value); };
+  const counted = { current: false };
   const { TrialReminderLine } = require('../src/components/app/TrialReminderLine');
   const { saveDevicePushToken, markSignalSynced } = require('../src/lib/app/signalSync');
   let reply = async () => Response.json({ on:true });
@@ -460,16 +462,16 @@ test('열린 페이월의 토큰 회전·권한·상품·언어 및 늦은 GET �
   t.mock.method(globalThis, 'fetch', () => reply());
   t.mock.method(require('../src/lib/native/pushPerm'), 'checkPushPerm', async () => permission);
   const track = t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', () => {});
-  const render = (eligible: boolean, locale: string) => act(async () => root.render(h(TrialReminderLine, { eligible, locale, src:'settings' })));
+  const render = (eligible: boolean, locale: string) => act(async () => root.render(h(TrialReminderLine, { counted, eligible, locale, src:'settings' })));
   const resume = () => act(async () => { doc.dispatchEvent(new Event('app:resume')); });
   await render(true, 'ja');
   await act(async () => { saveDevicePushToken('a'); markSignalSynced([], 'a'); });
-  assert.equal(container.textContent, '終了の2日前に通知でお知らせします');
+  assert.equal(container.textContent, ' · 終了2日前にお知らせします');
   await act(async () => saveDevicePushToken('b'));
   assert.equal(container.textContent, '');
   await act(async () => markSignalSynced([], 'b'));
   await render(true, 'en');
-  assert.equal(container.textContent, "We'll remind you 2 days before your trial ends");
+  assert.equal(container.textContent, " · We'll remind you 2 days before it ends");
   assert.equal(track.mock.callCount(), 1);
   // 12/9 r3: the app told the server notifPerm:false; the OS permission comes back in the same session.
   window.localStorage.removeItem = (key) => { storage.delete(key); };
@@ -479,7 +481,7 @@ test('열린 페이월의 토큰 회전·권한·상품·언어 및 늦은 GET �
   assert.equal(container.textContent, '', 'no promise until the server has notifPerm:true again');
   await act(async () => markSignalSynced([], 'b'));
   await resume();
-  assert.equal(container.textContent, "We'll remind you 2 days before your trial ends");
+  assert.equal(container.textContent, " · We'll remind you 2 days before it ends");
   await render(false, 'en'); assert.equal(container.textContent, '');
   for (const os of ['ios', 'android']) {
     t.mock.method(platform, 'getPlatform', () => os);
@@ -499,4 +501,53 @@ test('열린 페이월의 토큰 회전·권한·상품·언어 및 늦은 GET �
   const start = performance.now();
   assert.equal(await require('../src/lib/app/trialReminderConfig').readTrialReminder(), false);
   assert.ok(performance.now() - start < 1500);
+});
+
+test('체험 신뢰 문구 3개 언어 · 버튼 바로 위 한 줄 · 조회와 노출 중복 없음', async t => {
+  const { root, container, doc, storage } = mountAppDom(t);
+  const { ProPaywall } = require('../src/components/app/ProPaywall');
+  const { PUSH_TOKEN_KEY, SIGNAL_SYNC_KEY } = require('../src/lib/app/signalSync');
+  storage.set(PUSH_TOKEN_KEY, 'device');
+  storage.set(SIGNAL_SYNC_KEY, JSON.stringify({ tok: 'device', h: 'h', d: 'day' }));
+  const element = doc.createElement.bind(doc);
+  doc.createElement = (tag: string) => {
+    const node = element(tag);
+    Object.assign(node, { addEventListener() {}, removeEventListener() {}, style: {}, dataset: {} });
+    return node;
+  };
+  Object.assign(globalThis, { HTMLElement: class {} });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'HTMLElement'); });
+  Object.assign(window, { setTimeout: () => 0, clearTimeout() {} });
+  let gets = 0, granted = false;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === '/api/app/trial-reminder') { gets++; return Response.json({ on: true }); }
+    return Response.json({ on: false });
+  });
+  t.mock.method(require('../src/lib/native/pushPerm'), 'checkPushPerm', async () => granted ? 'granted' : 'denied');
+  const track = t.mock.method(require('../src/lib/app/funnelBeacon'), 'trackFunnel', () => {});
+  const render = (locale: string, trialDays: number | null) => act(async () => root.render(h(ProPaywall, {
+    locale, offers: [{ ...priced, trialDays }], src: 'settings', onClose() {},
+  })));
+  const trust = () => Array.from(container.getElementsByTagName('p') as ArrayLike<Element>).filter(el => el.hasAttribute('data-trust-line'));
+  for (const [loc, base, full] of [
+    ['ko', '오늘은 결제되지 않아요', '오늘은 결제되지 않아요 · 끝나기 2일 전에 알려드려요'],
+    ['en', 'No charge today', "No charge today · We'll remind you 2 days before it ends"],
+    ['ja', '本日のお支払いなし', '本日のお支払いなし · 終了2日前にお知らせします'],
+  ]) {
+    granted = false;
+    const prior = gets;
+    await render(loc, null); assert.equal(trust().length, 0);
+    await render(loc, 3); assert.equal(trust()[0].textContent, base);
+    assert.equal(gets, prior);
+    await render(loc, 7); assert.equal(trust()[0].textContent, base);
+    assert.equal(gets, prior + 1);
+    granted = true;
+    await act(async () => { doc.dispatchEvent(new Event('app:resume')); });
+    assert.equal(gets, prior + 2);
+    assert.equal(trust().length, 1);
+    assert.equal(trust()[0].textContent, full);
+    assert.equal(trust()[0].nextSibling?.nodeName, 'button');
+    assert.equal(container.textContent.split(full.split(' · ')[1]).length, 2);
+  }
+  assert.equal(track.mock.calls.filter(c => c.arguments[1]?.remind_line === 1).length, 1);
 });

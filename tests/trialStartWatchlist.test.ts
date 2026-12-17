@@ -125,3 +125,33 @@ test('한도 시트가 3초 안에 안 닫히면 옮기지 않는다(종목 담�
   const r = await goToWatchlistAfterTrial('/x', 'ko', () => { pushed++; }, { afterHistory: async () => {}, limitSheetOpen: () => true, subscribe: () => () => {}, path: () => '/x' });
   assert.equal(r, false); assert.equal(pushed, 0);
 });
+
+test('Play 상품과 기본 요금제의 결합·분리 표기는 같은 체험 한 번, 상충·타 상품·기존 구독은 제외', async () => {
+  const play = { ...entitlement, store: 'PLAY_STORE', productIdentifier: 'sub', productPlanIdentifier: 'monthly' };
+  const check = (overrides = {}, prior = before) =>
+    newTrialPeriod(prior, info({ ...play, ...overrides }), 'android', 'sub:monthly', now - 1000, now);
+  const split = check();
+  assert.ok(split);
+  assert.equal(check({ productIdentifier: 'sub:monthly', productPlanIdentifier: null }), split);
+  assert.equal(check({ productIdentifier: 'sub:monthly' }), split);
+  for (const change of [
+    { productIdentifier: 'other' }, { productPlanIdentifier: 'annual' }, { productPlanIdentifier: null },
+    { productIdentifier: 'sub:annual' }, { productIdentifier: 'sub:monthly', productPlanIdentifier: 'annual' },
+    { store: 'APP_STORE' }, { ownershipType: 'FAMILY_SHARED' }, { willRenew: false }, { periodType: 'NORMAL' },
+  ]) assert.equal(check(change), null);
+  assert.equal(check({}, info(play)), null);
+  assert.equal(check({}, { ...before, activeSubscriptions: ['other'] }), null);
+  const store = memory();
+  async function buy(after: object) {
+    const reads = [before, info(after)];
+    return purchaseWithTrialStart({
+      plan: 'monthly', product: 'sub:monthly', now: () => now,
+      path: () => '/ko/app-view/settings', storage: () => store, stillOpen: () => true,
+      read: async () => ({ info: reads.shift(), platform: 'android' }),
+      purchase: async () => ({ ok: true, isPro: true }),
+    });
+  }
+  assert.equal((await buy({ ...play, productPlanIdentifier: 'annual' }))?.claimed, false);
+  assert.equal((await buy(play))?.claimed, true);
+  assert.equal((await buy({ ...play, productIdentifier: 'sub:monthly', productPlanIdentifier: null }))?.claimed, false);
+});

@@ -195,17 +195,13 @@ if(!baseline) {
         expected.splice(eyebrow, 0, ['p', ['className']]);
         const dialog = expected.find(([, attrs]) => attrs.includes('data-pro-paywall'))[1];
         dialog.splice(dialog.indexOf('role'), 0, 'onClickCapture');
-        // 12/9 main에 추가된 기존 체험 알림 행도 속성까지 대조한다.
-        const notice = expected.findIndex(([, attrs]) => attrs.includes('data-hard-gate-notice'));
-        assert.ok(notice >= 0);
-        expected.splice(notice, 0, ['TrialReminderLine', ['eligible', 'locale', 'src']]);
         const terms = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('data-trial-days'));
         assert.equal(expected[terms + 1][0], 'button');
         expected.splice(terms + 1, 0, ['p', ['className', 'data-play-notice']]);
         // 12/17 결제 버튼 바로 위 신뢰 한 줄(예고 다음·버튼 앞).
-        expected.splice(terms + 2, 0, ['p', ['className', 'data-trust-line']]);
+        expected.splice(terms + 2, 0, ['p', ['className', 'lang', 'data-trust-line']], ['TrialReminderLine', ['eligible', 'locale', 'src', 'counted']]);
         // 12/17 S1(1회차 체험 제안) 전용 «먼저 1개 무료로 보기» — 결제 버튼 바로 뒤.
-        expected.splice(terms + 4, 0, ['button', ['type', 'className', 'data-s1-free', 'disabled', 'onClick']]);
+        expected.splice(terms + 5, 0, ['button', ['type', 'className', 'data-s1-free', 'disabled', 'onClick']]);
         const note = expected.findIndex(([tag, attrs]) => tag === 'p' && attrs.includes('role'));
         assert.ok(note >= 0);
         expected.splice(note, 0, ['IndiaPrepaidCard', ['locale', 'dismiss', 'shown', 'paywallOpen', 'busy', 'onStart', 'onError']]);
@@ -312,6 +308,12 @@ if(!baseline) {
       assert.deepEqual([closed, pops], [1, Number(!hardGate)]);
     }
   });
+  test('신뢰 문구 이동 뒤 버튼 아래 해지·자동 갱신 고지 바이트 보존', () => {
+    const before = cp.execFileSync('git', ['show', 'ac5e017ff:' + paywall], { encoding: 'utf8' });
+    const fine = source => source.match(/<p className=\{s\.fine\} data-bf-pw-fine=[^\n]+<\/p>/)?.[0];
+    assert.ok(fine(before)?.includes('t.trialFine('));
+    assert.equal(fine(read(paywall)), fine(before));
+  });
   test('화면 CSS·첫 가치·내 종목 3언어 사전은 origin/main과 동일', () => {
     for (const file of [
       'src/components/app/ProPaywall.module.css',
@@ -328,7 +330,7 @@ if(!baseline) {
         assert.ok(current.startsWith(before), '기존 페이월 CSS 바이트 보존');
         const added = require('postcss').parse(current.slice(before.length));
         assert.deepEqual(added.nodes.map(n => [n.type, n.selector]), [
-          ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'], ['rule', '.codeMiss'], ['rule', '.playNotice'], ['rule', '.trustLine'], ['rule', '.s1Free.s1Free'], ['rule', '.s1Free:disabled'],
+          ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'], ['rule', '.codeMiss'], ['rule', '.playNotice'], ['rule', '.trustLine'], ['comment', undefined], ['rule', '.trustLine:lang(en):has(> span)'], ['rule', '.s1Free.s1Free'], ['rule', '.s1Free:disabled'],
         ]);
       } else assert.equal(current, before, `원본 보존: ${file}`);
     }

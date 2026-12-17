@@ -4,6 +4,7 @@
 //   구매 진입점 두 곳(ProPaywall · 내 종목 권유 시트 ProUpsellSheet 의 직접 구매)이 같은 purchaseWithTrialStart 를 쓴다(관문 11112153 ①).
 //   구매 전 읽기를 기다리는 사이 페이월·시트를 닫았으면 구매 창을 열지 않는다(관문 11112153 ②).
 // ============================================================================
+import { sameTrialProduct, WATCHLIST_PATH } from './trialStartRoute';
 import type { CustomerInfo } from '@revenuecat/purchases-capacitor';
 import { PRO_ENTITLEMENT_ID } from '@/config/iap';
 
@@ -16,7 +17,7 @@ export function newTrialPeriod(before: CustomerInfo | null, after: CustomerInfo 
   const pro = after.entitlements?.active?.[PRO_ENTITLEMENT_ID];
   if (!pro?.isActive || pro.periodType !== 'TRIAL' || pro.ownershipType !== 'PURCHASED' || pro.willRenew !== true) return null;
   if (!((platform === 'ios' && pro.store === 'APP_STORE') || (platform === 'android' && pro.store === 'PLAY_STORE'))) return null;
-  if (!product || pro.productIdentifier !== product) return null;
+  if (!sameTrialProduct(product, pro, true)) return null;
   const start = Date.parse(pro.latestPurchaseDate ?? '');
   const end = Date.parse(pro.expirationDate ?? '');
   if (!Number.isFinite(start) || !Number.isFinite(end) || start < started - 60_000 || start > now || end <= now) return null;
@@ -25,7 +26,7 @@ export function newTrialPeriod(before: CustomerInfo | null, after: CustomerInfo 
 
 /** Persist before navigation so duplicate callbacks cannot navigate twice. */
 export function claimTrialWatchlist(period: string | null, pathname: string, storage: Pick<Storage, 'getItem' | 'setItem'>): boolean {
-  if (!period || /\/app-view\/watchlist\/?$/.test(pathname)) return false;
+  if (!period || WATCHLIST_PATH.test(pathname)) return false;
   try {
     if (storage.getItem(TRIAL_START_WATCHLIST_KEY) === period) return false;
     storage.setItem(TRIAL_START_WATCHLIST_KEY, period);
@@ -35,7 +36,6 @@ export function claimTrialWatchlist(period: string | null, pathname: string, sto
 
 export const TRIAL_START_BEFORE_READ_MS = 2500;
 export const TRIAL_START_AFTER_READ_MS = 6000;
-const WATCHLIST_PATH = /\/app-view\/watchlist\/?$/;
 
 function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;

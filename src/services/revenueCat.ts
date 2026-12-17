@@ -29,6 +29,7 @@ import { pickCodeuserWeek, pickExpiredOffer, type ExpiredOfferPick } from '@/lib
 import { recordGateCancel, type HardGateSource } from '@/lib/app/hardGateAdPass';
 import { activeHardGateRun } from '@/lib/app/hardGate';
 import { hardGateCancelStage } from '@/lib/app/hardGateOffer';
+import { observeTrialRoute, sameTrialProduct } from '@/lib/app/trialStartRoute';
 import { trialDaysFor, type TrialProductLike } from '@/lib/app/proPlans';
 
 export type PurchaseOutcome = {
@@ -367,10 +368,17 @@ function reportConversion(info: CustomerInfo, pkg: PurchasesPackage, started: nu
 
 function approvedPurchase(info: CustomerInfo, pkg: PurchasesPackage, started: number, option?: SubscriptionOption): PurchaseOutcome {
   const isPro = isProFromCustomerInfo(info);
-  if (attribution && !isPro) {
-    return { ok: true, isPro, onProInfo: fresh => reportConversion(fresh as CustomerInfo, pkg, started, option) };
+  const watchRoute = typeof window !== 'undefined' && !!window.location?.pathname;
+  const confirmed = (fresh: CustomerInfo) => {
+    if (attribution) reportConversion(fresh, pkg, started, option);
+    if (watchRoute) {
+      try { observeTrialRoute(fresh, pkg.product.identifier, started); } catch { /* 계측은 구매와 분리 */ }
+    }
+  };
+  if (!isPro && (attribution || watchRoute)) {
+    return { ok: true, isPro, onProInfo: fresh => confirmed(fresh as CustomerInfo) };
   }
-  if (attribution) reportConversion(info, pkg, started, option);
+  if (isPro) confirmed(info);
   return { ok: true, isPro };
 }
 
@@ -396,10 +404,7 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
     const pro = customerInfo?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
     const earlyRun = run?.count === 1 || run?.count === 2;
     if ((gateSrc || earlyRun) && pro?.isActive && pro.periodType === 'TRIAL' && pro.ownershipType === 'PURCHASED') {
-      // Play 패키지는 entitlement의 구독 상품 ID에 기본 요금제 ID가 붙을 수 있다.
-      const playPlan = pro.store === 'PLAY_STORE' && pro.productPlanIdentifier
-        ? `${pro.productIdentifier?.split(':')[0]}:${pro.productPlanIdentifier}` : null;
-      const sameProduct = pkg.product.identifier === pro.productIdentifier || pkg.product.identifier === playPlan;
+      const sameProduct = sameTrialProduct(pkg.product.identifier, pro);
       if (sameProduct && Date.parse(pro.latestPurchaseDate ?? '') >= purchaseAt - 60_000) {
         void import('@/lib/app/funnelBeacon').then(m => {
           if (earlyRun) m.trackFunnel('fr_judge', { src: 'hg_trial12' });

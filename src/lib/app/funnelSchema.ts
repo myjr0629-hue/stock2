@@ -47,6 +47,7 @@ export const FUNNEL_STAGES = [
   'hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price',
   'hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10',
   'hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start',
+  'trial_start_route', // 스토어 체험 확인 직후 내 종목 도달 여부
   'hg_all_check', 'hg_all_skip',
   'buy_ok', 'buy_cancel', 'buy_err',            // 결제 결과
   'restore_ok', 'restore_none', 'restore_err',  // 복원 결과(none = 복원할 구매 없음)
@@ -92,8 +93,10 @@ const CODE_PURCHASE_SRCS = [
 ] as const;
 export const S1_OUTCOMES = ['s1_shown', 's1_pro', 's1_pending', 's1_noiap', 's1_status', 's1_nooffer', 's1_no_trial', 's1_timeout', 's1_error', 's1_adpass'] as const;
 export type S1Outcome = typeof S1_OUTCOMES[number];
+export const TRIAL_ROUTES = ['trial_watchlist', 'trial_other', 'trial_already'] as const;
 export const FUNNEL_SRCS = [
   's1_start', ...S1_OUTCOMES,
+  ...TRIAL_ROUTES,
   'settings',    // 설정 › SIGNUM Pro
   'value_wall',  // 프리미엄 데이터 가치 벽의 «광고 없이 보기»
   'ad_modal',    // 보상형 광고 창의 «매번 기다리지 않으려면»

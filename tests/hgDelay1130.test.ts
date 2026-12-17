@@ -338,7 +338,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       '../src/lib/app/oneStockAutoOpen', '../src/components/app/useOneStockAutoOpen']) delete require.cache[require.resolve(path)];
     if (baseline === 'beforeS1') {
       for (const file of ['ProPaywall.tsx', 'HardGatePaywall.tsx', 'useOneStock.ts', 'AppFirstRunOnboarding.tsx']) {
-        mockModule('../src/components/app/' + file, fromMain('src/components/app/' + file));
+        mockModule('../src/components/app/' + file, fromMain('src/components/app/' + file, 'ac5e017ff'));
       }
     } else if (baseline) {
       for (const file of ['lib/app/hardGate.ts', 'components/app/useOneStockAutoOpen.ts', 'components/app/OneStockCard.tsx', 'components/app/AppFirstRunOnboarding.tsx']) {
@@ -1119,7 +1119,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     }
   });
 
-  await t.test('S1 OFF · origin/main의 첫 안내·무료 열람·A 화면과 요청·이벤트 동일', async t => {
+  await t.test('S1 OFF · 신뢰 문구 외 첫 안내·무료 열람·A 화면과 요청·이벤트 동일', async t => {
     const before = now;
     t.after(() => { now = before; ask = autoOpen = false; });
     platform = 'ios'; delay = 2; enabled = oneStock = ask = autoOpen = true;
@@ -1140,6 +1140,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         pushes:[...pushes], events:[...events], why:[...why] };
     };
     const main = await capture('beforeS1');
+    const oldLine = '<p data-trust-line="">오늘은 결제되지 않아요 · 언제든 해지 가능</p>';
+    assert.ok(main.dash.includes(oldLine));
+    main.dash = main.dash.replace(oldLine, '<p lang="ko" data-trust-line="">오늘은 결제되지 않아요</p>');
     assert.deepEqual(await capture(false), main);
   });
 

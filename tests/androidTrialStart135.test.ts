@@ -147,3 +147,51 @@ test('저장소 차단·전송 거부에도 구매 성공 유지, 같은 모듈�
   assert.deepEqual(await hook.buy(), { ok: true, isPro: true });
   assert.deepEqual(events, [{ name: 'trial_start' }]);
 });
+
+test('실구매 콜백과 지연 권한 경로 · 내 종목 도달/미도달/기존 화면 각 1회, 복원·오인은 제외', async t => {
+  const { state, restart, next } = setup();
+  const routes: string[] = [];
+  stub('../src/lib/app/funnelBeacon', { trackFunnel: (stage: string, { src }: { src: string }) => routes.push(stage + '/' + src) });
+  const target = new EventTarget();
+  const location = { pathname: '/ko/app-view/dash' };
+  let tick: (() => void) | undefined;
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  Object.assign(window, {
+    location, addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target),
+    setInterval: (fn: () => void) => { assert.equal(tick, undefined); tick = fn; return 1; },
+    clearInterval: () => { tick = undefined; },
+  });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const hook = restart();
+  next('TRIAL'); await hook.restore();
+  next('TRIAL', { productPlanIdentifier: 'annual' }); await hook.buy();
+  next('TRIAL', { latestPurchaseDate: new Date(0).toISOString() }); await hook.buy();
+  next('TRIAL', { isSandbox: true }); await hook.buy();
+  next('NORMAL'); await hook.buy();
+  await flush();
+  assert.equal(tick, undefined);
+  assert.deepEqual(routes, []);
+  next('TRIAL'); await hook.buy(); await hook.buy();
+  const check = () => { assert.ok(tick); tick(); };
+  check(); await flush();
+  assert.deepEqual(routes, [], '경로가 바뀌기 전에 성공을 세지 않는다');
+  location.pathname = '/ko/app-view/watchlist/';
+  check(); await flush();
+  assert.equal(tick, undefined);
+  assert.deepEqual(routes, ['trial_start_route/trial_watchlist']);
+  delete require.cache[require.resolve('../src/lib/app/trialStartRoute')];
+  const second = restart();
+  await second.buy(); // 새 모듈에도 기기 표식 유지
+  next('TRIAL'); await second.buy();
+  location.pathname = '/en/app-view/settings';
+  state.delayed = true;
+  next('TRIAL'); await second.buy();
+  assert.equal(state.reads, 1);
+  now += 12_000;
+  check(); await flush();
+  assert.equal(tick, undefined);
+  target.dispatchEvent(new Event('pagehide'));
+  await flush();
+  assert.deepEqual(routes, ['trial_start_route/trial_watchlist', 'trial_start_route/trial_already', 'trial_start_route/trial_other']);
+});
