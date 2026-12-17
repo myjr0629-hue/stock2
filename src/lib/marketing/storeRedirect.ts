@@ -73,6 +73,17 @@ const APPLE_CUSTOM_PRODUCT_PAGES: Record<StoreApp, Readonly<Record<string, strin
   wim: { home: '4347070b-174a-4620-bd93-942caca7cf2c' },
 };
 
+/**
+ * ★2026-12-17 영어·일본어 실적 글(Medium·Bluesky·note)은 «실적 예상 변동폭 vs 실제» CPP 로 보낸다.
+ *   733de44b «kw earnings 1117» — APPROVED, en-US·ja·ko, 첫 장 실적 달력·예상 vs 실제, PRO 7일 체험 문구.
+ *   기본 제품 페이지 첫 장은 실적 내용이 아니라 글 → 스토어 사이 맥락이 끊겼다.
+ */
+const EARNINGS_CPP = '733de44b-12e6-4177-839d-f997945af2ae';
+const EARNINGS_FROM = /^(medium|bsky|note)_[a-z0-9_]{1,40}$/;
+function earningsProductPage(app: StoreApp, from: string): string | undefined {
+  return app === 'signum' && EARNINGS_FROM.test(from) ? EARNINGS_CPP : undefined;
+}
+
 const join = (url: string, qs: string) => `${url}${url.includes('?') ? '&' : '?'}${qs}`;
 
 /**
@@ -129,7 +140,7 @@ export function appleUrlWithProductPage(
   from: string | null,
   app: StoreApp = 'signum',
 ): string {
-  const ppid = from ? APPLE_CUSTOM_PRODUCT_PAGES[app][from] : undefined;
+  const ppid = from ? APPLE_CUSTOM_PRODUCT_PAGES[app][from] ?? earningsProductPage(app, from) : undefined;
   return ppid ? join(baseUrl, `ppid=${ppid}`) : baseUrl;
 }
 

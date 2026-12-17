@@ -92,6 +92,10 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
     assert.equal(appleStoreUrl(base, 'home', 'signum', '129074309'), `${base}?ppid=a0522489-c6f8-4050-8e56-bc89b27f0927&pt=129074309&ct=home&mt=8`);
     for (const tag of ['geeknews', 'threads', 'hf_datasets', 'naver_blog']) assert.ok(appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=8202cd7d-a522-41a8-b372-47e0e2806c8c&pt=1234&ct=' + tag + '&mt=8'), tag);
     for (const tag of ['indiehackers', 'threads_jp', 'bluesky']) assert.ok(!appleStoreUrl(base, tag, 'signum', '1234').includes('ppid='), tag);
+    // ★12/17 영어·일본어 실적 글 → 실적 CPP(733de44b). uc·wim 과 형식 밖 태그는 그대로.
+    for (const tag of ['medium_mu1217', 'bsky_mu1217', 'note_mu1217']) assert.ok(appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b-12e6-4177-839d-f997945af2ae&pt=1234&ct=' + tag + '&mt=8'), tag);
+    for (const tag of ['medium', 'note_', 'notes_mu']) assert.ok(!appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b'), tag);
+    assert.ok(!appleStoreUrl(base, 'medium_mu1217', 'uc', '1234').includes('ppid=733de44b'));
   });
   await t('안드로이드 리퍼러: utm_source=<from>·utm_medium=smartlink 그대로(캠페인 토큰은 iOS 에만)', () => {
     const play = playUrlWithReferrer('https://play.google.com/store/apps/details?id=com.signumhq.app', 'geeknews');
