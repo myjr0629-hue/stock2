@@ -50,7 +50,7 @@ import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT, type CodeMissInli
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { gateReceiptCopy } from '@/lib/app/gateReceiptCopy';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
-import { type Day0Route, isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type FunnelSrc } from '@/lib/app/funnelSchema';
+import { type Day0Route, isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type GateOffer, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
 import { couponGuide } from '@/lib/app/couponGuide';
@@ -583,6 +583,7 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
       }
       // 열린 순간의 플랫폼·표시를 잡아 둔다 — 비동기 전송 중 브리지가 끊겨도 누락하지 않게(관문 12100706 ②)
       const shellAtOpen = shellPlatform();
+      const offerAtOpen = hardGate && funnelSrc === 'hard_gate' ? gateOffer.current : null;
       const iosTrialAtOpen = hardGate && shellAtOpen !== 'android' ? (iosTrialShown.current ? 'hg_ios_trial' : 'hg_ios_plain') : null;
       // 표시 커밋에서 관찰을 닫는다. 동적 모듈을 기다리는 동안의 pause도 이미 열린 회차다.
       if (scheduledRun) reportGateOpen(scheduledRun, detail);
@@ -590,6 +591,7 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
         if (!scheduledRun) m.trackFunnel('open', { src: funnelSrc, ...detail });
         if (sampleShown) m.trackFunnel('onestock_gate', { src: funnelSrc });
         if (card && !onAskAction) m.trackFunnel('gate_value_shown', { src: funnelSrc, ...shownDetail });
+        if (offerAtOpen) m.trackFunnel('hg_offer_at_open', { src: funnelSrc, ...surface, gateOffer: offerAtOpen });
         // ★12/10 iOS 관문 — 열린 순간 무료 체험이 실제로 보였나(계측만 · 회차 중복 검사 뒤 · open 과 같은 비콘 플랫폼). 맨 끝에 둔다.
         // 열린 순간 셸이 iOS 이거나, 브리지가 잠시 끊겨(web) 비콘이 iOS 로 붙일 때만 — open 과 같은 플랫폼
         if (iosTrialAtOpen && (shellAtOpen === 'ios' || m.beaconPlatform?.() === 'ios')) m.trackFunnel(iosTrialAtOpen, { src: funnelSrc });
@@ -657,6 +659,7 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
   }, [offerReal, priceAnswer, exitOffer, offerSrc, onClose]);
   const priceBuying = useRef(false);
   const iosTrialShown = useRef(false);
+  const gateOffer = useRef<GateOffer | null>(null);
   const [regularBusy, setBusy] = useState(false);
   const busy = regularBusy || storeFlowActive;
   const [prepaid, setPrepaid] = useState(false);
@@ -756,6 +759,9 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
   const [bfPick, setBfPick] = useState<boolean | null>(null);
   const bfSelected = !!bfCard && !offerSelected && bfDefaultSelected(bfPick, plans);
   const trialDays = bfSelected ? null : trialDays0;
+  gateOffer.current = !bfSelected && trialPlan?.priceString && (trialPlan.plan === 'monthly' || trialPlan.plan === 'annual')
+    ? { phase: onS1Shown ? 's1' : 'regular', plan: trialPlan.plan, trial: trialDays === 7 ? 'week' : (trialDays ?? 0) > 0 ? 'other' : 'none' }
+    : null;
   const bfSeen = useRef(false);
   useEffect(() => {
     if (!bfCard || bfSeen.current) return;

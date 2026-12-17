@@ -42,6 +42,7 @@ export const FUNNEL_STAGES = [
   'close', // day0에서 직접 닫음(플랜 선택 등 첫 동작 이후도 포함)
   'cta_seen', 'cta_below', 'cta_scrolled', 'first_act',
   'gate_value_shown',
+  'hg_offer_at_open',
   'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly',
   'hg_ios_trial', 'hg_ios_plain',   // ★12/10 iOS 관문 열림 때 7일 체험 표시 여부(계측만)
   'hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price',
@@ -268,6 +269,21 @@ export const isFirstRunTrialSource = (src: unknown) => src === 'first_run' || sr
 export const isGateValueSurface = (src: unknown) => src === 'hard_gate' || src === 'hard_gate_all' || isFirstRunTrialSource(src);
 export type GateVariant = 'value' | 'base' | 'mine';   // mine = ★12/10 «내 종목 다음 사건» 카드
 export type GateLocale = 'ko' | 'en' | 'ja';
+
+export type GateOffer = {
+  phase: 'regular' | 's1';
+  plan: 'monthly' | 'annual';
+  trial: 'week' | 'other' | 'none';
+};
+
+/** 신규 관문 첫 표시 전용. 월간·연간 중 실제 선택된 상품과 그 시점의 카드만 센다. */
+export function gateOfferAtOpen(src: FunnelSrc, platform: FunnelPlatform, locale: unknown, variant: unknown,
+  phase: unknown, plan: unknown, trial: unknown) {
+  if (src !== 'hard_gate' || platform === 'web' || (phase !== 'regular' && phase !== 's1') ||
+      (plan !== 'monthly' && plan !== 'annual') || (trial !== 'week' && trial !== 'other' && trial !== 'none')) return null;
+  const gate = gateFunnelDetail('open', src, locale, variant);
+  return gate ? { locale: gate.locale, variant: gate.variant, phase, plan, trial } as const : null;
+}
 
 export type PlayNoticeArm = 'c' | 't';
 export type PurchaseDetail = {

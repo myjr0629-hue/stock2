@@ -5,7 +5,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  TRIAL_ROUTES, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  TRIAL_ROUTES, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -83,6 +83,17 @@ export async function POST(req: NextRequest) {
       return new NextResponse(null, { status: 204 });
     const ns = funnelNs(process.env.VERCEL_ENV);
     const k = funnelKeys(ns, day, st, s, p);
+    if (st === 'hg_offer_at_open') {
+      const offer = gateOfferAtOpen(s, p, q.get('locale'), q.get('variant'), q.get('phase'), q.get('plan'), q.get('trial'));
+      // 열림·버전·코드 합계와 분리한다. 정규/S1과 상품별로 하루 최대 27개 고정 조합.
+      if (offer) after(async () => {
+        try {
+          // 다른 퍼널 집계와 같은 get/set(EC2 프록시에 INCR 없음) — 동시 이벤트는 과소 집계될 수 있다.
+          await bumpField(`${k.main}:${offer.phase}:${offer.plan}`, `${offer.locale}|${offer.variant}|${offer.trial}`);
+        } catch { /* 진단 집계 실패 */ }
+      });
+      return new NextResponse(null, { status: 204 });
+    }
     if (st === 'native_open') {
       if (s !== 'app' || p !== 'android' || v === 'na') return new NextResponse(null, { status: 204 });
       // This one daily table is both the count and the version breakdown. Old servers

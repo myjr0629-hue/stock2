@@ -10,7 +10,7 @@ import { earnSession, EARN_SRC } from './earnPush';
 import { reverse24, type ReverseMoment } from './reverse24';
 import { reverse24Metric } from './funnelSchema';
 import { claimLegalTiming } from './legalTiming';
-import { type PlayCancelReason, isPlayRetryStage, validPlayRetry, day0OpenRoute, type Day0Route, playNoticeArm, purchaseDetail, type PurchaseDetail, type PlayNoticeArm, cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { type PlayCancelReason, isPlayRetryStage, validPlayRetry, day0OpenRoute, type Day0Route, playNoticeArm, purchaseDetail, type PurchaseDetail, type PlayNoticeArm, cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, type GateOffer, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -78,7 +78,7 @@ async function androidCancelCountry() {
   finally { clearTimeout(timer); }
 }
 
-type FunnelOptions = Partial<PurchaseDetail> & { reverseMoment?: ReverseMoment; day0Route?: Day0Route; cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; rcpt?: 1; reason?: PrepaidSkipReason | PrepaidHiddenReason | PlayCancelReason };
+type FunnelOptions = Partial<PurchaseDetail> & { gateOffer?: GateOffer; reverseMoment?: ReverseMoment; day0Route?: Day0Route; cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; rcpt?: 1; reason?: PrepaidSkipReason | PrepaidHiddenReason | PlayCancelReason };
 type Return2Stage = 'return2_enrolled' | 'return2_open_72h';
 
 /** 퍼널 이벤트 하나. 재실행 계측은 전송 큐 수락 여부를 확인한다. */
@@ -96,6 +96,9 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
     const cohortParam = cohort ? `&cohort=${opts.cohort}` : '';
     const code = opts.code ? normalizeCode(opts.code, stage) : '';
     const route = day0OpenRoute(stage, src, opts.day0Route);
+    const offer = stage === 'hg_offer_at_open' ? gateOfferAtOpen(src, plat, opts.locale, opts.variant,
+      opts.gateOffer?.phase, opts.gateOffer?.plan, opts.gateOffer?.trial) : null;
+    if (stage === 'hg_offer_at_open' && !offer) return;
     const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant, opts.rcpt);
     if (stage === 'gate_value_shown' && !gate) return;
     if (stage === 'first_act' && !isFirstAction(opts.action)) return;
@@ -109,7 +112,8 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
     const mystock = notifMystockDetail(stage, src, opts.detail?.mystock);
     const stockParam = mystock === null ? '' : `&mystock=${mystock}`;
     const action = stage === 'first_act' ? `&act=${opts.action}` : '';
-    const detail = gate ? `&locale=${gate.locale}&variant=${gate.variant}${gate.rcpt ? '&rcpt=1' : ''}` : '';
+    const detail = offer ? `&locale=${offer.locale}&variant=${offer.variant}&phase=${offer.phase}&plan=${offer.plan}&trial=${offer.trial}`
+      : gate ? `&locale=${gate.locale}&variant=${gate.variant}${gate.rcpt ? '&rcpt=1' : ''}` : '';
     if ((stage === 'prepaid_skip' || stage === 'cancel_country') && plat !== 'android') return;
     if (stage === 'prepaid_skip' && !isPrepaidSkipReason(opts.reason)) return;
     const retry = isPlayRetryStage(stage);

@@ -15,7 +15,11 @@ const introPrice = { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7, cycles
 const offers = ['monthly', 'annual'].map(plan => ({ plan, priceString: 'PRICE-' + plan,
   pkg: { product: { identifier: plan, introPrice } } }));
 const events: string[] = [];
-const trackFunnel = (stage: string, { src }: { src: string }) => events.push(stage + '/' + src);
+const firstOffers: unknown[] = [];
+const trackFunnel = (stage: string, opts: { src: string }) => {
+  if (stage === 'hg_offer_at_open') firstOffers.push(opts);
+  events.push(stage + '/' + opts.src);
+};
 stub('next/navigation', { useRouter: () => ({}) });
 stub('@capacitor/core', { Capacitor: cap });
 const sdk = { getCustomerInfo: async () => ({ customerInfo: { entitlements: { active: {} } } }),
@@ -89,6 +93,30 @@ for (const [src, initial] of [
     assert.deepEqual(diagnostic(), ['hg_ios_' + first + '/' + src], 'counted once');
   });
 }
+
+for (const platform of ['ios', 'android']) test(platform + ' · 정규 관문은 실제 선택 상품과 첫 카드만 기록', async t => {
+  os = platform;
+  const { doc, root } = mount(t);
+  for (const [monthly, annual, plan, trial] of [
+    [0, 7, 'annual', 'week'], [14, 0, 'monthly', 'other'], [0, 0, 'annual', 'none'],
+  ] as const) {
+    doc.visibilityState = 'hidden';
+    firstOffers.length = 0;
+    const render = (days: number[]) => act(async () => root.render(h(StrictMode, null, h(HardGatePaywall, {
+      src:'hard_gate', locale:'en', annualOn:false, onDone() {},
+      offers:offers.map((o, i) => ({ ...o, trialDays:days[i] })),
+      gateValue:{ locale:'en', kind:'mine', ticker:'MSFT', why:'test', expiresAt:Date.now() + 60000 },
+    }))));
+    await render([7, 7]);
+    await render([monthly, annual]);
+    assert.deepEqual(firstOffers, []);
+    doc.visibilityState = 'visible';
+    await act(async () => doc.dispatchEvent(new Event('visibilitychange')));
+    await render([7, 7]);
+    assert.deepEqual(firstOffers, [{ src:'hard_gate', locale:'en', variant:'mine', gateOffer:{ phase:'regular', plan, trial } }]);
+    await act(async () => root.render(null));
+  }
+});
 
 for (const platform of ['android', 'web']) test(platform + ' · main 대비 관문 HTML·이벤트 동일', async t => {
   os = platform;

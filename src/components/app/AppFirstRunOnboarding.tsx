@@ -79,6 +79,24 @@ let finishedHardGateRun: HardGateRun | null = null;
 const reportedRuns = new WeakSet<HardGateRun>();
 const s1Started = new WeakSet<HardGateRun>();
 const s1Results = new WeakSet<HardGateRun>();
+const S1_CARD_WAIT_MS = 600;
+// 상품 준비가 처음 보인 시각 — 같은 준비 결과로 다시 렌더돼도 기한을 늘리지 않는다.
+const s1ReadySeen = new WeakMap<object, number>();
+function s1ReadyAt(prepared: object): number {
+  let at = s1ReadySeen.get(prepared);
+  if (at === undefined) { at = Date.now(); s1ReadySeen.set(prepared, at); }
+  return at;
+}
+const s1Cards = new WeakMap<HardGateRun, Promise<{ value: GateValue | null; at: number }>>();
+function s1CardFor(run: HardGateRun, locale: string) {
+  let card = s1Cards.get(run);
+  if (!card) {
+    card = readGateValue(locale, false, myGateTickers()).then(value => ({ value, at: Date.now() }));
+    s1Cards.set(run, card);
+  }
+  return card;
+}
+
 function reportS1(run: HardGateRun, src: S1Outcome) {
   if (run !== hardGateRuns.current || s1Results.has(run)) return;
   s1Results.add(run);
@@ -727,7 +745,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     config?.ask === true && config.delay === 2, config?.ask === true, judgingS1 ? 's1' : s1 ? 'settled' : 'normal');
   const sample = oneStock.prepared;
   // 표시를 결정한 상품은 복원·결제 중에도 유지한다. 재마운트 때는 같은 회차의 결과를 따른다.
-  const [s1Sheet, setS1Sheet] = useState<typeof sample | 'done'>(null);
+  const [s1Sheet, setS1Sheet] = useState<(NonNullable<typeof sample> & { gateValue: GateValue | null }) | 'done' | null>(null);
   const s1Pending = s1 && afterOnboarding && s1Sheet !== 'done' && (s1Sheet?.run === run || !s1Results.has(run));
   // 기존 체험 판정을 대체하는 무료 종목 세션에서만 A·C를 day0으로 바꾼다.
   const day0Eligible = !s1 && oneStock.replaceTrial && !!sample?.session && scheduledGateSwitch === false && day0?.attempt.completed;
@@ -777,6 +795,11 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const { start: autoOpen, openS1Stock, pending: autoOpening } = useOneStockAutoOpen(run, oneStockTarget && (s1 || config?.freshOneStock === true), pathname, afterOnboarding,
     webEntitled || adPass.passed || gateActive || !!(sample && !sample.session), published);
   const s1Skip = webEntitled ? 's1_pro' : statusUnknown ? 's1_status' : oneStock.skip;
+  // 담고 계속 뒤 상품과 병렬로 시작한다. 복귀해도 같은 회차의 응답을 기다린다.
+  const cardRun = judgingS1 && prepareNow && !s1Skip && oneStock.foreground ? run : null;
+  useEffect(() => {
+    if (cardRun) void s1CardFor(cardRun, locale);
+  }, [cardRun, locale]);
   useLayoutEffect(() => {
     if (!s1Pending || !config || !run || run !== hardGateRuns.current || visible) return;
     if (!s1Started.has(run)) {
@@ -789,10 +812,21 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       reportS1(run, s1Skip);
       setS1Sheet('done');
       if (sample?.session?.available) autoOpen();
-    } else if (sample?.session && !isDocumentRoute && oneStock.foreground) {
-      setS1Sheet(sample);
+    } else if (sample?.session && cardRun === run && s1Sheet?.run !== run) {
+      // 복귀로 기한을 연장하지 않는다. 타이머가 멈췄어도 기한 안에 도착한 카드만 최초 화면에 고정한다.
+      const deadline = s1ReadyAt(sample) + S1_CARD_WAIT_MS;
+      const remaining = deadline - Date.now();
+      const request = s1CardFor(run, locale);
+      const result = remaining > 0 ? withinDeadline(() => request, remaining) : Promise.race([request, null]);
+      let live = true;
+      void result.catch(() => null).then(card => {
+        if (live && run === hardGateRuns.current && !s1Results.has(run)) {
+          setS1Sheet({ ...sample, gateValue: card && card.at < deadline ? card.value : null });
+        }
+      });
+      return () => { live = false; };
     }
-  }, [s1Pending, run, config, visible, webEntitled, s1Skip, sample, autoOpen, isDocumentRoute, oneStock.foreground]);
+  }, [s1Pending, run, config, visible, webEntitled, s1Skip, sample, autoOpen, cardRun, s1Sheet, locale]);
   // 화면에 걸림은 무료 종목 세션마다 한 번(긴 복귀로 회차가 바뀌어도 같은 세션이면 다시 세지 않는다).
   useEffect(() => {
     if (!published || publishedSessions.has(published)) return;
@@ -941,6 +975,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     const close = () => setS1Sheet('done');
     return <div hidden={isDocumentRoute} data-hard-gate={isDocumentRoute ? undefined : ''}>
       <s1Sheet.Sheet locale={locale} visible={!isDocumentRoute} offers={s1Sheet.plans.offers} annualOn={s1Sheet.plans.annualOn}
+        gateValue={s1Sheet.gateValue}
         s1={{ onShown: () => reportS1(run, 's1_shown'), onFree: () => { close(); openS1Stock(s1Sheet.session); } }} onDone={close} />
     </div>;
   }

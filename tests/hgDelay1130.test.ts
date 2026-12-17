@@ -207,10 +207,14 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   const why: string[] = [];
   const day0Routes: string[] = [];
   let s1 = false;
+  const s1Requests: string[] = [];
+  const firstOffers: unknown[] = [];
   let canPay = true;
   let reverseOn = false;
   let reverseResponse: Promise<Response> | null = null;
-  const trackFunnel = (st: string, { src, day0Route }: { src: string; day0Route?: string }) => {
+  const trackFunnel = (st: string, options: { src: string; day0Route?: string }) => {
+    const { src, day0Route } = options;
+    if (st === 'hg_offer_at_open') firstOffers.push(options);
     if (st === 'open' && src === 'day0') day0Routes.push(day0Route!);
     return st === 'onestock_why' ? why.push(src) : events.push(st + '/' + src);
   };
@@ -222,6 +226,13 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     if (url === '/api/app/play-retry') return Response.json({ on: false });
     if (url === '/api/app/reverse24') return reverseResponse ?? Response.json({ on: reverseOn, ...(s1 && { s1 }) });
     if (url === '/api/app/day0') return day0Response ?? Response.json({ on: day0 });
+    if (s1 && url.startsWith('/api/today-picks?loc=ko&gateValue=1') && !url.includes('ask=1')) {
+      s1Requests.push(url);
+      const mine = url.endsWith('&t=MSFT');
+      await cardDelay;
+      return Response.json({ card: { locale:'ko', ticker: mine ? 'MSFT' : 'AAA', why:'시험 데이터',
+        kind: mine ? 'mine' : undefined, expiresAt:cardExpiry } });
+    }
     if (day0 && url.startsWith('/api/today-picks?loc=ko&gateValue=1') && !url.includes('ask=1')) {
       day0Reads++;
       await cardDelay;
@@ -1146,7 +1157,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     assert.deepEqual(await capture(false), main);
   });
 
-  for (const scenario of ['닫기', '무료 보기', '종목 스위치 OFF', '스토어 PRO', '웹 PRO', '결제 중', '체험 없음', '다른 기간', '상품 없음', '결제 불가', '숨김', '약관', '지연', '스위치 지연', '재마운트', '회차 교체']) {
+  for (const scenario of ['닫기', '무료 보기', '종목 스위치 OFF', '스토어 PRO', '웹 PRO', '결제 중', '체험 없음', '다른 기간', '상품 없음', '결제 불가', '숨김', '약관', '지연', '스위치 지연', '재마운트', '회차 교체',
+    '상품 준비 후 599ms', '상품 준비 후 600ms']) {
     await t.test('S1 · ' + scenario, async t => {
       await act(async () => root.render(null));
       storage.clear(); session.clear(); pushes.length = why.length = events.length = 0;
@@ -1166,7 +1178,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       let deliver!: (response: Response) => void;
       if (scenario === '스위치 지연') reverseResponse = new Promise(resolve => { deliver = resolve; });
       let release!: () => void;
-      if (['지연', '회차 교체'].includes(scenario)) infoResponse = new Promise(resolve => { release = resolve; });
+      const delayedProduct = scenario.startsWith('상품 준비 후') || scenario === '상품 대기 중 복귀 3회';
+      if (delayedProduct || ['지연', '회차 교체'].includes(scenario)) infoResponse = new Promise(resolve => { release = resolve; });
       t.after(async () => {
         await act(async () => root.render(null));
         reverseOn = s1 = ask = day0 = autoOpen = storeEntitled = stripeEntitled = purchasePending = false;
@@ -1175,14 +1188,61 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       });
       const opens = () => events.filter(e => e.startsWith('open/'));
       const results = () => events.filter(e => e.startsWith('s1_offer_reach/') && !e.endsWith('/s1_start'));
+      const cardWait = scenario.startsWith('상품 준비 후') || ['카드 대기 중 복귀 3회', '기한 지난 복귀'].includes(scenario);
+      const timedOut = ['상품 준비 후 600ms', '카드 대기 중 복귀 3회', '기한 지난 복귀'].includes(scenario);
+      const mine = cardWait || ['닫기', '무료 보기', '약관', '지연'].includes(scenario);
+      const expired = scenario === '약관';
+      const watchlist = require('../src/lib/app/watchlist');
+      const store = watchlist.createWatchlistStore({ storage: () => storage });
+      watchlist._setWatchlistStoreForTest(store);
+      t.after(() => { watchlist._setWatchlistStoreForTest(null); cardExpiry = undefined; cardDelay = null; });
+      firstOffers.length = s1Requests.length = 0;
+      let releaseCard!: () => void;
+      if (scenario === '닫기' || cardWait) cardDelay = new Promise(resolve => { releaseCard = resolve; });
+      if (expired) cardExpiry = now;
       session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
       await renderCold();
       assert.deepEqual(results(), []);
       assert.deepEqual(opens(), []);
+      assert.equal(s1Requests.length, 0);
+      if (mine) require('../src/lib/app/firstRunValue').commitPicks(store, ['MSFT'], 5, storage);
       assert.equal(require('../src/lib/app/reverse24').reverse24.arm(), undefined);
       if (scenario === '숨김') doc.visibilityState = 'hidden';
       if (scenario === '결제 중') purchasePending = true;
+      const prior = { checks, refreshes, infoReads };
       await act(async () => finish());
+      if (delayedProduct) {
+        await tick(800);
+        assert.deepEqual(opens(), []);
+        if (scenario === '상품 대기 중 복귀 3회') {
+          for (let i = 0; i < 3; i++) await backgroundTrip(100);
+          assert.equal(checks, prior.checks);
+        }
+        await act(async () => release());
+      }
+      if (releaseCard) {
+        assert.deepEqual(opens(), []);
+        if (cardWait) {
+          const repeated = scenario === '카드 대기 중 복귀 3회';
+          if (repeated) for (let i = 0; i < 3; i++) await backgroundTrip(100);
+          await tick(repeated ? 299 : 599);
+          assert.match(container.toString(), /aria-busy="true"/);
+          assert.deepEqual(opens(), []);
+          assert.deepEqual(pushes, []);
+          assert.equal(require('../src/lib/app/oneStock').currentOneStock(), null);
+          if (timedOut) {
+            if (scenario === '기한 지난 복귀') await backgroundTrip(500);
+            else await tick(1);
+            assert.deepEqual(opens(), ['open/hard_gate']);
+            assert.doesNotMatch(container.toString(), /data-gate-value|aria-busy="true"/);
+            assert.match(container.toString(), /data-s1-free/);
+          }
+        }
+        await act(async () => releaseCard());
+      }
+      if (cardWait || delayedProduct) {
+        assert.deepEqual([s1Requests.length, checks - prior.checks, refreshes - prior.refreshes, infoReads - prior.infoReads], [1, 1, 1, 1]);
+      }
       if (deliver) {
         // 응답 전에는 OFF와 같은 자동 이동. 상세에 도착해도 S1은 한 번만 표시하고 닫을 때 다시 이동하지 않는다.
         assert.deepEqual(pushes, ['/ko/app-view/cmd?t=MSFT']);
@@ -1199,7 +1259,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
         doc.visibilityState = 'visible';
         await act(async () => { doc.dispatchEvent(new Event('visibilitychange')); });
       }
-      if (release) {
+      if (release && !delayedProduct) {
         assert.deepEqual(opens(), []);
         if (scenario === '회차 교체') await backgroundTrip(31 * minute);
         await act(async () => release());
@@ -1221,6 +1281,10 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       }
       assert.deepEqual(results(), ['s1_offer_reach/s1_shown']);
       assert.deepEqual(opens(), ['open/hard_gate']);
+      assert.deepEqual(s1Requests, ['/api/today-picks?loc=ko&gateValue=1' + (mine ? '&t=MSFT' : '')]);
+      assert.equal(container.toString().includes('data-gate-value'), !expired && !timedOut);
+      assert.deepEqual(firstOffers, [{ src:'hard_gate', locale:'ko', variant: expired || timedOut ? 'base' : mine ? 'mine' : 'value',
+        gateOffer: { phase:'s1', plan:'monthly', trial:'week' } }]);
       assert.equal(dialogs(), 1);
       assert.match(container.toString(), /aria-checked="true" data-plan="monthly"/);
       assert.match(container.toString(), /data-trust-line/);
@@ -1254,6 +1318,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       assert.equal(dialogs(), 0);
       assert.deepEqual(results(), ['s1_offer_reach/s1_shown']);
       assert.deepEqual(opens(), ['open/hard_gate']);
+      assert.equal(firstOffers.length, 1);
       assert.equal(why.some(e => /^os_ask_[ac]_show/.test(e)), false);
       if (scenario === '무료 보기') {
         page = 'AMD'; await draw();
@@ -2524,7 +2589,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       const iosTrialHits = () => hits.filter(hit => /\/hg_ios_(?:trial|plain)\//.test(hit));
       const expected = ['ios/fr_judge/hg_reach3'];
       if (scenario !== '빈 상품') expected.push('ios/open/hard_gate', 'ios/fr_judge/hg_run3',
-        'ios/gate_value_shown/hard_gate', 'ios/rw_then/rw_open', 'ios/trial_default_annual/hard_gate');
+        'ios/gate_value_shown/hard_gate', 'ios/hg_offer_at_open/hard_gate', 'ios/rw_then/rw_open', 'ios/trial_default_annual/hard_gate');
       assert.deepEqual(gateHits(), expected.sort());
       // 열린 관문 수만큼 정확히(열린 순간 iOS 였으면 브리지가 뒤에 끊겨도 누락 0 · 관문 12100706 ②)
       assert.deepEqual(iosTrialHits(), hits.filter(hit => /\/open\/hard_gate$/.test(hit)).map(() => 'ios/hg_ios_trial/hard_gate'));

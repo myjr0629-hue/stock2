@@ -135,3 +135,69 @@ test('실제 비콘 → 서버 → 판독기에 쓰는 일별 키 · 구버전 �
     assert.equal(values.get(key(stage) + ':rcpt:1'), stage === 'open' ? undefined : 1);
   }
 });
+
+test('최초 선택 한 건을 카드별로 집계 · 정규/S1 구분 · 열림/버전 합계 불변', async t => {
+  const server = require('next/server');
+  const jobs: Array<() => Promise<void>> = [];
+  mock('next/server', { ...server, after: (job: () => Promise<void>) => jobs.push(job) });
+  const values = new Map<string, Record<string, number>>();
+  mock('../src/services/redisClient', {
+    getFromCache: async (key: string) => values.get(key) ?? null,
+    setInCache: async (key: string, value: Record<string, number>) => { values.set(key, { ...value }); return true; },
+    getAuthoritativeCache: async () => null,
+    setAuthoritativeCache: async () => true,
+  });
+  for (const path of ['../src/app/api/funnel-hit/route', '../src/lib/app/funnelBeacon']) delete require.cache[require.resolve(path)];
+  const { POST } = require('../src/app/api/funnel-hit/route');
+  const { trackFunnel } = require('../src/lib/app/funnelBeacon');
+  const { gateOfferRows } = require('../scripts/mkt-funnel.js');
+  const calls: URL[] = [];
+  const prev = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    sendBeacon(path: string) { calls.push(new URL(path, 'https://local.test')); return true; },
+  } });
+  Object.assign(globalThis, { window: {} });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'window');
+    if (prev) Object.defineProperty(globalThis, 'navigator', prev);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  });
+  const stage = 'hg_offer_at_open';
+  const gateOffer = { phase:'s1', plan:'monthly', trial:'week' };
+  const options = { src:'hard_gate', locale:'ja', variant:'mine', gateOffer };
+  trackFunnel(stage, options); // web
+  Object.assign(window, { Capacitor:{ isNativePlatform: () => true, getPlatform: () => 'ios' } });
+  for (const invalid of [{ src:'first_run' }, { locale:'fr' }, { variant:'x' }, { gateOffer:null },
+      ...[{ plan:'lifetime' }, { trial:'7' }, { phase:'other' }].map(p => ({ gateOffer: { ...gateOffer, ...p } }))]) {
+    trackFunnel(stage, { ...options, ...invalid });
+  }
+  trackFunnel(stage, options);
+  trackFunnel(stage, { ...options, locale:'en', variant:'value', gateOffer:{ phase:'regular', plan:'annual', trial:'none' } });
+  trackFunnel(stage, { ...options, locale:'ko', variant:'base', gateOffer:{ phase:'regular', plan:'monthly', trial:'other' } });
+  await new Promise<void>(r => setImmediate(r));
+  assert.equal(calls.length, 3);
+  assert.deepEqual([...calls[0].searchParams.keys()].sort(), ['locale','p','phase','plan','s','st','trial','v','variant']);
+  async function send(url: URL) {
+    await POST(new server.NextRequest(url, { method:'POST' }));
+    for (const job of jobs.splice(0)) await job();
+  }
+  for (const [field, bad] of Object.entries({ p:'web', s:'settings', locale:'fr', variant:'unknown', phase:'x', plan:'lifetime', trial:'yes' })) {
+    const url = new URL(calls[0]);
+    url.searchParams.set(field, bad);
+    await send(url);
+  }
+  assert.equal(values.size, 0);
+  for (const url of calls) await send(url);
+  const android = new URL(calls[0]);
+  android.searchParams.set('p', 'android');
+  await send(android);
+  assert.equal(values.size, 4);
+  const read = async (keys: string[]) => keys.map(k => values.get(k));
+  const ns = process.env.VERCEL_ENV === 'production' ? 'fx' : 'fxp';
+  assert.deepEqual(await gateOfferRows(ns, [etDay(), 'empty'], 'ios', read), [
+    'ios · regular · ko · base · monthly | 0/1/0',
+    'ios · regular · en · value · annual | 0/0/1',
+    'ios · s1 · ja · mine · monthly | 1/0/0',
+  ]);
+  assert.deepEqual(await gateOfferRows(ns, [etDay()], 'android', read), ['android · s1 · ja · mine · monthly | 1/0/0']);
+});

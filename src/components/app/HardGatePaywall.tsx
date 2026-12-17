@@ -75,7 +75,7 @@ export function HardGatePaywall({ s1, locale, offers, annualOn, onDone, gateValu
   useEffect(() => { if (shared || isPro) onDone(); }, [shared, isPro, onDone]);
   if (shared || isPro) return null;
   // 첫 제안의 닫기는 할인·광고 시트를 거치지 않고 무료 종목으로 돌아간다.
-  if (s1) return <ProPaywall hardGate src="hard_gate" trialHead offers={offers} annualTrialDefault={annualOn}
+  if (s1) return <ProPaywall hardGate src="hard_gate" gateValue={gateValue} trialHead offers={offers} annualTrialDefault={annualOn}
     locale={locale} gateVisible={visible} onS1Shown={s1.onShown} dismissAsk={s1.onFree} onClose={onDone} />;
   const sheet = wlUI.getSnapshot().sheet;
   const pendingBell = sheet?.oneStockPending && sheet.kind === 'alertUpsell';
