@@ -6,14 +6,9 @@ import { fetchResponseWithDeadline, withinDeadline } from './requestDeadline';
 
 export const HARD_GATE_KEY = 'signumhq.app.hardGate.v1';
 export const HARD_GATE_WAIT_MS = 8000;
-/** ★12/13 안드 관문 판정 예산 — 스위치(설정) 읽기가 8초를 먼저 써 판정이 바로 hg_timeout 되던 누수 수리.
- *  안드: 스위치 도착 뒤 판정에 최소 6초, 단 첫 예산 시작부터 15초를 넘기지 않는다. 그 밖의 플랫폼은 예전 그대로(8초 - 경과). */
-export const ANDROID_GATE_MIN_JUDGE_MS = 6000;
-export const ANDROID_GATE_MAX_TOTAL_MS = 15000;
-export function gateJudgeRemaining(platform: string | null | undefined, since: number): number {
-  const s = Number.isFinite(since) && since > 0 ? since : 0;
-  if (platform !== 'android') return Math.max(0, HARD_GATE_WAIT_MS - s);
-  return Math.max(0, Math.min(Math.max(ANDROID_GATE_MIN_JUDGE_MS, HARD_GATE_WAIT_MS - s), ANDROID_GATE_MAX_TOTAL_MS - s));
+// 안드는 설정이 도착한 뒤에만 시계를 시작한다. 같은 판정의 재진입은 남은 시간만 쓴다.
+export function gateJudgeRemaining(elapsed: number): number {
+  return Math.max(0, HARD_GATE_WAIT_MS - (Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0));
 }
 
 // 배포 뒤 시작한 설치는 스위치와 무관하게 한 번 표시한다. 이전에 법적 고지만 본 설치도 보호한다.
@@ -38,13 +33,16 @@ function readSwitch(url: string): Promise<boolean> {
 }
 
 type GateConfig = { on: boolean; oneStock: boolean; freshOneStock?: true; ask?: true; delay: number; readFailed?: true; oneStockRead?: 'on' | 'off' | 'fail' | 'none' };
-type ConfigReadSrc = 'hg_cfg_fail' | 'hg_cfg_retry_ok' | 'hg_cfg_cached';
+type Failure = 'timeout' | '503' | 'other';
+type ConfigReadSrc = 'hg_cfg_fail' | 'hg_cfg_retry_ok' | 'hg_cfg_cached' | `hg_cfg_${'gate' | 'stock'}_${Failure}`;
 type SwitchValue = { on: boolean; freshOneStock?: true; ask?: true; delay?: number };
 type Run = typeof hardGateRuns.current;
 const CONFIG_BUDGET_MS = 5000;
 const CONFIG_TTL_MS = 24 * 60 * 60_000;
 let switchRead: { run: Run; result: Promise<GateConfig> } | undefined;
 let config: GateConfig | undefined;
+
+const gateKey = 'signumhq.app.hardGate.config.v1.hard-gate';
 
 function cachedSwitch(key: string): SwitchValue | null {
   try {
@@ -57,20 +55,30 @@ function cachedSwitch(key: string): SwitchValue | null {
   return null;
 }
 
+// 저장값은 모듈 선로딩 힌트로만 쓴다. 실제 판정은 이번 회차의 GET·재시도를 기다린다.
+export function expectedHardGate(run: NonNullable<Run>) {
+  const saved = cachedSwitch(gateKey);
+  return saved?.on === true && saved.delay !== undefined && hardGateDue(run, saved.delay) !== 'pass';
+}
+
 // on 헤더를 받은 뒤 ask 본문이 기존 2초·5초 기한에 걸려도 종목을 재시도하거나 끄지 않는다.
-async function readOneStockSwitch(timeout: number) {
+async function readOneStockSwitch(timeout: number, noteStatus: (status: number) => void) {
   const controller = new AbortController();
   let confirmed: { on: boolean } | null = null;
   try {
     return await withinDeadline(async () => {
       const response = await fetch('/api/app/one-stock-switch', { cache: 'no-store', signal: controller.signal });
+      noteStatus(response.status);
       if (!response.ok) return null;
       const header = response.headers.get('x-one-stock-on');
       if (header !== '0' && header !== '1') return response.json();
       confirmed = { on: header === '1' };
       return withinDeadline(() => response.json(), 50);
     }, timeout);
-  } catch { return confirmed; }
+  } catch (error) {
+    if (confirmed) return confirmed;
+    throw error;
+  }
   finally { controller.abort(); }
 }
 
@@ -87,18 +95,26 @@ async function readGateSettings(run: Run): Promise<GateConfig> {
 
   // 두 스위치의 성공 시각은 독립적이다. 한쪽의 성공이나 저장값 사용으로 다른 값의 수명을 늘리지 않는다.
   async function read(name: 'hard-gate' | 'one-stock-switch'): Promise<SwitchValue | null> {
-    const key = 'signumhq.app.hardGate.config.v1.' + name;
+    const gate = name === 'hard-gate';
+    const key = gate ? gateKey : 'signumhq.app.hardGate.config.v1.one-stock-switch';
+    const firstLimit = 2000;
+    function fail(reason: Failure) {
+      report('hg_cfg_fail');
+      report(`hg_cfg_${gate ? 'gate' : 'stock'}_${reason}`);
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
       const remaining = deadline - performance.now();
-      if (remaining <= 0) {
-        report('hg_cfg_fail');
-        break;
-      }
-      const timeout = attempt === 0 ? Math.min(2000, remaining) : remaining;
+      if (remaining <= 0) break; // GET을 시작하지 않은 경우 실패 원인을 기록하지 않는다.
+      const timeout = attempt === 0 ? Math.min(firstLimit, remaining) : remaining;
+      let reason: Failure = 'other';
+      const noteStatus = (status: number) => { if (status === 503) reason = '503'; };
       try {
-        const body = name === 'one-stock-switch' ? await readOneStockSwitch(timeout)
+        const body = !gate ? await readOneStockSwitch(timeout, noteStatus)
           : await fetchResponseWithDeadline('/api/app/hard-gate', timeout, { cache: 'no-store' })
-            .then(response => response.ok ? response.json() : null);
+            .then(response => {
+              noteStatus(response.status);
+              return response.ok ? response.json() : null;
+            });
         if (body?.ok !== false && typeof body?.on === 'boolean' &&
             !(name === 'hard-gate' && body.ok === true && body.on && body.delay !== hardGateDelay(body.delay))) {
           const value = { on: body.on, delay: !body.on && body.delay === undefined ? undefined : hardGateDelay(body.delay) };
@@ -116,10 +132,12 @@ async function readGateSettings(run: Run): Promise<GateConfig> {
           }
           return value;
         }
-      } catch { /* 통신 오류·기한 초과·잘못된 본문도 같은 예산에서 재시도한다. */ }
-      report('hg_cfg_fail');
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') reason = 'timeout';
+      }
+      if (attempt === 0) fail(reason);
     }
-    if (name === 'hard-gate') gateReadFailed = true;
+    if (gate) gateReadFailed = true;
     const cached = cachedSwitch(key);
     if (cached) report('hg_cfg_cached');
     return cached;

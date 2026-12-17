@@ -42,7 +42,9 @@ const HG_UNOPENED = {
 const HG_PHASES = { chunk: '청크', rc: 'RC 초기화', offer: '오퍼링', elig: '자격' };
 const HG_BUCKETS = ['lt2', '2to5', '5to8', '8p'];
 const HG_TIMINGS = Object.keys(HG_PHASES).flatMap(phase => HG_BUCKETS.map(b => `hg_ms_${phase}_${b}`));
-const HG_CONFIG_SRCS = ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached'];
+const HG_CONFIG_SRCS = ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached',
+  'hg_cfg_gate_timeout', 'hg_cfg_gate_503', 'hg_cfg_gate_other',
+  'hg_cfg_stock_timeout', 'hg_cfg_stock_503', 'hg_cfg_stock_other'];
 const HG_RUN_SRCS = ['hg_pass12', 'hg_reach3', 'hg_age72', 'hg_trial12', 'hg_run1', 'hg_run2', 'hg_run3', 'hg_run4p', 'hg_run_unknown'];
 const CODE_MISS_WHY = { cm_noelig: '체험 자격 없음', cm_noprice: '상품·가격 못 받음', cm_day: '24시간 이내', cm_sheet: '다른 시트·화면', cm_pro: 'PRO', cm_busy: '결제 중', cm_onb: '첫 실행 안내', cm_store: '기기 저장 실패', cm_unknown: '스토어 확인 불가' };
 const NEWBIE_RANK_SRCS = ['push_newbie_d1_d1r2', 'push_newbie_d1_d1r3', 'push_newbie_d1_d1r4'];
@@ -772,6 +774,7 @@ async function main() {
       }
       printAdPass(p, 'hard_gate');
       console.log(`     설정 읽기(회차당 각 1회)  첫 읽기 실패 ${c.hg_cfg_fail} · 재시도 성공 ${c.hg_cfg_retry_ok} · 24시간 내 저장값 사용 ${c.hg_cfg_cached}`);
+      console.log(`     첫 실패(시간 초과/503/기타)  관문 ${c.hg_cfg_gate_timeout}/${c.hg_cfg_gate_503}/${c.hg_cfg_gate_other} · 종목 ${c.hg_cfg_stock_timeout}/${c.hg_cfg_stock_503}/${c.hg_cfg_stock_other}`);
       console.log(`     1~2회차 중 무료 통과 ${c.hg_pass12} · 관문 회차 도달 ${c.hg_reach3} · 72시간 경과 관문 ${c.hg_age72} · 2번째 실행까지 체험 시작 ${c.hg_trial12} · 열림 1/2/3/4+/미상 ${c.hg_run1}/${c.hg_run2}/${c.hg_run3}/${c.hg_run4p}/${c.hg_run_unknown}`);
       console.log(`     도달 뒤 미열림 사유  ${Object.entries(HG_UNOPENED).map(([src, label]) => `${label} ${c[src] || 0}`).join(' · ')}`);
       let optionText = '';

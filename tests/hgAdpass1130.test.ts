@@ -399,6 +399,9 @@ test('mkt-funnel 실제 출력 · 출처·플랫폼별 광고 완료와 체험 �
         if (stage === 'fr_judge' && ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached'].includes(src)) {
           return platform === 'ios' ? { hg_cfg_fail: 8, hg_cfg_retry_ok: 5, hg_cfg_cached: 2 }[src] : null;
         }
+        if (stage === 'fr_judge' && platform === 'ios' && src.startsWith('hg_cfg_')) {
+          return { hg_cfg_gate_timeout: 2, hg_cfg_gate_503: 3, hg_cfg_gate_other: 1, hg_cfg_stock_timeout: 1, hg_cfg_stock_503: 1 }[src];
+        }
         if (stage === 'fr_judge' && src === 'hg_nr_tier' && platform === 'ios') return 3;
         if (stage === 'fr_judge' && src === 'hg_nr_stale' && platform === 'android') return 1;
         if (stage === 'fr_judge' && reasons.includes(src)) {
@@ -416,6 +419,7 @@ test('mkt-funnel 실제 출력 · 출처·플랫폼별 광고 완료와 체험 �
     '     설정 읽기(회차당 각 1회)  첫 읽기 실패 8 · 재시도 성공 5 · 24시간 내 저장값 사용 2',
     '     설정 읽기(회차당 각 1회)  첫 읽기 실패 0 · 재시도 성공 0 · 24시간 내 저장값 사용 0',
   ]);
+  assert.ok(lines.includes('     첫 실패(시간 초과/503/기타)  관문 2/3/1 · 종목 1/1/0'));
   const unopened = lines.filter(l => l.includes('도달 뒤 미열림 사유'));
   assert.equal(unopened.length, 2);
   assert.match(unopened[0], /등급 대기 3 .*회차 교체 0/);

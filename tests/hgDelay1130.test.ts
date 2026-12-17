@@ -2318,6 +2318,103 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     storage.setItem(ONBOARDED_KEY, 'accepted');
     if (count > 0) storage.setItem(HARD_GATE_RUNS_KEY, String(count));
   };
+  for (const platformUnderTest of ['android', 'ios']) {
+    await t.test(platformUnderTest + ' 설정 재시도 4.8초 뒤 권한 조회 7초', async t => {
+      await resetInstall();
+      seedCompletedRuns(2);
+      platform = platformUnderTest;
+      const tick = installClock(t);
+      const before = now;
+      let releaseConfig!: () => void, releaseInfo!: () => void;
+      configDelay = new Promise(resolve => { releaseConfig = resolve; });
+      infoResponse = new Promise(resolve => { releaseInfo = resolve; });
+      t.after(() => { configDelay = infoResponse = null; now = before; });
+      const reads = configReads;
+      await renderCold();
+      await tick(platform === 'android' ? 2500 : 2000);
+      assert.equal(configReads - reads, 2);
+      await tick(platform === 'android' ? 2300 : 2800);
+      await act(async () => releaseConfig());
+      assert.ok(events.includes('fr_judge/hg_cfg_gate_timeout'));
+      assert.equal(events.includes('open/hard_gate'), false);
+      await tick(7000);
+      await act(async () => releaseInfo());
+      assert.equal(events.includes('open/hard_gate'), platform === 'android');
+    });
+  }
+  for (const mode of ['정규', 'S1', 'S1 체험 소멸']) {
+    await t.test('안드 안내 15초 뒤 상품 교체 · ' + mode, async t => {
+      await resetInstall();
+      const before = now;
+      const tick = installClock(t);
+      platform = 'android';
+      s1 = mode.startsWith('S1');
+      delay = s1 ? 2 : 1;
+      const original = offers.slice();
+      const rc = require('../src/services/revenueCat');
+      let rawReads = 0;
+      rc.rawProOffers = async () => { rawReads++; return offers.slice(); };
+      rc.withTrials = async (plans: unknown) => plans;
+      t.after(async () => {
+        await act(async () => root.render(null));
+        delete rc.rawProOffers; delete rc.withTrials;
+        offers.splice(0, offers.length, ...original);
+        s1 = false; now = before;
+      });
+      const previousRefreshes = refreshes;
+      session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted:true, step:'notif', loc:'en' }));
+      await renderCold();
+      await tick(15000);
+      assert.ok(require.cache[require.resolve('../src/components/app/HardGatePaywall')]?.loaded);
+      assert.equal(rawReads, 0);
+      assert.equal(checks, 0);
+      assert.equal(refreshes, previousRefreshes);
+      assert.ok(!events.includes('open/hard_gate'));
+      const trialDays = mode === 'S1' ? 7 : 0;
+      offers.splice(0, offers.length, ...original.map(({ plan }) => ({
+        plan, priceString: '₩250', trialDays, pkg: { product: { identifier: 'new-' + plan } },
+      })));
+      await act(async () => finish());
+      const html = container.toString();
+      assert.ok(!html.includes('₩100'), '이전 상품 가격이 남아 있음');
+      assert.equal(html.includes('data-trial-days="7"'), trialDays === 7);
+      if (mode === 'S1 체험 소멸') {
+        assert.ok(events.includes('s1_offer_reach/s1_no_trial'));
+        assert.ok(!events.includes('open/hard_gate'));
+        assert.doesNotMatch(html, /data-s1-free/);
+      } else {
+        assert.ok(events.includes('open/hard_gate'));
+        assert.match(html, /₩250/);
+      }
+      assert.equal(rawReads, 0);
+      assert.equal(checks, 1);
+      assert.equal(refreshes - previousRefreshes, s1 ? 1 : 0);
+    });
+  }
+  await t.test('iOS 설정 저장 실패 후 31분 복귀 · 503 두 번이면 3회차 관문을 열지 않는다', async t => {
+    await resetInstall();
+    seedCompletedRuns(1);
+    const key = 'signumhq.app.hardGate.config.v1.hard-gate';
+    const setItem = storage.setItem;
+    let failures = 0;
+    t.mock.method(storage, 'setItem', (k: string, value: string) => {
+      if (k === key) { failures++; throw Error('storage'); }
+      setItem(k, value);
+    });
+    await renderCold();
+    assert.equal(failures, 1);
+    assert.equal(storage.getItem(key), null);
+    assert.ok(events.includes('fr_judge/hg_pass12'));
+    const before = configReads;
+    configUnavailable = true;
+    await backgroundTrip(31 * minute);
+    assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '3');
+    assert.equal(configReads - before, 2);
+    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_gate_503']);
+    assert.equal(checks, 0);
+    assert.ok(!events.includes('open/hard_gate'));
+    assert.doesNotMatch(container.toString(), /data-hard-gate=/);
+  });
   for (const reason of ['hg_nr_onb', 'hg_nr_tier', 'hg_nr_granted', 'hg_nr_doc', 'hg_nr_unmount'] as const) {
     await t.test('iOS 도달 뒤 떠난 화면의 사유를 재실행 때 한 번만 기록 · ' + reason, async () => {
       await resetInstall();
@@ -2489,7 +2586,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     const before = configReads;
     await renderCold();
     assert.equal(configReads - before, 2);
-    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail']);
+    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_gate_503']);
     assert.ok(!events.includes('fr_judge/hg_pass12'));
   });
   await t.test('1회차 첫 GET 503 뒤 delay=1 재시도 성공은 유예 없이 관문을 연다', async () => {
@@ -2500,7 +2597,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     const before = configReads;
     await renderCold();
     assert.equal(configReads - before, 2);
-    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_retry_ok']);
+    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_gate_503', 'fr_judge/hg_cfg_retry_ok']);
     assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
     assert.ok(!events.includes('fr_judge/hg_pass12'));
   });
@@ -2510,7 +2607,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     configUnavailable = true;
     await renderCold();
     await backgroundTrip(minute);
-    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail']);
+    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_gate_503']);
     assert.equal(checks, 0);
     assert.equal(policy, 'normal');
     assert.doesNotMatch(container.toString(), /data-hard-gate=/);

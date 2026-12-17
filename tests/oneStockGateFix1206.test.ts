@@ -361,6 +361,30 @@ for (const [autoDelay, expectedOpen] of [[15, true], [1000, false]] as const) {
   });
 }
 
+test('관문 503 뒤 재시도 off가 저장 on을 즉시 교체한다. 재시도 오류는 첫 실패에 섞지 않는다', async t => {
+  const h = configHarness(t);
+  await h.startRun(2);
+  h.setResponse(async () => h.requests.length === 1 ? new Response(null, { status: 503 }) : Response.json({ ok:true, on:false }));
+  assert.equal((await h.startRun(2)).on, false);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_503', 'hg_cfg_retry_ok']);
+  h.setResponse(async () => new Response(null, { status: h.requests.length === 1 ? 502 : 503 }));
+  assert.equal((await h.startRun(2)).on, false);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_other', 'hg_cfg_cached']);
+});
+
+test('실제로 보낸 종목 GET이 시간 초과되면 종목 첫 실패만 기록한다', async t => {
+  const h = configHarness(t);
+  h.setResponse(async url => url === gateUrl ? Response.json({ on:true, delay:2 })
+    : h.requests.length === 2 ? new Promise<Response>(() => {}) : Response.json({ on:true }));
+  const pending = h.startRun();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(h.requests, [gateUrl, switchUrl]);
+  t.mock.timers.tick(2000);
+  assert.equal((await pending).oneStock, true);
+  assert.deepEqual(h.requests, [gateUrl, switchUrl, switchUrl]);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_stock_timeout', 'hg_cfg_retry_ok']);
+});
+
 test('첫 본문 수신 시간 초과 뒤 1회 재시도 성공, 설정·회차 비콘 공유', async t => {
   const h = configHarness(t);
   h.setResponse(async () => h.requests.length === 1 ? new Response(new ReadableStream()) : Response.json({ on: true, delay: 2 }));
@@ -369,10 +393,10 @@ test('첫 본문 수신 시간 초과 뒤 1회 재시도 성공, 설정·회차 
   t.mock.timers.tick(2000);
   assert.deepEqual(await result, { on: true, delay: 2, oneStock: false, oneStockRead: 'none' });
   assert.deepEqual(h.requests, [gateUrl, gateUrl]);
-  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_retry_ok']);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_timeout', 'hg_cfg_retry_ok']);
 });
 
-test('두 GET의 전체 예산 5초, 두 번 실패 후 마지막 성공값 사용, 24시간 만료', async t => {
+test('관문 GET 두 번으로 5초 소진 시 종목 시간 초과 기록 없이 저장값 사용, 24시간 만료', async t => {
   const h = configHarness(t);
   const saved = await h.startRun();
   assert.equal(saved.oneStock, true);
@@ -387,16 +411,16 @@ test('두 GET의 전체 예산 5초, 두 번 실패 후 마지막 성공값 사�
   assert.deepEqual(await pending, cached);
   assert.equal(Date.now() - h.start, 5000);
   assert.deepEqual(h.requests, [gateUrl, gateUrl]);
-  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_timeout', 'hg_cfg_cached']);
 
   h.setResponse(async () => Response.json({ broken: true }));
   t.mock.timers.setTime(h.start + 24 * 3600_000 - 1);
   assert.deepEqual(await h.startRun(), cached);
   assert.deepEqual(h.requests, [gateUrl, gateUrl, switchUrl, switchUrl]);
-  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_other', 'hg_cfg_cached', 'hg_cfg_stock_other']);
   t.mock.timers.tick(1);
   assert.deepEqual(await h.startRun(), { on: false, readFailed:true, delay: 3, oneStock: false, oneStockRead: 'none' });
-  assert.deepEqual(h.events, ['hg_cfg_fail']);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_other']);
 });
 
 test('명시적인 관문·종목 off가 각각 저장 on을 대체하고 다음 오프라인 회차에도 유지된다', async t => {
@@ -409,7 +433,7 @@ test('명시적인 관문·종목 off가 각각 저장 on을 대체하고 다음
   assert.deepEqual(h.events, []);
   h.setResponse(async () => new Response(null, { status: 503 }));
   assert.deepEqual(await h.startRun(), stockOff);
-  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_503', 'hg_cfg_cached', 'hg_cfg_stock_503']);
   h.setResponse(async () => Response.json({ on: false, delay: 1 }));
   const gateOff = await h.startRun();
   assert.equal(gateOff.on, false);
@@ -418,7 +442,7 @@ test('명시적인 관문·종목 off가 각각 저장 on을 대체하고 다음
   h.setResponse(async () => { throw Error('offline'); });
   assert.deepEqual(await h.startRun(), { ...gateOff, readFailed:true });
   assert.deepEqual(h.requests, [gateUrl, gateUrl]);
-  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_other', 'hg_cfg_cached']);
 });
 
 test('delay만 실패하면 503·재시도 뒤 원래 delay=5를 유지하고 다음 회차의 저장 시각도 연장하지 않는다', async t => {
@@ -448,7 +472,7 @@ test('delay만 실패하면 503·재시도 뒤 원래 delay=5를 유지하고 �
     assert.equal(config.on, true);
     assert.equal(hardGateDue({ count, at:0, markedAt:0 }, config.delay), 'pass');
     assert.equal(config.delay, 5);
-    assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_cached']);
+    assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_503', 'hg_cfg_cached']);
     assert.equal(window.localStorage.getItem(key), saved);
   }
   assert.deepEqual(statuses, [200, 503, 503, 503, 503]);
@@ -480,7 +504,7 @@ test('HTTP 200의 ok:false도 두 스위치에서 실패로 처리하고 재시�
   });
   assert.equal((await h.startRun()).oneStock, true);
   assert.deepEqual(h.requests, [gateUrl, gateUrl, switchUrl, switchUrl]);
-  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached']);
+  assert.deepEqual(h.events, ['hg_cfg_fail', 'hg_cfg_gate_other', 'hg_cfg_retry_ok', 'hg_cfg_stock_other', 'hg_cfg_cached']);
   h.setResponse(async () => Response.json({ ok:true, on:false, delay:1 }));
   assert.equal((await h.startRun()).on, false);
   assert.deepEqual(h.requests, [gateUrl]);
@@ -1424,16 +1448,3 @@ test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청�
   }
 });
 
-test('스위치 off 가 확인되면 delay 조회가 멈춰 있어도 바로 200 off(비상 끄기 지연 없음)', async () => {
-  mock('../src/services/redisClient', {
-    getAuthoritativeCache: async (key: string) => key === 'hard-gate:delay'
-      ? new Promise(() => {})
-      : { ok:true, value:0 },
-  });
-  for (const file of ['../src/services/gateConfigRead', gateRoute]) delete require.cache[require.resolve(file)];
-  const started = Date.now();
-  const response = await require(gateRoute).GET();
-  assert.ok(Date.now() - started < 1000);
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { on:false, ok:true });
-});

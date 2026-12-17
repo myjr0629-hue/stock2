@@ -23,7 +23,7 @@ import { firstRunCopy, type NotifStock } from '@/lib/app/firstRunCopy';
 import { legalContinueBlocked, legalPinNext, measureLegalAckCovered, nudgeLegalAck } from '@/lib/app/legalNudge';
 import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenBefore, rememberLegalShownLocale } from '@/lib/app/legalDiag';
 import { loadOnbMode, useOnbMode } from './onboardingMode';
-import { HARD_GATE_WAIT_MS, gateJudgeRemaining, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { expectedHardGate, gateJudgeRemaining, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, beginGateJudgement, settleGatePhases, timeGatePhase, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
@@ -466,6 +466,9 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (!run) return;
     let alive = true;
     gateStarted.current = null;
+    if (shellPlatform() === 'android' && expectedHardGate(run)) {
+      void import('./HardGatePaywall').catch(() => {}); // 실패하면 판정 때 다시 시도
+    }
     void hardGateConfig().then(config => {
       if (alive && run === hardGateRuns.current) {
         reverse24.decideGate();
@@ -761,6 +764,13 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const gateSwitch = sampleGate || scheduledGateSwitch;
   const gateActive = afterOnboarding && (gateSwitch ?? (gateSheet !== null));
   const adPass = useHardGateAdPass(gateActive);
+  useEffect(() => {
+    if (!run || run !== hardGateRuns.current || shellPlatform() !== 'android' ||
+        webEntitled || adPass.passed || gateFinished || reverseHold) return;
+    // 안내 중에는 화면 모듈만 준비한다. 상품과 체험 자격은 표시 판정 때 함께 읽는다.
+    if (!scheduledGateSwitch && !(judgingS1 && visible)) return;
+    void import('./HardGatePaywall').catch(() => {});
+  }, [run, scheduledGateSwitch, judgingS1, visible, webEntitled, adPass.passed, gateFinished, reverseHold]);
   const published = afterOnboarding && !s1Pending && !adPass.passed && !webEntitled
     ? (gateActive ? gateSheet?.blockedSession : null) ?? sample?.session ?? null : null;
   usePublishedOneStock(published);
@@ -866,23 +876,20 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       setGateSheet(null);
       return;
     }
-    const started = gateStarted.current ??= performance.now();
-    if (!checkGate) return; // 아직 실행 스위치가 도착하지 않아도 8초 예산은 시작됐다.
+    const android = shellPlatform() === 'android';
+    if (android && !checkGate) return;
+    const judgeNow = performance.now();
+    const started = gateStarted.current ??= judgeNow;
+    if (!checkGate) return; // iOS는 기존처럼 설정 대기도 경과 시간에 포함
     let alive = true;
-    // ★12/13 안드: 설정(스위치) 읽기가 8초 예산을 먼저 써 버려 판정이 시작하자마자 hg_timeout 으로 끝나던 누수
-    //   (7일 8초 초과 25 · 단계별 소요는 전부 5초 미만 · 설정 첫 읽기 실패 24). 스위치 도착 뒤 판정에 최소 6초를 보장하되
-    //   첫 예산 시작부터 15초를 넘기지 않는다. 판정의 elapsed 도 같은 기준(budgetStart)으로 잰다. iOS 는 동작 그대로.
-    const judgeNow = performance.now();   // 두 값을 같은 시각으로 잰다(경계 어긋남 방지)
-    const remaining = gateJudgeRemaining(shellPlatform(), judgeNow - started);
-    // iOS·웹은 main 과 똑같이 started 기준(동작·경계 무변경). 안드만 늘어난 예산에 맞춘 기준 시각.
-    const budgetStart = shellPlatform() === 'android' ? judgeNow - (HARD_GATE_WAIT_MS - remaining) : started;
+    const remaining = gateJudgeRemaining(judgeNow - started);
     const value = readGateValue(locale, false, myGateTickers());
-    const androidRun = shellPlatform() === 'android' ? run : null;   // ★12/11 단계별 소요 계측만(동작 무변경)
+    const androidRun = android ? run : null;
     const { attempt: gateAttempt, end: endJudgement } = beginGateJudgement(androidRun);
     void withinDeadline(async () => {
       const { HardGatePaywall: Sheet, prepareHardGate } = await timeGatePhase(gateAttempt, 'chunk', import('./HardGatePaywall'));
       if (!alive) return null;
-      return { Sheet, ...await prepareHardGate(budgetStart, false, gateAttempt) };
+      return { Sheet, ...await prepareHardGate(started, false, gateAttempt) };
     }, remaining).then(async result => {
       endJudgement();
       if (!alive || !result || run !== hardGateRuns.current) return;
