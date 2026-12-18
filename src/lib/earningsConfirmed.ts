@@ -213,6 +213,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: 'Citigroup 보도자료 2026-10-02. 웹캐스트·통화 11am ET.',
   },
   {
+    ticker: 'C', date: '2027-01-14', hour: 'bmo', sourceKind: 'company-pr', announcedOn: '2025-09-12', verifiedAt: '2026-12-18T11:30:00Z',
+    sourceUrl: 'https://www.citigroup.com/global/news/press-release/2025/citi-third-fourth-quarter-2025-and-2026-earnings-calls',
+    quote: '4Q26 – Thursday, January 14, 2027',
+    note: 'Citigroup 보도자료 2025-09-12 «2025·2026 분기 실적은 보도자료로 약 8 a.m. (ET)» · 통화 약 11am ET. 12/18 FMP 가 amc 로 잘못 줘 앱 «종목 1개 무료» 카드·캘린더가 장 마감 후로 표시 — 덮기.',
+  },
+  {
     ticker: 'CAT', date: '2026-10-29', hour: 'bmo', sourceKind: 'sec-8k', announcedOn: '2026-10-29', verifiedAt: '2026-11-03T19:15:00Z',
     sourceUrl: 'https://www.sec.gov/Archives/edgar/data/18230/000001823026000052/ex991toformcat3q2026earnin.htm',
     quote: 'Oct. 29, 2026 - Caterpillar Inc.',
@@ -441,6 +447,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     checkUrl: 'https://finance.yahoo.com/markets/stocks/articles/jpmorganchase-host-third-quarter-2026-202200151.html',
     quote: 'third-quarter 2026 financial results on Tuesday, October 13, 2026 at 8:30 a.m. (ET)',
     note: 'Business Wire 2026-09-17. 결과는 약 7:00am ET.',
+  },
+  {
+    ticker: 'JPM', date: '2027-01-14', hour: 'bmo', sourceKind: 'company-pr', announcedOn: '2025-05-21', verifiedAt: '2026-12-18T11:30:00Z',
+    sourceUrl: 'https://www.jpmorganchase.com/ir/news/2025/jpmc-announces-conference-calls-to-review-first-quarter-second-quarter-third-quarter-and-fourth-quarter-2026-earnings',
+    quote: 'Fourth-quarter 2026 – Thursday, January 14, 2027 at 8:30 a.m. (Eastern)',
+    note: 'JPMorganChase IR 보도자료 2025-05-21 — 같은 글 «scheduled to be released at approximately 6:45 a.m.». 12/18 FMP amc 오류 덮기.',
   },
   {
     ticker: 'KLAC', date: '2026-10-28', hour: 'amc', sourceKind: 'sec-8k', announcedOn: '2026-10-28', verifiedAt: '2026-11-03T19:15:00Z',
@@ -901,6 +913,13 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     checkUrl: 'https://finviz.com/news/398645/wells-fargo-to-announce-third-quarter-2026-earnings-on-oct-13-2026',
     quote: 'will report its third quarter 2026 earnings results on Tuesday, Oct. 13, 2026, at approximately 7:00 a.m. Eastern time',
     note: 'Business Wire 2026-10-05 (Wells Fargo 뉴스룸). 통화 10:00am ET.',
+  },
+  {
+    ticker: 'WFC', date: '2027-01-14', hour: 'bmo', sourceKind: 'company-pr', announcedOn: '2026-02-20', verifiedAt: '2026-12-18T11:30:00Z',
+    sourceUrl: 'https://newsroom.wf.com/news-releases/news-details/2026/Wells-Fargo-Updates-2026-Earnings-Release-Date-Information/default.aspx',
+    checkUrl: 'https://markets.financialcontent.com/talkmarkets/article/bizwire-2026-2-20-wells-fargo-updates-2026-earnings-release-date-information',
+    quote: 'Fourth Quarter 2026 – Thursday, Jan. 14, 2027',
+    note: 'Business Wire 2026-02-20(Wells Fargo 뉴스룸, 원문 403 → 사본) «financial results will be released at approximately 7:00 a.m. Eastern time» · 통화 10:00am ET. 12/18 FMP amc 오류 덮기.',
   },
   {
     ticker: 'WMT', date: '2026-11-19', hour: 'bmo', sourceKind: 'ir-site', announcedOn: '', verifiedAt: '2026-10-07T16:55:00Z',

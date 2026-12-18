@@ -219,8 +219,11 @@ async function checkShare(tree: any, path: string) {
 }
 
 async function run() {
+  // 12/18 JPM·C·WFC 2027-01-14 회사 공지(bmo)가 확정 목록에 들어갔다 — 이 시험의 은행 행은 가상의 amc 고정 자료라 확정 덮기를 끈다.
+  cal._setConfirmedListsForTest({ confirmed: [], pending: [] });
   const response = cal.withConfirmedDates(calendar);
   const mainCal = fromMain('src/services/earningsCalendarService.ts');
+  mainCal._setConfirmedListsForTest({ confirmed: [], pending: [] });
   const { pageRows, ...common } = calendar;
   assert.deepEqual(response, mainCal.withConfirmedDates(common));
   const jpmRow = response.rows.find((r: any) => r.ticker === 'JPM');

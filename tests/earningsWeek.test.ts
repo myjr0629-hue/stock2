@@ -130,7 +130,8 @@ const WEEK_NOW = ms('2026-10-11T16:00:00Z');   // 일요일 낮(ET 12:00) → �
       assert.match(c.etTime, /^\d{2}:\d{2}$/, c.ticker);
       assert.notEqual(EW.etWallToMs(c.date, c.etTime), null, c.ticker);
     }
-    const by = Object.fromEntries(C.CONFIRMED_EARNINGS.map((c) => [c.ticker, c]));
+    // 12/18 JPM·C·WFC 다음 분기(2027-01-14) 항목이 뒤에 붙었다 — 이 검사는 10월 공지 문장 기준
+    const by = Object.fromEntries(C.CONFIRMED_EARNINGS.filter((c) => c.date < '2027-01-01').map((c) => [c.ticker, c]));
     assert.equal(by.GS.etTime, '07:30'); assert.equal(by.C.etTime, '08:00'); assert.equal(by.WFC.etTime, '07:00'); assert.equal(by.MS.etTime, '07:30');
     assert.equal(by.JPM.etTime, undefined, '근거 문장에 시각이 없는 항목은 비운다');
   });

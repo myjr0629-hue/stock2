@@ -34,10 +34,13 @@ const { CONFIRMED_EARNINGS, PENDING_EARNINGS } = lib;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const problems = [];
 const seen = new Set();
+const seenTicker = new Set();
 for (const c of CONFIRMED_EARNINGS) {
   const tag = `CONFIRMED ${c.ticker}`;
-  if (seen.has(c.ticker)) problems.push(`${tag}: 같은 종목이 두 번 있다`);
-  seen.add(c.ticker);
+  // 12/18 같은 종목의 다음 분기 공지를 지난 항목 뒤에 덧붙인다(지난 일정은 영수증·채점 기록이 읽는다) — 같은 «종목+날짜»만 중복
+  if (seen.has(c.ticker + '|' + c.date)) problems.push(`${tag}: 같은 종목·날짜가 두 번 있다`);
+  seen.add(c.ticker + '|' + c.date);
+  seenTicker.add(c.ticker);
   if (!/^[A-Z][A-Z0-9.]{0,5}$/.test(c.ticker)) problems.push(`${tag}: 티커 모양`);
   if (!YMD.test(c.date)) problems.push(`${tag}: date 모양`);
   if (!['amc', 'bmo', ''].includes(c.hour)) problems.push(`${tag}: hour`);
@@ -51,7 +54,7 @@ for (const c of CONFIRMED_EARNINGS) {
 }
 for (const p of PENDING_EARNINGS) {
   const tag = `PENDING ${p.ticker}`;
-  if (seen.has(p.ticker)) problems.push(`${tag}: CONFIRMED 와 겹친다`);
+  if (seenTicker.has(p.ticker)) problems.push(`${tag}: CONFIRMED 와 겹친다`);
   if (!YMD.test(p.until)) problems.push(`${tag}: until`);
   if (!/^\d{4}-\d{2}-\d{2}T/.test(p.checkedAt)) problems.push(`${tag}: checkedAt`);
 }

@@ -95,7 +95,9 @@ const freeze = <T,>(o: T): T => { const f = (x: any): any => { if (x && typeof x
   });
   t('티커 중복 없음 · 알파벳순 · CONFIRMED 와 PENDING 이 겹치지 않는다', () => {
     const tk = C.CONFIRMED_EARNINGS.map((c) => c.ticker);
-    assert.equal(new Set(tk).size, tk.length, '중복');
+    // 12/18 같은 종목의 다음 분기 공지는 지난 항목 뒤에 덧붙인다(지난 일정은 영수증·채점 기록이 읽는다) — «종목+날짜»만 중복 금지
+    const tkd = C.CONFIRMED_EARNINGS.map((c) => c.ticker + '|' + c.date);
+    assert.equal(new Set(tkd).size, tkd.length, '중복');
     assert.deepEqual([...tk], [...tk].sort(), '알파벳순');
     const pk = C.PENDING_EARNINGS.map((p) => p.ticker);
     assert.equal(new Set(pk).size, pk.length);
