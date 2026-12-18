@@ -134,6 +134,8 @@ const COPY: Record<PaywallLocale, {
   restoring: string;
   restored: string;
   nothingToRestore: string;
+  /** 12/19 체험 화면에서 복원할 구매가 없을 때 — 바로 위 체험 버튼으로 잇는다(iOS 신규 관문 7일 열림 23 중 복원 시도 15·복원 0·체험 버튼 1) */
+  nothingToRestoreTrial: (days: number) => string;
   failed: string;
   terms: string;
   privacy: string;
@@ -208,6 +210,7 @@ const COPY: Record<PaywallLocale, {
     restoring: '복원 중…',
     restored: '복원되었습니다',
     nothingToRestore: '복원할 구매가 없습니다',
+    nothingToRestoreTrial: (d) => `복원할 구매가 없습니다. 처음이시면 위 «${d}일 무료로 시작»으로 바로 열 수 있어요 — 체험 종료 24시간 전까지 해지하면 결제되지 않습니다.`,
     failed: '실패했습니다. 잠시 후 다시 시도해 주세요',
     terms: '이용약관',
     privacy: '개인정보처리방침',
@@ -275,6 +278,7 @@ const COPY: Record<PaywallLocale, {
     restoring: 'Restoring…',
     restored: 'Purchase restored',
     nothingToRestore: 'No previous purchase to restore',
+    nothingToRestoreTrial: (d) => `No previous purchase to restore. New here? Tap «Start ${d}-day free trial» above to open everything now. Cancel at least 24 hours before it ends and you pay nothing.`,
     failed: 'Something went wrong. Please try again',
     terms: 'Terms of Use',
     privacy: 'Privacy Policy',
@@ -341,6 +345,7 @@ const COPY: Record<PaywallLocale, {
     restoring: '復元中…',
     restored: '復元しました',
     nothingToRestore: '復元できる購入がありません',
+    nothingToRestoreTrial: (d) => `復元できる購入がありません。初めての方は上の「${d}日間無料で始める」ですぐに使えます。体験終了の24時間前までに解約すれば請求されません。`,
     failed: '失敗しました。しばらくしてからお試しください',
     terms: '利用規約',
     privacy: 'プライバシーポリシー',
@@ -994,9 +999,9 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
     const res = await restore(funnelSrc);
     setBusy(false);
     if (res.ok && res.isPro) { setNote(t.restored); onProConfirmed?.(); }
-    else if (res.ok) setNote(t.nothingToRestore);
+    else if (res.ok) setNote(trialScreen && trialDays ? t.nothingToRestoreTrial(trialDays) : t.nothingToRestore);
     else { markSessionError(); setNote(t.failed); }
-  }, [busy, restore, t, funnelSrc, onProConfirmed, onAskAction, firstAction]);
+  }, [busy, restore, t, funnelSrc, onProConfirmed, onAskAction, firstAction, trialScreen, trialDays]);
 
   const go = useCallback((path: 'terms' | 'privacy') => {
     onAskAction?.(path);
