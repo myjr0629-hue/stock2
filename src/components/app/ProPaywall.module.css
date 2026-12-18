@@ -443,3 +443,8 @@
   cursor: pointer;
 }
 .s1Free:disabled { opacity: 0.45; }
+
+@media (max-height: 700px) {
+  /* 오버레이 상하 여백(각 20px) 안에서만 늘린다. */
+  .sheet.receiptTrial { max-height: 100%; }
+}

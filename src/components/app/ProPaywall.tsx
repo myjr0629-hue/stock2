@@ -773,6 +773,8 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
   }, [bfCard]);
 
   const trialScreen = !!trialDays && trialHead && !context && !keepOpenWhilePro;
+  // iOS 전용 영수증이 두 줄로 접히면 작은 영어 관문에서 체험 버튼 하단이 잘린다.
+  const receiptTrial = hardGate && receipt && loc === 'en' && trialScreen && plans.length > 1;
   // ★12/9 c29 — 이 화면에서 연 iOS 코드 창이 PRO 없이 돌아왔다(CodeMissTrialHost 가 자격·가격·PRO 를 방금 다시 확인) → 안에 기존 안내 한 줄
   //   받은 «플랜별 체험 일수»를 그대로 들고, 그릴 때마다 지금 고른 플랜의 일수가 화면 일수와 같을 때만 보인다(관문 12090713 ①)
   const [inlineTrials, setInlineTrials] = useState<CodeMissInlineDetail['trials'] | null>(null);
@@ -1112,7 +1114,7 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
     <div ref={overlayRef} className={s.overlay} data-pro-paywall data-paywall-src={context ? funnelSrc : undefined} onClickCapture={prepaid ? e => {
       if (e.target instanceof Element && e.target.closest('button') && !e.target.closest('[data-india-prepaid]')) setPrepaid(false);
     } : undefined} role="dialog" aria-modal="true" aria-label={head.title} onKeyDown={trapTab}>
-      <div className={s.sheet} inert={adPass?.busy || !!retry.prompt || undefined} ref={sheetRef} tabIndex={hardGate ? -1 : undefined} style={hardGate ? { outline: 'none' } : undefined}>
+      <div className={receiptTrial ? `${s.sheet} ${s.receiptTrial}` : s.sheet} inert={adPass?.busy || !!retry.prompt || undefined} ref={sheetRef} tabIndex={hardGate ? -1 : undefined} style={hardGate ? { outline: 'none' } : undefined}>
         {/* 닫기 — 첫 페인트에 보이고 44×44 이상 (Play 요건) */}
         {(!hardGate || dismissAsk || exitOffer) && <button ref={closeBtnRef} type="button" className={s.close} onClick={closeByUser} disabled={dismissAsk || exitOffer ? busy || purchasePending : undefined} data-ask-dismiss={dismissAsk ? '' : undefined} aria-label={t.close}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">

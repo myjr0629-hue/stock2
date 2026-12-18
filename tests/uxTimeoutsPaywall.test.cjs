@@ -331,7 +331,13 @@ if(!baseline) {
         const added = require('postcss').parse(current.slice(before.length));
         assert.deepEqual(added.nodes.map(n => [n.type, n.selector]), [
           ['rule', '.gateValue'], ['rule', '.gateInsight'], ['rule', '.gateBridge'], ['rule', '.codeMiss'], ['rule', '.playNotice'], ['rule', '.trustLine'], ['comment', undefined], ['rule', '.trustLine:lang(en):has(> span)'], ['rule', '.s1Free.s1Free'], ['rule', '.s1Free:disabled'],
+          ['atrule', undefined],
         ]);
+        const shortSheet = added.last;
+        assert.equal(shortSheet.name, 'media');
+        assert.equal(shortSheet.params, '(max-height: 700px)');
+        assert.deepEqual(shortSheet.nodes.filter(n => n.type !== 'comment').map(n => n.toString()),
+          ['.sheet.receiptTrial { max-height: 100%; }']);
       } else assert.equal(current, before, `원본 보존: ${file}`);
     }
   });

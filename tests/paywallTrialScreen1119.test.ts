@@ -363,11 +363,31 @@ test('하드 관문 재마운트 · 첫 카드에 영수증이 있거나 없어�
   }
 });
 
+test('영어 iOS 관문 · 영수증과 체험 플랜 두 개가 있을 때만 시트 높이 보정', () => {
+  const gateValue = { ...base, receipt };
+  const gate = { src: 'hard_gate', hardGate: true, locale: 'en', trialHead: true, offers: TRIAL, gateValue };
+  for (const src of ['hard_gate', 'hard_gate_all']) for (const kind of [undefined, 'mine']) {
+    const markup = withIos(() => html({ ...gate, src, gateValue: { ...gateValue, kind } }));
+    assert.match(markup, /class="sheet receiptTrial"/);
+    assert.match(markup, /data-gate-receipt.*data-trial-steps.*data-trust-line.*<button type="button" class="cta">Start 7-day free trial<\/button>.*Restore purchase/);
+  }
+  for (const changes of [{ gateValue: base }, { offers: [M, A] }, { offers: [TRIAL[0]] },
+    { locale: 'ko', gateValue: { ...gateValue, locale: 'ko' } },
+    { src: 'first_run', hardGate: false }, { src: 'day0', hardGate: false }]) {
+    assert.doesNotMatch(withIos(() => html({ ...gate, ...changes })), /receiptTrial/);
+  }
+  const previous = win.Capacitor;
+  win.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
+  try { assert.doesNotMatch(html(gate), /receiptTrial|data-gate-receipt/); }
+  finally { win.Capacitor = previous; }
+});
+
 test('375×667 · 시트의 첫 스크롤 영역과 주 버튼 하단 비교 (ko/en/ja)', t => {
   const { readFileSync } = require('node:fs');
   const css = readFileSync(require.resolve('../src/components/app/ProPaywall.module.css'), 'utf8');
   const rules = new Map<string, Record<string, string>>();
-  require('postcss').parse(css).walkRules((rule: any) => {
+  const root = require('postcss').parse(css);
+  root.walkRules((rule: any) => {
     const props: Record<string, string> = {};
     rule.walkDecls((d: any) => { props[d.prop] = d.value; });
     rules.set(rule.selector, props);
@@ -398,16 +418,29 @@ test('375×667 · 시트의 첫 스크롤 영역과 주 버튼 하단 비교 (ko
       assert.equal(markup.match(/data-plan=/g)?.length, 2);
     }
     const receiptHeight = px('fine', 'margin') + receipts * line('fine');
-    const trial = fixed + receiptHeight + plan + px('vals', 'margin') + 2 * px('vals', 'gap') + vals * line('val')
-      + steps * line('step') + 2 * px('steps', 'gap') + px('steps', 'margin', 2);
-    const withPlay = trial + notice * line('playNotice') + px('playNotice', 'margin', 2);
+    // 일정 아래와 신뢰 문구 위의 세로 여백은 큰 쪽 하나만 적용된다. Play에는 영수증이 없다.
+    const common = fixed + plan + px('vals', 'margin') + 2 * px('vals', 'gap') + vals * line('val')
+      + steps * line('step') + 2 * px('steps', 'gap') + line('trustLine');
+    const trial = common + receiptHeight + Math.max(px('steps', 'margin', 2), px('trustLine', 'margin'));
+    const withPlay = common + px('steps', 'margin', 2) + notice * line('playNotice')
+      + Math.max(px('playNotice', 'margin', 2), px('trustLine', 'margin'));
     const benefit = 2 * px('benefit', 'padding') + px('benefit', 'border-bottom');
     const regular = fixed + receiptHeight + px('plan.plan', 'min-height') + px('lede', 'margin') + line('lede')
       + px('benefits', 'margin') + px('benefits', 'border-top') + 4 * benefit
       + (locale === 'en' ? 2 : 1) * px('benefitLead', 'font-size') * px('benefit', 'line-height') + 3 * line('benefit');
     const withAlerts = regular + benefit + line('benefit');
-    const room = [trial, withPlay, regular, withAlerts].map(bottom => +(visible - bottom).toFixed(2));
-    t.diagnostic(`${locale} · 첫 영역 ${visible.toFixed(2)}px · 체험/Play 안내 포함/일반/알림 포함 여유(px) ${room.join(' / ')}`);
+    let trialVisible = visible;
+    if (locale === 'en') {
+      assert.ok(visible < trial && trial - receiptHeight < visible, '기존 88vh에서 두 줄 영수증이 있을 때 CTA 일부 잘림');
+      const media = root.nodes.find((n: any) => n.name === 'media' && n.nodes.some((r: any) => r.selector === '.sheet.receiptTrial'));
+      assert.equal(media?.params, '(max-height: 700px)');
+      assert.equal(rules.get('.sheet.receiptTrial')?.['max-height'], '100%');
+      trialVisible = 667 - 2 * (px('overlay', 'padding') + border);
+      assert.ok(trialVisible - trial > 20);
+      for (const height of [844, 932]) assert.ok(height * px('sheet', 'max-height') / 100 - 2 * border > trial);
+    }
+    const room = [trialVisible - trial, visible - withPlay, visible - regular, visible - withAlerts].map(n => +n.toFixed(2));
+    t.diagnostic(`${locale} · iOS 체험 첫 영역 ${trialVisible.toFixed(2)}px · 체험/Play 안내 포함/일반/알림 포함 여유(px) ${room.join(' / ')}`);
     assert.deepEqual(room.map(n => n >= 0), [true, locale !== 'en', true, locale !== 'en']);
   }
 });
