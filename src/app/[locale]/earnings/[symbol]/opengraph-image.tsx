@@ -23,12 +23,22 @@ function when(row: Pick<EpCalendarRow, 'date' | 'hour' | 'etTime'>, l: Loc) {
   return [longDate(row.date, l), row.etTime ? `${row.etTime} ET` : 'ET', slot].filter(Boolean).join(' · ');
 }
 
+/** ET 날짜 'YYYY-MM-DD' 가 지금부터 7일 안의 과거인가(그날 포함) */
+function recentResult(date: string, nowMs: number): boolean {
+  const t = Date.parse(date + 'T00:00:00Z');
+  if (!Number.isFinite(t)) return false;
+  const days = (nowMs - t) / 86_400_000;
+  return days >= 0 && days <= 8;
+}
+
 function cardOf(view: EarningsPageView, l: Loc) {
   const { ticker, next, implied, history } = view;
   const c = EP_COPY[l];
   // 오늘 발표 직후에는 지난 분기 채점을 붙이지 않는다. 다음 분기 일정만 있으면 채점과 날짜를 분리한다.
   const pending = next?.phase === 'done';
-  const last = !pending && !implied ? history[0] : null;
+  // 12/19 발표 뒤 7일 동안은 다음 분기 예상폭이 있어도 직전 «예상 vs 실제»를 먼저 보여 준다(결과 공유 글의 카드가 다음 일정만 보이던 문제 — MU 12/17).
+  const recent = !!history[0] && recentResult(history[0].date, Date.now());
+  const last = !pending && (!implied || recent) ? history[0] : null;
   if (!next && !last) return null;
   const schedule = next ? when(next, l) + (next.dateStatus === 'confirmed' ? '' : c.estTag) : '';
   const name = companyNames(ticker)?.[l];

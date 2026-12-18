@@ -103,9 +103,12 @@ async function run() {
   assert.match(html, /−8\.2%/);
   assert.ok(html.includes(EP_COPY.en.col.actual));
   snap.next.MU = [{ ...next, dateStatus: 'est' }];
-  await png('다음 일정과 과거 채점');
-  assert.match(html, /±8\.4%/);
-  assert.doesNotMatch(html, /8\.2%|6\.1%/);
+  // ★12/19 발표 뒤 7일 안에는 다음 분기 예상폭이 있어도 직전 «예상 vs 실제»를 먼저(결과 공유 카드)
+  await png('다음 일정과 과거 채점 — 발표 7일 안');
+  assert.match(html, /±6\.1%/);
+  assert.match(html, /−8\.2%/);
+  assert.doesNotMatch(html, /±8\.4%/);
+  assert.ok(html.includes('Oct 22'), '다음 일정은 아랫줄로');
   snap.cells = {};
   await png('다음 일정만 있고 과거 채점 완료');
   assert.match(html, /Tue, Oct 13, 2026 \(ET\)</);   // ★12/18 시각 미확정이면 날짜만(관문 12180344)
