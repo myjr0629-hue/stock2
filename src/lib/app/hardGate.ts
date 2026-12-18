@@ -6,9 +6,15 @@ import { fetchResponseWithDeadline, withinDeadline } from './requestDeadline';
 
 export const HARD_GATE_KEY = 'signumhq.app.hardGate.v1';
 export const HARD_GATE_WAIT_MS = 8000;
+// ★12/18 안드 신규 관문만 16초. ET 12/14~17 신규 31 중 13 이 8초 초과로 관문을 못 봤다 — 단계별 소요는
+// 청크 2–5초 7/33·오퍼링 2–5초 8/24 로, 각각은 빠르지만 순서대로 더해지면 8초를 넘는다. iOS·다른 시트는 8초 그대로.
+export const HARD_GATE_WAIT_ANDROID_MS = 16000;
+export function newGateBudget(platform: string): number {
+  return platform === 'android' ? HARD_GATE_WAIT_ANDROID_MS : HARD_GATE_WAIT_MS;
+}
 // 안드는 설정이 도착한 뒤에만 시계를 시작한다. 같은 판정의 재진입은 남은 시간만 쓴다.
-export function gateJudgeRemaining(elapsed: number): number {
-  return Math.max(0, HARD_GATE_WAIT_MS - (Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0));
+export function gateJudgeRemaining(elapsed: number, budget: number = HARD_GATE_WAIT_MS): number {
+  return Math.max(0, budget - (Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0));
 }
 
 // 배포 뒤 시작한 설치는 스위치와 무관하게 한 번 표시한다. 이전에 법적 고지만 본 설치도 보호한다.
@@ -192,6 +198,8 @@ export function hardGateAllSwitch(): Promise<boolean> {
 export type HardGateFacts = {
   marked: boolean; on: boolean; platform: string; iapAvailable: boolean;
   pro: boolean | null; sharedPro: boolean; pending: boolean; offers: number; elapsed: number;
+  /** 시간 초과 기준(밀리초). 없으면 HARD_GATE_WAIT_MS. */
+  budget?: number;
 };
 
 export function hardGateDecisionWithReason(f: HardGateFacts) {
@@ -201,7 +209,7 @@ export function hardGateDecisionWithReason(f: HardGateFacts) {
   if (f.pro) return { decision: 'entitled', reason: 'hg_ent_pro' } as const;
   if (f.sharedPro) return { decision: 'entitled', reason: 'hg_ent_shared' } as const;
   if (f.pending) return { decision: 'entitled', reason: 'hg_ent_pending' } as const;
-  const decision = f.elapsed >= HARD_GATE_WAIT_MS ? 'hg_timeout'
+  const decision = f.elapsed >= (f.budget ?? HARD_GATE_WAIT_MS) ? 'hg_timeout'
     : !f.iapAvailable ? 'hg_noiap'
     : f.pro !== false ? 'hg_status'
     : f.offers === 0 ? 'hg_nooffer' : 'gate';

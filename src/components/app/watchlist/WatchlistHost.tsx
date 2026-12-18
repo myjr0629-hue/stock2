@@ -8,7 +8,8 @@
 // 시트 본문은 열릴 때만 불러온다(레이아웃 번들을 가볍게).
 // ============================================================================
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { paywallMounted } from '@/lib/app/paywallPresence';
 import dynamic from 'next/dynamic';
 import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -50,6 +51,9 @@ export function WatchlistHost() {
   const ui = useWatchlistUI();
   const alertsOn = useWatchlistAlertsEnabled();
   const sheet = ui.sheet;
+  // ★12/18 결제 시트는 «열기 요청» 순간부터 센다(동적 로딩 중에도) — 안드 신규 관문이 그 위에 겹쳐 열리지 않게.
+  const paySheetOpen = sheet?.kind === 'limit' || sheet?.kind === 'alertUpsell' || sheet?.kind === 'proGeneric';
+  useLayoutEffect(() => (paySheetOpen ? paywallMounted() : undefined), [paySheetOpen]);
   const toast = ui.toast;
   // 시트 → 시트(길게 누르기 → 한도)·시트 → 페이월로 넘어갈 때 «열린 개수»가 0 을 스치지 않게 잡아 둔다
   //   (한 커밋 안에서 닫힘 정리가 먼저 돌아 배너가 한 번 올라왔다 내려가는 깜빡임을 막는다)
@@ -286,6 +290,8 @@ function HostPaywall({ id, loc, lead, alerts, onBecamePro }: { id: number; loc: 
     const a = document.activeElement;
     return a instanceof HTMLElement && a !== document.body ? a : null;
   });
+  // ★12/18 ProPaywall 동적 로딩 중에도 «열린 결제 화면»으로 센다.
+  useLayoutEffect(() => paywallMounted(), []);
   const close = useCallback(() => wlUI.closePaywall(), []);
   useBackToClose(true, close);
   useBannerSuppression(true);   // 전체 화면 페이월 — 배너가 구매 버튼·약관 줄을 덮지 않게

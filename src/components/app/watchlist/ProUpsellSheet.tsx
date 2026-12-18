@@ -37,6 +37,7 @@ import s from './watchlist.module.css';
 import { markSessionError } from '@/lib/app/ratingMoments';
 import { goToWatchlistAfterTrial, purchaseWithTrialStart } from '@/lib/app/trialStartWatchlist';
 import { afterSheetHistory } from './BottomSheet';
+import { paywallMounted } from '@/lib/app/paywallPresence';
 
 export type UpsellMode = 'limit' | 'alerts' | 'generic' | 'chips';
 
@@ -89,6 +90,8 @@ export function ProUpsellSheet({ mode, loc, ticker, levels, alertsOn, titleId, o
   useLineEdgeDots(linksRef);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // ★12/18 직접 구매가 되는 시트도 «열린 결제 화면»으로 센다 — 안드 신규 관문이 그 위에 겹쳐 열리지 않게.
+  useEffect(() => paywallMounted(), []);
 
   useEffect(() => { if (iapAvailable && !monthly) void refreshOffers(); }, [iapAvailable, monthly, refreshOffers]);
 

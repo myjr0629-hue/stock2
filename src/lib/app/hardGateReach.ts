@@ -1,6 +1,7 @@
 import { trackFunnel } from './funnelBeacon';
 import { isFunnelSrc, type FunnelSrc, type GateLocale, type GateVariant } from './funnelSchema';
 import { hardGateRuns, type HardGateRun } from './hardGateDelay';
+import { shellPlatform } from './legalOneTap';
 
 // ★12/11 안드 신규 관문 «8초 초과» 원인 계측 — 판정 단계별 소요를 회차당 1번 버킷으로 남긴다(동작 무변경).
 // 판정 시도마다 기록표를 따로 두고(버린 시도의 늦은 완료는 무시), 판정 중에는 시각만 적는다.
@@ -138,7 +139,9 @@ export function watchGateReach(run: HardGateRun) {
   };
   const leaving = () => remember('hg_nr_hidden');
   const visibility = () => { if (document.visibilityState === 'hidden') leaving(); };
-  const timer = setTimeout(() => remember(document.visibilityState === 'hidden' ? 'hg_nr_hidden' : 'hg_nr_other'), 15_000);
+  // ★12/18 안드 신규 관문 판정 예산 16초 — 판정이 끝나기 전에 «기타»로 확정하지 않게 안드만 23초.
+  const limit = shellPlatform() === 'android' ? 23_000 : 15_000;
+  const timer = setTimeout(() => remember(document.visibilityState === 'hidden' ? 'hg_nr_hidden' : 'hg_nr_other'), limit);
   document.addEventListener('app:pause', leaving);
   document.addEventListener('visibilitychange', visibility);
   window.addEventListener?.('pagehide', leaving);

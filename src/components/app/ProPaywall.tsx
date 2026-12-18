@@ -84,6 +84,7 @@ import { goToWatchlistAfterTrial, purchaseWithTrialStart } from '@/lib/app/trial
 import { wlUI } from '@/lib/app/watchlistUI';
 import { afterSheetHistory } from '@/components/app/watchlist/BottomSheet';
 import { notePaywallOpened } from '@/lib/app/trialAnnounce';
+import { paywallMounted } from '@/lib/app/paywallPresence';
 import { BF_PW_LATE_MS, bfDefaultSelected, bfPaywallCard, bfPwCachedOn, bfPwCopy, bfPwSwitch } from '@/lib/app/bfPaywall';
 import { previewFlag } from '@/lib/app/proEntitlement';
 
@@ -549,6 +550,8 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
   const receipt = receiptIos && variant && card?.receipt ? gateReceiptCopy(card.receipt, loc) : null;
   const scheduledRun = !onS1Shown && funnelSrc === 'hard_gate' ? hardGateRuns.current : null;
   const opened = useRef<{ run: typeof scheduledRun; detail: GateDetail } | null>(null);
+  // ★12/18 붙어 있는 결제 화면 수 — 안드 신규 관문이 다른 결제 화면 위에 겹쳐 열리지 않게(paywallPresence).
+  useLayoutEffect(() => paywallMounted(), []);
   useLayoutEffect(() => {
     const waitForVisible = !!onS1Shown || !!variant || funnelSrc === 'hard_gate_onestock';
     const record = () => {

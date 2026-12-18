@@ -23,7 +23,8 @@ import { firstRunCopy, type NotifStock } from '@/lib/app/firstRunCopy';
 import { legalContinueBlocked, legalPinNext, measureLegalAckCovered, nudgeLegalAck } from '@/lib/app/legalNudge';
 import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenBefore, rememberLegalShownLocale } from '@/lib/app/legalDiag';
 import { loadOnbMode, useOnbMode } from './onboardingMode';
-import { expectedHardGate, gateJudgeRemaining, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { anyPaywallMounted } from '@/lib/app/paywallPresence';
+import { expectedHardGate, gateJudgeRemaining, newGateBudget, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, beginGateJudgement, settleGatePhases, timeGatePhase, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
@@ -916,21 +917,35 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     const started = gateStarted.current ??= judgeNow;
     if (!checkGate) return; // iOS는 기존처럼 설정 대기도 경과 시간에 포함
     let alive = true;
-    const remaining = gateJudgeRemaining(judgeNow - started);
+    const budget = newGateBudget(android ? 'android' : 'ios');
+    const remaining = gateJudgeRemaining(judgeNow - started, budget);
     const value = readGateValue(locale, false, myGateTickers());
     const androidRun = android ? run : null;
     const { attempt: gateAttempt, end: endJudgement } = beginGateJudgement(androidRun);
     void withinDeadline(async () => {
       const { HardGatePaywall: Sheet, prepareHardGate } = await timeGatePhase(gateAttempt, 'chunk', import('./HardGatePaywall'));
       if (!alive) return null;
-      return { Sheet, ...await prepareHardGate(started, false, gateAttempt) };
+      return { Sheet, ...await prepareHardGate(started, false, gateAttempt, budget) };
     }, remaining).then(async result => {
       endJudgement();
       if (!alive || !result || run !== hardGateRuns.current) return;
       settleGatePhases(gateAttempt);   // ★12/11 판정이 끝난 뒤에만 단계별 소요 비콘
       if (result.decision === 'gate') {
+        // ★12/18 안드 16초 예산: 판정이 늦게 끝나 이미 다른 결제 화면이 열려 있으면 겹쳐 열지 않는다(origin/main 의 시간 초과와 같은 결과).
+        if (android && !sheetOpen.current && anyPaywallMounted()) {
+          reportGateUnopened(run, 'hg_nr_held');
+          finishGate();   // 시간 초과로 끝난 origin/main 과 같은 뒷정리
+          return;
+        }
         const gateValue = await value;
-        if (alive && run === hardGateRuns.current) setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
+        if (!alive || run !== hardGateRuns.current) return;
+        // 카드 값을 기다리는 동안 다른 결제 화면이 열렸으면 같은 이유로 열지 않는다.
+        if (android && !sheetOpen.current && anyPaywallMounted()) {
+          reportGateUnopened(run, 'hg_nr_held');
+          finishGate();
+          return;
+        }
+        setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
         return;
       }
       if (result.pending && sheetOpen.current) {
