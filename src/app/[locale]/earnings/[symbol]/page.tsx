@@ -1,7 +1,7 @@
 // ============================================================================
 // /[locale]/earnings/[symbol] — 종목별 «실적 예상 변동폭 vs 실제» 공개 페이지 (2026-11-12)
 //   문구·판정은 lib/seo/earningsPage.ts, 읽기는 services/earningsPageService.ts(저장본만 · 공급사 호출 0).
-//   데이터(예상 변동폭·채점)가 없으면 noindex,follow — 사이트맵도 같은 판정(indexableTickers)으로만 싣는다.
+//   색인 기준을 충족하지 못하면 noindex,follow — 사이트맵도 같은 판정(indexableTickers)으로만 싣는다.
 // ============================================================================
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import type { Metadata } from 'next';
@@ -12,8 +12,9 @@ import { isFlowTicker } from '@/lib/seo/flowTicker';
 import { FLOW_TICKERS } from '@/lib/seo/flowTickers';
 import {
   EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, earningsAppHref, earningsPath, earningsStickyHref, expectedText, impliedAsOf,
-  isEarningsPageTicker, localWhenText, longDate, md, mdName, nameWithTicker, pageSlot, toLoc, type EarningsPageView,
+  isDatePage, isEarningsPageTicker, localWhenText, longDate, md, mdName, nameWithTicker, pageSlot, showActualsGuidance, toLoc, type EarningsPageView,
 } from '@/lib/seo/earningsPage';
+import { fmtEpsUsd, fmtRevUsd } from '@/lib/earnings/earningsBrief';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import type { Loc } from '@/lib/earningsWeek';
 import EarningsAppBar from '@/components/seo/EarningsAppBar';
@@ -141,7 +142,7 @@ export default async function EarningsTickerPage(props: Props) {
   const next = view.next;
   const upcoming = next && next.phase !== 'done' ? next : null;
   const pct = view.implied ? expectedText(view.implied.pct) : null;
-  const method = view.implied ? c.moveMethod[view.implied.basis] : null;
+  const method = view.implied?.basis ? c.moveMethod[view.implied.basis] : null;
   const last = view.history[0] ?? null;
   const released = next?.phase === 'done';
   // 공지 시각이 지난 발표는 upcoming 이 아니다(epPhaseOf) — «발표 시간» 안내도 함께 내려간다
@@ -149,8 +150,10 @@ export default async function EarningsTickerPage(props: Props) {
   const nextLocal = next ? localWhenText(next, l) : null;
   const dateText = (r: { date: string; dateStatus?: string }) => `${longDate(r.date, l)}${r.dateStatus !== 'confirmed' ? c.estTag : ''}`;
   const following = released ? view.following : null;
+  const guidance = showActualsGuidance(ticker);
+  const moveUnavailable = guidance ? undefined : c.moveUnavailable;
   const faq = c.faq({
-    name, ticker, calendarOk: view.calendarOk, recordsOk: view.recordsOk, packOk: view.packOk, nextDate: upcoming ? dateText(upcoming) : null, timeLine, pct, method, last,
+    name, ticker, calendarOk: view.calendarOk, recordsOk: view.recordsOk, packOk: view.packOk, moveUnavailable, nextDate: upcoming ? dateText(upcoming) : null, timeLine, pct, method, last,
     reportedDate: released && next ? longDate(next.date, l) : null, followingDate: following ? dateText(following) : null,
   });
   const beyond = view.history.filter((r) => r.beyond).length;
@@ -182,7 +185,7 @@ export default async function EarningsTickerPage(props: Props) {
 
   const cta = (
     <div className="ep-cta">
-      <a href={href} rel="nofollow">{c.cta(name)} →</a>
+      <a href={href} rel="nofollow">{c.cta(guidance ? name : null)} →</a>
       <p>{c.ctaSub}</p>
     </div>
   );
@@ -208,6 +211,15 @@ export default async function EarningsTickerPage(props: Props) {
               <span className="ep-date">{c.when({ date: next.date, hour: next.hour, etTime: next.etTime })}</span>
               {nextLocal && <p className="ep-local">{nextLocal}</p>}
               <span className={`ep-chip${next.dateStatus === 'confirmed' ? ' ok' : ''}`}>{next.dateStatus === 'confirmed' ? c.statusConfirmed : c.statusEst}</span>
+              {isDatePage(ticker) && (
+                <p className="ep-sub">
+                  {[
+                    next.quarter ? `Q${next.quarter}${next.year ? ` FY${String(next.year).slice(-2)}` : ''}` : '—',
+                    `EPS ${fmtEpsUsd(next.epsEstimate)}`,
+                    `${{ ko: '매출', ja: '売上', en: 'Rev' }[l]} ${fmtRevUsd(next.revenueEstimate)}`,
+                  ].join(' · ')}{c.estTag}
+                </p>
+              )}
               {released && <p>{c.phaseDone}</p>}
               {following && <p className="ep-sub">{c.followingLine(`${c.when({ date: following.date, hour: following.hour, etTime: following.etTime })}${following.dateStatus !== 'confirmed' ? c.estTag : ''}`)}</p>}
             </>
@@ -220,9 +232,9 @@ export default async function EarningsTickerPage(props: Props) {
               <span className="ep-big">{pct}</span>
               <p>{c.moveValue({ name, pct, released })}</p>
               <p className="ep-sub">{c.moveBasis(view.implied)}</p>
-              <p className="ep-sub">{method}</p>
+              {method && <p className="ep-sub">{method}</p>}
             </>
-          ) : <p>{view.packOk ? c.moveNone : c.moveUnknown}</p>}
+          ) : <p>{view.packOk ? moveUnavailable ?? c.moveNone : c.moveUnknown}</p>}
         </section>
       </div>
 
@@ -275,7 +287,7 @@ export default async function EarningsTickerPage(props: Props) {
       {cta}
 
       <SeoStoreLinks locale={l} />
-      <EarningsAppBar href={earningsStickyHref(ticker, l)} line={c.stickyLine(ticker)} sub={c.stickySub} button={c.stickyBtn} closeLabel={c.stickyClose} />
+      <EarningsAppBar href={earningsStickyHref(ticker, l)} line={guidance ? c.stickyLine(ticker) : 'SIGNUM HQ'} sub={c.stickySub} button={c.stickyBtn} closeLabel={c.stickyClose} />
 
       <footer className="ep-foot">
         <p>{c.asOf({ at: new Date(at).toISOString().slice(0, 16).replace('T', ' ') })}</p>

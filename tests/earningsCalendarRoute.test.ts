@@ -212,6 +212,43 @@ const call = async (q = '') => (await GET(new Request(`http://localhost/api/mark
   const calAt = (iso: string) => at(iso, () => call());
   const useRows = () => { resetAll(); fmpMode = 'rows'; fmpCalRows = FMP_ROWS; finnhubRows = FINNHUB_ROWS; fmpDelayMs = 0; };
 
+  await ta('확장 종목은 기존 FMP 창에서만 저장하고 응답·Finnhub 보충에서 제외한다', async () => {
+    useRows();
+    fmpCalCalls = 0;
+    finnhubUrls.length = 0;
+    fmpCalRows = [
+      { symbol: 'JPM', date: '2026-10-13' },
+      { symbol: 'DAL', date: '2026-10-08', quarter: 3, epsEstimated: 0, revenueEstimated: 12e9 },
+      { symbol: 'BRK.B', date: '2026-11-02' }, { symbol: 'BRK-B', date: '2026-11-02' },
+      { symbol: '2330.TW', date: '2026-10-15' }, { symbol: 'ZZZT', date: '2026-10-22' },
+      { symbol: 'SHOP', date: '2026-11-31' },
+    ];
+    const result = await calAt(AT);
+    assert.equal(fmpCalCalls, 9);
+    assert.equal(finnhubUrls.length, 1);
+    assert.deepEqual(result.rows.map((r: any) => r.ticker), ['JPM']);
+    assert.equal('pageRows' in result, false);
+    for (const k of [OK_KEY, CAL.EARNINGS_CALENDAR_LAST_GOOD_KEY]) {
+      const saved = (store.get(k)!.value as any).pageRows;
+      assert.deepEqual(saved.map((r: any) => r.ticker).sort(), ['BRK-B', 'DAL']);
+      const dal = saved.find((r: any) => r.ticker === 'DAL');
+      assert.deepEqual([dal.quarter, dal.epsEstimate, dal.revenueEstimate], [3, 0, 12e9]);
+    }
+  });
+
+  await ta('SHOP 1/27 — 앱은 같은 날짜의 Finnhub 장전을 유지하고 확장 페이지 행은 앱에 섞이지 않는다', async () => {
+    useRows();
+    const day = '2027-01-27';
+    const now = '2026-12-18T09:00:00-05:00';
+    fmpCalRows = [{ symbol: 'JPM', date: '2027-01-15' }, { symbol: 'SHOP', date: day, time: 'bmo', quarter: 4 }];
+    finnhubRows = [{ symbol: 'SHOP', date: day, hour: 'bmo' }];
+    const app = await liveAt(now, 'SHOP');
+    assert.deepEqual([app.nextEarningsDate, app.hourLabel, app.dateSource], [day, 'bmo', 'finnhub']);
+    const { readPageCalendar } = require('../src/services/earningsPageCalendar');
+    const saved = await at(now, () => readPageCalendar(Date.parse(now)));
+    assert.equal((saved as any).rows.find((r: any) => r.ticker === 'SHOP').hour, 'bmo');
+  });
+
   await ta('AI 근거: 공급사 정확한 발표 시각과 실제치(0 포함)를 캐시까지 보존', async () => {
     useRows();
     fmpCalRows = [{ symbol: 'WFC', date: '2026-10-13', time: '07:00', epsActual: 0, revenueActual: 20000000000 }];

@@ -4,19 +4,20 @@
 // ⛔ 부작용 없음: 공급사(FMP·Intrinio·Finnhub) 호출 0 · AI 0 · Redis 쓰기 0 · 캘린더/묶음 재생성 0.
 //   · 실적 캘린더: 6시간 저장본 → 없으면 마지막 정상본(:last-good)만 읽는다. getMarketEarningsCalendar 는 미스 때 FMP 를 다시 부르므로 쓰지 않는다.
 //     회사 공지 덮기(withConfirmedDates)는 순수 함수라 그대로 입힌다(화면들과 같은 날짜).
-//   · 예상 변동폭: 실적 묶음(earnings:implied:v1) GET 1회 — 낡아도 다시 만들지 않는다(실적 캘린더 API 가 만든다).
+//   · 예상 변동폭: 공통 묶음 GET 1회 + 앱 캘린더 전용 일정은 attachCalendarOnlyImplied로 저장본만 읽는다.
 //   · 채점: 지난 회사 공지 (종목, 발표일) 키 MGET(50키씩) — 채점표 API 와 같은 키·파서.
 //   인스턴스 메모 5분 + 동시 요청 하나로 합치기 → 페이지가 수백 개여도 저장소 읽기는 인스턴스당 5분에 몇 번뿐.
 // ============================================================================
 
-import { getFromCache, mgetFromCacheStrict } from '@/services/redisClient';
-import { EARNINGS_CALENDAR_CACHE_KEY, EARNINGS_CALENDAR_LAST_GOOD_KEY, withConfirmedDates, type EarningsCalendarPayload } from '@/services/earningsCalendarService';
+import { mgetFromCacheStrict } from '@/services/redisClient';
+import { readPageCalendar } from './earningsPageCalendar';
+import { attachCalendarOnlyImplied } from './earningsCalendarOnlyService';
 import { readImpliedPack } from '@/services/earningsImpliedService';
 import { impliedRowKey, type ImpliedCell } from '@/lib/earnings/earningsImplied';
 import { applyFrozenToRecord, type FrozenExpected } from '@/lib/earnings/frozenExpected';
 import { readFrozenExpected } from '@/services/frozenExpectedService';
 import { actualsKey, parseRecord } from '@/lib/earnings/earningsActuals';
-import { emptySnapshot, nextByTicker, pastConfirmedEntries, type EarningsPageSnapshot } from '@/lib/seo/earningsPage';
+import { emptySnapshot, isDatePage, nextByTicker, pastConfirmedEntries, type EarningsPageSnapshot } from '@/lib/seo/earningsPage';
 
 const MEMO_MS = 5 * 60_000;
 /** 읽기 실패가 섞인 묶음은 짧게만 기억한다(곧 다시 읽게) */
@@ -31,14 +32,6 @@ let memo: { at: number; ttl: number; snap: EarningsPageSnapshot } | null = null;
 let inFlight: Promise<EarningsPageSnapshot> | null = null;
 
 export function _resetEarningsPageMemo(): void { memo = null; inFlight = null; }
-
-async function readCalendar(): Promise<EarningsCalendarPayload | null> {
-  const ok = (p: any): p is EarningsCalendarPayload => Boolean(p && p.ok === true && Array.isArray(p.rows));
-  const cur = await getFromCache<EarningsCalendarPayload>(EARNINGS_CALENDAR_CACHE_KEY).catch(() => null);
-  if (ok(cur) && cur.rows.length) return cur;
-  const last = await getFromCache<EarningsCalendarPayload>(EARNINGS_CALENDAR_LAST_GOOD_KEY).catch(() => null);
-  return ok(last) && last.rows.length ? last : null;
-}
 
 async function readRecords(nowMs: number): Promise<{ ok: boolean; records: Record<string, unknown[]> }> {
   const entries = pastConfirmedEntries(nowMs);
@@ -67,33 +60,36 @@ async function readRecords(nowMs: number): Promise<{ ok: boolean; records: Recor
 async function build(nowMs: number): Promise<EarningsPageSnapshot> {
   const snap = emptySnapshot(nowMs);
   const [cal, pack, rec] = await Promise.all([
-    readCalendar().catch(() => null),
+    readPageCalendar(nowMs).catch(() => null),
     readImpliedPack().catch(() => null),
     readRecords(nowMs).catch(() => ({ ok: false, records: {} })),
   ]);
   if (cal) {
-    let rows = cal.rows;
-    try { rows = withConfirmedDates(cal).rows; } catch { /* 덮기 실패 — 원천 그대로 */ }
     snap.calendarOk = true;
     snap.calendarAt = typeof cal.generatedAt === 'string' ? cal.generatedAt : null;
-    snap.next = nextByTicker(rows, nowMs);
+    snap.next = nextByTicker(cal.rows, nowMs);
   }
+  const evs = Object.values(snap.next).flat();
   if (pack) {
     snap.packAt = pack.at ?? null;
     snap.packDay = pack.day ?? null;
     const cells: Record<string, ImpliedCell> = {};
-    for (const r of Object.values(snap.next).flat()) {
+    for (const r of evs) {
       const k = impliedRowKey(r.ticker, r.date);
       if (pack.cells[k]) cells[k] = pack.cells[k];
     }
     snap.cells = cells;
   }
-  // [11/18] 고정 시각이 지난 «다음 발표» 행 — 발표 전 예상 고정값(읽기만 · 쓰기 0)
-  try {
-    const evs = Object.values(snap.next).flat();
-    const fz = await readFrozenExpected(evs, nowMs, { pack: pack ?? null, persist: false });
-    snap.frozen = Object.fromEntries(fz);
-  } catch { /* 없음 — 지금 규칙 */ }
+  // 앱 전용 공지 중 상세에도 같은 발표일이 있는 행만 읽는다. 고정값과 병렬로 읽고 화면에서 고정값을 우선한다.
+  const extra = cal?.calendarOnly.filter(r => isDatePage(r.ticker) && snap.next[r.ticker]?.some(n => n.date === r.date)) ?? [];
+  const [fz, moves] = await Promise.all([
+    readFrozenExpected(evs, nowMs, { pack: pack ?? null, persist: false }).catch(() => null),
+    attachCalendarOnlyImplied(extra),
+  ]);
+  if (fz) snap.frozen = Object.fromEntries(fz);
+  if (moves.rows.length) {
+    snap.calendarOnlyImplied = Object.fromEntries(moves.rows.map(r => [impliedRowKey(r.ticker, r.date), r.implied]));
+  }
   // 한 묶음이라도 못 읽었으면 기록 전체를 쓰지 않는다(일부만으로 횟수·범위 밖 집계 금지 — 화면은 «읽지 못함»)
   snap.recordsOk = rec.ok;
   snap.records = rec.ok ? rec.records : {};

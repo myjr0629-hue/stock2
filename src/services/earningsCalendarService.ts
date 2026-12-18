@@ -30,6 +30,7 @@ import { getEarningsCalendar } from '@/services/finnhubClient';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { etDateOf } from '@/lib/marketCalendar';
 import { applyNextEarnings, upcomingEarningsRows, type EarningsCandidate } from '@/lib/earningsDate';
+import { EARNINGS_INDEX_NAMES } from '@/lib/seo/earningsIndex';
 import { applyConfirmedEarnings, CONFIRMED_EARNINGS, PENDING_EARNINGS, type ConfirmedEarnings, type PendingEarnings } from '@/lib/earningsConfirmed';
 import type { DateStatus } from '@/lib/earningsDateStatus';
 
@@ -103,6 +104,8 @@ export interface EarningsRow {
 export interface EarningsCalendarPayload {
   ok: true;
   rows: EarningsRow[];
+  /** 원본 저장본 전용. 공통 캘린더·옵션·브리프·API에는 전달하지 않는다. */
+  pageRows?: EarningsRow[];
   universe: number;
   source: string;
   from: string;
@@ -148,7 +151,7 @@ function youngerThanTtl(p: EarningsCalendarPayload | null | undefined, nowMs: nu
 }
 
 /**
- * 캘린더 한 벌(원천 그대로) — 메모 → Redis(6시간) → 실패 캐시(90초) → 만들기(인스턴스당 하나).
+ * 캘린더 한 벌(페이지 전용 행 포함 원천) — 메모 → Redis(6시간) → 실패 캐시(90초) → 만들기(인스턴스당 하나).
  *   fresh: 캐시를 건너뛰고 다시 만든다(?fresh=1)
  *   ⚠️ 밖으로는 getMarketEarningsCalendar(회사 공지를 입힌 출구)만 쓴다 — 이 함수는 캐시 층이다.
  */
@@ -205,6 +208,7 @@ export function _setConfirmedListsForTest(lists: { confirmed: ConfirmedEarnings[
 }
 
 export function withConfirmedDates(p: EarningsCalendarPayload): EarningsCalendarPayload {
+  const { pageRows: _pageRows, ...common } = p;
   try {
     const today = etDateOf(Date.now());
     const hit = overlayMemo.get(p);
@@ -213,7 +217,7 @@ export function withConfirmedDates(p: EarningsCalendarPayload): EarningsCalendar
     const res = applyConfirmedEarnings(p.rows || [], today, { universe: universe(), confirmed, pending: testLists?.pending ?? PENDING_EARNINGS });
     const listVerifiedAt = confirmed.reduce((m, c) => (c.verifiedAt > m ? c.verifiedAt : m), '');
     const out: EarningsCalendarPayload = {
-      ...p,
+      ...common,
       rows: res.rows,
       confirmedOverlay: { listVerifiedAt, repaired: res.repaired, added: res.added, confirmed: res.confirmed, est: res.est },
     };
@@ -221,7 +225,7 @@ export function withConfirmedDates(p: EarningsCalendarPayload): EarningsCalendar
     return out;
   } catch (e) {
     console.warn('[earnings-calendar] confirmed overlay failed — serving vendor rows:', (e as Error)?.message || e);
-    return p;
+    return common;
   }
 }
 
@@ -282,6 +286,7 @@ async function buildMarketEarningsCalendar(): Promise<EarningsCalendarResult> {
     //     → 창을 **14일씩** 쪼개서 부른다. 성수기 30일이 4,000(상한)이므로
     //       14일이면 절반 아래로 안전하다. 그래도 상한에 닿으면 «잘렸다»고 기록한다 —
     //       조용히 잘리는 것이 이 버그의 본질이었다.
+    const horizon = addDaysYmd(today, HORIZON_DAYS);
     const CHUNK_DAYS = 14;
     const windows: Array<[string, string]> = [];
     for (let off = 0; off < HORIZON_DAYS; off += CHUNK_DAYS) {
@@ -348,14 +353,17 @@ async function buildMarketEarningsCalendar(): Promise<EarningsCalendarResult> {
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     const seen = new Set<string>();
     const rows: EarningsRow[] = [];
+    const pageRows: EarningsRow[] = [];
 
     for (const r of raw) {
-      const ticker = String(r?.symbol || '').toUpperCase();
-      // 해외 원주(2330.TW · NOVO B.CO)는 티커에 . 또는 공백이 있다 — 미국 화면에서 뺀다
-      if (!ticker || ticker.includes('.') || ticker.includes(' ')) continue;
-      if (!u.has(ticker)) continue;
+      const symbol = String(r?.symbol || '').toUpperCase();
+      const ticker = symbol === 'BRK.B' || symbol === 'BF.B' ? symbol.replace('.', '-') : symbol;
+      const common = !symbol.includes('.') && !symbol.includes(' ') && u.has(symbol);
+      if (!common && !EARNINGS_INDEX_NAMES.has(ticker)) continue;
       const date = String(r?.date || '').slice(0, 10);
       if (!date) continue;
+      // 원래 캘린더의 행 선택과 Finnhub 보충 순서는 유지한다.
+      if (!common && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today || date > horizon || addDaysYmd(date, 0) !== date)) continue;
       const k = `${ticker}|${date}`;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -370,7 +378,7 @@ async function buildMarketEarningsCalendar(): Promise<EarningsCalendarResult> {
         quarter = Math.floor((Number(fde.slice(5, 7)) - 1) / 3) + 1;
         year = Number(fde.slice(0, 4));
       }
-      rows.push({
+      (common ? rows : pageRows).push({
         ticker,
         date,
         hour,
@@ -410,11 +418,11 @@ async function buildMarketEarningsCalendar(): Promise<EarningsCalendarResult> {
 
     const payload: EarningsCalendarPayload = {
       ok: true,
-      rows,
+      rows, pageRows,
       universe: u.size,
       source: `FMP ${usedUrl} earnings-calendar`,
       from: today,
-      to: addDaysYmd(today, HORIZON_DAYS),
+      to: horizon,
       generatedAt: new Date(Date.now()).toISOString(),
       probe,
       truncated,          // 4,000 상한에 닿은 창 — 비어 있어야 정상

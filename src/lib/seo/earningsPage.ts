@@ -10,35 +10,48 @@
 //     impliedForRow 로(실적 캘린더·실적 주간과 같은 문), 채점은 scorecardPairOf(채점표·영수증과 같은 판정) 그대로.
 //   · 새 공급사 호출 0 · AI 생성 0 · Redis 쓰기 0 — 읽기는 services/earningsPageService 한 곳(묶음 공유 메모).
 //   · 문장의 주어는 미국 주식(주가), 옵션은 근거. 방향 예측·매수/매도 권유 없음.
-//   · 데이터(예상 변동폭 또는 완성된 채점)가 하나도 없는 종목은 noindex — 얇은 페이지를 색인에 내지 않는다(사이트맵도 같은 문).
+//   · 기존 종목은 예상 변동폭이나 채점이 있어야 색인한다. 확장 종목에는 날짜 외에 분기·EPS 추정·매출 추정 중 하나가 필요하다.
 // 순수 함수만 둔다(서버·시험 공용). 비밀값 금지 — 이 저장소는 공개다.
 // ============================================================================
 
+import { CALENDAR_ONLY_EARNINGS } from '@/lib/earningsCalendarOnly';
 import { CONFIRMED_EARNINGS } from '@/lib/earningsConfirmed';
+import { EARNINGS_INDEX_NAMES } from './earningsIndex';
+import { tickerName } from '@/lib/app/tickerNames';
 import { EARNINGS_COMPANIES } from '@/lib/earnings/earningsCompanies';
 import { COMPANY_NAMES } from '@/lib/seo/earningsTicker';
-import { impliedForRow, impliedRowKey, type ImpliedCell } from '@/lib/earnings/earningsImplied';
+import { impliedForRow, impliedRowKey, validateRowImplied, type ImpliedCell, type RowImplied } from '@/lib/earnings/earningsImplied';
 import { frozenIsAtm, isFrozenTime, type FrozenExpected } from '@/lib/earnings/frozenExpected';
 import { scorecardPairOf, type ScorecardRow } from '@/lib/earnings/earningsScorecard';
 import { addDaysYmd, etWallToMs, kstOf, phaseOf, toLoc, type Loc, type Phase } from '@/lib/earningsWeek';
 import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 
 export const EP_LOCALES: readonly Loc[] = ['ko', 'en', 'ja'];
-const SYMBOL_RE = /^[A-Z]{1,5}$/;
+const SYMBOL_RE = /^[A-Z]{1,5}(?:-B)?$/;
 
-/** 페이지가 있는 종목 — 실적 캘린더 유니버스의 회사 신원표 ∪ 회사 공지 목록(채점 기록이 쓰이는 곳). 점 들어간 클래스주는 제외(미들웨어 matcher 가 점 경로를 건너뛴다). */
+/** 기존 허브는 채점표 종목만 노출한다. 확장 종목은 상세 주소와 사이트맵에서만 허용한다. */
 export const EARNINGS_PAGE_TICKERS: readonly string[] = Array.from(new Set([
   ...Object.keys(EARNINGS_COMPANIES),
   ...CONFIRMED_EARNINGS.map((c) => c.ticker.toUpperCase()),
-])).filter((t) => SYMBOL_RE.test(t) && t !== 'NULL').sort();
-const TICKER_SET = new Set(EARNINGS_PAGE_TICKERS);
+])).filter((t) => /^[A-Z]{1,5}$/.test(t) && t !== 'NULL').sort();
+const scorecardTickers = new Set(EARNINGS_PAGE_TICKERS);
+const TICKER_SET = new Set([...EARNINGS_PAGE_TICKERS, ...EARNINGS_INDEX_NAMES.keys()]);
+export const isDatePage = (t: string) => !scorecardTickers.has(t) && EARNINGS_INDEX_NAMES.has(t);
+
+/** 기존 회사 162곳은 문구 유지. 그 밖에는 earnings-actuals의 공지 목록에서 장전·장후가 있는 종목만 안내한다. */
+export function showActualsGuidance(ticker: string): boolean {
+  return Object.hasOwn(EARNINGS_COMPANIES, ticker)
+    || CONFIRMED_EARNINGS.some(c => c.ticker === ticker && (c.hour === 'bmo' || c.hour === 'amc'));
+}
 
 export const isEarningsPageTicker = (t: string): boolean => SYMBOL_RE.test(t) && TICKER_SET.has(t);
 
 export function companyNames(ticker: string): { en: string; ko: string; ja: string } | null {
   const c = EARNINGS_COMPANIES[ticker];
   if (c) return { en: c.en, ko: c.ko, ja: c.ja };
-  return COMPANY_NAMES[ticker] ?? null;
+  if (COMPANY_NAMES[ticker]) return COMPANY_NAMES[ticker];
+  const en = isDatePage(ticker) && EARNINGS_INDEX_NAMES.get(ticker);
+  return en ? { en, ko: tickerName(ticker, 'ko', en), ja: tickerName(ticker, 'ja', en) } : null;
 }
 
 /** «애플(AAPL)» · «Apple (AAPL)» · 이름이 티커와 같거나 없으면 티커만 */
@@ -57,6 +70,10 @@ export interface EpCalendarRow {
   hour: string;
   etTime?: string;
   dateStatus?: string;
+  quarter?: number | null;
+  year?: number | null;
+  epsEstimate?: number | null;
+  revenueEstimate?: number | null;
 }
 
 export interface EarningsPageSnapshot {
@@ -69,6 +86,8 @@ export interface EarningsPageSnapshot {
   next: Record<string, EpCalendarRow[]>;
   /** 실적 묶음 칸(위 행들의 키만) */
   cells: Record<string, ImpliedCell>;
+  /** 앱 캘린더 전용 일정의 저장값. null이면 같은 키의 공통 묶음으로 대체하지 않는다. */
+  calendarOnlyImplied?: Record<string, RowImplied | null>;
   packAt: number | null;
   packDay: string | null;
   recordsOk: boolean;
@@ -99,10 +118,11 @@ export function pastConfirmedEntries(nowMs: number = Date.now()): Array<{ ticker
 }
 
 /**
- * 발표 시각(ET 'HH:MM')은 회사 공지(CONFIRMED_EARNINGS)의 같은 (종목, 날짜) 시각만 쓴다.
+ * 발표 시각(ET 'HH:MM')은 회사 공지의 같은 (종목, 날짜) 시각만 쓴다.
  * 캘린더 행의 etTime 은 공급사 값이라 회사 공지 덮기로 날짜가 바뀌어도 옛 날짜의 시각이 남을 수 있다(관문 11/13) → 쓰지 않는다.
  */
-const CONFIRMED_TIME = new Map<string, string>(CONFIRMED_EARNINGS
+const PAGE_NOTICES = [...CONFIRMED_EARNINGS, ...CALENDAR_ONLY_EARNINGS.filter(c => isDatePage(c.ticker))];
+const CONFIRMED_TIME = new Map<string, string>(PAGE_NOTICES
   .filter((c) => typeof c.etTime === 'string' && /^\d{2}:\d{2}$/.test(c.etTime))
   .map((c) => [`${c.ticker.toUpperCase()}|${c.date}`, c.etTime as string]));
 
@@ -111,6 +131,12 @@ function epRow(r: any, t: string, d: string): EpCalendarRow {
   const etTime = r.dateStatus === 'confirmed' ? CONFIRMED_TIME.get(`${t}|${d}`) : undefined;
   return {
     ticker: t, date: d, hour,
+    ...(isDatePage(t) ? {
+      quarter: Number.isInteger(r.quarter) && r.quarter >= 1 && r.quarter <= 4 ? r.quarter : null,
+      year: Number.isInteger(r.year) ? r.year : null,
+      epsEstimate: Number.isFinite(r.epsEstimate) ? r.epsEstimate : null,
+      revenueEstimate: Number.isFinite(r.revenueEstimate) ? r.revenueEstimate : null,
+    } : {}),
     ...(etTime ? { etTime } : {}),
     ...(r.dateStatus === 'confirmed' || r.dateStatus === 'est' ? { dateStatus: r.dateStatus } : {}),
   };
@@ -123,7 +149,7 @@ function rowsByTicker(rows: readonly any[], from: string, to: string | null): Re
     const t = String(r?.ticker || '').toUpperCase();
     const d = String(r?.date || '').slice(0, 10);
     if (!TICKER_SET.has(t) || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d < from || (to != null && d >= to)) continue;
-    if (out[t]?.some((x) => x.date === d)) continue;
+    if ((isDatePage(t) && addDaysYmd(d, 0) !== d) || out[t]?.some((x) => x.date === d)) continue;
     (out[t] ||= []).push(epRow(r, t, d));
   }
   for (const t of Object.keys(out)) out[t] = out[t].sort((a, b) => a.date.localeCompare(b.date));
@@ -153,7 +179,7 @@ export function nextByTicker(rows: readonly any[], nowMs: number = Date.now()): 
 export interface EpImplied {
   pct: number;
   /** 'event-split' 실적 이벤트 분리값 · 'straddle' 발표 후 첫 만기 ATM 스트래들 ÷ 주가 */
-  basis: 'event-split' | 'straddle';
+  basis: 'event-split' | 'straddle' | null;
   expiry: string | null;
   session: string | null;
   quote: 'live' | 'eod' | null;
@@ -228,16 +254,21 @@ export function buildEarningsPageView(ticker: string, snap: EarningsPageSnapshot
   const following = phase === 'done' ? rows[1] ?? null : null;
   let implied: EpImplied | null = null;
   // [11/18] 고정 시각(기준 세션 마감)이 지난 발표는 «발표 전 예상» 고정값 하나 — 발표 알림·앱 캘린더·채점표와 같은 숫자
-  const fz0 = n && isFrozenTime(n, nowMs) ? snap.frozen?.[impliedRowKey(n.ticker, n.date)] ?? null : null;
-  // 정의(ATM 스트래들·분리값)를 아는 값만 — 정의 설명 글이 값과 맞아야 한다(정의 불명 월간 값은 지금 규칙으로, 관문 11180829 ④)
-  const fz = fz0 && (fz0.method === 'event-split' || frozenIsAtm(fz0)) ? fz0 : null;
-  if (fz) {
-    implied = { pct: fz.pct, basis: fz.method === 'event-split' ? 'event-split' : 'straddle', expiry: fz.expiry ?? null, session: fz.session, quote: fz.basis ?? null };
-  } else if (n) {
+  const dateOnly = isDatePage(ticker);
+  const frozen = n && isFrozenTime(n, nowMs);
+  const fz = frozen ? snap.frozen?.[impliedRowKey(n.ticker, n.date)] : null;
+  const basis = fz?.method === 'event-split' ? 'event-split' : fz && frozenIsAtm(fz) ? 'straddle' : null;
+  // 확장 종목은 앱처럼 고정 시각 이후 고정값만 쓴다. 정의가 없는 값에 계산 방식을 추정해 붙이지 않는다.
+  if (fz && (basis || dateOnly)) {
+    implied = { pct: fz.pct, basis, expiry: fz.expiry ?? null, session: fz.session, quote: fz.basis ?? null };
+  } else if (n && (!frozen || !dateOnly)) {
     // 나온 발표는 «발표 직전» 시각으로 같은 칸·같은 검사(impliedForRow)를 한다 — 값은 만들지 않고 발표 전 마지막 값을 «발표 전 예상»으로만 보인다
     const rel = phase === 'done' ? releaseMsOf(n) : null;
     const at = rel != null ? Math.min(nowMs, rel - 1) : nowMs;
-    const v = impliedForRow(n, { v: 1, at: snap.packAt ?? 0, day: snap.packDay ?? '', cells: snap.cells }, at);
+    const extra = snap.calendarOnlyImplied?.[impliedRowKey(n.ticker, n.date)];
+    const v = extra !== undefined
+      ? validateRowImplied(n, extra, at)
+      : impliedForRow(n, { v: 1, at: snap.packAt ?? 0, day: snap.packDay ?? '', cells: snap.cells }, at);
     // 나온 발표엔 «발표 전 호가»로 잡힌 값만 — 장후 발표는 발표일 정규장(옵션은 16:15 ET 마감)까지, 그 밖(장전·장중 공지 시각)은 전 거래일까지.
     //   장전 발표일 장중에 다시 만든 묶음(발표 뒤 호가)을 «발표 전 예상»이라 부르지 않는다.
     //   장후 발표일 «당일» 호가는 공지 시각이 옵션 거래 끝(정규장 마감 + 15분) 이후일 때만(NVDA 16:20) — 그때는 그 세션에 발표 뒤 호가가 있을 수 없다.
@@ -249,12 +280,16 @@ export function buildEarningsPageView(ticker: string, snap: EarningsPageSnapshot
       implied = { pct: split ? v.eventMovePct! : v.pct, basis: split ? 'event-split' : 'straddle', expiry: v.expiry ?? null, session: v.session ?? null, quote: v.basis ?? null };
     }
   }
-  return { ticker, next, following, implied, history, indexable: Boolean(implied) || history.length > 0, calendarOk: snap.calendarOk, recordsOk: snap.recordsOk, packOk: snap.packAt != null && snap.calendarOk };
+  const indexable = dateOnly
+    ? snap.calendarOk && !!next && (next.quarter != null || Number.isFinite(next.epsEstimate) || Number.isFinite(next.revenueEstimate))
+    : Boolean(implied) || history.length > 0;
+  return { ticker, next, following, implied, history, indexable, calendarOk: snap.calendarOk,
+    recordsOk: snap.recordsOk, packOk: dateOnly || (snap.packAt != null && snap.calendarOk) };
 }
 
 /** 사이트맵·허브용 — 색인할 종목 목록(페이지 메타와 같은 판정) */
 export function indexableTickers(snap: EarningsPageSnapshot, nowMs: number = Date.now()): string[] {
-  return EARNINGS_PAGE_TICKERS.filter((t) => buildEarningsPageView(t, snap, nowMs).indexable);
+  return Array.from(TICKER_SET).filter((t) => buildEarningsPageView(t, snap, nowMs).indexable);
 }
 
 // ── 표기 ─────────────────────────────────────────────────────────────────────
@@ -348,7 +383,7 @@ export function slotUpcoming(s: EpSlot, nowMs: number): boolean {
 }
 
 /** 회사 공지의 장전/장후(같은 종목·날짜) — 날짜만 공지되고 시간대가 빈 경우 캘린더 행의 hour 는 공급사 값이다(withConfirmedDates) */
-const CONFIRMED_HOUR = new Map<string, string>(CONFIRMED_EARNINGS
+const CONFIRMED_HOUR = new Map<string, string>(PAGE_NOTICES
   .filter((c) => c.hour === 'bmo' || c.hour === 'amc')
   .map((c) => [`${c.ticker.toUpperCase()}|${c.date}`, c.hour as string]));
 
@@ -421,6 +456,7 @@ export interface EpCopy {
   moveBasis: (d: { expiry: string | null; session: string | null; quote: 'live' | 'eod' | null }) => string;
   moveMethod: Record<'event-split' | 'straddle', string>;
   moveNone: string;
+  moveUnavailable: string;
   moveUnknown: string;
   histT: string;
   histNone: string;
@@ -437,8 +473,8 @@ export interface EpCopy {
   /** 발표 시각 한 문장(뉴욕 기준 + 한국·일본 시간) — 시각을 모르면 null */
   timeLine: (r: { date: string; hour: string; etTime?: string }) => string | null;
   /** reportedDate = 오늘 이미 나온 발표(«발표됨 · 결과 집계 중») · followingDate = 그다음 일정 — 이때 nextDate 는 null */
-  faq: (d: { name: string; ticker: string; calendarOk: boolean; recordsOk: boolean; packOk: boolean; nextDate: string | null; timeLine: string | null; pct: string | null; method: string | null; last: ScorecardRow | null; reportedDate?: string | null; followingDate?: string | null }) => Array<[string, string]>;
-  cta: (name: string) => string;
+  faq: (d: { name: string; ticker: string; calendarOk: boolean; recordsOk: boolean; packOk: boolean; moveUnavailable?: string; nextDate: string | null; timeLine: string | null; pct: string | null; method: string | null; last: ScorecardRow | null; reportedDate?: string | null; followingDate?: string | null }) => Array<[string, string]>;
+  cta: (name: string | null) => string;
   ctaSub: string;
   /** 폰 하단 고정 띠(EarningsAppBar) — 한 줄 혜택(종목) · 허브용 · 체험 한 줄 · 단추 · 닫기 라벨 (11/17) */
   stickyLine: (ticker: string) => string;
@@ -507,6 +543,7 @@ const KO: EpCopy = {
     'event-split': '발표 후 첫 만기 ATM 옵션의 분산에서 직전 만기로 잡은 평상시 날짜분을 빼, 실적 발표 자체에 반영된 변동폭만 분리한 값입니다.',
     straddle: '발표 후 첫 만기의 ATM 콜·풋 가격을 더한 스트래들을 주가로 나눈 값입니다. 만기까지의 범위라 발표 다음 하루 변동과는 기간이 다릅니다.',
   },
+  moveUnavailable: '아직 표시할 옵션 예상 변동폭이 없습니다.',
   moveNone: '아직 표시할 옵션 예상 변동폭이 없습니다. 발표가 가까워져 발표 직후 만기의 옵션 가격이 잡히면 이 자리에 표시합니다.',
   moveUnknown: '옵션 예상 변동폭 자료를 지금 읽지 못했습니다. 잠시 뒤 다시 확인해 주세요.',
   histT: '지난 실적 채점: 예상 vs 실제',
@@ -530,15 +567,15 @@ const KO: EpCopy = {
     if (!local) return null;
     return `발표 시각은 ${etTime ? `뉴욕 ${etTime}` : `뉴욕 기준 ${hourKo(hour)}`}, ${local}입니다.`;
   },
-  faq: ({ name, calendarOk, recordsOk, packOk, nextDate, timeLine, pct, method, last, reportedDate, followingDate }) => [
+  faq: ({ name, calendarOk, recordsOk, packOk, moveUnavailable, nextDate, timeLine, pct, method, last, reportedDate, followingDate }) => [
     [`${name} 실적 발표일은 언제인가요?`, reportedDate ? `가장 최근 실적은 ${reportedDate}에 발표됐습니다(결과 집계 중).${followingDate ? ` 실적 캘린더 기준 다음 실적 발표일은 ${followingDate}입니다.` : ''}`
       : nextDate ? `실적 캘린더 기준 다음 실적 발표일은 ${nextDate}입니다.${timeLine ? ` ${timeLine}` : ''}` : calendarOk ? '실적 캘린더에 아직 다음 발표 일정이 없습니다.' : '실적 캘린더를 지금 읽지 못했습니다. 잠시 뒤 다시 확인해 주세요.'],
     ...(nextDate && timeLine ? [[`${name} 실적 발표 시간은 한국 시간으로 몇 시인가요?`, timeLine] as [string, string]] : []),
-    [`${name} 실적 예상 변동폭은 얼마인가요?`, pct ? `${reportedDate ? `발표 전 옵션 가격에 반영된 예상 변동폭은 ${pct}였습니다.` : `옵션 가격에 반영된 예상 변동폭은 ${pct}입니다.`}${method ? ` ${method}` : ''}` : packOk ? '아직 표시할 옵션 예상 변동폭이 없습니다. 발표가 가까워지면 표시합니다.' : '옵션 예상 변동폭 자료를 지금 읽지 못했습니다.'],
+    [`${name} 실적 예상 변동폭은 얼마인가요?`, pct ? `${reportedDate ? `발표 전 옵션 가격에 반영된 예상 변동폭은 ${pct}였습니다.` : `옵션 가격에 반영된 예상 변동폭은 ${pct}입니다.`}${method ? ` ${method}` : ''}` : packOk ? moveUnavailable ?? '아직 표시할 옵션 예상 변동폭이 없습니다. 발표가 가까워지면 표시합니다.' : '옵션 예상 변동폭 자료를 지금 읽지 못했습니다.'],
     [`${name} 예상 변동폭은 주가가 오른다는 뜻인가요, 내린다는 뜻인가요?`, `어느 쪽도 아닙니다. 예상 변동폭은 옵션 시장이 실적 발표 전후 움직임의 «크기»에 매긴 값이라 방향은 담겨 있지 않습니다.${pct ? ` ${pct}는 위아래 어느 쪽이든 그 정도 폭의 움직임이 옵션 가격에 반영돼 ${reportedDate ? '있었다는' : '있다는'} 뜻입니다.` : ''}`],
     [`지난 실적 때 ${name} 주가는 예상만큼 움직였나요?`, last ? `${longDate(last.date, 'ko')} 발표 때 발표 전 예상은 ${expectedText(last.expectedPct)}, 실제 정규장 종가 변동은 ${actualText(last.actualPct, last.expectedPct)}로 ${last.beyond ? '예상 범위를 벗어났습니다' : '예상 범위 안이었습니다'}.` : recordsOk ? '아직 완성된 채점 기록이 없습니다.' : '채점 기록을 지금 읽지 못했습니다.'],
   ],
-  cta: (n) => `SIGNUM HQ 앱 — 실시간 미국 주가(정규장)·AI 한 줄 해석·${n} 실적 발표 후 예상 vs 실제 알림`,
+  cta: (n) => `SIGNUM HQ 앱 — 실시간 미국 주가(정규장)·AI 한 줄 해석${n ? `·${n} 실적 발표 후 예상 vs 실제 알림` : ''}`,
   ctaSub: 'iOS · Android 무료 설치 · 처음 구독이면 PRO 7일 무료 체험(스토어 자격 기준)',
   stickyLine: (t) => `${t} 실적 결과 알림`,
   stickyHubLine: '내 종목 실적 결과 알림',
@@ -612,6 +649,7 @@ const JA: EpCopy = {
     'event-split': '発表後最初の満期のATMオプションの分散から、直前の満期で見積もった平常日分を差し引き、決算発表そのものに織り込まれた変動幅だけを分離した値です。',
     straddle: '発表後最初の満期のATMコールとプットの価格を合計したストラドルを株価で割った値です。満期までの範囲のため、発表翌日1日の変動とは期間が異なります。',
   },
+  moveUnavailable: '表示できるオプション予想変動幅はまだありません。',
   moveNone: '表示できるオプション予想変動幅はまだありません。発表が近づき、発表直後の満期のオプション価格が取れるとここに表示します。',
   moveUnknown: 'オプション予想変動幅のデータを現在読み込めません。しばらくしてから再度ご確認ください。',
   histT: '過去の決算採点：予想と実際',
@@ -635,15 +673,15 @@ const JA: EpCopy = {
     if (!local) return null;
     return `発表時刻は${etTime ? `NY ${etTime}` : `NY基準で${hourJa(hour)}`}、${local}です。`;
   },
-  faq: ({ name, calendarOk, recordsOk, packOk, nextDate, timeLine, pct, method, last, reportedDate, followingDate }) => [
+  faq: ({ name, calendarOk, recordsOk, packOk, moveUnavailable, nextDate, timeLine, pct, method, last, reportedDate, followingDate }) => [
     [`${name}の決算発表日はいつですか？`, reportedDate ? `直近の決算は${reportedDate}に発表されました(結果集計中)。${followingDate ? `決算カレンダーでは次回の決算発表日は${followingDate}です。` : ''}`
       : nextDate ? `決算カレンダーでは次回の決算発表日は${nextDate}です。${timeLine ?? ''}` : calendarOk ? '決算カレンダーに次回の発表予定はまだありません。' : '決算カレンダーを現在読み込めません。しばらくしてから再度ご確認ください。'],
     ...(nextDate && timeLine ? [[`${name}の決算発表は日本時間で何時ですか？`, timeLine] as [string, string]] : []),
-    [`${name}の決算予想変動幅は？`, pct ? `${reportedDate ? `発表前のオプション価格に織り込まれた予想変動幅は${pct}でした。` : `オプション価格に織り込まれた予想変動幅は${pct}です。`}${method ?? ''}` : packOk ? '表示できるオプション予想変動幅はまだありません。発表が近づくと表示します。' : 'オプション予想変動幅のデータを現在読み込めません。'],
+    [`${name}の決算予想変動幅は？`, pct ? `${reportedDate ? `発表前のオプション価格に織り込まれた予想変動幅は${pct}でした。` : `オプション価格に織り込まれた予想変動幅は${pct}です。`}${method ?? ''}` : packOk ? moveUnavailable ?? '表示できるオプション予想変動幅はまだありません。発表が近づくと表示します。' : 'オプション予想変動幅のデータを現在読み込めません。'],
     [`${name}の予想変動幅は株価が上がる・下がるという意味ですか？`, `どちらでもありません。予想変動幅はオプション市場が決算前後の値動きの「大きさ」に付けた値で、方向は含みません。${pct ? `${pct}は、上下どちらでもその程度の値動きがオプション価格に織り込まれて${reportedDate ? 'いた' : 'いる'}という意味です。` : ''}`],
     [`前回の決算で${name}の株価は予想どおり動きましたか？`, last ? `${longDate(last.date, 'ja')}の発表では、発表前の予想が${expectedText(last.expectedPct)}、実際の通常取引終値の変動が${actualText(last.actualPct, last.expectedPct)}で、${last.beyond ? '予想範囲を超えました' : '予想範囲内でした'}。` : recordsOk ? '完成した採点記録はまだありません。' : '採点記録を現在読み込めません。'],
   ],
-  cta: (n) => `SIGNUM HQアプリ — リアルタイム米国株価(通常取引時間)・AIの一行解説・${n}の決算発表後に予想vs実際を通知`,
+  cta: (n) => `SIGNUM HQアプリ — リアルタイム米国株価(通常取引時間)・AIの一行解説${n ? `・${n}の決算発表後に予想vs実際を通知` : ''}`,
   ctaSub: 'iOS · Android 無料インストール · 初めての購読ならPRO 7日間無料体験(ストアの条件による)',
   stickyLine: (t) => `${t}の決算結果を通知`,
   stickyHubLine: '保有銘柄の決算結果を通知',
@@ -717,6 +755,7 @@ const EN: EpCopy = {
     'event-split': 'It subtracts the ordinary-day variance implied by the prior expiry from the at-the-money variance of the first expiry after the report, isolating the move priced for the earnings event itself.',
     straddle: 'It is the at-the-money call plus put for the first expiry after the report, divided by the stock price. That range runs to expiry, so its horizon differs from the one-day reaction.',
   },
+  moveUnavailable: 'No options-implied move to show yet.',
   moveNone: 'No options-implied move to show yet. It appears here once options for the first expiry after the report are priced.',
   moveUnknown: 'The options-implied move data could not be read right now. Please check back shortly.',
   histT: 'Past earnings scorecard: expected vs actual',
@@ -738,14 +777,14 @@ const EN: EpCopy = {
   timeLine: ({ date, hour, etTime }) => (etTime ? `The report is scheduled for ${etTime} ET.`
     : hour === 'amc' ? `The report is scheduled after the close (after ${Number(closeEtOf(date).slice(0, 2)) - 12}:00 p.m. ET).`
     : hour === 'bmo' ? 'The report is scheduled before the open (before 9:30 a.m. ET).' : null),
-  faq: ({ name, calendarOk, recordsOk, packOk, nextDate, timeLine, pct, method, last, reportedDate, followingDate }) => [
+  faq: ({ name, calendarOk, recordsOk, packOk, moveUnavailable, nextDate, timeLine, pct, method, last, reportedDate, followingDate }) => [
     [`When is ${name}’s next earnings date?`, reportedDate ? `The latest report came out on ${reportedDate}; results are being tallied.${followingDate ? ` The earnings calendar lists the next report on ${followingDate}.` : ''}`
       : nextDate ? `The earnings calendar lists the next report on ${nextDate}.${timeLine ? ` ${timeLine}` : ''}` : calendarOk ? 'The earnings calendar has no next report date yet.' : 'The earnings calendar could not be read right now. Please check back shortly.'],
-    [`What is ${name}’s earnings expected move?`, pct ? `${reportedDate ? `Before the report, options prices implied an expected move of ${pct}.` : `Options prices imply an expected move of ${pct}.`}${method ? ` ${method}` : ''}` : packOk ? 'No options-implied move to show yet; it appears as the report approaches.' : 'The options-implied move data could not be read right now.'],
+    [`What is ${name}’s earnings expected move?`, pct ? `${reportedDate ? `Before the report, options prices implied an expected move of ${pct}.` : `Options prices imply an expected move of ${pct}.`}${method ? ` ${method}` : ''}` : packOk ? moveUnavailable ?? 'No options-implied move to show yet; it appears as the report approaches.' : 'The options-implied move data could not be read right now.'],
     [`Does ${name}’s expected move mean the stock will go up or down?`, `Neither. The expected move is the size the options market priced for the move around the report; it carries no direction.${pct ? ` ${pct} means a move of about that size in either direction ${reportedDate ? 'was' : 'is'} priced into options.` : ''}`],
     [`Did ${name} stock move as much as expected last earnings?`, last ? `For the ${longDate(last.date, 'en')} report, the pre-report expected move was ${expectedText(last.expectedPct)} and the actual regular-session closing move was ${actualText(last.actualPct, last.expectedPct)}, ${last.beyond ? 'outside the expected range' : 'within the expected range'}.` : recordsOk ? 'No complete scorecard record yet.' : 'The scorecard records could not be read right now.'],
   ],
-  cta: (n) => `SIGNUM HQ app — live US stock prices (regular hours), one-line AI reads and ${n} expected-vs-actual alerts after earnings`,
+  cta: (n) => `SIGNUM HQ app — live US stock prices (regular hours), one-line AI reads${n ? ` and ${n} expected-vs-actual alerts after earnings` : ''}`,
   ctaSub: 'Free on iOS · Android · New subscribers may be eligible for a 7-day PRO free trial',
   stickyLine: (t) => `${t} earnings alerts`,
   stickyHubLine: 'Your stocks’ earnings alerts',
@@ -802,7 +841,7 @@ export const EP_COPY: Record<Loc, EpCopy> = { ko: KO, ja: JA, en: EN };
 export { toLoc };
 
 /** 스마트링크 — from 태그는 storeRedirect.normalizeFrom 규칙(소문자·밑줄·24자) 안 */
-export const earningsAppHref = (ticker: string, loc: Loc): string => `/app?from=seo_${ticker.toLowerCase()}&l=${loc}`;
+export const earningsAppHref = (ticker: string, loc: Loc): string => `/app?from=seo_${ticker.toLowerCase().replace(/-/g, '_')}&l=${loc}`;
 /** 폰 하단 고정 띠(EarningsAppBar)의 스마트링크 — 본문 단추와 «따로» 센다(mkt:attr:hit:seo_<ticker>_sticky). ticker 가 null 이면 허브(seo_earnings_sticky).
  *  from 태그는 /app 의 형식([a-z0-9_]{1,24})에 맞춘다 — 영숫자 밖 글자는 _ 로. */
 export const earningsStickyHref = (ticker: string | null, loc: Loc): string =>

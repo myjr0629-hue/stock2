@@ -96,7 +96,7 @@ function render(ticker: string, card: ReturnType<typeof cardOf>, fonts: OgFont[]
 
 export default async function EarningsOg({ params }: { params: Promise<{ locale: string; symbol: string }> }) {
   const { locale, symbol } = await params;
-  const ticker = /^[a-z]{1,5}$/i.test(symbol) ? symbol.toUpperCase() : '';
+  const ticker = /^[a-z]{1,5}(?:-b)?$/i.test(symbol) ? symbol.toUpperCase() : '';
   try {
     const now = Date.now();
     const view = isEarningsPageTicker(ticker)
