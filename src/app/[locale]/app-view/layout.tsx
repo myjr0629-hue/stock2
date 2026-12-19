@@ -138,7 +138,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             const earnTarget = earnTapPath(action?.notification?.data, loc);
             if (earnTarget) {
               earnSession.tap(Date.now());
-              trackFunnel('push_open', { src: EARN_SRC, locale: loc });
+              trackFunnel('push_open', { src: EARN_SRC, locale: loc, ...(action?.notification?.data?.w === '1' ? { wide: 1 as const } : {}) });
             } else earnSession.clear();
             const newbie = newbieTap(action?.notification?.data, loc);
             if (newbie) trackFunnel('push_open', { src: newbie.src });

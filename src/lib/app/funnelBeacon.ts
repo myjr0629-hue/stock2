@@ -78,7 +78,7 @@ async function androidCancelCountry() {
   finally { clearTimeout(timer); }
 }
 
-type FunnelOptions = Partial<PurchaseDetail> & { gateOffer?: GateOffer; reverseMoment?: ReverseMoment; day0Route?: Day0Route; cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; variant?: GateVariant; rcpt?: 1; reason?: PrepaidSkipReason | PrepaidHiddenReason | PlayCancelReason };
+type FunnelOptions = Partial<PurchaseDetail> & { gateOffer?: GateOffer; reverseMoment?: ReverseMoment; day0Route?: Day0Route; cohort?: string; arm?: PlayNoticeArm; detail?: { mystock: 0 | 1 }; remind_line?: 1; action?: FirstAction; src?: FunnelSrc; code?: string; locale?: GateLocale; wide?: 1; variant?: GateVariant; rcpt?: 1; reason?: PrepaidSkipReason | PrepaidHiddenReason | PlayCancelReason };
 type Return2Stage = 'return2_enrolled' | 'return2_open_72h';
 
 /** 퍼널 이벤트 하나. 재실행 계측은 전송 큐 수락 여부를 확인한다. */
@@ -127,7 +127,7 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
       try { if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(q)) return true; } catch { /* 폴백 */ }
       return fetch(q, { method: 'POST', keepalive: true }).then(r => r.ok, () => false);
     };
-    const earn = stage === 'push_open' && src === EARN_SRC ? `&locale=${opts.locale ?? 'en'}`
+    const earn = stage === 'push_open' && src === EARN_SRC ? `&locale=${opts.locale ?? 'en'}${opts.wide === 1 ? '&w=1' : ''}`
       : plat !== 'web' && !reminder && !arm && earnSession.take(src, stage, Date.now()) ? '&via=push_earn' : '';
     const queued = appVersion(plat).then((v) =>
       send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}${reverseParam}${cohortParam}${earn}${route ? '&route=' + route : ''}`)

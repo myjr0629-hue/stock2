@@ -56,6 +56,31 @@ type Device = {
   registration: string; uidHash?: string;
 };
 
+// 기기 자료만으로 PRO·검증 체험을 판정한다. uidHash 는 고객별 PRO 증빙(PA_KEYS.pro)을 추가로 볼 때 쓴다.
+// 넓힌 실적 전날 푸시(earningsEveWide)도 같은 판정을 쓴다.
+export function proEvidence(token: string, trialRaw: unknown, alertRaw: unknown, now: number): { pro: boolean; uidHash?: string } {
+  const trial = parseRecord<TrialPushRecord>(trialRaw);
+  if (trial?.token === token && trial.verified === true && Number.isFinite(trial.expiresAt) && trial.expiresAt > now) return { pro: true };
+  const alert = parseRecord<ProAlertRecord>(alertRaw);
+  const matching = alert?.token === token ? alert : null;
+  if (matching && Number.isFinite(matching.proUntil) && matching.proUntil > now) return { pro: true };
+  const uidHash = matching?.uidHash && /^u[0-9a-f]{31}$/.test(matching.uidHash) ? matching.uidHash : undefined;
+  return { pro: false, uidHash };
+}
+
+export async function proHashes(redis: Redis, devices: { uidHash?: string }[], now: number) {
+  const hashes = [...new Set(devices.flatMap(d => d.uidHash ? [d.uidHash] : []))];
+  const pro = new Set<string>();
+  if (hashes.length) {
+    const values = await redis.mget<unknown[]>(...hashes.map(PA_KEYS.pro));
+    hashes.forEach((hash, j) => {
+      const proof = parseRecord<{ until: number }>(values[j]);
+      if (proof && Number.isFinite(proof.until) && proof.until > now) pro.add(hash);
+    });
+  }
+  return pro;
+}
+
 async function candidates(redis: Redis, card: Card, now: number, at: number) {
   const devices: Device[] = [];
   const tokens = (await redis.smembers<string[]>(ANN_KEYS.tokens)).filter(validToken);
@@ -80,24 +105,13 @@ async function candidates(redis: Redis, card: Card, now: number, at: number) {
       const tz = bfTimeZone(rec.tz, loc);
       if (!evening(now, at, tz)) return;
 
-      const trial = parseRecord<TrialPushRecord>(trialRaw);
-      if (trial?.token === token && trial.verified === true && Number.isFinite(trial.expiresAt) && trial.expiresAt > now) return;
-      const alert = parseRecord<ProAlertRecord>(alertRaw);
-      const matching = alert?.token === token ? alert : null;
-      if (matching && Number.isFinite(matching.proUntil) && matching.proUntil > now) return;
-      const uidHash = matching?.uidHash && /^u[0-9a-f]{31}$/.test(matching.uidHash) ? matching.uidHash : undefined;
+      const proof = proEvidence(token, trialRaw, alertRaw, now);
+      if (proof.pro) return;
+      const uidHash = proof.uidHash;
       eligible.push({ token, rec, platform, loc, tz, uidHash, registration: typeof raw === 'string' ? raw : JSON.stringify(raw) });
     });
     // 가격 알림이 이미 확인한 고객별 유효 시각만 추가로 조회한다.
-    const hashes = [...new Set(eligible.flatMap(d => d.uidHash ? [d.uidHash] : []))];
-    const pro = new Set<string>();
-    if (hashes.length) {
-      const values = await redis.mget<unknown[]>(...hashes.map(PA_KEYS.pro));
-      hashes.forEach((hash, j) => {
-        const proof = parseRecord<{ until: number }>(values[j]);
-        if (proof && Number.isFinite(proof.until) && proof.until > now) pro.add(hash);
-      });
-    }
+    const pro = await proHashes(redis, eligible, now);
     devices.push(...eligible.filter(d => !d.uidHash || !pro.has(d.uidHash)));
   }
   return devices;

@@ -164,10 +164,13 @@ export async function POST(req: NextRequest) {
           await bump(funnelKeys(ns, day, st, EARN_SRC, p).main);
         if (ns === 'fx' && p !== 'web' && st === 'push_open' && s === EARN_SRC) {
           const locale = q.get('locale');
+          // 넓힌 실적 전날 푸시(data.w=1) 탭은 별도 통계 키·push_open 세부(:wide)로 나눈다.
+          const wide = q.get('w') === '1';
+          if (wide) await bump(`${k.main}:wide`);
           if (locale === 'ko' || locale === 'en' || locale === 'ja') {
             try {
               const [{ Redis }, { saveCampaignStats }] = await Promise.all([import('@upstash/redis'), import('@/lib/push/campaignStats')]);
-              await saveCampaignStats(Redis.fromEnv(), `push:stats:earn:${day}`, locale, { sent: 0, fail: 0, tap: 1 });
+              await saveCampaignStats(Redis.fromEnv(), `push:stats:${wide ? 'earn-wide' : 'earn'}:${day}`, locale, { sent: 0, fail: 0, tap: 1 });
             } catch { /* 퍼널 집계는 계속한다 */ }
           }
         }
