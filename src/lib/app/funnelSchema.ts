@@ -87,6 +87,8 @@ export const FUNNEL_STAGES = [
 export type FunnelStage = (typeof FUNNEL_STAGES)[number];
 
 export const NEWBIE_RANK_SRCS = ['push_newbie_d1_d1r2', 'push_newbie_d1_d1r3', 'push_newbie_d1_d1r4'] as const;
+// ★12/20 신규 D+2 푸시 탭(lib/push/runNewbieD2) — 내용 종류별(실적 예상폭·종목 요약·장마감 리포트). 합계는 push_newbie_d2, 탭 뒤 관문 열림·체험 시작도 push_newbie_d2 로 잇는다.
+export const NEWBIE_D2_SRCS = ['push_newbie_d2_earn', 'push_newbie_d2_move', 'push_newbie_d2_close'] as const;
 const CODE_PURCHASE_SRCS = [
   'hard_gate_code', 'hard_gate_all_code', 'hard_gate_onestock_code', 'first_run_code', 'day0_code', 'reoffer_code', 'reverse24_code',
   'gate_first_code', 'ad_nofill_code', 'dash_gate_code', 'value_wall_code', 'trial_expired_code',
@@ -107,7 +109,7 @@ export const FUNNEL_SRCS = [
   'wl_paywall',  // «내 종목» 시트가 연 페이월(스토어 가격을 못 받았을 때)
   'preview',     // 프리뷰 배포의 페이월 확인 화면
   'other',
-  'push_newbie_d1', ...NEWBIE_RANK_SRCS,
+  'push_newbie_d1', ...NEWBIE_RANK_SRCS, 'push_newbie_d2', ...NEWBIE_D2_SRCS,
   'push_morning', 'push_closing', 'push_weekly', 'push_night', 'push_earn',   // 푸시 탭(push_open)의 종류 (2026-10-12)
   'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price',   // push_sig_price = PRO 가격 레벨 알림(2026-11-12) · «내 종목 이상 신호» 푸시 탭(push_open)의 종류 — 콜월·풋플로어·감마플립 / 맥스페인 / 다크풀 / 미결제약정 / 실적 D-1 (2026-10-13). 발송은 서버가 센다(push:stats:signal:{ET날짜})
   ...VIEW_SCREENS,

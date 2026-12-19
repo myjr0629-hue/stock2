@@ -29,7 +29,7 @@ import { nightPushPath, reportPushPath, weeklyPushPath, REPORT_OPEN_EVENT } from
 import { resolveAppLocale } from '@/lib/appLocale';
 import { watchBottomSafe } from '@/utils/androidBottomInset';
 import { claimScreenView } from '@/lib/app/screenView';
-import { earnSession, earnTapPath, EARN_SRC } from '@/lib/app/earnPush';
+import { earnSession, earnTapPath, EARN_SRC, newbieD2Session } from '@/lib/app/earnPush';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { etDay } from '@/lib/app/funnelSchema';
 import { getWatchlistStore, WATCHLIST_CHANGE_EVENT } from '@/lib/app/watchlist';
@@ -142,6 +142,8 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             } else earnSession.clear();
             const newbie = newbieTap(action?.notification?.data, loc);
             if (newbie) trackFunnel('push_open', { src: newbie.src });
+            if (newbie && 'd2' in newbie) newbieD2Session.tap(Date.now());
+            else newbieD2Session.clear();
             const sigPath = type === 'wl_signal' ? signalTapPath(action?.notification?.data?.path) : null;
             // ★2026-11-11 체험 종료 D-2 푸시(/api/cron/trial-push) — 탭 계측(push_trial) 뒤 대시보드로. 대시보드의 체험 종료 안내가
             //   «오늘 이미 봤음»을 한 번 건너뛰고 뜨도록 세션 표식을 남긴다(갱신을 이미 켰으면 안내는 뜨지 않는다).

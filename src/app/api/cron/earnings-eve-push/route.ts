@@ -2,6 +2,8 @@ import { Redis } from '@upstash/redis';
 import { saveCampaignStats } from '@/lib/push/campaignStats';
 import { earnStatsKey, runEarnEve } from '@/lib/push/earningsEve';
 import { earnWideStatsKey, runEarnEveWide } from '@/lib/push/earningsEveWide';
+import { runNewbieD2 } from '@/lib/push/runNewbieD2';
+import { loadEvents } from '@/lib/push/runNewbieD1';
 import { sendSignalPushes } from '@/lib/push/sendSignal';
 import { readOneStockCard } from '@/services/oneStockCard';
 
@@ -37,7 +39,14 @@ export async function GET(request: Request) {
       send: sendSignalPushes,
       stats: (day, loc, sent, fail) => saveCampaignStats(redis, earnWideStatsKey(day), loc, { sent, fail, tap: 0 }),
     }).catch(() => ({ mode: 'wide', error: 'earn-eve-wide-failed' }));
-    return Response.json({ ...result, wide }, { headers });
+    // ★12/20 신규 D+2(newbie-d2:on · 기본 꺼짐)는 이 매시 회차의 «현지 19시대»에 맞춰 마지막에 돈다 — 같은 회차의 실적 전날·넓힌 발송 기록을 보고 건너뛴다.
+    // 새 Vercel 크론 없이 시간대마다 저녁 한 번을 맞추려고 신규 D+1 크론(하루 2회) 대신 여기에 붙였다. 실패해도 기존 결과는 그대로.
+    const newbieD2 = await runNewbieD2(redis, dry, {
+      now, until: begun + 280_000,
+      events: (ms, wideMode) => loadEvents(ms, wideMode),
+      send: async item => (await sendSignalPushes([item])).get(item.id),
+    }).catch(() => ({ error: 'newbie-d2-failed' }));
+    return Response.json({ ...result, wide, newbieD2 }, { headers });
   } catch {
     return Response.json({ error: 'earn-eve-failed' }, { status: 503, headers });
   }

@@ -32,3 +32,6 @@ export function earnAttribution() {
   };
 }
 export const earnSession = earnAttribution();
+// ★12/20 신규 D+2 푸시 탭 → 같은 실행의 첫 관문 열림·체험 시작(같은 규칙 · 출처 push_newbie_d2)
+export const NEWBIE_D2_SRC = 'push_newbie_d2';
+export const newbieD2Session = earnAttribution();

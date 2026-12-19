@@ -3,7 +3,7 @@
  * 서버가 준 값을 그대로 믿지 않는다: 모양이 정확히 맞을 때만 쓴다.
  */
 import { reportDate, reportPushPath } from './reportLink';
-import { NEWBIE_RANK_SRCS, isFunnelSrc, type FunnelSrc } from '@/lib/app/funnelSchema';
+import { NEWBIE_D2_SRCS, NEWBIE_RANK_SRCS, isFunnelSrc, type FunnelSrc } from '@/lib/app/funnelSchema';
 
 /**
  * 서버가 싣는 탭 목적지 — 닫힌 목록 두 가지뿐:
@@ -24,6 +24,17 @@ export function signalFunnelSrc(raw: unknown): FunnelSrc | null {
 }
 
 export function newbieTap(data: Record<string, string> | undefined, locale: string) {
+  // ★12/20 신규 D+2(lib/push/runNewbieD2) — 출처가 닫힌 목록일 때만 · 장마감 리포트는 D+1 순위 4와 같은 목적지
+  if (data?.type === 'newbie_d2') {
+    const src = NEWBIE_D2_SRCS.find(s => s === data.src);
+    if (!src) return null;
+    if (src === 'push_newbie_d2_close') {
+      const date = reportDate(data.date);
+      return date ? { src, target: reportPushPath('closing', locale, date)!, report: true, d2: true } : null;
+    }
+    const path = signalTapPath(data.path);
+    return path ? { src, target: `/${locale}${path}`, report: false, d2: true } : null;
+  }
   if (data?.type !== 'newbie_d1') return null;
   const src = NEWBIE_RANK_SRCS.find(s => s === data.src);
   if (data.src && !src) return null;

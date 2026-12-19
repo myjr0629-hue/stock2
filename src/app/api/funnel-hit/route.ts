@@ -1,11 +1,11 @@
-import { earnGate, EARN_SRC } from '@/lib/app/earnPush';
+import { earnGate, EARN_SRC, NEWBIE_D2_SRC } from '@/lib/app/earnPush';
 import { readGateKey } from '@/services/gateConfigRead';
 import { reportDate } from '@/lib/app/reportLink';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache } from '@/services/redisClient';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  TRIAL_ROUTES, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  TRIAL_ROUTES, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -162,6 +162,8 @@ export async function POST(req: NextRequest) {
         // 원래 관문 출처·버전 합계를 보존하고, 푸시 경유분만 별도로 센다.
         if (p !== 'web' && q.get('via') === EARN_SRC && earnGate(s, st))
           await bump(funnelKeys(ns, day, st, EARN_SRC, p).main);
+        if (p !== 'web' && q.get('via') === NEWBIE_D2_SRC && earnGate(s, st))
+          await bump(funnelKeys(ns, day, st, NEWBIE_D2_SRC, p).main);
         if (ns === 'fx' && p !== 'web' && st === 'push_open' && s === EARN_SRC) {
           const locale = q.get('locale');
           // 넓힌 실적 전날 푸시(data.w=1) 탭은 별도 통계 키·push_open 세부(:wide)로 나눈다.
@@ -181,6 +183,8 @@ export async function POST(req: NextRequest) {
         }
         if (st === 'push_open' && NEWBIE_RANK_SRCS.some(src => src === s))
           await bump(funnelKeys(ns, day, st, 'push_newbie_d1', p).main);
+        if (st === 'push_open' && NEWBIE_D2_SRCS.some(src => src === s))
+          await bump(funnelKeys(ns, day, st, NEWBIE_D2_SRC, p).main);
         if (breakdown) await bump(breakdown);
         if (legalTime) await bump(legalTime);
         if (action) await bump(`${k.main}:act:${action}`);

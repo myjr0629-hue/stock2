@@ -5,6 +5,7 @@ import { FLASH_KEYS } from '@/lib/signals/earningsFlash';
 import { SIG_KEYS } from '@/lib/signals/plan';
 import { ANN_KEYS } from './announce';
 import { newbieDevice, newbieItem, upcomingEvents } from './newbieD1';
+import { newbieD1Mark, NEWBIE_D2_SENT_KEY } from './newbieD2';
 import { createWideData, wideItem } from './newbieD1Wide';
 import type { SignalDevice } from '@/lib/signals/types';
 import type { SignalPushItem } from './sendSignal';
@@ -17,8 +18,9 @@ const DAY_CAP = 30;
 // 기기당 평생 1회 — 등록 해제·재등록으로 firstSeenAt 이 새로 생겨도 다시 보내지 않게 표식을 길게 둔다(관문 12100216 ①).
 export const NEWBIE_LIFETIME = 400 * 86400;
 
-// KEYS 1–5 and 8–9 are read only. Only this campaign's
+// KEYS 1–5 and 8–10 are read only. Only this campaign's
 // marker and attempts counter (6–7) are written, atomically, before delivery.
+// The marker value records what was sent (`r{rank}:{ticker}`) so the D+2 push can pick different content.
 const CHECK = `
 if ARGV[1] == 'live' and redis.call('GET', KEYS[1]) ~= '1' then return 'switch_off' end
 if redis.call('GET', KEYS[2]) ~= ARGV[2] then return 'registration_changed' end
@@ -27,17 +29,18 @@ if tonumber(redis.call('GET', KEYS[4]) or '0') > 0 then return 'signal_today' en
 if tonumber(redis.call('GET', KEYS[5]) or '0') > 0 then return 'flash_today' end
 if redis.call('EXISTS', KEYS[6]) == 1 then return 'already_sent' end
 if redis.call('GET', KEYS[8]) == 'earn' then return 'earn_recent' end
+if redis.call('EXISTS', KEYS[9]) == 1 then return 'd2_sent' end
 local attempts = tonumber(redis.call('GET', KEYS[7]) or '0')
 if attempts + tonumber(ARGV[3]) >= tonumber(ARGV[4]) then return 'day_cap' end
 `;
 const CLAIM = `
-if not redis.call('SET', KEYS[6], '1', 'NX', 'EX', ARGV[5]) then return 'already_sent' end
+if not redis.call('SET', KEYS[6], ARGV[6], 'NX', 'EX', ARGV[5]) then return 'already_sent' end
 redis.call('INCR', KEYS[7])
 redis.call('EXPIRE', KEYS[7], 172800)
 return 'ready'
 `;
 
-async function loadEvents(now: number, wide: boolean) {
+export async function loadEvents(now: number, wide: boolean) {
   const [calendar, { readImpliedPack }, { getFromCache }] = await Promise.all([
     import('@/services/earningsCalendarService'), import('@/services/earningsImpliedService'), import('@/services/redisClient'),
   ]);
@@ -90,16 +93,16 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: typeof runti
     }
     const guardKeys = [SWITCH, `push:tokens:${token}`, TRIAL_PUSH_OWNER_KEY(token), SIG_KEYS.cap(day, device.dev),
       FLASH_KEYS.cap(day, device.dev), `push:newbie:d1:sent:${device.dev}`, `push:newbie:d1:attempts:${day}`,
-      ANN_KEYS.dev(device.dev)];
+      ANN_KEYS.dev(device.dev), NEWBIE_D2_SENT_KEY(device.dev)];
     let check = CHECK;
     if (wide) {
       guardKeys.push(WIDE_SWITCH);
-      check = "if redis.call('GET', KEYS[9]) ~= '1' then return 'wide_off' end\n" + check;
+      check = "if redis.call('GET', KEYS[10]) ~= '1' then return 'wide_off' end\n" + check;
     }
     const registration = typeof raw === 'string' ? raw : JSON.stringify(raw);
     const reason = dry
       ? await redis.evalRo<(string | number)[], string>(check + "return 'ready'", guardKeys, ['dry', registration, result.wouldSend, dayCap])
-      : await redis.eval<(string | number)[], string>(check + CLAIM, guardKeys, ['live', registration, 0, dayCap, NEWBIE_LIFETIME]);
+      : await redis.eval<(string | number)[], string>(check + CLAIM, guardKeys, ['live', registration, 0, dayCap, NEWBIE_LIFETIME, newbieD1Mark(rank, item.data.t)]);
     if (reason !== 'ready') { skip(reason); return; }
     result.wouldSend++;
     if (dry) {

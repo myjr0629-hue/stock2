@@ -6,7 +6,7 @@
 // funnel.ts 가 전부 다시 내보낸다 — 기존 호출부·시험은 그대로.
 // ============================================================================
 
-import { earnSession, EARN_SRC } from './earnPush';
+import { earnSession, EARN_SRC, newbieD2Session, NEWBIE_D2_SRC } from './earnPush';
 import { reverse24, type ReverseMoment } from './reverse24';
 import { reverse24Metric } from './funnelSchema';
 import { claimLegalTiming } from './legalTiming';
@@ -128,7 +128,8 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
       return fetch(q, { method: 'POST', keepalive: true }).then(r => r.ok, () => false);
     };
     const earn = stage === 'push_open' && src === EARN_SRC ? `&locale=${opts.locale ?? 'en'}${opts.wide === 1 ? '&w=1' : ''}`
-      : plat !== 'web' && !reminder && !arm && earnSession.take(src, stage, Date.now()) ? '&via=push_earn' : '';
+      : plat !== 'web' && !reminder && !arm && earnSession.take(src, stage, Date.now()) ? '&via=push_earn'
+      : plat !== 'web' && !reminder && !arm && newbieD2Session.take(src, stage, Date.now()) ? `&via=${NEWBIE_D2_SRC}` : '';
     const queued = appVersion(plat).then((v) =>
       send(`/api/funnel-hit?st=${stage}&s=${src}&p=${plat}&v=${encodeURIComponent(v)}${code ? `&c=${code}` : ''}${detail}${action}${reason}${timing}${reminder}${stockParam}${buyParams}${armParam}${reverseParam}${cohortParam}${earn}${route ? '&route=' + route : ''}`)
     ).catch(() => false);
