@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		048C9D4FC97224A2602DE588 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 881DFD832BB2D19F6EA501EA /* WidgetViews.swift */; };
 		13C7C2E0B2B179538A8B70BD /* WidgetBridgePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A49A737FD5BB72AD811844D /* WidgetBridgePlugin.swift */; };
+		5E1219A0C0FFEE0000000001 /* QuietPushPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1219A0C0FFEE0000000002 /* QuietPushPlugin.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		333CC49B882E5887A1E244C3 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B932865135836675D502A895 /* WidgetKit.framework */; };
 		4B14AAAB6ED10907FA7BA7DA /* WatchlistWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 962571D1A7CFDB86D24BE68B /* WatchlistWidget.swift */; };
@@ -60,6 +61,7 @@
 
 /* Begin PBXFileReference section */
 		1A49A737FD5BB72AD811844D /* WidgetBridgePlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetBridgePlugin.swift; sourceTree = "<group>"; };
+		5E1219A0C0FFEE0000000002 /* QuietPushPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuietPushPlugin.swift; sourceTree = "<group>"; };
 		21133A433C38C4C644669030 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		4DDBB82F55F4172DDD042E9E /* MainViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
@@ -175,6 +177,7 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 				FC32D04969E158F95C80707D /* GoogleService-Info.plist */,
 				1A49A737FD5BB72AD811844D /* WidgetBridgePlugin.swift */,
+				5E1219A0C0FFEE0000000002 /* QuietPushPlugin.swift */,
 				4DDBB82F55F4172DDD042E9E /* MainViewController.swift */,
 				844481BC686F3446E44343A1 /* PrivacyInfo.xcprivacy */,
 			);
@@ -314,6 +317,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				6A5F53F0FCE4F40D383B93CC /* WidgetShared.swift in Sources */,
 				13C7C2E0B2B179538A8B70BD /* WidgetBridgePlugin.swift in Sources */,
+				5E1219A0C0FFEE0000000001 /* QuietPushPlugin.swift in Sources */,
 				BF32D5E8A6039858C1E6FCDD /* MainViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -230,7 +230,7 @@ const COPY: Record<string, OnboardingCopy> = {
  * 돌려주는 값: 'granted' · 'denied' · 'na'(네이티브가 아니거나 플러그인이 없다) — 계측(onb_perm)에만 쓴다.
  * (finish() 안에 있던 코드를 그대로 옮겼다 — 동작은 같다.)
  */
-export async function requestPushAndRegister(): Promise<PushResult> {
+export async function requestPushAndRegister(quiet = false): Promise<PushResult> {
   let result: PushResult = 'na';
   // Request push notification permissions (native only)
   try {
@@ -282,12 +282,24 @@ export async function requestPushAndRegister(): Promise<PushResult> {
           });
       };
 
-      return2.permission(true);
-      let permResult;
-      try { permResult = await PushNotifications.requestPermissions(); }
-      finally { return2.permission(false); }
-      result = permResult.receive === 'granted' ? 'granted' : 'denied';
-      if (permResult.receive === 'granted') {
+      // ★12/19 quiet — iOS [나중에]: 권한 창 없이 «조용히 배달»(provisional)만 받는다(앱 안 QuietPush 플러그인, 1.10.13~).
+      //   플러그인이 없는 옛 앱·안드·이미 정해진 권한은 아무것도 하지 않는다(창을 띄우지 않는다).
+      let receive: string;
+      if (quiet) {
+        if (platform !== 'ios' || !Capacitor.isPluginAvailable('QuietPush')) return 'na';
+        const quietPush = Capacitor.registerPlugin<{ requestProvisional(): Promise<{ status: string }> }>('QuietPush');
+        const r = await quietPush.requestProvisional();
+        if (r.status !== 'provisional') return 'na';
+        receive = 'granted';
+      } else {
+        return2.permission(true);
+        let permResult;
+        try { permResult = await PushNotifications.requestPermissions(); }
+        finally { return2.permission(false); }
+        receive = permResult.receive;
+      }
+      result = receive === 'granted' ? 'granted' : 'denied';
+      if (receive === 'granted') {
         // Attach listeners BEFORE register() — register() resolves the token
         // asynchronously, so a listener added afterwards can miss it.
         PushNotifications.addListener('registrationError', (err: { error: string }) => {
@@ -1126,6 +1138,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     markDone();
     setVisible(false);
     openTrialPaywall();
+    // ★12/19 iOS [나중에] 66% — 관문이 3회차로 옮겨 재방문 알림이 필요하다. 권한 창 없이 조용히 배달만 받는다(소리·배너 없음).
+    void requestPushAndRegister(true).then(r => { if (r === 'granted') trackFunnel('onb_perm', { src: 'onb_quiet' }); }).catch(() => {});
   };
 
   // ★11/26 안드 한 번 누름 — 누르는 순간이 동의다(같은 동의 문장 copy.ack 가 버튼 바로 위에 늘 보인다). 동의 계측(onb_check)도 이 순간 실행당 한 번

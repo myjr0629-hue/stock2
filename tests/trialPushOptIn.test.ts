@@ -308,7 +308,7 @@ t('재사용: 시트는 첫 실행 알림 단계(FirstRunNotifStep)·같은 오�
   assert.ok(!/\.requestPermissions\(/.test(sheet), '시트가 직접 권한 창을 부르지 않는다(한 함수만)');
   assert.ok(!fs.existsSync(path.join(__dirname, '..', 'src/components/app/TrialPushOptInSheet.module.css')));
   const onb = read('src/components/app/AppFirstRunOnboarding.tsx');
-  assert.ok(/export async function requestPushAndRegister\(\): Promise<PushResult>/.test(onb));
+  assert.ok(/export async function requestPushAndRegister\(quiet = false\): Promise<PushResult>/.test(onb));
   assert.equal((onb.match(/PushNotifications\.requestPermissions\(\)/g) || []).length, 1);
   const gate = read('src/components/app/TrialPushOptInGate.tsx');
   assert.ok(!/\.requestPermissions\(/.test(gate), '판정기는 권한을 읽기만 한다');
@@ -347,3 +347,17 @@ t('계측: 다섯 단계·두 출처는 닫힌 목록 · 판독기 목록 일치
   for (const [name, fn] of tests) { await fn(); n++; console.log(`  ✓ ${name}`); }
   console.log(`\n✅ trialPushOptIn: ${n}건 통과`);
 })().catch((e) => { console.error(e); process.exit(1); });
+
+t('12/19 iOS [나중에] → 조용히 배달: 권한 창 없이 provisional 만 · 플러그인 없거나 안드면 아무것도 안 함', () => {
+  const onb = read('src/components/app/AppFirstRunOnboarding.tsx');
+  const later = onb.slice(onb.indexOf('const onNotifLater = () => {'), onb.indexOf('const onNotifLater = () => {') + 700);
+  assert.ok(/requestPushAndRegister\(true\)/.test(later));
+  assert.ok(/trackFunnel\('onb_perm', \{ src: 'onb_quiet' \}\)/.test(later));
+  assert.ok(/if \(platform !== 'ios' \|\| !Capacitor\.isPluginAvailable\('QuietPush'\)\) return 'na';/.test(onb));
+  assert.ok(/if \(r\.status !== 'provisional'\) return 'na';/.test(onb));
+  const swift = read('ios/App/App/QuietPushPlugin.swift');
+  assert.ok(/guard settings\.authorizationStatus == \.notDetermined/.test(swift), '정해진 권한은 건드리지 않는다');
+  assert.ok(/\.provisional\]/.test(swift));
+  assert.ok(/registerPluginInstance\(QuietPushPlugin\(\)\)/.test(read('ios/App/App/MainViewController.swift')));
+  assert.ok(isFunnelSrc('onb_quiet'));
+});

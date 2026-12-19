@@ -119,7 +119,7 @@ export const FUNNEL_SRCS = [
   // 첫 실행(onb_* 단계 전용 — 구매 출처로 쓰지 않는다, 2026-10-12)
   'onb_legal', 'onb_value', 'onb_notif', 'onb_oldalert',   // 단계: 법적 고지 · 가치(종목 고르기) · 알림 · 옛 흐름의 2/2 알림 단계(끄기 스위치 onb2:off 일 때)
   'onb_n1', 'onb_n2', 'onb_n3',                            // 고른 종목 수
-  'onb_allow', 'onb_deny',                                 // 알림 권한 결과
+  'onb_allow', 'onb_deny', 'onb_quiet',                    // 알림 권한 결과 · onb_quiet = iOS [나중에] 뒤 조용히 배달(provisional) 받음(12/19)
   'onb_ai', 'onb_noai', 'onb_earn',                        // 카드 상태
   'onb_lko', 'onb_len', 'onb_lja', 'onb_lrep',             // ★11/20 법적 고지 진단(lib/app/legalDiag): onb_show·onb_done 의 언어별 몫(ko·en·ja) · onb_show 중 이 기기가 전에도 본 노출(재실행)
   'onb_dflt', 'onb_dkeep', 'onb_dedit',                    // 기본 선택(2026-11-13, onb_pick 전용): 실적 임박 인기 종목을 골라 둔 채 단계가 시작됐다 · 담고 계속 = 기본 그대로 · 바꿔서
