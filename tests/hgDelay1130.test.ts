@@ -404,15 +404,11 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   assert.equal(storage.getItem(HARD_GATE_KEY), '1');
   await act(async () => finish());
   await act(async () => { await new Promise(r => setTimeout(r, 300)); });
-  assert.match(container.toString(), /aria-label="닫기"/);
-  assert.match(container.toString(), /7일 무료로 시작/);
-  assert.match(container.toString(), /aria-checked="true" data-plan="annual"/);
+  // ★12/19 대표 «2~3번까지는 광고만» — 관문을 늦춘 신규 설치는 1회차 체험 결제 화면(first_run)을 띄우지 않는다.
+  assert.doesNotMatch(container.toString(), /role="dialog"/);
+  assert.doesNotMatch(container.toString(), /7일 무료로 시작/);
   assert.equal(checks, 0);
-  assert.ok(events.includes('open/first_run'));
-  // 사용자가 첫 시트를 닫은 뒤 같은 WebView에서 다시 관문 대상이 될 수 있어야 한다.
-  const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.getAttribute('aria-label') === '닫기')!;
-  const props = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
-  await act(async () => (button as unknown as Record<string, { onClick(): void }>)[props].onClick());
+  assert.ok(!events.includes('open/first_run'));
   await backgroundTrip(30 * minute);
   assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '1');
   await backgroundTrip(30 * minute + 1);
@@ -795,7 +791,15 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     // 신규 스위치 1회만 추가된다. 기존 요청은 순서·횟수까지 같아야 한다.
     assert.equal(after.urls.filter(url => url === '/api/app/reverse24').length, 1);
     assert.equal(after.urls.filter(url => url === '/api/app/day0').length, 1);
-    assert.deepEqual({ ...after, urls: after.urls.filter(url => url !== '/api/app/reverse24') }, before);
+    // ★12/19 대표 «2~3번까지는 광고만» — 관문 전 신규 설치는 first_run 없음.
+    // main(1b5b50922)은 1회차에 first_run 체험 시트를 열고 그 시트만의 요청 3개를 끝에 보냈다. 지금은 시트·요청 모두 없다.
+    const firstRunOnly = ['/api/today-picks?loc=ko&gateValue=1', '/api/app/trial-reminder', '/api/app/bf-pw'];
+    assert.match(before.html, /aria-label="PRO 7일 무료 체험"/);
+    assert.deepEqual(before.urls.slice(-firstRunOnly.length), firstRunOnly);
+    assert.doesNotMatch(after.html, /role="dialog"/);
+    assert.equal(after.html, '<main xmlns="http://www.w3.org/1999/xhtml"></main>');
+    assert.deepEqual({ ...after, urls: after.urls.filter(url => url !== '/api/app/reverse24') },
+      { ...before, html: after.html, urls: before.urls.slice(0, -firstRunOnly.length) });
     t.diagnostic('종목 OFF 첫 실행 ' + after.urls.join(' → '));
   });
 
@@ -1125,8 +1129,13 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       const main = await capture(true, '꺼짐');
       assert.deepEqual(main.map(f => f.dialogs), [0, 0, 1, 1, 1]);
       assert.deepEqual(main.at(-1)?.opens, ['open/first_run']);
+      // ★12/19 대표 «2~3번까지는 광고만» — 관문 전 신규 설치는 first_run 없음.
+      // main은 1250ms 시점부터 first_run을 열었다. 지금은 모든 시점이 첫 화면(시트 없음)과 같고, day0 스위치와 무관한 점은 그대로다.
+      assert.equal(main[0].dialogs, 0);
+      assert.deepEqual(main[0].opens, []);
+      const noFirstRun = main.map(() => ({ ...main[0] }));
       for (const mode of ['지연', '실패', '꺼짐', '시간 초과', '켜짐']) {
-        assert.deepEqual(await capture(false, mode), main, platform + '/' + oneStock + '/' + mode);
+        assert.deepEqual(await capture(false, mode), noFirstRun, platform + '/' + oneStock + '/' + mode);
       }
     }
   });
@@ -2296,10 +2305,11 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       assert.doesNotMatch(container.toString(), /무료로 열기|sample-open|방금 본/);
       assert.deepEqual(events.filter(e => e.startsWith('onestock_')), []);
       if (scenario === '표식 저장 거부') {
+        // ★12/19 대표 «2~3번까지는 광고만» — 관문 전 신규 설치는 first_run 없음(실험 제외 뒤 체험 시트로 넘기지 않는다).
         await act(async () => { await new Promise(r => setTimeout(r, 300)); });
-        assert.ok(events.includes('open/first_run'));
+        assert.doesNotMatch(container.toString(), /role="dialog"/);
       }
-      else assert.ok(!events.includes('open/first_run'));
+      assert.ok(!events.includes('open/first_run'));
       if (scenario === '스토어 구매 중') {
         await act(async () => { purchasePending = false; flowListeners.forEach(fn => fn()); });
         await draw();
@@ -2761,4 +2771,15 @@ test('1·2회차에 시작한 실제 스토어 체험만 기록 · 일반 구매
   grants = { ...grants, ownershipType: 'PURCHASED', periodType: 'NORMAL' };
   await purchase();
   assert.deepEqual(events, ['hg_trial12', 'hg_trial12']);
+});
+
+test('★12/19 관문 전 신규 설치는 ReofferPaywall·first_run 체험 시트를 마운트하지 않는다', () => {
+  // ★12/19 대표 «2~3번까지는 광고만» — 관문 전 신규 설치는 first_run 없음.
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src/components/app/AppFirstRunOnboarding.tsx'), 'utf8') as string;
+  assert.match(src, /const delayedCohort = !!run && config\?\.on === true;/);
+  assert.match(src, /const preGate = delayedCohort && due === 'pass';/);
+  // 기존 설치(existing)는 그대로, 신규 설치는 관문 회차 전이면 재제안을 띄우지 않는다.
+  assert.match(src, /\(existing \|\| \(!!run && gateSwitch === false && !preGate\)\)\s*\?\s*<ReofferPaywall /);
+  assert.equal(src.match(/<ReofferPaywall /g)?.length, 1, 'ReofferPaywall 마운트 지점은 reoffer 하나');
+  assert.match(src, /const firstRunAllowed = !delayedCohort;/);
 });

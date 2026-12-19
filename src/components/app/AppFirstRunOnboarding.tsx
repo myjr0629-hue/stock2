@@ -366,6 +366,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const config = settings && settings.run === run ? settings.config : null;
   const delayedCohort = !!run && config?.on === true;
   const due = run && config && !config.readFailed ? hardGateDue(run, config.delay) : 'pass';
+  // ★12/19 대표 «2~3번까지는 광고만» — 신규 설치가 관문 회차 전이면 자동 체험·재제안 결제 화면을 띄우지 않는다.
+  const preGate = delayedCohort && due === 'pass';
   const [onboarded, setOnboarded] = useState(false);
   const afterOnboarding = trialPaywall || onboarded;
   const isDocumentRoute = pathname?.includes('/app-view/terms') ||
@@ -991,7 +993,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 기존 관문은 꺼짐이 확인돼야 children을 렌더한다. 신규 관문·day0도 아래에서 먼저 처리한다.
   const reoffer = !s1 && mounted && onboarded && !visible && !isDocumentRoute && pathname && !webEntitled &&
     !autoOpening && !published && !adPass.passed && (!day0Run || day0?.on === false) &&
-    (existing || (!!run && gateSwitch === false))
+    (existing || (!!run && gateSwitch === false && !preGate))
     ? <ReofferPaywall locale={locale} pathname={pathname} /> : null;
   if (mounted && existing && afterOnboarding) {
     return <ExistingHardGate locale={locale} documentRoute={legalDoc} onSwitch={onExistingGateSwitch} tierDecision={tierDecision}>
@@ -1030,7 +1032,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     </div>;
   }
 
-  const firstRunAllowed = !delayedCohort || (due === 'pass' && (run.count ?? 1) === 1 && tierDecision === 'revenuecat');
+  // ★12/19 관문을 늦춘 신규 설치(관문 켬)는 1회차 체험 결제 화면을 띄우지 않는다 — 관문 회차(3회차/72시간)에서 처음 본다.
+  const firstRunAllowed = !delayedCohort;
   if (!s1 && !reverseArm && !oneStock.replaceTrial && mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
     return <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />;
   }
