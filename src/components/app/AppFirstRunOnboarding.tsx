@@ -872,7 +872,9 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
   }, [sampleGate, ask, sample, adPass.passed]);
   const paywalls: NewGatePaywalls = s1 || reverseHold || adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
-    : due === 'pass' && config && tierDecision === 'revenuecat' && (run.count ?? 0) > 1 ? 'daily' : 'none';
+    // ★12/19 대표 «2~3번 들어올 때까지는 광고만, 그 다음에 체험» — 관문 전 회차(1~2회차)는 하루 1회 자동 결제 화면도 띄우지 않는다.
+    // 사용자가 잠긴 기능을 눌러 여는 결제 화면은 그대로다.
+    : 'none';
   useEffect(() => {
     onNewGatePaywalls?.(paywalls);
     return () => onNewGatePaywalls?.('normal');

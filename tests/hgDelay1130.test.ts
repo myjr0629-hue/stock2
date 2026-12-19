@@ -416,7 +416,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
   await backgroundTrip(30 * minute);
   assert.equal(storage.getItem(HARD_GATE_RUNS_KEY), '1');
   await backgroundTrip(30 * minute + 1);
-  assert.equal(policy, 'daily');
+  // ★12/19 관문 전 회차는 하루 1회 자동 결제 화면도 띄우지 않는다(대표 «2~3번까지는 광고만»).
+  assert.equal(policy, 'none');
   assert.doesNotMatch(container.toString(), /role="dialog"/);
   assert.equal(checks, 0);
   await backgroundTrip(31 * minute);
