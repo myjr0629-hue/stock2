@@ -45,11 +45,14 @@ export function useOneStockOffer(run: HardGateRun | null, target: boolean, askEn
       && !proPurchaseState.getSnapshot() && !isStoreFlowActive() && !adPassGranted(adPassDay());
     const excluded = (): Prepared => ({ run, skip: proPurchaseState.getSnapshot() || isStoreFlowActive()
       ? 's1_pending' : adPassGranted(adPassDay()) ? 's1_adpass' : 's1_pro' });
+    // ★12/19 안드 신규 관문과 같은 16초 예산(0444ca2dc). 7일 안드 «종목 1개» 대상 33 중 11 이 8초 판정 실패로 빠졌다.
+    // hardGate.newGateBudget 과 같은 값(HARD_GATE_WAIT_ANDROID_MS). 대조 시험이 옛 hardGate.ts 를 끼우므로 여기서 직접 고른다.
+    const budget = shellPlatform() === 'android' ? 16000 : HARD_GATE_WAIT_MS;
     const check = async (): Promise<Prepared> => {
       const started = performance.now();
       const { prepareHardGate, HardGatePaywall: Sheet } = await import('./HardGatePaywall');
       // S1은 안내 마침 뒤 캐시를 무효화하고 비PRO 응답을 받은 다음 상품·체험 자격을 읽는다.
-      const plans = await prepareHardGate(started, s1);
+      const plans = await prepareHardGate(started, s1, null, budget);
       if (!allowed() || plans.decision === 'entitled') return excluded();
       if (plans.decision !== 'gate') {
         const reasons = { off: 's1_noiap', hg_noiap: 's1_noiap', hg_status: 's1_status', hg_nooffer: 's1_nooffer', hg_timeout: 's1_status' } as const;
@@ -71,7 +74,7 @@ export function useOneStockOffer(run: HardGateRun | null, target: boolean, askEn
       if (finished) return;
       if (!free) { setResult({ s1, value: excluded() }); return; }
       setResult(null);
-      void withinDeadline(check, HARD_GATE_WAIT_MS).catch((error): Prepared => ({ run, fallback: true, skip: error?.name === 'AbortError' ? 's1_status' : 's1_error' })).then(next => {
+      void withinDeadline(check, budget).catch((error): Prepared => ({ run, fallback: true, skip: error?.name === 'AbortError' ? 's1_status' : 's1_error' })).then(next => {
         if (!alive || attempt !== revision) return;
         finished = !!next.session || !!next.fallback;
         setResult({ s1, value: next });
