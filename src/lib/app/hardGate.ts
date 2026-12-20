@@ -47,6 +47,8 @@ const CONFIG_BUDGET_MS = 5000;
 const CONFIG_TTL_MS = 24 * 60 * 60_000;
 let switchRead: { run: Run; result: Promise<GateConfig> } | undefined;
 let config: GateConfig | undefined;
+// ★12/20 관문 설정 GET 이 실패했고 24시간 저장값도 없던 회차(같은 세션 1회 재시도 대상 · hardGateRetry).
+const unresolvedRuns = new WeakSet<NonNullable<Run>>();
 
 const gateKey = 'signumhq.app.hardGate.config.v1.hard-gate';
 
@@ -65,6 +67,19 @@ function cachedSwitch(key: string): SwitchValue | null {
 export function expectedHardGate(run: NonNullable<Run>) {
   const saved = cachedSwitch(gateKey);
   return saved?.on === true && saved.delay !== undefined && hardGateDue(run, saved.delay) !== 'pass';
+}
+
+// ★12/20 앱 시작 청크 선로딩 대상 — 저장값이 «꺼짐·관문 전 회차»라고 할 때만 건너뛴다.
+// 저장값이 없으면(첫 실행·24시간 만료) 기본 delay 로 관문 회차인지 본다(1~2회차는 받지 않는다).
+export function gatePrefetchWanted(run: NonNullable<Run>) {
+  const saved = cachedSwitch(gateKey);
+  if (saved) return expectedHardGate(run);
+  return hardGateDue(run, hardGateDelay(null)) !== 'pass';
+}
+
+/** 이번 회차의 관문 설정 GET 이 실패했고 쓸 저장값도 없었다. */
+export function gateConfigUnresolved(run: Run) {
+  return !!run && unresolvedRuns.has(run);
 }
 
 // on 헤더를 받은 뒤 ask 본문이 기존 2초·5초 기한에 걸려도 종목을 재시도하거나 끄지 않는다.
@@ -88,12 +103,13 @@ async function readOneStockSwitch(timeout: number, noteStatus: (status: number) 
   finally { controller.abort(); }
 }
 
-async function readGateSettings(run: Run): Promise<GateConfig> {
+// quiet: 같은 세션 재시도 — 설정 읽기 비콘(회차당 1회)은 다시 남기지 않는다(결과는 hg_rt_* 로 센다).
+async function readGateSettings(run: Run, quiet = false): Promise<GateConfig> {
   let gateReadFailed = false;
   const deadline = performance.now() + CONFIG_BUDGET_MS;
   const reported = new Set<ConfigReadSrc>();
   function report(src: ConfigReadSrc) {
-    if (run && run === hardGateRuns.current && !reported.has(src)) {
+    if (!quiet && run && run === hardGateRuns.current && !reported.has(src)) {
       reported.add(src);
       trackFunnel('fr_judge', { src });
     }
@@ -146,6 +162,7 @@ async function readGateSettings(run: Run): Promise<GateConfig> {
     if (gate) gateReadFailed = true;
     const cached = cachedSwitch(key);
     if (cached) report('hg_cfg_cached');
+    else if (gate && run) unresolvedRuns.add(run);
     return cached;
   }
 
@@ -173,6 +190,21 @@ export function hardGateConfig(): Promise<GateConfig> {
   const result = readGateSettings(run);
   switchRead = { run, result };
   return result;
+}
+
+/**
+ * ★12/20 같은 세션 1회 재시도 — 이번 회차 설정이 «실패·저장값 없음»이었을 때만 다시 읽는다.
+ * 새 값을 받았으면 이번 회차의 설정으로 바꿔 끼우고 돌려준다. 다시 실패하면 null(이번 회차 설정은 그대로).
+ */
+export async function retryHardGateConfig(): Promise<GateConfig | null> {
+  const run = hardGateRuns.current;
+  if (!run || switchRead?.run !== run || !unresolvedRuns.has(run)) return null;
+  const result = readGateSettings(run, true);
+  const settings = await result;
+  if (run !== hardGateRuns.current || switchRead?.run !== run || settings.readFailed) return null;
+  unresolvedRuns.delete(run);
+  switchRead = { run, result };
+  return settings;
 }
 
 export function hardGateSwitch(): Promise<boolean> {

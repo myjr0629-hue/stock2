@@ -2692,6 +2692,157 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     assert.doesNotMatch(container.toString(), /data-hard-gate=/);
     assert.ok(require('../src/lib/app/funnelSchema').isFunnelSrc('hg_cfg_fail'));
   });
+  // ★12/20 관문 회차 설정 실패·저장값 없음 / 판정 시간 초과 → 같은 세션 25초 뒤 1회 재시도
+  const retries = () => events.filter(e => /^fr_judge\/hg_rt_/.test(e));
+  for (const platformUnderTest of ['android', 'ios']) {
+    await t.test(platformUnderTest + ' 3회차 설정 실패·저장값 없음은 25초 뒤 한 번 다시 읽어 관문을 연다', async t => {
+      await resetInstall();
+      seedCompletedRuns(2);
+      platform = platformUnderTest;
+      const tick = installClock(t);
+      configUnavailable = true;
+      const reads = configReads;
+      await renderCold();
+      await tick(5000);
+      assert.equal(configReads - reads, 2);
+      assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_gate_503']);
+      assert.deepEqual(retries(), ['fr_judge/hg_rt_cfg']);
+      // 선로딩은 앱 시작 때 한 번(저장값 없음 + 3회차)
+      assert.deepEqual(events.filter(e => e.startsWith('fr_judge/hg_pf_')), ['fr_judge/hg_pf_start', 'fr_judge/hg_pf_lt2']);
+      assert.ok(!events.includes('open/hard_gate'));
+      configUnavailable = false;
+      await tick(19_000);
+      assert.equal(configReads - reads, 2);
+      assert.ok(!events.includes('open/hard_gate'));
+      await tick(1000);
+      await tick(0);
+      assert.equal(configReads - reads, 3);
+      assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+      assert.deepEqual(retries(), ['fr_judge/hg_rt_cfg', 'fr_judge/hg_rt_open']);
+      assert.match(container.toString(), /data-hard-gate/);
+      // 설정 읽기 비콘은 회차당 1회 그대로 · 선로딩 비콘도 다시 없음
+      assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_gate_503']);
+      assert.equal(events.filter(e => e.startsWith('fr_judge/hg_pf_')).length, 2);
+    });
+  }
+  await t.test('안드 3회차 판정 시간 초과는 25초 뒤 한 번 재판정 — 기다리는 동안 앱 화면을 가리지 않고, 시간 초과는 한 번만 센다', async t => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    platform = 'android';
+    const tick = installClock(t);
+    let releaseInfo!: () => void;
+    infoResponse = new Promise(resolve => { releaseInfo = resolve; });
+    t.after(() => { infoResponse = null; });
+    await renderCold();
+    await tick(16_000);
+    await tick(0);
+    // 시간 초과는 도달 기록의 사유로 남는다(다음 실행에 비콘) — 재판정은 그 사유를 다시 쓰지 않는다
+    const pendingKey = 'signumhq.app.hardGate.pendingReason.v1';
+    assert.equal(storage.getItem(pendingKey), 'hg_timeout');
+    assert.deepEqual(retries(), ['fr_judge/hg_rt_to']);
+    assert.doesNotMatch(container.toString(), /aria-busy="true"/);
+    await tick(25_000);
+    // 재판정 중(권한 조회 대기) — 로딩 고리 오버레이 없이 앱 화면 그대로
+    assert.doesNotMatch(container.toString(), /aria-busy="true"/);
+    assert.ok(!events.includes('open/hard_gate'));
+    await act(async () => releaseInfo());
+    await tick(0);
+    assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+    assert.deepEqual(retries(), ['fr_judge/hg_rt_to', 'fr_judge/hg_rt_open']);
+    // 열렸으면 도달 기록이 닫혀 미열림 사유가 남지 않는다 · 즉시 비콘된 시간 초과도 없다
+    assert.equal(storage.getItem(pendingKey), null);
+    assert.ok(!events.includes('fr_judge/hg_timeout'));
+  });
+  await t.test('1~2회차 설정 실패는 재시도를 예약하지 않는다', async t => {
+    const tick = installClock(t);
+    for (const completed of [0, 1]) {
+      await resetInstall();
+      seedCompletedRuns(completed);
+      platform = 'android';
+      configUnavailable = true;
+      const reads = configReads;
+      await renderCold();
+      configUnavailable = false;
+      await tick(5000);
+      await tick(60_000);
+      assert.deepEqual(retries(), []);
+      assert.equal(configReads - reads, 2);
+      assert.ok(!events.includes('open/hard_gate'));
+      assert.doesNotMatch(container.toString(), /data-hard-gate/);
+    }
+  });
+  // ★12/20 설정 읽기 실패·저장값 없음 — 신규 설치 1~2회차(횟수 모름 포함)는 자동 결제·체험 화면 없이 닫힌 쪽으로
+  const reofferReads = (from: number) => appFetch.mock.calls.slice(from).filter(c => c.arguments[0] === '/api/app/reoffer').length;
+  for (const scenario of ['1회차(첫 실행 마침)', '2회차', '횟수 모름'] as const) for (const platformUnderTest of ['android', 'ios']) {
+    await t.test(`${platformUnderTest} ${scenario} 설정 실패·저장값 없음은 자동 결제 화면을 열지 않는다`, async () => {
+      await resetInstall();
+      platform = platformUnderTest;
+      configUnavailable = true;
+      if (scenario === '1회차(첫 실행 마침)') session.setItem(ONB_DRAFT_SESSION_KEY, JSON.stringify({ accepted: true, step: 'notif', loc: 'en' }));
+      else seedCompletedRuns(scenario === '2회차' ? 1 : 0);
+      if (scenario === '횟수 모름') storage.setItem(HARD_GATE_RUNS_KEY, 'broken');
+      const before = appFetch.mock.calls.length;
+      await renderCold();
+      if (scenario === '1회차(첫 실행 마침)') {
+        await act(async () => finish());
+        await act(async () => { await new Promise(r => setTimeout(r, 300)); });
+      }
+      await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+      assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_gate_503']);
+      assert.equal(policy, 'none');   // 하루 1회 페이월·체험 안내·가격 제안 호스트를 띄우지 않는다
+      assert.doesNotMatch(container.toString(), /role="dialog"/);
+      assert.equal(reofferReads(before), 0);
+      assert.deepEqual(events.filter(e => e.startsWith('open/')), []);
+      assert.equal(checks, 0);
+      assert.deepEqual(events.filter(e => /^fr_judge\/hg_rt_/.test(e)), []);
+    });
+  }
+  await t.test('3회차 이상 설정 실패·저장값 없음과 저장값(꺼짐) 사용·기존 설치는 예전 그대로(normal)', async () => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    configUnavailable = true;
+    await renderCold();
+    assert.equal(policy, 'normal');
+    // 2회차라도 24시간 안 저장값(꺼짐)이 있으면 확정 꺼짐으로 예전 그대로
+    await resetInstall();
+    seedCompletedRuns(1);
+    storage.setItem('signumhq.app.hardGate.config.v1.hard-gate', JSON.stringify({ on: false, at: now }));
+    configUnavailable = true;
+    await renderCold();
+    assert.deepEqual(skips(), ['fr_judge/hg_cfg_fail', 'fr_judge/hg_cfg_gate_503', 'fr_judge/hg_cfg_cached']);
+    assert.equal(policy, 'normal');
+    // 기존 설치(관문 표식 없음)는 설정과 무관하게 예전 그대로
+    await resetInstall();
+    storage.setItem(ONBOARDED_KEY, 'accepted');
+    configUnavailable = true;
+    const reads = configReads;
+    await renderCold();
+    assert.equal(storage.getItem(HARD_GATE_KEY), null);
+    assert.equal(configReads, reads);
+    assert.equal(policy, 'normal');
+  });
+  await t.test('재시도 때 다른 결제 화면이 떠 있으면 건너뛰고, 같은 세션에 다시 예약하지 않는다', async t => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    platform = 'ios';
+    const tick = installClock(t);
+    configUnavailable = true;
+    const reads = configReads;
+    await renderCold();
+    await tick(5000);
+    configUnavailable = false;
+    const release = require('../src/lib/app/paywallPresence').paywallMounted();
+    t.after(release);
+    await tick(20_000);
+    await tick(0);
+    assert.deepEqual(retries(), ['fr_judge/hg_rt_cfg', 'fr_judge/hg_rt_busy']);
+    assert.equal(configReads - reads, 2);
+    release();
+    await backgroundTrip(minute);   // 같은 회차의 짧은 복귀
+    await tick(60_000);
+    assert.deepEqual(retries(), ['fr_judge/hg_rt_cfg', 'fr_judge/hg_rt_busy']);
+    assert.ok(!events.includes('open/hard_gate'));
+  });
   await t.test('열린 관문에서 결제 중 31분 복귀하면 같은 화면 유지, 건너뜀 0회', async () => {
     await resetInstall();
     seedCompletedRuns(2);
@@ -2777,9 +2928,11 @@ test('★12/19 관문 전 신규 설치는 ReofferPaywall·first_run 체험 시�
   // ★12/19 대표 «2~3번까지는 광고만» — 관문 전 신규 설치는 first_run 없음.
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src/components/app/AppFirstRunOnboarding.tsx'), 'utf8') as string;
   assert.match(src, /const delayedCohort = !!run && config\?\.on === true;/);
-  assert.match(src, /const preGate = delayedCohort && due === 'pass';/);
+  assert.match(src, /const preGate = \(delayedCohort && due === 'pass'\) \|\| readFailClosed;/);
+  // ★12/20 설정 읽기 실패·저장값 없음의 1~2회차(횟수 모름 포함)도 관문 전 회차로 닫는다.
+  assert.match(src, /const readFailClosed = !!run && !!config\?\.readFailed && gateConfigUnresolved\(run\) && \(run\.count === null \|\| run\.count <= 2\);/);
   // 기존 설치(existing)는 그대로, 신규 설치는 관문 회차 전이면 재제안을 띄우지 않는다.
   assert.match(src, /\(existing \|\| \(!!run && gateSwitch === false && !preGate\)\)\s*\?\s*<ReofferPaywall /);
   assert.equal(src.match(/<ReofferPaywall /g)?.length, 1, 'ReofferPaywall 마운트 지점은 reoffer 하나');
-  assert.match(src, /const firstRunAllowed = !delayedCohort;/);
+  assert.match(src, /const firstRunAllowed = !delayedCohort && !readFailClosed;/);
 });

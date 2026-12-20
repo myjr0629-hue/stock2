@@ -24,7 +24,9 @@ import { legalContinueBlocked, legalPinNext, measureLegalAckCovered, nudgeLegalA
 import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenBefore, rememberLegalShownLocale } from '@/lib/app/legalDiag';
 import { loadOnbMode, useOnbMode } from './onboardingMode';
 import { anyPaywallMounted } from '@/lib/app/paywallPresence';
-import { expectedHardGate, gateJudgeRemaining, newGateBudget, hardGateCohort, hardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { gateConfigUnresolved, gateJudgeRemaining, gatePrefetchWanted, newGateBudget, hardGateCohort, hardGateConfig, retryHardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { createChunkLoader } from '@/lib/app/gateChunk';
+import { createGateRetry, gateRetryBlocked, gateRetryKind, type GateRetryResult } from '@/lib/app/hardGateRetry';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, beginGateJudgement, settleGatePhases, timeGatePhase, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
@@ -74,6 +76,11 @@ type OnboardingCopy = {
 };
 
 const STORAGE_KEY = 'signumhq.app.onboarding.v1';
+
+// ★12/20 관문 화면 모듈 — 앱 시작 선로딩과 판정이 같은 약속을 쓴다(lib/app/gateChunk).
+const gateChunk = createChunkLoader(() => import('./HardGatePaywall'));
+// ★12/20 관문 회차의 설정 실패·판정 시간 초과 뒤 같은 세션 1회 재시도(lib/app/hardGateRetry) — 실행(WebView)당 한 번.
+const gateRetry = createGateRetry();
 
 // 같은 회차의 React 재마운트에서도 실패 안전·권한 확인 결과를 유지한다.
 let finishedHardGateRun: HardGateRun | null = null;
@@ -367,7 +374,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const delayedCohort = !!run && config?.on === true;
   const due = run && config && !config.readFailed ? hardGateDue(run, config.delay) : 'pass';
   // ★12/19 대표 «2~3번까지는 광고만» — 신규 설치가 관문 회차 전이면 자동 체험·재제안 결제 화면을 띄우지 않는다.
-  const preGate = delayedCohort && due === 'pass';
+  // ★12/20 설정 읽기가 실패했고 저장값도 없는 신규 설치의 1~2회차(횟수 모름 포함)는 관문 전 회차로 «닫힌 쪽»으로 둔다 —
+  //   예전에는 {on:false} 로 읽혀 하루 1회·재제안·첫 실행 체험 결제 화면이 열릴 수 있었다. 3회차 이상·기존 설치는 그대로.
+  const readFailClosed = !!run && !!config?.readFailed && gateConfigUnresolved(run) && (run.count === null || run.count <= 2);
+  const preGate = (delayedCohort && due === 'pass') || readFailClosed;
   const [onboarded, setOnboarded] = useState(false);
   const afterOnboarding = trialPaywall || onboarded;
   const isDocumentRoute = pathname?.includes('/app-view/terms') ||
@@ -499,9 +509,6 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (!run) return;
     let alive = true;
     gateStarted.current = null;
-    if (shellPlatform() === 'android' && expectedHardGate(run)) {
-      void import('./HardGatePaywall').catch(() => {}); // 실패하면 판정 때 다시 시도
-    }
     void hardGateConfig().then(config => {
       if (alive && run === hardGateRuns.current) {
         reverse24.decideGate();
@@ -732,6 +739,15 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   const tierDecision = useHardGateTier();
   const webEntitled = tierDecision === 'entitled';
+  // ★12/20 관문이 뜰 수 있는 회차면 앱 시작 즉시 화면 모듈을 받기 시작한다(설정 읽기와 병렬 · 안드·iOS · 웹 PRO 제외).
+  //   예전에는 안드에서 저장값이 «관문 회차»일 때만 미리 받았고, 그 밖에는 설정 도착 뒤 판정 때 받기 시작했다.
+  useEffect(() => {
+    if (!run || run !== hardGateRuns.current || webEntitled) return;
+    const platform = shellPlatform();
+    if ((platform === 'android' || platform === 'ios') && gatePrefetchWanted(run)) {
+      gateChunk.prefetch(src => trackFunnel('fr_judge', { src }));
+    }
+  }, [run, webEntitled]);
   useEffect(() => {
     if (reverseHold || !delayedCohort || !run || reportedRuns.has(run)) return;
     reportedRuns.add(run);
@@ -802,7 +818,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
         webEntitled || adPass.passed || gateFinished || reverseHold) return;
     // 안내 중에는 화면 모듈만 준비한다. 상품과 체험 자격은 표시 판정 때 함께 읽는다.
     if (!scheduledGateSwitch && !(judgingS1 && visible)) return;
-    void import('./HardGatePaywall').catch(() => {});
+    void gateChunk.get().catch(() => {});
   }, [run, scheduledGateSwitch, judgingS1, visible, webEntitled, adPass.passed, gateFinished, reverseHold]);
   const published = afterOnboarding && !s1Pending && !adPass.passed && !webEntitled
     ? (gateActive ? gateSheet?.blockedSession : null) ?? sample?.session ?? null : null;
@@ -885,7 +901,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
         ask, gateValue: null, oneStockTicker: sample.session?.ticker, blockedSession: sample.session });
     }
   }, [sampleGate, ask, sample, adPass.passed]);
-  const paywalls: NewGatePaywalls = s1 || reverseHold || adPass.passed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
+  const paywalls: NewGatePaywalls = s1 || reverseHold || adPass.passed || readFailClosed ? 'none' : !run || config?.on === false || config?.delay === 1 || gateFinished ? 'normal'
     // ★12/19 대표 «2~3번 들어올 때까지는 광고만, 그 다음에 체험» — 관문 전 회차(1~2회차)는 하루 1회 자동 결제 화면도 띄우지 않는다.
     // 사용자가 잠긴 기능을 눌러 여는 결제 화면은 그대로다.
     : 'none';
@@ -913,8 +929,13 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   const waitBeforeGate = waitingForStore && !gateSheet;
   const checkGate = !sampleGate && gateSwitch === true && afterOnboarding && !adPass.passed;
+  // ★12/20 같은 세션 1회 재시도 — 이번 회차 판정이 시간 초과로 끝났는지(재시도 예약 조건).
+  const [timedOutRun, setTimedOutRun] = useState<HardGateRun | null>(null);
+  const [retryRun, setRetryRun] = useState<HardGateRun | null>(null);
   useEffect(() => {
     if (waitBeforeGate) { gateStarted.current = null; return; }
+    // 재시도 판정의 결과는 한 번만 기록한다(재시도가 아니면 아무것도 하지 않는다).
+    const settleRetry = (result: GateRetryResult) => { if (gateRetry.judging(run)) gateRetry.settle(run, result); };
     if (adPass.passed || !afterOnboarding || gateSwitch === false) {
       setGateSheet(null);
       gateStarted.current = null;
@@ -922,6 +943,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
     if (webEntitled) {
       if (checkGate && run) reportHardGateSkip(run, 'hg_ent_pro');
+      settleRetry('off');
       // 웹 권한은 로그인 계정 소유다. 로그아웃 뒤에는 새 시간 예산으로 RC를 확인한다.
       gateStarted.current = null;
       setGateSheet(null);
@@ -938,8 +960,12 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     const value = readGateValue(locale, false, myGateTickers());
     const androidRun = android ? run : null;
     const { attempt: gateAttempt, end: endJudgement } = beginGateJudgement(androidRun);
+    // 재시도 판정은 iOS 도 이미 열린 다른 결제 화면 위에 겹쳐 열지 않는다.
+    const held = () => (android || gateRetry.judging(run)) && !sheetOpen.current && anyPaywallMounted();
+    // 시간 초과 뒤 재시도는 이미 센 판정 결과(hg_timeout 등)를 다시 세지 않는다. 결과는 hg_rt_* 로 센다.
+    const quietRetry = () => gateRetry.judging(run) && gateRetry.kind(run) === 'to';
     void withinDeadline(async () => {
-      const { HardGatePaywall: Sheet, prepareHardGate } = await timeGatePhase(gateAttempt, 'chunk', import('./HardGatePaywall'));
+      const { HardGatePaywall: Sheet, prepareHardGate } = await timeGatePhase(gateAttempt, 'chunk', gateChunk.get());
       if (!alive) return null;
       return { Sheet, ...await prepareHardGate(started, false, gateAttempt, budget) };
     }, remaining).then(async result => {
@@ -948,41 +974,114 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       settleGatePhases(gateAttempt);   // ★12/11 판정이 끝난 뒤에만 단계별 소요 비콘
       if (result.decision === 'gate') {
         // ★12/18 안드 16초 예산: 판정이 늦게 끝나 이미 다른 결제 화면이 열려 있으면 겹쳐 열지 않는다(origin/main 의 시간 초과와 같은 결과).
-        if (android && !sheetOpen.current && anyPaywallMounted()) {
+        if (held()) {
           reportGateUnopened(run, 'hg_nr_held');
+          settleRetry('busy');
           finishGate();   // 시간 초과로 끝난 origin/main 과 같은 뒷정리
           return;
         }
         const gateValue = await value;
         if (!alive || run !== hardGateRuns.current) return;
         // 카드 값을 기다리는 동안 다른 결제 화면이 열렸으면 같은 이유로 열지 않는다.
-        if (android && !sheetOpen.current && anyPaywallMounted()) {
+        if (held()) {
           reportGateUnopened(run, 'hg_nr_held');
+          settleRetry('busy');
           finishGate();
           return;
         }
         setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
+        settleRetry('open');
         return;
       }
       if (result.pending && sheetOpen.current) {
         reportGateUnopened(run, 'hg_nr_held');
+        settleRetry('busy');
         return;
       }
-      if (result.reason && run) reportHardGateSkip(run, result.reason);
-      if (result.decision !== 'off' && result.decision !== 'entitled') {
-        reportGateDecision(run, result.decision);
+      if (!quietRetry()) {
+        if (result.reason && run) reportHardGateSkip(run, result.reason);
+        if (result.decision !== 'off' && result.decision !== 'entitled') {
+          reportGateDecision(run, result.decision);
+        }
       }
+      if (result.decision === 'hg_timeout') setTimedOutRun(run);
+      settleRetry(result.decision === 'off' || result.decision === 'entitled' ? 'off' : 'fail');
       finishGate();
     }).catch(error => {
       endJudgement();
       if (!alive || run !== hardGateRuns.current) return;
       alive = false; // 시간 초과 뒤 도착한 스토어 응답으로 다시 열지 않는다.
-      reportGateDecision(run, error?.name === 'AbortError' ? 'hg_timeout' : 'hg_error');
+      const timedOut = error?.name === 'AbortError';
+      if (!quietRetry()) reportGateDecision(run, timedOut ? 'hg_timeout' : 'hg_error');
+      if (timedOut) setTimedOutRun(run);
+      settleRetry('fail');
       settleGatePhases(gateAttempt);
       finishGate();
     });
     return () => { alive = false; endJudgement(); };
   }, [run, afterOnboarding, checkGate, gateSwitch, locale, finishGate, webEntitled, adPass.passed, waitBeforeGate]);
+
+  // ★12/20 관문 회차(3회차 이상)에서 설정 실패·저장값 없음 또는 판정 시간 초과면 25초 뒤 한 번 더 판정한다(lib/app/hardGateRetry).
+  //   다른 시트·결제 화면·광고·평점 요청과 겹치면 건너뛴다. 재판정 중에는 로딩 고리로 앱 화면을 가리지 않는다.
+  const retryCheck = useRef<() => GateRetryResult | null>(() => 'gone');
+  retryCheck.current = () => {
+    if (!run || run !== hardGateRuns.current || !alive.current) return 'gone';
+    if (!afterOnboarding || visible || reverseHold || gateSheet !== null || autoOpening) return 'busy';
+    if (webEntitled || adPass.passed) return 'off';
+    return gateRetryBlocked(pathname ?? '') ? 'busy' : null;
+  };
+  const retryStart = useRef<(next: Awaited<ReturnType<typeof hardGateConfig>> | null) => void>(() => {});
+  retryStart.current = next => {
+    if (!run) return;
+    const why = retryCheck.current();
+    if (why) { gateRetry.settle(run, why); return; }
+    const settled = next ?? config;
+    if (!settled?.on || settled.readFailed || hardGateDue(run, settled.delay) === 'pass') { gateRetry.settle(run, 'off'); return; }
+    if (!gateRetry.begin(run, newGateBudget(shellPlatform()) + 5000)) return;
+    gateStarted.current = null;
+    setRetryRun(run);
+    if (next) setSettings({ run, config: next });
+    if (finishedHardGateRun === run) {
+      finishedHardGateRun = null;
+      setFinishedRun(null);
+    }
+  };
+  const retryUnresolved = !!run && !!config?.readFailed && gateConfigUnresolved(run);
+  useEffect(() => {
+    if (!run || run !== hardGateRuns.current || !afterOnboarding || visible) return;
+    const kind = gateRetryKind({ run, platform: shellPlatform(), config, unresolved: retryUnresolved, timedOut: timedOutRun === run });
+    if (!kind) return;
+    const target = run;
+    const fire = () => {
+      const why = retryCheck.current();
+      if (why === 'gone') return false;
+      if (why) { gateRetry.settle(target, why); return true; }
+      if (gateRetry.kind(target) === 'to') { retryStart.current(null); return true; }
+      void retryHardGateConfig().then(next => {
+        if (target !== hardGateRuns.current) gateRetry.settle(target, 'gone');
+        else if (!next) gateRetry.settle(target, 'nocfg');
+        else retryStart.current(next);
+      }, () => gateRetry.settle(target, 'nocfg'));
+      return true;
+    };
+    gateRetry.schedule(target, kind, fire, {
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
+      visible: () => document.visibilityState !== 'hidden',
+      whenVisible: fn => {
+        const back = () => { if (document.visibilityState !== 'hidden') fn(); };
+        document.addEventListener('visibilitychange', back);
+        document.addEventListener('app:resume', back);
+        return () => {
+          document.removeEventListener('visibilitychange', back);
+          document.removeEventListener('app:resume', back);
+        };
+      },
+      current: () => hardGateRuns.current,
+      report: src => trackFunnel('fr_judge', { src }),
+    });
+  }, [run, config, afterOnboarding, visible, timedOutRun, retryUnresolved]);
+  const retryJudging = !!run && retryRun === run && gateRetry.judging(run);
 
   // 역체험 중에는 아래 reoffer도 마운트하지 않는다.
   if (mounted && afterOnboarding && !visible && reverseHold) {
@@ -1018,6 +1117,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   }
   if (mounted && gateActive && !adPass.passed) {
     if (webEntitled || (gateSheet?.ask === 'c' && (competingSheet || gateSheet.blockedSession?.ask !== 'c'))) return null;
+    // ★12/20 같은 세션 재시도 판정 중에는 로딩 고리로 쓰던 앱 화면을 가리지 않는다(관문이 준비되면 그때 연다).
+    if (retryJudging && !gateSheet) return null;
     const currentAskValue = askValue?.expiresAt != null && askValue.expiresAt <= Date.now() ? null : askValue;
     // 문서는 기존 경로에서 읽고, 돌아오면 같은 구매 화면·선택으로 복귀한다.
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>
@@ -1033,7 +1134,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   }
 
   // ★12/19 관문을 늦춘 신규 설치(관문 켬)는 1회차 체험 결제 화면을 띄우지 않는다 — 관문 회차(3회차/72시간)에서 처음 본다.
-  const firstRunAllowed = !delayedCohort;
+  const firstRunAllowed = !delayedCohort && !readFailClosed;
   if (!s1 && !reverseArm && !oneStock.replaceTrial && mounted && gateSwitch === false && firstRunAllowed && trialPaywall && !visible && !isDocumentRoute) {
     return <FirstRunTrialPaywall locale={locale} onDone={() => setTrialPaywall(false)} />;
   }

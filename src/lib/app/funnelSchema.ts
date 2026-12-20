@@ -160,6 +160,9 @@ export const FUNNEL_SRCS = [
   'hg_ms_elig_lt2', 'hg_ms_elig_2to5', 'hg_ms_elig_5to8', 'hg_ms_elig_8p',
   'hg_ent_pro', 'hg_ent_shared', 'hg_ent_pending', 'hg_off_mark', 'hg_off_switch', 'hg_off_plat',
   'hg_pass12', 'hg_reach3', 'hg_age72', 'hg_trial12', 'hg_run1', 'hg_run2', 'hg_run3', 'hg_run4p', 'hg_run_unknown',
+  // ★12/20 신규 관문 청크 선로딩(hg_pf_*: 시작 · 완료 소요 구간 · 실패)과 같은 세션 1회 재시도(hg_rt_*: 예약 cfg·to → 결과) — fr_judge 전용
+  'hg_pf_start', 'hg_pf_lt2', 'hg_pf_2to5', 'hg_pf_5to8', 'hg_pf_8p', 'hg_pf_fail',
+  'hg_rt_cfg', 'hg_rt_to', 'hg_rt_open', 'hg_rt_busy', 'hg_rt_nocfg', 'hg_rt_off', 'hg_rt_fail', 'hg_rt_gone',
   'first_run',                      // ★11/16 첫 실행이 끝난 직후 1회 «7일 무료 체험» 페이월(lib/app/firstRunPaywall — 체험 자격 확인된 무료 사용자만)
   ...CODE_PURCHASE_SRCS,
   'reoffer', 'reverse24', 'day0', 'd0_off', 'd0_pro', 'd0_seen', 'd0_sheet', 'd0_bg', 'd0_nocard', 'd0_trial',
