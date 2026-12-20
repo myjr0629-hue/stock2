@@ -25,7 +25,10 @@ export function CancelReasonFlow({ locale, preview, expectedPeriod, onDone }: Pr
     void Promise.all([preparePriceAnswer(expectedPeriod).catch(() => null), afterSheetHistory()]).then(([value]) => {
       if (!alive.current) return;
       if (value && canPresentCancelReason()) setPrepared(value);
-      else onDone(button);
+      else {
+        if (value) trackFunnel('price_offer_skip', { src: 'po_held' });
+        onDone(button);
+      }
     });
   };
   if (prepared) return <ActivePriceCard locale={locale} prepared={prepared} onClose={() => onDone(true)} />;

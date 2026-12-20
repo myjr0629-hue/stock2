@@ -71,7 +71,7 @@ export const FUNNEL_STAGES = [
   'onb_back',      // ★11/22 안드 첫 실행 화면에서 뒤로 가기(버튼·제스처)를 눌렀다 — 앱을 닫지 않고 화면에 알림(2초 안 두 번째면 앱 내림 · lib/app/onbBack · 실행당 한 번) — 출처 = 그 단계(onb_legal·onb_value·onb_notif)
   'trial_notice_show', 'trial_notice_manage', 'trial_notice_snooze', // 체험 종료 안내 표시·관리 탭·7일 숨김. 동의 완료/유료 전환이 아님
   'cancel_reason:show', 'cancel_reason:skip', 'cancel_reason:price', 'cancel_reason:not_used', 'cancel_reason:missing_feature', 'cancel_reason:other_app', 'cancel_reason:other',
-  'price_offer_shown', 'price_offer_tap', 'price_offer_success', 'price_offer_cancel', 'price_offer_error',
+  'price_offer_shown', 'price_offer_tap', 'price_offer_success', 'price_offer_cancel', 'price_offer_error', 'price_offer_skip',
   'paid_off_show', 'paid_off_manage', 'paid_off_renew_on',
   'trial_off_show', 'trial_off_manage', 'trial_off_close', 'trial_off_expired', // 갱신 끈 체험 안내의 익명 합계
   'trial_off_plans', // ★11/11 체험 종료 안내의 «PRO 요금제 보기»(페이월 열림·구매는 출처 trial_off 의 open·cta·buy_* 로 센다)
@@ -140,6 +140,7 @@ export const FUNNEL_SRCS = [
   'trial_expired_offer',            // ★11/12 그 페이월 안의 «월간 첫 달 할인» 카드(open = 카드가 보였다 · cta = 할인 카드로 결제 단추 · buy_* = 할인 결제 결과)
   'codeuser_week',
   'gate_exit_offer',
+  'po_off', 'po_nosnap', 'po_notrial', 'po_period', 'po_cantbuy', 'po_state', 'po_nooffer', 'po_held', // ★12/21 해지 사유 «가격» → 첫 달 할인 못 보인 이유(price_offer_skip 전용)
   'gate_first',                     // ★11/16 하루 첫 게이트 탭(«광고 보고 잠금해제»)이 광고 전에 연 페이월(lib/app/gatePaywall ①) — 닫으면 광고가 이어진다
   'ad_nofill',                      // ★11/16 네이티브 보상형 광고가 안 나왔을 때 대체 30초 창 전에 연 페이월(lib/app/gatePaywall ②)
   'os_ask_a_show', 'os_ask_a_cta', 'os_ask_a_buy', 'os_ask_a_close', 'os_ask_a_ad', 'os_ask_a_code', 'os_ask_a_restore', 'os_ask_a_terms', 'os_ask_a_privacy', 'os_ask_a_monthly', 'os_ask_a_annual', 'os_ask_a_lifetime',

@@ -37,16 +37,22 @@ function priceTrial(info: CustomerInfo, platform: string, now: number): PriceTri
   return { key, period, phase: pro.willRenew ? 'renewing' : 'active', canBuy: !pro.willRenew && (platform === 'ios' || samePlayPlan) };
 }
 
+// ★12/21 30일 iOS 해지 사유 «가격» 13 → 첫 달 할인 노출 0. 못 보인 단계를 하나 남긴다(price_offer_skip · 출처 po_*).
+export type PriceSkip = 'po_off' | 'po_nosnap' | 'po_notrial' | 'po_period' | 'po_cantbuy' | 'po_state' | 'po_nooffer';
+const skipPrice = (src: PriceSkip) => { trackFunnel('price_offer_skip', { src }); return null; };
+
 export async function preparePriceAnswer(expectedPeriod?: string): Promise<PreparedPriceOffer | null> {
-  if (!await priceOfferOn()) return null;
+  if (!await priceOfferOn()) return skipPrice('po_off');
   const snapshot = await readTrialRenewalOff(true);
-  if (!snapshot) return null;
+  if (!snapshot) return skipPrice('po_nosnap');
   const trial = priceTrial(snapshot.customerInfo, snapshot.platform, Date.now());
-  if (!trial || trial.phase === 'expired' || (expectedPeriod && trial.period !== expectedPeriod)) return null;
+  if (!trial) return skipPrice('po_notrial');
+  if (trial.phase === 'expired' || (expectedPeriod && trial.period !== expectedPeriod)) return skipPrice('po_period');
   rememberPriceTrial(trial.key);
-  if (!trial.canBuy || priceOfferState() !== 'pending|' + trial.key) return null;
-  const offer = await withinDeadline(loadExpiredOffer, 2500);
-  return offer && offer.platform === snapshot.platform ? { key: trial.key, offer } : null;
+  if (!trial.canBuy) return skipPrice('po_cantbuy');
+  if (priceOfferState() !== 'pending|' + trial.key) return skipPrice('po_state');
+  const offer = await withinDeadline(loadExpiredOffer, 2500).catch(() => null);
+  return offer && offer.platform === snapshot.platform ? { key: trial.key, offer } : skipPrice('po_nooffer');
 }
 
 /** 탭 시점의 고객·스위치·표시 가격을 재검증한다. 결제는 같은 할인 옵션으로만 시작한다. */
