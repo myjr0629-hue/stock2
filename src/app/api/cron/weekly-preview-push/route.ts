@@ -67,7 +67,8 @@ export async function GET(request: Request) {
       // ★12/20 실적 없는 주(연말) — 4주 안 «2종목 이상 발표 예정» 첫 주로 대체(먼 주는 엄격 판정). 이미 «다가오는»으로 보낸 발표는 다시 고르지 않는다.
       const later = await readWeeklyStocks(week, now, true, { through: addDaysYmd(week.end, 28), clock: () => Date.now(), min: 2 }).catch(() => []);
       const seen = later.length ? await Redis.fromEnv().mget<unknown[]>(...later.map(s => weeklyAheadKey(s.ticker, s.date))).catch(() => null) : [];
-      const fresh = seen ? later.filter((_, i) => !seen[i]) : [];
+      // 같은 주(다른 언어) 기록은 «이미 보냄»으로 보지 않는다 — 값 = 보낸 주 시작일(12/20 ko 발송 뒤 ja 가 0종목으로 빠진 수리).
+      const fresh = seen ? later.filter((_, i) => !seen[i] || String(seen[i]) === week.start) : [];
       if (fresh.length >= 2) {
         stocks = fresh;
         ahead = fresh.map(s => s.date).sort()[0];
@@ -144,7 +145,7 @@ export async function GET(request: Request) {
             for (const item of delivered) {
               const dev = devKey(item.token);
               for (const stock of stocks) history.set(weeklyStockSentKey(dev, stock.ticker, stock.date), '1', { ex: 14 * 86400 });
-              if (ahead) for (const stock of stocks) history.set(weeklyAheadKey(stock.ticker, stock.date), '1', { ex: 40 * 86400 });
+              if (ahead) for (const stock of stocks) history.set(weeklyAheadKey(stock.ticker, stock.date), week.start, { ex: 40 * 86400 });
             }
             await history.exec();
           } catch {
