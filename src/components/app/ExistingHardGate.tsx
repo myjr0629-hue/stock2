@@ -42,6 +42,8 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
       const turn = ++generation;
       const started = performance.now();
       const wasOpen = opened.current;
+      // ★12/20 판정 시작 − 열림 − 이유 «기타» iOS 190/30일 원인 계측: 센 판정은 결론(시트 준비·이유) 하나를 반드시 남긴다.
+      let counted = false, settled = false;
       try {
         const enabled = await hardGateAllSwitch();
         if (turn !== generation) return;
@@ -52,10 +54,11 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         if (adPass.passed) { close(); return; }
 
         // 이미 떠 있는 시트의 권한 재확인은 새 노출 시도로 세지 않는다.
-        if (!wasOpen) trackFunnel('hg_all_check', { src: 'hard_gate_all' });
+        if (!wasOpen) { trackFunnel('hg_all_check', { src: 'hard_gate_all' }); counted = true; }
         if (webEntitled) {
           close();
           if (!wasOpen) trackFunnel('hg_all_skip', { src: 'hg_entitled' });
+          settled = true;
           return;
         }
         const value = wasOpen ? null : readGateValue(locale, false, myGateTickers());
@@ -68,20 +71,28 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         if (result.decision === 'gate') {
           if (!wasOpen || opened.current) {
             const gateValue = await value;
-            if (turn === generation) setSheet(current => ({ ...result, gateValue: wasOpen && current ? current.gateValue : gateValue }));
+            if (turn === generation) {
+              setSheet(current => ({ ...result, gateValue: wasOpen && current ? current.gateValue : gateValue }));
+              // 시트 준비 — 열림(open)과의 차이 = 광고 이용 확인 중·등급 대기로 화면에 못 나간 수
+              if (counted) { trackFunnel('hg_all_skip', { src: 'hg_ready' }); settled = true; }
+            }
           }
         } else {
           // 이 시트가 연 스토어 창에서 돌아온 경우 진행 중인 구매·코드 흐름을 유지한다.
           if (!result.pending) close();
           if (!wasOpen) trackFunnel('hg_all_skip', { src: result.decision === 'entitled' ? 'hg_entitled' :
             result.decision === 'off' ? 'hg_noiap' : result.decision });
+          settled = true;
         }
       } catch (error) {
         if (turn !== generation) return;
         close();
         if (!wasOpen) trackFunnel('hg_all_skip', { src:
           error instanceof Error && error.name === 'AbortError' ? 'hg_timeout' : 'hg_error' });
+        settled = true;
       } finally {
+        // 판정 중 앱이 뒤로 갔거나 새 판정이 시작돼 결론 없이 끝남 · 마감 안에 준비 못 함(result null)
+        if (counted && !settled) trackFunnel('hg_all_skip', { src: 'hg_stale' });
         if (turn === generation) running = false;
       }
     };
