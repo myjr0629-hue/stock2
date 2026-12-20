@@ -30,7 +30,7 @@ function capCopy(fields: CapFields | undefined, timestamp: number | undefined, k
 // 캘린더 라우트, SWR fetcher, 옵션 계산기는 부르지 않는다. 캘린더가 비면 마지막 정상 저장본까지만 읽는다.
 export async function readWeeklyStocks(
   week: ReturnType<typeof nextPreviewWeek>, now: number, pendingOnly = false,
-  fallback?: { through: string; clock: () => number },
+  fallback?: { through: string; clock: () => number; min?: number },
 ) {
   const [current, pack] = await Promise.all([
     getFromCache<EarningsCalendarPayload>(EARNINGS_CALENDAR_CACHE_KEY),
@@ -47,7 +47,7 @@ export async function readWeeklyStocks(
     // ★관문 12180646: 원래 범위 밖(먼 주)은 «48시간 내 묶음 + 첫 만기 관측 일치»만 — 오래된 값·뒤 만기 값을 카드에 내지 않는다.
     const strict = start !== week.start;
     const stocks = inWeek.length ? await rankWeeklyStocks(inWeek, pack, now, pendingOnly, strict) : [];
-    if (!pendingOnly || !fallback || stocks.some(s => stockReleasePending(s, fallback.clock()))) return stocks;
+    if (!pendingOnly || !fallback || stocks.filter(s => stockReleasePending(s, fallback.clock())).length >= (fallback.min ?? 1)) return stocks;
     if (end >= fallback.through) return [];
     start = addDaysYmd(end, 1);
     const friday = addDaysYmd(end, 7);

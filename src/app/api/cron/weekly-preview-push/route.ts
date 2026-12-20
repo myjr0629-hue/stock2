@@ -3,7 +3,8 @@ import { Redis } from '@upstash/redis';
 import { PUSH_LOCALES, type PushLocale } from '@/lib/push/aiLine';
 import { planPush } from '@/lib/push/send';
 import { sendSignalPushes, type SignalPushItem } from '@/lib/push/sendSignal';
-import { nextPreviewWeek, weeklyPayload, weeklyStockSentKey } from '@/lib/push/weeklyPreview';
+import { nextPreviewWeek, weeklyAheadKey, weeklyPayload, weeklyStockSentKey } from '@/lib/push/weeklyPreview';
+import { addDaysYmd } from '@/lib/earningsWeek';
 import { devKey } from '@/lib/signals/plan';
 import { ANN_KEYS } from '@/lib/push/announce';
 import { saveCampaignStats } from '@/lib/push/campaignStats';
@@ -60,7 +61,18 @@ export async function GET(request: Request) {
   if (!dry && weekdayOfYmd(week.today) !== 0) return skip('not-sunday-et');
 
   try {
-    const stocks = await readWeeklyStocks(week, now);
+    let stocks = await readWeeklyStocks(week, now);
+    let ahead: string | null = null;
+    if (stocks.length < 2) {
+      // ★12/20 실적 없는 주(연말) — 4주 안 «2종목 이상 발표 예정» 첫 주로 대체(먼 주는 엄격 판정). 이미 «다가오는»으로 보낸 발표는 다시 고르지 않는다.
+      const later = await readWeeklyStocks(week, now, true, { through: addDaysYmd(week.end, 28), clock: () => Date.now(), min: 2 }).catch(() => []);
+      const seen = later.length ? await Redis.fromEnv().mget<unknown[]>(...later.map(s => weeklyAheadKey(s.ticker, s.date))).catch(() => null) : [];
+      const fresh = seen ? later.filter((_, i) => !seen[i]) : [];
+      if (fresh.length >= 2) {
+        stocks = fresh;
+        ahead = fresh.map(s => s.date).sort()[0];
+      }
+    }
     if (!dry && stocks.length < 2) return skip('insufficient-stocks');
     const { targets } = await planPush('morning', now);
     const redis = Redis.fromEnv();
@@ -81,14 +93,14 @@ export async function GET(request: Request) {
     const count = (loc: PushLocale) => targets.ios[loc].length + targets.android[loc].length;
     if (dry) {
       const previews = Object.fromEntries(locales.map(loc => [
-        loc, { targets: count(loc), payload: weeklyPayload(loc, week, stocks), reason: stocks.length < 2 ? 'insufficient-stocks' : null },
+        loc, { targets: count(loc), payload: weeklyPayload(loc, week, stocks, ahead), reason: stocks.length < 2 ? 'insufficient-stocks' : null, ahead },
       ]));
       return Response.json({ ...base, stocks, previews });
     }
 
     // Live requests require one locale. Reserve only after all read-only preparation succeeds.
     const loc = locale!;
-    const payload = weeklyPayload(loc, week, stocks)!;
+    const payload = weeklyPayload(loc, week, stocks, ahead)!;
     const items: SignalPushItem[] = [];
     for (const platform of ['ios', 'android'] as const) {
       for (const token of targets[platform][loc]) {
@@ -132,6 +144,7 @@ export async function GET(request: Request) {
             for (const item of delivered) {
               const dev = devKey(item.token);
               for (const stock of stocks) history.set(weeklyStockSentKey(dev, stock.ticker, stock.date), '1', { ex: 14 * 86400 });
+              if (ahead) for (const stock of stocks) history.set(weeklyAheadKey(stock.ticker, stock.date), '1', { ex: 40 * 86400 });
             }
             await history.exec();
           } catch {
