@@ -179,6 +179,11 @@ test('문구 — 광고성·무엇을·끄는 곳(설정 토글과 같은 이름
   }
   assert.match(PROMO_ASK_COPY.ko.eyebrow + PROMO_ASK_COPY.ko.body, /광고성/);
   assert.match(PROMO_ASK_COPY.ko.body, /미국 주식 앱/);
+  // ★12/20 대표 승인 — 한국어는 받는 가치(실적 전날 변동폭·재구독 할인)를 먼저, 광고성 고지는 첫 줄·본문 둘 다
+  assert.match(PROMO_ASK_COPY.ko.title, /실적 전날 변동폭/);
+  assert.match(PROMO_ASK_COPY.ko.body, /옵션이 예상한 변동폭/);
+  assert.match(PROMO_ASK_COPY.ko.body, /광고성 정보/);
+  assert.equal(PROMO_ASK_COPY.ko.eyebrow, '광고성 정보 수신 동의 (선택)');
   assert.match(PROMO_ASK_COPY.ko.eyebrow, /선택/);
   assert.match(PROMO_ASK_COPY.en.body, /US stock app/);
   assert.match(PROMO_ASK_COPY.en.body, /promotional/);
