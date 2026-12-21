@@ -12,6 +12,8 @@ import { TRIAL_PUSH_HOURS } from './trialPush';
 export const NEWBIE_D2_SWITCH = 'newbie-d2:on';
 export const NEWBIE_D2_TYPE = 'newbie_d2';
 export const NEWBIE_D2_SENT_KEY = (dev: string) => `push:newbie:d2:sent:${dev}`;
+// 앱이 유료·평생 전환을 보고한 기기. 발송 제외 전용이며 권한 판정에 쓰지 않는다.
+export const NEWBIE_D2_SKIP_KEY = (dev: string) => `push:newbie:d2:skip:${dev}`;
 export const NEWBIE_D2_ATTEMPTS_KEY = (day: string) => `push:newbie:d2:attempts:${day}`;
 export const newbieD2StatsKey = (day: string) => `push:stats:newbie-d2:${day}`;
 export const NEWBIE_D2_MIN_AGE_H = 40;

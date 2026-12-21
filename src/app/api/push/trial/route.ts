@@ -14,6 +14,8 @@
 // ============================================================================
 import { NextRequest, NextResponse } from 'next/server';
 import { Redis } from '@upstash/redis';
+import { devKey } from '@/lib/signals/plan';
+import { NEWBIE_D2_MAX_AGE_H, NEWBIE_D2_SKIP_KEY } from '@/lib/push/newbieD2';
 import { TRIAL_PUSH_DUE_ZSET, TRIAL_PUSH_KEY, TRIAL_PUSH_RL_KEY, sanitizeTrialReport, trialPushWanted, validPushToken, type TrialPushRecord } from '@/lib/push/trialPush';
 import { TRIAL_VALUE_ZSET } from '@/lib/push/trialValuePush';
 import { RC_UID_RE, TRIAL_PUSH_OWNER_KEY, TRIAL_PUSH_UID_KEY, trialUidHash, verifyTrialWithRc, type TrialVerifyStore } from '@/lib/push/trialVerify';
@@ -35,7 +37,10 @@ const verifyStore: TrialVerifyStore = {
 };
 const SEQ_TTL = String(TRIAL_PUSH_SEQ_TTL_S);
 /** 토큰의 대상·기록·주인을 한 번에 지운다(해제 · RC 에 체험 없음) — 더 늦게 시작한 요청이 이미 썼으면 아무것도 안 한다 */
-const dropToken = (token: string, now: number) => redis.eval(DROP_LUA, [TRIAL_PUSH_DUE_ZSET, TRIAL_PUSH_KEY(token), TRIAL_PUSH_OWNER_KEY(token), TRIAL_PUSH_SEQ_KEY(token)], [token, String(now), SEQ_TTL]);
+const dropToken = (token: string, now: number, skipNewbieD2 = false) => redis.eval(DROP_LUA,
+  [TRIAL_PUSH_DUE_ZSET, TRIAL_PUSH_KEY(token), TRIAL_PUSH_OWNER_KEY(token), TRIAL_PUSH_SEQ_KEY(token),
+    ...(skipNewbieD2 ? [NEWBIE_D2_SKIP_KEY(devKey(token))] : [])],
+  [token, String(now), SEQ_TTL, String(NEWBIE_D2_MAX_AGE_H * 3600)]);
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function POST(req: NextRequest) {
@@ -51,7 +56,7 @@ export async function POST(req: NextRequest) {
     const first = await redis.set(TRIAL_PUSH_RL_KEY(token), '1', { nx: true, ex: 5 });
     if (first !== 'OK') return json({ ok: true, stored: false, skipped: 'rate-limited' }, 429);
     if (body && body.clear === true) {
-      await dropToken(token, now);
+      await dropToken(token, now, body.skipNewbieD2 === true);
       return json({ ok: true, stored: true, due: false });
     }
     const rec = sanitizeTrialReport(body, now);

@@ -27,9 +27,10 @@ export const WRITE_VERIFIED_LUA = [
   'return 1',
 ].join('\n');
 
-/** 토큰 지우기(해제 · RC 에 체험 없음). KEYS 대상·기록·주인·토큰seq · ARGV 토큰·now·seqTTL */
+/** 토큰 지우기(해제 · RC 에 체험 없음). KEYS 대상·기록·주인·토큰seq·선택 D+2 제외 · ARGV 토큰·now·seqTTL·제외TTL */
 export const DROP_LUA = [
   `if not (${SEQ_OK('KEYS[4]', 'ARGV[2]')}) then return 0 end`,
+  "if KEYS[5] then redis.call('SET', KEYS[5], '1', 'EX', ARGV[4]) end",
   "redis.call('SET', KEYS[4], ARGV[2], 'EX', ARGV[3]); redis.call('ZREM', KEYS[1], ARGV[1]); redis.call('DEL', KEYS[2], KEYS[3])",
   'return 1',
 ].join('\n');
@@ -110,6 +111,7 @@ export const MEMORY_IMPL = new Map<string, (m: MemRedis, keys: string[], a: stri
   }],
   [DROP_LUA, (m, k, a) => {
     if (!seqOk(m, k[3], a[1])) return 0;
+    if (k[4]) m.kv.set(k[4], '1');
     m.kv.set(k[3], a[1]); m.zs.get(k[0])?.delete(a[0]); m.kv.delete(k[1]); m.kv.delete(k[2]);
     return 1;
   }],

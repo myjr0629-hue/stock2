@@ -7,7 +7,7 @@ import { PA_KEYS, paDevKey } from '../src/lib/proAlerts/core';
 import { FLASH_KEYS } from '../src/lib/signals/earningsFlash';
 import { devKey, SIG_KEYS } from '../src/lib/signals/plan';
 import { ANN_DEV_TTL_S, ANN_KEYS } from '../src/lib/push/announce';
-import { d1Content, differsFromD1 } from '../src/lib/push/newbieD2';
+import { d1Content, differsFromD1, NEWBIE_D2_SKIP_KEY } from '../src/lib/push/newbieD2';
 import { loadEvents, runNewbieD1 } from '../src/lib/push/runNewbieD1';
 import { runNewbieD2 } from '../src/lib/push/runNewbieD2';
 import type { SignalPushItem, SendOutcome } from '../src/lib/push/sendSignal';
@@ -151,6 +151,22 @@ test('첫 등록 40~72시간만', async () => {
   }
   const f = fixture(); f.register({ firstSeenAt: undefined });
   assert.equal((await f.run()).skipped.age, 1);
+});
+
+test('가격 알림 없는 유료·평생 전환은 후보 조회와 발송 직전 모두 제외', async () => {
+  for (const dry of [true, false]) for (const late of [true, false]) {
+    const f = fixture();
+    const mark = () => f.kv.set(NEWBIE_D2_SKIP_KEY(devKey(f.tokens[0])), '1');
+    if (late) {
+      const events = f.deps.events;
+      f.deps.events = async () => { mark(); return events(); };
+    } else mark();
+    const result = await f.run(dry);
+    assert.equal(result.candidates, late ? 1 : 0);
+    assert.equal(result.skipped.pro, 1);
+    assert.equal(result.wouldSend, 0);
+    assert.equal(f.sent.length, 0);
+  }
 });
 
 test('PRO·검증 체험은 뺀다(체험 기록·가격 알림 proUntil·고객별 PRO·체험 주인 표식)', async () => {

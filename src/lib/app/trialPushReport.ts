@@ -12,7 +12,7 @@
 //   부르는 곳: 체험 종료 안내(앱 진입·복귀) · PRO 공용 상태의 고객 정보 리스너(구매·복원·SDK 갱신).
 // ============================================================================
 import type { CustomerInfo } from '@revenuecat/purchases-capacitor';
-import { TRIAL_PUSH_REPORT_KEY, trialPushFingerprint, trialPushState } from '@/lib/app/trialSave';
+import { TRIAL_PUSH_REPORT_KEY, paidClearFingerprint, trialPushFingerprint, trialPushState } from '@/lib/app/trialSave';
 import { localDayKey } from '@/lib/app/trialRenewalOff';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { PRO_ENTITLEMENT_ID } from '@/config/iap';
@@ -75,9 +75,14 @@ function paidPro(info: Info): boolean {
 
 /** 지금 상태로 무엇을 보낼지(없으면 null) — 순수.
  *  해제: 예전에 체험을 보고했거나(기록 있음) «유료·평생 PRO»면(설정에서 캐시를 지워 기록이 사라졌어도 — 관문 11110920 ②) 한 번. */
-function plan(info: Info, token: string, last: string | null, now: number): { kind: 'clear' } | { kind: 'state'; fp: string; state: NonNullable<ReturnType<typeof trialPushState>> } | null {
+function plan(info: Info, token: string, last: string | null, now: number): { kind: 'clear'; fp: string; skipNewbieD2: boolean } | { kind: 'state'; fp: string; state: NonNullable<ReturnType<typeof trialPushState>> } | null {
   const state = trialPushState(info, now);
-  if (!state) return last !== CLEARED && (!!last || paidPro(info)) ? { kind: 'clear' } : null;
+  if (!state) {
+    const skipNewbieD2 = paidPro(info);
+    const fp = skipNewbieD2 ? paidClearFingerprint(token) : CLEARED;
+    if (last === fp || (!skipNewbieD2 && (!last || last.startsWith('cleared-paid|')))) return null;
+    return { kind: 'clear', fp, skipNewbieD2 };
+  }
   // ★11/19 체험 중이면 갱신 여부와 무관하게 3시간 단위로 다시 보고한다 — 서버의 «6시간 안에 앱을 열었으면 미룸»이 가치 알림(3일째·6일째)에도 맞게(관문 11192141 ③)
   const bucket = `${localDayKey(now)}T${Math.floor(new Date(now).getHours() / 3)}`;
   const fp = trialPushFingerprint(state, token, bucket);
@@ -102,8 +107,8 @@ export async function reportTrialPush(snapshot: Snapshot | null, readFresh: Fres
     const next = plan(fresh, token, last, now);
     if (!next) return 'skip';
     if (next.kind === 'clear') {
-      if (!(await postWithRetry({ token, clear: true }, wait))) return 'skip';
-      try { window.localStorage.setItem(TRIAL_PUSH_REPORT_KEY, CLEARED); } catch { /* 다음 실행에 다시 */ }
+      if (!(await postWithRetry({ token, clear: true, ...(next.skipNewbieD2 && { skipNewbieD2: true }) }, wait))) return 'skip';
+      try { window.localStorage.setItem(TRIAL_PUSH_REPORT_KEY, next.fp); } catch { /* 다음 실행에 다시 */ }
       return 'cleared';
     }
     // 대상에 «넣는» 보고(체험 · 갱신 꺼짐)만 RC 앱 사용자 ID 가 필요하다 — 갱신을 다시 켠 보고(빼기)는 ID 를 못 읽어도 보낸다(관문 11121015 ①)

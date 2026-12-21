@@ -74,7 +74,7 @@ async function main() {
   assert.equal(calls[calls.length - 1].body.willRenew, true);
   // 유료(NORMAL)·평생으로 바뀌었다 → 해제 한 번
   assert.equal(await R(info({ periodType: 'NORMAL', expirationDate: null })), 'cleared');
-  assert.deepEqual(calls[calls.length - 1].body, { token: 'tok123', clear: true });
+  assert.deepEqual(calls[calls.length - 1].body, { token: 'tok123', clear: true, skipNewbieD2: true });
   const m = calls.length;
   assert.equal(await R(free), 'skip', '해제는 한 번만');
   assert.equal(calls.length, m);
@@ -93,17 +93,27 @@ async function main() {
   gate = null; open();
   assert.equal(await first, 'sent');
   for (let i = 0; i < 10; i++) await tick();
-  assert.deepEqual(calls[calls.length - 1].body, { token: 'tok123', clear: true }, '대기열의 해제가 이어서 나갔다');
-  assert.equal(store.get(TRIAL_PUSH_REPORT_KEY), 'cleared');
+  assert.deepEqual(calls[calls.length - 1].body, { token: 'tok123', clear: true, skipNewbieD2: true }, '대기열의 해제가 이어서 나갔다');
+  assert.match(store.get(TRIAL_PUSH_REPORT_KEY)!, /^cleared-paid\|/);
   // 설정에서 캐시를 지워 기록이 없어도 «유료·평생 PRO»면 해제 한 번(관문 11110920 ②) · 무료는 여전히 아무것도 안 보낸다
   store.delete(TRIAL_PUSH_REPORT_KEY);
   reply = { status: 200, body: { ok: true, stored: true } };
   assert.equal(await R(free), 'skip');
   assert.equal(await R(info({ periodType: 'NORMAL', willRenew: true, expirationDate: new Date(now + 300 * D).toISOString() })), 'cleared');
-  assert.equal(store.get(TRIAL_PUSH_REPORT_KEY), 'cleared');
+  assert.match(store.get(TRIAL_PUSH_REPORT_KEY)!, /^cleared-paid\|/);
   let r2 = 0;
   assert.equal(await reportTrialPush({ customerInfo: info({ periodType: 'NORMAL' }) as never, platform: 'ios' }, async () => { r2++; return info({ periodType: 'NORMAL' }); }, noWait), 'skip');
   assert.equal(r2, 0, '해제 뒤 유료 사용자는 새로 읽지도 않는다');
+  assert.equal(calls[calls.length - 1].body.skipNewbieD2, true);
+  // 구형 해제 기록과 토큰 교체는 각각 한 번 갱신, 만료 해제에는 D+2 제외를 붙이지 않는다.
+  store.set(TRIAL_PUSH_REPORT_KEY, 'cleared');
+  assert.equal(await R(info({ periodType: 'NORMAL' })), 'cleared');
+  store.set('signumhq.push.token', 'replaced');
+  assert.equal(await R(info({ periodType: 'NORMAL' })), 'cleared');
+  assert.equal(await R(info({ periodType: 'NORMAL' })), 'skip');
+  assert.equal(await R(info()), 'sent');
+  assert.equal(await R(free), 'cleared');
+  assert.equal('skipNewbieD2' in calls[calls.length - 1].body, false);
   // 서버 오류 → 기록 안 함
   store.delete(TRIAL_PUSH_REPORT_KEY);
   reply = { status: 500, body: { error: 'x' } };

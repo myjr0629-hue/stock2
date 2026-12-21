@@ -11,7 +11,7 @@ import { newbieItem, type EarningsEvent } from './newbieD1';
 import { createWideData, wideItem } from './newbieD1Wide';
 import {
   d1Content, differsFromD1, newbieD2Device, newbieD2StatsKey, NEWBIE_D2_ATTEMPTS_KEY, NEWBIE_D2_SENT_KEY, NEWBIE_D2_SWITCH,
-  NEWBIE_D2_TYPE, type NewbieContent, type NewbieD2Device, type NewbieKind,
+  NEWBIE_D2_SKIP_KEY, NEWBIE_D2_TYPE, type NewbieContent, type NewbieD2Device, type NewbieKind,
 } from './newbieD2';
 import { loadEvents, NEWBIE_LIFETIME } from './runNewbieD1';
 import type { SignalPushItem } from './sendSignal';
@@ -24,11 +24,12 @@ const DAY = 86400;
 /** D+1 을 받은 지 20시간이 안 됐으면 다음 저녁으로 넘긴다(같은 날 두 통 금지). */
 const D1_GAP_S = 20 * 3600;
 
-// KEYS 1–5·8–10 읽기만. 이 캠페인의 표식(6)·시도 수(7)만 발송 전에 원자적으로 쓴다.
+// KEYS 1–5·8–11 읽기만. 이 캠페인의 표식(6)·시도 수(7)만 발송 전에 원자적으로 쓴다.
 // 8 = 공지·실적 전날 7일 기록(값 'earn' = 실적 전날 · 그 밖은 오늘 자리 잡은 것만 막는다) · 9 = D+1 표식(보낸 내용) · 10 = 넓힌 실적 전날 하루 표식.
 const CHECK = `
 if ARGV[1] == 'live' and redis.call('GET', KEYS[1]) ~= '1' then return 'switch_off' end
 if redis.call('GET', KEYS[2]) ~= ARGV[2] then return 'registration_changed' end
+if redis.call('EXISTS', KEYS[11]) == 1 then return 'pro' end
 if redis.call('EXISTS', KEYS[3]) == 1 then return 'trial' end
 if tonumber(redis.call('GET', KEYS[4]) or '0') > 0 then return 'signal_today' end
 if tonumber(redis.call('GET', KEYS[5]) or '0') > 0 then return 'flash_today' end
@@ -113,19 +114,19 @@ export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = runti
     if (late()) { skip('time_up'); return result; }
     const batch = tokens.slice(i, i + 100);
     const rows = await redis.mget<unknown[]>(...batch.flatMap(t => [
-      ANN_KEYS.token(t), TRIAL_PUSH_KEY(t), PA_KEYS.rec(paDevKey(t)), `push:newbie:d1:sent:${devKey(t)}`,
+      ANN_KEYS.token(t), TRIAL_PUSH_KEY(t), PA_KEYS.rec(paDevKey(t)), `push:newbie:d1:sent:${devKey(t)}`, NEWBIE_D2_SKIP_KEY(devKey(t)),
     ]));
     type Candidate = { device: NewbieD2Device; raw: unknown; d1Raw: unknown; uidHash?: string };
     const eligible: Candidate[] = [];
     for (const [j, token] of batch.entries()) {
-      const [raw, trialRaw, alertRaw, d1Raw] = rows.slice(j * 4, j * 4 + 4);
+      const [raw, trialRaw, alertRaw, d1Raw, skipD2] = rows.slice(j * 5, j * 5 + 5);
       const now = deps.now();
       if (etDateOf(now) !== day) { skip('day_changed'); return result; }
       const device = newbieD2Device(token, raw, now);
       if (typeof device === 'string') { skip(device); continue; }
       // PRO·검증 체험은 실적 전날 푸시와 같은 증빙(체험 기록 · 가격 알림 proUntil · 고객별 PRO)으로 뺀다.
       const proof = proEvidence(token, trialRaw, alertRaw, now);
-      if (proof.pro) { skip('pro'); continue; }
+      if (skipD2 != null || proof.pro) { skip('pro'); continue; }
       eligible.push({ device, raw, d1Raw, uidHash: proof.uidHash });
     }
     const pro = eligible.some(c => c.uidHash) ? await proHashes(redis, eligible, start) : new Set<string>();
@@ -140,7 +141,7 @@ export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = runti
       if (!picked) { skip(d1 ? 'no_new_content' : 'no_data'); continue; }
       const { token, dev } = device;
       const keys = [NEWBIE_D2_SWITCH, ANN_KEYS.token(token), TRIAL_PUSH_OWNER_KEY(token), SIG_KEYS.cap(day, dev), FLASH_KEYS.cap(day, dev),
-        NEWBIE_D2_SENT_KEY(dev), NEWBIE_D2_ATTEMPTS_KEY(day), ANN_KEYS.dev(dev), `push:newbie:d1:sent:${dev}`, wideDayKey(day, dev)];
+        NEWBIE_D2_SENT_KEY(dev), NEWBIE_D2_ATTEMPTS_KEY(day), ANN_KEYS.dev(dev), `push:newbie:d1:sent:${dev}`, wideDayKey(day, dev), NEWBIE_D2_SKIP_KEY(dev)];
       const registration = typeof raw === 'string' ? raw : JSON.stringify(raw);
       const mark = `${picked.content.kind}:${picked.content.ticker}`;
       const args = [dry ? 'dry' : 'live', registration, dry ? result.wouldSend : 0, DAY_CAP, NEWBIE_LIFETIME,

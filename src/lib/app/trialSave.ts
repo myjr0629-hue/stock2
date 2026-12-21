@@ -144,8 +144,16 @@ export function trialPushState(info: Pick<CustomerInfo, 'entitlements'> | null |
 
 /** 보고 중복 지문 — 토큰·만료·갱신·날짜가 같으면 다시 보내지 않는다 */
 export function trialPushFingerprint(state: TrialPushState, token: string, day: string): string {
+  return reportFingerprint(`${token}|${state.expiresAt}|${state.willRenew ? 1 : 0}|${day}`);
+}
+
+/** 토큰이 바뀌면 새 기기에도 D+2 제외를 한 번 보고한다. */
+export function paidClearFingerprint(token: string): string {
+  return 'cleared-paid|' + reportFingerprint(token);
+}
+
+function reportFingerprint(s: string): string {
   let h = 5381;
-  const s = `${token}|${state.expiresAt}|${state.willRenew ? 1 : 0}|${day}`;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
 }

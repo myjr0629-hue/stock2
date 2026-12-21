@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import Module from 'node:module';
 import { MEMORY_IMPL } from '../src/lib/push/trialPushLua';
+import { devKey } from '../src/lib/signals/plan';
+import { NEWBIE_D2_SKIP_KEY } from '../src/lib/push/newbieD2';
 
 function mock(name: string, exports: unknown) {
   const id = require.resolve(name);
@@ -116,6 +118,12 @@ async function main() {
     await post(body(tokD)); kv.delete(`push:trial:rl:${tokD}`);
     r = await post({ token: tokD, clear: true }); assert.equal(r.body.stored, true);
     assert.equal(zs.get('push:trial:due')!.has(tokD), false); assert.equal(kv.has(`push:trial:${tokD}`), false);
+    const skipKey = NEWBIE_D2_SKIP_KEY(devKey(tokD));
+    assert.equal(kv.has(skipKey), false);
+    kv.delete(`push:trial:rl:${tokD}`);
+    r = await post({ token: tokD, clear: true, skipNewbieD2: true });
+    assert.equal(r.body.stored, true);
+    assert.equal(kv.get(skipKey), '1');
     // 실패(응답 유실 포함) → 표식을 놓지 않는다(중복보다 누락 — 관문 11110931) · 하루 시도 상한
     const tokE = 'e'.repeat(64); reg(tokE); rc.set(uidOf(tokE), rcTrial(T + 40 * H));
     await post(body(tokE));
