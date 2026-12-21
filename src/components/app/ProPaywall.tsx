@@ -30,6 +30,7 @@ import { useRouter } from 'next/navigation';
 import s from './ProPaywall.module.css';
 import { PlayRetrySheet } from './PlayRetrySheet';
 import { usePlayRetry } from './usePlayRetry';
+import { useRestoreTrialFocus } from './useRestoreTrialFocus';
 import { playDiscountId } from '@/lib/app/playRetry';
 import { TrialReminderLine } from './TrialReminderLine';
 
@@ -864,9 +865,21 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     else if (isPro && !keepOpenWhilePro) onClose();
   }, [isPro, onClose, keepOpenWhilePro, onProConfirmed]);
 
+  const ctaRef = useRef<HTMLButtonElement>(null);
+  const onTop = useCallback(() => {
+    const modals = document.querySelectorAll?.('[aria-modal="true"]');
+    return !!overlayRef.current && (!modals?.length || modals[modals.length - 1] === overlayRef.current);
+  }, []);
+  // S1도 hard_gate를 쓰므로 정규 관문과 구분한다. 회차 판정은 AppFirstRunOnboarding에서만 한다.
+  const regularIos = hardGate && funnelSrc === 'hard_gate' && !onS1Shown && !dismissAsk &&
+    !previewPlans && !previewPrice && shellPlatform() === 'ios';
+  const restoreFocus = useRestoreTrialFocus(regularIos,
+    trialScreen && gateVisible && !waitingForC && !isPro && !purchasePending && !adPass?.busy && !exitOffer
+      ? selectedOffer : null, busy, ctaRef, onTop);
   const retry = usePlayRetry(funnelSrc, offers,
-    gateVisible && !waitingForC && !isPro && !previewPlans && !previewPrice && !adPass?.busy,
-    busy || purchasePending, offerSelected ? exitOffer : null);
+    gateVisible && !waitingForC && !isPro && !previewPlans && !previewPrice && !adPass?.busy &&
+      (funnelSrc !== 'hard_gate_all' || (hardGate && trialScreen && !exitOffer && !onS1Shown)),
+    busy || purchasePending, offerSelected ? exitOffer : null, selectedOffer, onTop);
   const retryAnnual = retry.annual;
   const closeRetry = () => {
     retry.dismiss();
@@ -928,7 +941,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
       // 정가 결제와 같게 — 스토어 승인 뒤 권한 동기화가 늦어도 관문에 가두지 않는다(관문 12100220 ①).
       if (hardGate && r.ok && !r.isPro) { onClose(); return; }
       if (r.busy || (r.ok && r.isPro)) return; // 위 effect 가 닫는다
-      if (r.cancelled && exitOffer && !retryReason && !closedByUser.current && retry.ask(actualDiscount)) return;
+      if (r.cancelled && exitOffer && funnelSrc !== 'hard_gate_all' && !retryReason && !closedByUser.current && retry.ask(actualDiscount)) return;
       if (r.cancelled) showPrepaid();
       if (!r.ok && !r.cancelled) { markSessionError(); setNote(t.failed); }
       return;
@@ -979,14 +992,17 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     if (res.ok && res.isPro) { if (onProConfirmed) onProConfirmed(); else if (keepOpenWhilePro) onClose(); return; } // 평소엔 위 effect 가 닫는다
     // 사용자가 스토어 시트를 직접 닫은 경우는 «실패»가 아니다 — 조용히 둔다.
     if (res.cancelled) {
-      if (!retryReason && !closedByUser.current && retry.ask(selectedOffer)) return;
+      if (!retryReason && alive.current && !closedByUser.current && !res.isPro && retry.ask(selectedOffer)) return;
       showPrepaid();
       if (hardGate && alive.current && !closedByUser.current && !exitOffer && (shellPlatform() === 'android' || shellPlatform() === 'ios')) gateExit?.tryOpen(undefined, () => hasRegularMonthly.current);
     }
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
   }, [busy, purchasePending, retry, purchase, noticeArm, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, onAskAction, showPrepaid, firstAction]);
 
-  const handleSubscribe = () => subscribe(selectedOffer, offerSelected);
+  const handleSubscribe = () => {
+    restoreFocus.tap();
+    return subscribe(selectedOffer, offerSelected);
+  };
   const handleRetry = async () => {
     const next = await retry.take();
     if (!next) return;
@@ -994,8 +1010,9 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     return subscribe(next.target, !!next.discount, next);
   };
 
-  const handleRestore = useCallback(async () => {
+  const handleRestore = async () => {
     if (busy) return;
+    const none = restoreFocus.begin();
     setBusy(true);
     firstAction('restore');
     onAskAction?.('restore');
@@ -1003,9 +1020,11 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     const res = await restore(funnelSrc);
     setBusy(false);
     if (res.ok && res.isPro) { setNote(t.restored); onProConfirmed?.(); }
-    else if (res.ok) setNote(trialScreen && trialDays ? t.nothingToRestoreTrial(trialDays) : t.nothingToRestore);
-    else { markSessionError(); setNote(t.failed); }
-  }, [busy, restore, t, funnelSrc, onProConfirmed, onAskAction, firstAction, trialScreen, trialDays]);
+    else if (res.ok) {
+      setNote(trialScreen && trialDays ? t.nothingToRestoreTrial(trialDays) : t.nothingToRestore);
+      if (res.isPro === false && !res.busy && !res.cancelled && !res.error) none();
+    } else { markSessionError(); setNote(t.failed); }
+  };
 
   const go = useCallback((path: 'terms' | 'privacy') => {
     onAskAction?.(path);
@@ -1019,7 +1038,6 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
   // ── 초점: 열리면 닫기 버튼(첫 페인트에 보이는 컨트롤), 닫히면 연 자리로 ──
   //   시트 위에 떠도 초점이 아래 시트에 남아 Tab·스크린리더가 가려진 시트를 돌지 않게.
   const sheetRef = useRef<HTMLDivElement>(null);
-  const ctaRef = useRef<HTMLButtonElement>(null);
   const observation = useRef<CtaObservation>({ stage: null, scrolledAt: null });
   useLayoutEffect(() => {
     if (waitingForC || !gateVisible || !sheetRef.current || !ctaRef.current) return;
@@ -1040,8 +1058,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
       // 상품 식별자까지 같아야 같은 오퍼다 — 다른 상품의 자격으로 안내하지 않는다(관문 12090724 ①)
       if (plansRef.current.some(p => p.plan !== 'lifetime' && (trials.find(x => x.plan === p.plan && x.product === productIdOf(p))?.trialDays ?? -1) !== (p.trialDays ?? 0))) return;
       // 이 화면이 맨 위 모달일 때만 — 다른 시트에 가려져 있으면 받지 않는다(관문 12090713 ②)
-      const modals = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('[aria-modal="true"]') : null;
-      if (modals && modals.length && overlayRef.current && modals[modals.length - 1] !== overlayRef.current) return;
+      if (!onTop()) return;
       ev.preventDefault();
       setInlineTrials(trials);
       void funnel().then(m => m.trackFunnel('fr_judge', { src: 'cm_inline' })).catch(() => {});
@@ -1050,7 +1067,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     };
     document.addEventListener(CODE_MISS_INLINE_EVENT, take);
     return () => document.removeEventListener(CODE_MISS_INLINE_EVENT, take);
-  }, [trialScreen, src, trialPlan?.plan, trialDays]);
+  }, [trialScreen, src, trialPlan?.plan, trialDays, onTop]);
   // 거두기는 화면 상태(플랜 선택 등)와 무관하게 늘 듣는다(관문 12090742 ②)
   useEffect(() => {
     if (typeof document.addEventListener !== 'function') return;
@@ -1062,7 +1079,9 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
   useEffect(() => {
     const back = returnFocus ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body
       ? document.activeElement : null);
-    const id = window.setTimeout(() => (hardGate ? sheetRef.current : closeBtnRef.current)?.focus({ preventScroll: true }), 40);
+    const id = window.setTimeout(() => {
+      if (!restoreFocus.used.current) (hardGate ? sheetRef.current : closeBtnRef.current)?.focus({ preventScroll: true });
+    }, 40);
     return () => {
       window.clearTimeout(id);
       if (back && document.contains(back)) {
@@ -1326,7 +1345,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
         {note && <p className={s.note} role="status">{note}</p>}
 
         {/* ★2026-10-05 «코드가 있으신가요? 🎟 쿠폰 코드 입력» — 결제 단추보다 조용하게(네이티브·프리뷰에서만). components/app/RedeemCodeLink */}
-        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { codeOpens.current += 1; codeOpenedAt.current = Date.now(); setInlineTrials(null); firstAction('code'); onAskAction?.('code'); }}
+        <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { restoreFocus.clear(); codeOpens.current += 1; codeOpenedAt.current = Date.now(); setInlineTrials(null); firstAction('code'); onAskAction?.('code'); }}
           onPurchased={onAskAction && (() => onAskAction('buy'))}>
           {adPass?.eligible && <button type="button" className={redeemStyles.btn} disabled={busy || purchasePending || adPass.busy}
             onClick={() => { firstAction('ad'); onAskAction?.('ad'); return adPass.start(); }}>{adPass.label}</button>}

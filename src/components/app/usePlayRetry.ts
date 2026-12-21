@@ -4,26 +4,29 @@ import { foregroundSyncState, subscribeForegroundSync } from '@/lib/app/foregrou
 import { storeProSignal } from '@/lib/app/gatePaywall';
 import { hardGateRuns } from '@/lib/app/hardGateDelay';
 import { shellPlatform } from '@/lib/app/legalOneTap';
-import { askedPlayRuns, clearPlayReturn, expectPlayReturn, playAnnualTrial, playDiscountId, readPlayRetrySwitch } from '@/lib/app/playRetry';
+import { askedPlayRuns, clearPlayReturn, expectPlayReturn, observePlayResume, playAnnualTrial, playDiscountId, playWeekId, readPlayRetrySwitch } from '@/lib/app/playRetry';
+import { couponGuide } from '@/lib/app/couponGuide';
 import { getProSnapshot } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import { readTrialCustomerInfo, TRIAL_START_BEFORE_READ_MS } from '@/lib/app/trialStartWatchlist';
 import { isAppInForeground } from '@/lib/native/appActivity';
-import { isProFromCustomerInfo, isStoreFlowActive, type ExpiredOffer, type PlanOffer, type PurchaseOutcome } from '@/services/revenueCat';
+import { getProOffers, isProFromCustomerInfo, isStoreFlowActive, type ExpiredOffer, type PlanOffer, type PurchaseOutcome } from '@/services/revenueCat';
 import type { RetryReason } from './PlayRetrySheet';
 
-const launch = {};
-const currentRun = () => hardGateRuns.current ?? launch;
+// 기존 설치는 신규 회차가 없으므로 같은 WebView 문서를 재마운트 간 공유한다.
+const currentRun = () => hardGateRuns.current ?? (typeof document === 'undefined' ? hardGateRuns : document);
 const sharedPro = () => getProSnapshot().isPro || storeProSignal.active();
-type Prompt = { run: object; src: FunnelSrc; reason?: RetryReason; blocked?: boolean } &
+type Prompt = { run: object; src: FunnelSrc; reason?: RetryReason; blocked?: boolean; week?: string } &
   ({ original: PlanOffer; discount?: never } | { discount: string; original?: never });
 
-function record(stage: PlayRetryStage, src: FunnelSrc, reason: PlayCancelReason) {
+function record(stage: PlayRetryStage, src: FunnelSrc, reason?: PlayCancelReason) {
   void import('@/lib/app/funnel').then(m => m.trackFunnel(stage, { src, reason })).catch(() => {});
 }
 
-export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boolean, busy: boolean, discount: ExpiredOffer | null) {
+export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boolean, busy: boolean, discount: ExpiredOffer | null,
+  selected: PlanOffer | null, onTop: () => boolean) {
+  const existing = src === 'hard_gate_all';
   const eligible = enabled && isPlayRetrySource(src) && shellPlatform() === 'android';
   const run = currentRun();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
@@ -36,7 +39,12 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
   const [sync, setSync] = useState(foregroundSyncState);
   const annual = prompt && !prompt.discount ? playAnnualTrial(offers) : undefined;
   const discountId = playDiscountId(discount);
-  const invalid = !eligible || !prompt || prompt.run !== run || prompt.src !== src || sharedPro() || (prompt.reason === 'price' && !annual);
+  const shown = useRef<object | null>(null);
+  const latest = useRef({ selected, offers, onTop });
+  useLayoutEffect(() => { latest.current = { selected, offers, onTop }; });
+  const changed = existing && prompt && prompt.week !== playWeekId(prompt.reason === 'price' ? annual : selected);
+  const invalid = !eligible || !prompt || prompt.run !== run || prompt.src !== src || sharedPro() ||
+    changed || (existing && sync === 'failed') || (prompt.reason === 'price' && !annual);
   const blocked = sync === 'failed' || !!prompt?.blocked || (!!prompt?.discount && prompt.discount !== discountId);
 
   // React가 다음 화면을 그리기 전 연속 탭과 이미 폐기한 시트의 콜백도 차단한다.
@@ -64,53 +72,57 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
   }, [prompt, invalid, blocked]);
 
   useLayoutEffect(() => {
-    if (!eligible || (askedPlayRuns.has(run) && !current.current)) return;
-    let paused: number | null = null;
+    if (prompt && !invalid && !busy && shown.current !== run) {
+      shown.current = run;
+      record('retry_show', src);
+    }
+  }, [prompt, invalid, busy, run, src]);
+
+  useLayoutEffect(() => {
+    if (!eligible) return;
     const refresh = () => {
       const id = ++generation.current;
       switchedOn.current = false;
       setRefreshing(!!current.current);
-      void readPlayRetrySwitch().then(on => {
+      void readPlayRetrySwitch(src).then(on => {
         if (id !== generation.current || run !== currentRun()) return;
         switchedOn.current = on;
         setRefreshing(false);
         if (!on && current.current) update(null);
       });
     };
-    const leave = () => { paused ??= Date.now(); };
-    const resume = () => {
-      if (document.visibilityState === 'hidden') return;
-      const expired = paused !== null && Date.now() - paused >= 30 * 60_000;
-      paused = null;
+    const stop = observePlayResume(document, expired => {
       if (expired || run !== currentRun()) {
         update(null);
         // 관문 자체의 30분 초과 기준과 별개로 정확히 30분에도 질문은 만료한다.
-        if (expired && run === currentRun()) askedPlayRuns.delete(run);
+        if (expired && run === currentRun()) {
+          askedPlayRuns.delete(run);
+          shown.current = null;
+        }
       }
       if (run === currentRun() && (current.current || expired)) refresh();
-    };
-    const visibility = () => document.visibilityState === 'hidden' ? leave() : resume();
-    refresh();
-    document.addEventListener('app:pause', leave);
-    document.addEventListener('app:resume', resume);
-    document.addEventListener('visibilitychange', visibility);
+    });
+    if (!askedPlayRuns.has(run) || current.current) refresh();
     return () => {
       ++generation.current;
       switchedOn.current = false;
-      document.removeEventListener('app:pause', leave);
-      document.removeEventListener('app:resume', resume);
-      document.removeEventListener('visibilitychange', visibility);
+      stop();
     };
   }, [eligible, run, src]);
 
-  const available = () => switchedOn.current && run === currentRun() && !sharedPro() &&
+  const existingReady = () => latest.current.onTop() && !couponGuide.getSnapshot() &&
+    foregroundSyncState() === 'idle' && isAppInForeground();
+  const available = () => eligible && switchedOn.current && run === currentRun() && !sharedPro() &&
     !proPurchaseState.getSnapshot() && !isStoreFlowActive();
   function ask(original: PlanOffer | string | null) {
     if (!original || askedPlayRuns.has(run) || !available()) return false;
     if (typeof original === 'string' ? original !== discountId : !original.pkg?.product?.identifier) return false;
+    const week = existing && typeof original !== 'string' ? playWeekId(original) : null;
+    if (existing && (!week || week !== playWeekId(latest.current.selected) || !existingReady())) return false;
+    if (existing) setSync('idle');
     askedPlayRuns.add(run);
     expectPlayReturn(offers);
-    update(typeof original === 'string' ? { discount: original, run, src } : { original, run, src });
+    update(typeof original === 'string' ? { discount: original, run, src } : { original, run, src, week: week ?? undefined });
     return true;
   }
   function dismiss() {
@@ -124,7 +136,7 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
     if (reason === 'price' && !annual) { update(null); return false; }
     record('play_cancel_reason', src, reason);
     if (reason === 'more') { update(null); return true; }
-    update({ ...prompt, reason });
+    update({ ...prompt, reason, week: existing && reason === 'price' ? playWeekId(annual) ?? undefined : prompt.week });
     return false;
   }
   async function manage() {
@@ -148,8 +160,9 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
     setWaiting(true);
     const id = generation.current;
     const askedAt = Date.now();
-    const [on, before] = await Promise.all([readPlayRetrySwitch(),
-      withinDeadline(readTrialCustomerInfo, TRIAL_START_BEFORE_READ_MS).catch(() => null)]);
+    const [on, before, freshOffers] = await Promise.all([readPlayRetrySwitch(src),
+      withinDeadline(readTrialCustomerInfo, TRIAL_START_BEFORE_READ_MS).catch(() => null),
+      existing ? withinDeadline(getProOffers, 4000).catch(() => []) : null]);
     checking.current = false;
     setWaiting(false);
     if (prompt !== current.current || id !== generation.current) return;
@@ -164,7 +177,17 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
       update(null);
       return;
     }
-    const valid = () => id === generation.current && available() && foregroundSyncState() === 'idle' && isAppInForeground();
+    const freshTarget = freshOffers?.find(p => p.plan === target?.plan);
+    if (existing && (!prompt.week || prompt.week !== playWeekId(freshTarget))) {
+      update(null);
+      return;
+    }
+    const valid = () => {
+      if (id !== generation.current || !available()) return false;
+      if (!existing) return foregroundSyncState() === 'idle' && isAppInForeground();
+      const visible = reason === 'price' ? playAnnualTrial(latest.current.offers) : latest.current.selected;
+      return existingReady() && prompt.week === playWeekId(visible);
+    };
     if (!valid()) return;
     function reject() {
       if (prompt && current.current === prompt) update({ ...prompt, blocked: true });
@@ -182,7 +205,7 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
       first = false;
       return before;
     };
-    return { target: target ?? null, reason, discount: prompt.discount, valid, start, reject, read };
+    return { target: freshTarget ?? target ?? null, reason, discount: prompt.discount, valid, start, reject, read };
   }
   function result(reason: RetryReason, res: PurchaseOutcome) {
     if (res.ok) record('retry_ok', src, reason);

@@ -12,9 +12,13 @@ function stub(path: string, exports: object) {
 
 test('Upstash play-retry:on · 명시적 1만 허용, HTTP·본문·저장소 실패는 off', async t => {
   let value: unknown;
-  let key = '';
+  let existing: unknown;
   stub('@upstash/redis', { Redis: { fromEnv: () => ({ get: async (k: string) => {
-    key = k;
+    if (k === 'play-retry:existing:on') {
+      if (existing instanceof Error) throw existing;
+      return existing;
+    }
+    assert.equal(k, 'play-retry:on');
     if (value instanceof Error) throw value;
     return value;
   } }) } });
@@ -22,13 +26,20 @@ test('Upstash play-retry:on · 명시적 1만 허용, HTTP·본문·저장소 �
   const request = t.mock.method(globalThis, 'fetch', async () => GET());
   for (value of [null, undefined, true, 0, '0', 'on', 1, '1', new Error()]) {
     assert.equal(await readPlayRetrySwitch(), value === 1 || value === '1');
-    assert.equal(key, 'play-retry:on');
+    existing = value;
+    assert.equal(await readPlayRetrySwitch('hard_gate_all'), value === 1 || value === '1');
   }
+  value = 1;
+  assert.deepEqual(await (await GET()).json(), { on: true, existing: false });
+  existing = 1;
+  value = new Error();
+  assert.deepEqual(await (await GET()).json(), { on: false, existing: true });
   assert.equal((await GET()).headers.get('cache-control'), 'no-store');
   for (const reply of [() => new Response('{'), () => Response.json({ on: 'true' }),
     () => Response.json({ on: true }, { status: 503 }), () => { throw Error(); }]) {
     request.mock.mockImplementation(async () => reply());
     assert.equal(await readPlayRetrySwitch(), false);
+    assert.equal(await readPlayRetrySwitch('hard_gate_all'), false);
   }
 });
 
@@ -58,6 +69,7 @@ const annual = { plan: 'annual', priceString: '$71.88', pricePerMonthString: '$5
   pkg: { product: { identifier: 'annual', defaultOption: { freePhase: { billingPeriod: { iso8601: 'P1W' } } } } } };
 const cancelled = { ok: false, isPro: false, cancelled: true };
 const events: string[] = [];
+const exposures: string[] = [];
 const purchases: unknown[][] = [];
 const discounted: unknown[] = [];
 const free = { entitlements: { active: {}, all: {} }, activeSubscriptions: [], allPurchasedProductIdentifiers: [], nonSubscriptionTransactions: [] };
@@ -86,7 +98,8 @@ stub('../src/services/revenueCat', { initRevenueCat: async () => true, isStoreFl
   isProFromCustomerInfo: (info: any) => !!info.entitlements.active.pro });
 stub('../src/lib/native/capacitorBridge', { openExternalUrl: async (url: string) => { managed = url; } });
 stub('../src/lib/app/funnel', { noteFunnelSrc() {}, trackFunnel: (stage: string, opts: any) => {
-  if (stage.startsWith('retry_') || stage === 'play_cancel_reason') events.push([stage, opts.src, opts.reason].join('/'));
+  if (stage === 'retry_show') exposures.push(opts.src);
+  else if (stage.startsWith('retry_') || stage === 'play_cancel_reason') events.push([stage, opts.src, opts.reason].join('/'));
 } });
 stub('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
 for (const name of ['RedeemCodeLink', 'TrialReminderLine', 'IndiaPrepaidCard']) {
@@ -164,7 +177,8 @@ for (const scenario of ['payment', 'price', 'more', 'day0 close', 'other', 'hard
     const before = el.toString();
     if (scenario === 'late pro') sharedPro = true;
     await tap('cta');
-    if (['ios', 'web', 'existing', 'pro'].includes(scenario)) assert.equal(reads, 0);
+    if (['ios', 'web', 'pro'].includes(scenario)) assert.equal(reads, 0);
+    if (scenario === 'existing') assert.ok(reads > 0);
     if (['ios', 'web', 'existing', 'pro', 'late pro', 'busy result', 'off', 'offline', 'error'].includes(scenario)) {
       assert.equal(shown(), false);
       assert.deepEqual(events, []);
@@ -431,3 +445,94 @@ test('재시도 SDK 대기 중 연간 체험이 사라지면 구매가 시작되
   assert.equal(shown(), false);
   assert.equal(purchases.length, 1);
 });
+
+for (const mode of ['payment', 'price', 'off', 'switch off', 'pro', 'late pro', 'sdk pro', 'pending', 'sync failed', 'hidden',
+  'covered', 'no trial', 'no phase', 'discount', 'price changed', 'product changed', 'option changed', 'expired', 'remount'] as const) {
+  test('기존 관문 · ' + mode, async t => {
+    // 기존 설치는 신규 회차를 생성하지 않는다.
+    t.mock.getter(hardGateRuns, 'current', () => null);
+    const gate = require('../src/lib/app/gatePaywall');
+    const prev = gate.storeProSignal;
+    gate.storeProSignal = gate.createStoreProSignal();
+    t.after(() => { gate.storeProSignal = prev; });
+    exposures.length = events.length = purchases.length = discounted.length = 0;
+    sharedPro = inStore = false;
+    isPro = mode === 'pro';
+    purchasePending = mode === 'pending';
+    result = cancelled;
+    customer = async () => mode === 'sdk pro' ? { entitlements: { active: { pro: {} } } } : free;
+    fresh = deal;
+    const week = { ...monthly, trialDays: 7, pkg: { product: { ...annual.pkg.product, identifier: 'monthly' } } };
+    const offers = [mode === 'no trial' ? monthly : mode === 'no phase' ? { ...monthly, trialDays: 7 } : week, annual];
+    const refreshed = structuredClone(offers);
+    if (mode === 'price changed') refreshed[0].priceString = '$11';
+    if (mode === 'product changed') refreshed[0].pkg.product.identifier = 'changed';
+    if (mode === 'option changed') Object.assign(refreshed[0].pkg.product, { defaultOption: { ...annual.pkg.product.defaultOption, id: 'changed' } });
+    if (mode === 'expired') Object.assign(refreshed[0], { trialDays: null });
+    const rc = require('../src/services/revenueCat');
+    rc.getProOffers = async () => refreshed;
+    if (mode === 'sync failed') t.mock.method(require('../src/lib/app/foregroundProSync'), 'foregroundSyncState', () => 'failed');
+    let enabled = mode !== 'off', exits = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string) => Response.json(url === '/api/app/play-retry'
+      ? { on: !enabled, existing: enabled } : { on: false }));
+    const { root, tap, el, button } = mount('android');
+    t.after(async () => { await act(async () => root.unmount()); });
+    const render = (key: string) => act(async () => root.render(createElement(ProPaywall, {
+      key, offers, src: 'hard_gate_all', hardGate: true, trialHead: true, locale: 'ko', onClose() {},
+      gateExit: { offer: mode === 'discount' ? deal : null, stillShowing: () => true, tryOpen() { exits++; } },
+    })));
+    const shown = () => el.toString().includes('data-play-retry=');
+    await render('a');
+    if (mode === 'pending') { assert.ok(button('cta')?.hasAttribute('disabled')); return; }
+    if (mode === 'no trial' || mode === 'no phase') await tap('monthly');
+    if (mode === 'late pro') sharedPro = true;
+    if (mode === 'hidden') Object.assign(document, { visibilityState: 'hidden' });
+    if (mode === 'covered') Object.assign(document, { querySelectorAll: () => [{}] });
+    await tap('cta');
+    if (['off', 'pro', 'late pro', 'sync failed', 'hidden', 'covered', 'no trial', 'no phase', 'discount'].includes(mode)) {
+      assert.equal(shown(), false);
+      assert.deepEqual(exposures, []);
+      if (mode === 'off') assert.equal(exits, 1);
+      if (mode === 'discount') assert.equal(discounted.length, 1);
+      return;
+    }
+    assert.ok(shown());
+    assert.equal(exits, 0);
+    assert.deepEqual(exposures, ['hard_gate_all']);
+    if (mode === 'remount') {
+      await tap('기타 / 닫기');
+      await render('b');
+      let now = Date.now();
+      t.mock.method(Date, 'now', () => now);
+      for (const gap of [1000, 30 * 60_000]) {
+        document.dispatchEvent(new Event('app:pause'));
+        now += gap;
+        await act(async () => { document.dispatchEvent(new Event('app:resume')); });
+        await tap('cta');
+        assert.equal(shown(), gap > 1000);
+      }
+      assert.equal(exposures.length, 2);
+      await act(async () => root.render(null));
+      document.dispatchEvent(new Event('app:pause'));
+      now += 31 * 60_000;
+      document.dispatchEvent(new Event('app:resume'));
+      await render('c');
+      await tap('cta');
+      assert.equal(shown(), true);
+      assert.equal(exposures.length, 3);
+      return;
+    }
+    const price = mode === 'price';
+    await tap(price ? '가격이 부담돼요' : '결제 수단이 없어요');
+    assert.equal(purchases.length, 1);
+    if (mode === 'switch off') enabled = false;
+    if (price) result = { ok: true, isPro: true };
+    await tap('retryPrimary', true);
+    assert.equal(shown(), false);
+    const bought = price || mode === 'payment';
+    assert.equal(purchases.length, bought ? 2 : 1);
+    if (bought) assert.equal(purchases[1][2], refreshed[Number(price)].pkg);
+    assert.deepEqual(events.map(e => e.split('/').slice(0, 2).join('/')), ['play_cancel_reason/hard_gate_all',
+      ...(bought ? ['retry_cta/hard_gate_all', price ? 'retry_ok/hard_gate_all' : 'retry_cancel/hard_gate_all'] : [])]);
+  });
+}

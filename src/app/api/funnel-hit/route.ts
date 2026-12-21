@@ -154,7 +154,7 @@ export async function POST(req: NextRequest) {
     if (mystock !== null) breakdown = `${k.main}:mystock:${mystock}`;
     // The country arrives as its own event so the existing buy_cancel beacon is never delayed.
     if (st === 'cancel_country') breakdown = `${ns}:buy_cancel:android:${day}:country:${cancelCountry(q.get('country'))}`;
-    if (retry || st === 'prepaid_skip' || (p === 'android' && st === 'prepaid_hidden_mismatch' && isPrepaidHiddenReason(reason))) {
+    if ((retry && st !== 'retry_show') || st === 'prepaid_skip' || (p === 'android' && st === 'prepaid_hidden_mismatch' && isPrepaidHiddenReason(reason))) {
       breakdown = `${ns}:${st}:android:${day}:reason:${reason}`;
     }
     let legalTime: string | undefined;

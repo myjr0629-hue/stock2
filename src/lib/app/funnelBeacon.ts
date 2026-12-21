@@ -118,7 +118,7 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
     if (stage === 'prepaid_skip' && !isPrepaidSkipReason(opts.reason)) return;
     const retry = isPlayRetryStage(stage);
     if (retry && !validPlayRetry(stage, src, plat, opts.reason)) return;
-    const reason = (retry || stage === 'prepaid_skip' || (stage === 'prepaid_hidden_mismatch' && plat === 'android' && isPrepaidHiddenReason(opts.reason)))
+    const reason = ((retry && stage !== 'retry_show') || stage === 'prepaid_skip' || (stage === 'prepaid_hidden_mismatch' && plat === 'android' && isPrepaidHiddenReason(opts.reason)))
       ? `&reason=${opts.reason}` : '';
     const elapsed = isAndroidLegalEvent(stage, src, plat) ? claimLegalTiming(stage) : null;
     if (elapsed === false) return;

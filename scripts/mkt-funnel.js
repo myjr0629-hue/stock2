@@ -31,7 +31,7 @@ const PREPAID_STAGES = ['prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prep
 const SHOCK_STAGES = ['shock_card_shown', 'shock_card_expand', 'shock_card_paywall'];
 const CTA_VISIBILITY = ['cta_seen', 'cta_below', 'cta_scrolled'];
 const FIRST_ACTIONS = ['cta', 'code', 'restore', 'close', 'plan_change', 'ad'];
-const PLAY_RETRY_STAGES = ['play_cancel_reason', 'retry_cta', 'retry_ok', 'retry_cancel'];
+const PLAY_RETRY_STAGES = ['retry_show', 'play_cancel_reason', 'retry_cta', 'retry_ok', 'retry_cancel'];
 const STAGES = ['s1_offer_reach', 'native_open', 'play_trial', 'reverse24_assign', 'reverse24_start', 'return2_enrolled', 'return2_open_72h', ...ONE_STOCK_STAGES, ...PREPAID_STAGES, 'prepaid_skip', 'cancel_country', ...PLAY_RETRY_STAGES, ...SHOCK_STAGES, 'open', 'cta', 'close', ...CTA_VISIBILITY, 'first_act', 'gate_value_shown', 'hg_offer_at_open', 'trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly', 'hg_ios_trial', 'hg_ios_plain', ...HG_SHOWN, ...HG_CANCEL, ...HG_AD_PASS, 'trial_start_route', 'hg_all_check', 'hg_all_skip', 'buy_ok', 'buy_cancel', 'buy_err', 'restore_ok', 'restore_none', 'restore_err', 'code_open', 'code_cta', 'code_pro', 'push_open', 'view', 'active', 'ai_seen', 'ai_tap', 'onb_show', 'onb_done', 'onb_skip', 'onb_pick', 'onb_perm', 'onb_card', 'onb_nudge', 'onb_pin', 'onb_tap', 'onb_check', 'onb_hide', 'onb_back', 'trial_notice_show', 'trial_notice_manage', 'trial_notice_snooze', 'cancel_reason:show', 'cancel_reason:skip', 'cancel_reason:price', 'cancel_reason:not_used', 'cancel_reason:missing_feature', 'cancel_reason:other_app', 'cancel_reason:other', ...PRICE_OFFER_STAGES, 'price_offer_skip', ...PAID_OFF_STAGES, 'trial_off_show', 'trial_off_manage', 'trial_off_close', 'trial_off_expired', 'trial_off_plans', 'trial_push_shown', 'trial_push_accept', 'trial_push_os_granted', 'trial_push_os_denied', 'trial_push_dismiss', 'fr_judge', 'reward_ok', 'rv_cap', 'rv_ask', 'rv_block', 'rv_why', 'wb_why', 'promo_ask_show', 'promo_ask_yes', 'promo_ask_no', 'tk_use', 'rw_then'];   // rv_* = 스토어 평점 요청(11/20, lib/app/reviewBeacon) · fr_judge = 첫 실행 체험 페이월 판정(11/20, 출처 fr_*) · reward_ok = 광고 잠금해제 주어짐(11/20, 출처 value_wall·ad_modal) · onb_* = 첫 실행 «가치 먼저» 단계(2026-10-12, 출처 onb_*) · code_* = 🎟 쿠폰 코드 입력(2026-10-05) · code_cta = 안드 안내 시트 [계속](2026-10-06) · push_open·active = 푸시 탭·앱 활성(2026-10-12) · ai_* = «내 종목» AI 한 줄 보임·누름(2026-10-12, 출처 wl_ai)
 const HG_SKIP_REASONS = ['hg_ent_pro', 'hg_ent_shared', 'hg_ent_pending', 'hg_off_mark', 'hg_off_switch', 'hg_off_plat'];
 const HG_UNOPENED = {
@@ -62,7 +62,8 @@ const DAY0_WHY = { d0_off: '꺼짐', d0_pro: 'PRO·광고 이용·결제 중', d
 const S1_RESULTS = { s1_start: '판정', s1_shown: '보임', s1_pro: 'PRO', s1_pending: '결제 중', s1_noiap: '결제 불가', s1_status: '권한 미확인',
   s1_nooffer: '상품 없음', s1_no_trial: '7일 체험 미확인', s1_timeout: '시간 초과', s1_error: '준비 오류', s1_adpass: '광고 이용 중' };
 const TRIAL_ROUTES = ['trial_watchlist', 'trial_other', 'trial_already'];
-const SRCS = [...Object.keys(S1_RESULTS), ...TRIAL_ROUTES, 'settings', 'value_wall', 'ad_modal', 'dash_gate', 'wl_limit', 'wl_upsell', 'wl_paywall', 'preview', 'other', 'push_newbie_d1', ...NEWBIE_RANK_SRCS, 'push_newbie_d2', ...NEWBIE_D2_SRCS, 'push_morning', 'push_closing', 'push_weekly', 'push_night', 'push_earn', 'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price', ...VIEW_SCREENS, 'app', 'wl_ai', 'today_picks', 'today_page', 'news_page', 'onb_legal', 'onb_value', 'onb_notif', 'onb_oldalert', 'onb_n1', 'onb_n2', 'onb_n3', 'onb_allow', 'onb_deny', 'onb_quiet', 'onb_ai', 'onb_noai', 'onb_earn', 'onb_lko', 'onb_len', 'onb_lja', 'onb_lrep', 'onb_dflt', 'onb_dkeep', 'onb_dedit', 'trial_notice', 'paid_renewoff', 'trial_off', 'trial_off_early', 'push_trial', 'push_trial_d1', 'push_trial_d3', 'push_trial_d5', 'push_trial_d6', 'push_comeback', 'push_announce', 'push_bf', 'promo_on', 'promo_off', 'pa_ko', 'pa_en', 'pa_ja', 'pa2_ko', 'pa2_en', 'pa2_ja', 'trial_expired', 'trial_expired_offer', 'codeuser_week', 'gate_exit_offer', 'po_off', 'po_error', 'po_nosnap', 'po_notrial', 'po_period', 'po_cantbuy', 'po_state', 'po_nooffer', 'po_held', 'gate_first', 'ad_nofill', ...ONE_STOCK_WHY, 'hard_gate_onestock', 'card', 'self', 'hard_gate', 'hard_gate_all', 'hg_entitled', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error', 'hg_ready', 'hg_stale', ...Object.keys(HG_UNOPENED), ...HG_CONFIG_SRCS, ...HG_TIMINGS, ...HG_SKIP_REASONS, ...HG_RUN_SRCS, ...HG_RECOVER_SRCS, 'first_run', ...CODE_PURCHASE_SRCS, 'reoffer', 'reverse24', 'day0', ...Object.keys(DAY0_WHY), 'code_miss', ...Object.keys(CODE_MISS_WHY), 'cm_inline', 'cm_inline_cta', 'trial_announce', 'tpush_ai', 'tpush_day1', 'rw_more', 'rw_open', 'rw_cta', 'rw_buy', 'fr_try', 'fr_late', 'fr_pro', 'fr_seen', 'fr_noiap', 'fr_noelig', 'fr_unk', 'fr_nooffer', 'fr_wait', 'fr_chk', 'fr_busy', 'rv_yes', 'rv_no', 'rv_day', 'rv_run', 'rv_watch', 'rv_ai', 'rv_intel', 'rv_earn', 'rv_push', 'rv_pro', 'rv_modal', 'rv_ad', 'rv_gift', 'rv_hidden', 'rv_today', 'rv_gone', 'rv_noplug', 'bf_sheet', 'bf_line', 'bf_sy', 'bf_sm', 'daily_open', 'warm_bf', 'warm_bf_plans', 'warm_bf_m', 'warm_bf_pm', 'warm_bf_reg', 'bf_pw', 'wb_try', 'wb_ok', 'wb_off', 'wb_noinfo', 'wb_nopro', 'wb_store', 'wb_period', 'wb_renew', 'wb_family', 'wb_paid', 'wb_exp', 'wb_prod', 'wb_noprice', 'wb_late', 'bf_and', 'bf_and_line', 'bf_and_y', 'bf_and_m', 'warm_bf_and', 'warm_bf_and_y', 'warm_bf_and_m', 'bf_and_reg', 'bf_and_noopt', ...HG_OPTIONS, 'trial_off_bf', 'tk_bf', 'tk_bf_m', 'tk_u0', 'tk_u2', 'tk_u5'];
+const RESTORE_TRIAL_SRCS = ['hg_restore_none', 'hg_restore_focus', 'hg_restore_cta'];
+const SRCS = [...Object.keys(S1_RESULTS), ...TRIAL_ROUTES, 'settings', 'value_wall', 'ad_modal', 'dash_gate', 'wl_limit', 'wl_upsell', 'wl_paywall', 'preview', 'other', 'push_newbie_d1', ...NEWBIE_RANK_SRCS, 'push_newbie_d2', ...NEWBIE_D2_SRCS, 'push_morning', 'push_closing', 'push_weekly', 'push_night', 'push_earn', 'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price', ...VIEW_SCREENS, 'app', 'wl_ai', 'today_picks', 'today_page', 'news_page', 'onb_legal', 'onb_value', 'onb_notif', 'onb_oldalert', 'onb_n1', 'onb_n2', 'onb_n3', 'onb_allow', 'onb_deny', 'onb_quiet', 'onb_ai', 'onb_noai', 'onb_earn', 'onb_lko', 'onb_len', 'onb_lja', 'onb_lrep', 'onb_dflt', 'onb_dkeep', 'onb_dedit', 'trial_notice', 'paid_renewoff', 'trial_off', 'trial_off_early', 'push_trial', 'push_trial_d1', 'push_trial_d3', 'push_trial_d5', 'push_trial_d6', 'push_comeback', 'push_announce', 'push_bf', 'promo_on', 'promo_off', 'pa_ko', 'pa_en', 'pa_ja', 'pa2_ko', 'pa2_en', 'pa2_ja', 'trial_expired', 'trial_expired_offer', 'codeuser_week', 'gate_exit_offer', 'po_off', 'po_error', 'po_nosnap', 'po_notrial', 'po_period', 'po_cantbuy', 'po_state', 'po_nooffer', 'po_held', 'gate_first', 'ad_nofill', ...ONE_STOCK_WHY, 'hard_gate_onestock', 'card', 'self', 'hard_gate', 'hard_gate_all', 'hg_entitled', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error', 'hg_ready', 'hg_stale', ...Object.keys(HG_UNOPENED), ...HG_CONFIG_SRCS, ...HG_TIMINGS, ...HG_SKIP_REASONS, ...HG_RUN_SRCS, ...HG_RECOVER_SRCS, 'first_run', ...CODE_PURCHASE_SRCS, 'reoffer', 'reverse24', 'day0', ...Object.keys(DAY0_WHY), ...RESTORE_TRIAL_SRCS, 'code_miss', ...Object.keys(CODE_MISS_WHY), 'cm_inline', 'cm_inline_cta', 'trial_announce', 'tpush_ai', 'tpush_day1', 'rw_more', 'rw_open', 'rw_cta', 'rw_buy', 'fr_try', 'fr_late', 'fr_pro', 'fr_seen', 'fr_noiap', 'fr_noelig', 'fr_unk', 'fr_nooffer', 'fr_wait', 'fr_chk', 'fr_busy', 'rv_yes', 'rv_no', 'rv_day', 'rv_run', 'rv_watch', 'rv_ai', 'rv_intel', 'rv_earn', 'rv_push', 'rv_pro', 'rv_modal', 'rv_ad', 'rv_gift', 'rv_hidden', 'rv_today', 'rv_gone', 'rv_noplug', 'bf_sheet', 'bf_line', 'bf_sy', 'bf_sm', 'daily_open', 'warm_bf', 'warm_bf_plans', 'warm_bf_m', 'warm_bf_pm', 'warm_bf_reg', 'bf_pw', 'wb_try', 'wb_ok', 'wb_off', 'wb_noinfo', 'wb_nopro', 'wb_store', 'wb_period', 'wb_renew', 'wb_family', 'wb_paid', 'wb_exp', 'wb_prod', 'wb_noprice', 'wb_late', 'bf_and', 'bf_and_line', 'bf_and_y', 'bf_and_m', 'warm_bf_and', 'warm_bf_and_y', 'warm_bf_and_m', 'bf_and_reg', 'bf_and_noopt', ...HG_OPTIONS, 'trial_off_bf', 'tk_bf', 'tk_bf_m', 'tk_u0', 'tk_u2', 'tk_u5'];
 // ★11/20 스토어 평점 요청(rv_*) — 순간·못 부른 이유(lib/app/reviewBeacon). 구매 퍼널이 아니라 아래 «스토어 평점 요청» 칸에서 따로
 const RV_STAGES = ['rv_cap', 'rv_ask', 'rv_block', 'rv_why'];
 const RV_MOMENTS = ['rv_day', 'rv_run', 'rv_watch', 'rv_ai', 'rv_intel', 'rv_earn', 'rv_push', 'rv_pro'];
@@ -93,7 +94,7 @@ const CANCEL_REASON_STAGES = ['cancel_reason:show', 'cancel_reason:skip', 'cance
 const TRIAL_PLAN_STAGES = ['trial_default_annual', 'trial_default_monthly', 'trial_cta_annual', 'trial_cta_monthly'];
 const NON_FUNNEL_STAGES = new Set(['s1_offer_reach', 'reverse24_assign', 'reverse24_start', 'close', 'native_open', 'play_trial', 'return2_enrolled', 'return2_open_72h', 'hg_ios_trial', 'hg_ios_plain', ...CTA_VISIBILITY, 'first_act', ...ONE_STOCK_STAGES, ...PREPAID_STAGES, 'prepaid_skip', 'cancel_country', ...PLAY_RETRY_STAGES, ...SHOCK_STAGES, 'gate_value_shown', 'hg_offer_at_open', ...HG_SHOWN, ...HG_CANCEL, ...HG_AD_PASS, 'trial_start_route', 'hg_all_check', 'hg_all_skip', ...TRIAL_STAGES, ...TRIAL_OFF_STAGES, ...TRIAL_PUSH_STAGES, ...TRIAL_PLAN_STAGES, ...PROMO_ASK_STAGES, ...CANCEL_REASON_STAGES, ...PRICE_OFFER_STAGES, 'price_offer_skip', ...PAID_OFF_STAGES, 'push_open', 'view', 'active', 'ai_seen', 'ai_tap', ...ONB_STAGES, ...RV_STAGES, 'tk_use', 'fr_judge', 'wb_why', 'reward_ok', 'rw_then']);   // fr_judge·reward_ok 는 아래 «첫 실행 체험 페이월 도달»·«광고 잠금해제» 칸에서 따로   // ai_* = «내 종목» AI 한 줄(2026-10-12) — 구독 퍼널 아님
 // ★11/11 'trial_off' 는 표에 남긴다 — 체험 종료 안내가 연 페이월의 open·cta·buy_* 가 이 출처로 온다(안내 자체 단계는 NON_FUNNEL_STAGES 로 빠진다)
-const NON_FUNNEL_SRCS = new Set([...TRIAL_ROUTES, ...Object.keys(S1_RESULTS), 'paid_renewoff', ...Object.keys(DAY0_WHY), ...HG_TIMINGS, ...Object.keys(CODE_MISS_WHY), 'cm_inline', 'cm_inline_cta', 'card', 'self', ...ONE_STOCK_WHY, ...VIEW_SCREENS, ...Object.keys(HG_UNOPENED), ...HG_CONFIG_SRCS, ...HG_SKIP_REASONS, ...HG_RUN_SRCS, ...HG_RECOVER_SRCS, 'hg_entitled', ...HG_OPTIONS, ...TRIAL_PUSH_SRCS, ...FR_SRCS, ...Object.keys(HG_DIAG), 'tk_u0', 'tk_u2', 'tk_u5', ...PROMO_ASK_SRCS, ...WB_SRCS, ...RV_SRCS, 'rw_more', 'rw_open', 'rw_cta', 'rw_buy', 'trial_notice', 'push_trial', 'push_trial_d1', 'push_trial_d3', 'push_trial_d5', 'push_trial_d6', 'push_announce', 'push_bf', 'promo_on', 'promo_off', 'push_newbie_d1', ...NEWBIE_RANK_SRCS, 'push_newbie_d2', ...NEWBIE_D2_SRCS, 'push_morning', 'push_closing', 'push_weekly', 'push_night', 'push_earn', 'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price', 'app', 'wl_ai', 'today_picks', 'today_page', 'news_page', ...ONB_SRCS]);
+const NON_FUNNEL_SRCS = new Set([...TRIAL_ROUTES, ...Object.keys(S1_RESULTS), 'paid_renewoff', ...Object.keys(DAY0_WHY), ...HG_TIMINGS, ...RESTORE_TRIAL_SRCS, ...Object.keys(CODE_MISS_WHY), 'cm_inline', 'cm_inline_cta', 'card', 'self', ...ONE_STOCK_WHY, ...VIEW_SCREENS, ...Object.keys(HG_UNOPENED), ...HG_CONFIG_SRCS, ...HG_SKIP_REASONS, ...HG_RUN_SRCS, ...HG_RECOVER_SRCS, 'hg_entitled', ...HG_OPTIONS, ...TRIAL_PUSH_SRCS, ...FR_SRCS, ...Object.keys(HG_DIAG), 'tk_u0', 'tk_u2', 'tk_u5', ...PROMO_ASK_SRCS, ...WB_SRCS, ...RV_SRCS, 'rw_more', 'rw_open', 'rw_cta', 'rw_buy', 'trial_notice', 'push_trial', 'push_trial_d1', 'push_trial_d3', 'push_trial_d5', 'push_trial_d6', 'push_announce', 'push_bf', 'promo_on', 'promo_off', 'push_newbie_d1', ...NEWBIE_RANK_SRCS, 'push_newbie_d2', ...NEWBIE_D2_SRCS, 'push_morning', 'push_closing', 'push_weekly', 'push_night', 'push_earn', 'push_sig_wall', 'push_sig_pain', 'push_sig_dark', 'push_sig_oi', 'push_sig_earn', 'push_sig_price', 'app', 'wl_ai', 'today_picks', 'today_page', 'news_page', ...ONB_SRCS]);
 const TABLE_STAGES = STAGES.filter((st) => !NON_FUNNEL_STAGES.has(st));
 const TABLE_SRCS = SRCS.filter((s) => !NON_FUNNEL_SRCS.has(s));
 const PLATS = ['ios', 'android', 'web'];
@@ -235,18 +236,39 @@ async function trialRouteRow(ns, dates, readKeys, miss) {
   return title + '  ' + platforms.map((p, i) => p + ' ' + TRIAL_ROUTES.map((_, j) => count(i * TRIAL_ROUTES.length + j)).join('/')).join(' · ');
 }
 
+async function restoreTrialRow(ns, dates, readKeys, miss) {
+  const title = 'iOS 신규 정규 관문';
+  const before = miss.n;
+  const keys = RESTORE_TRIAL_SRCS.flatMap(src => dates.map(day => `${ns}:fr_judge:${src}:ios:${day}`));
+  const values = await readKeys(keys, miss);
+  if (miss.n > before) return title + '  미조회';
+  const totals = RESTORE_TRIAL_SRCS.map((_, i) => values.slice(i * dates.length, (i + 1) * dates.length)
+    .reduce((sum, n) => sum + (Number(n) || 0), 0));
+  return `${title}  복원 없음 ${totals[0]} → 초점 복귀 ${totals[1]} → 체험 버튼 ${totals[2]}`;
+}
+
 async function playRetryRow(ns, dates, readKeys, miss) {
   const title = '안드 취소 사유·재시도';
   const before = miss.n;
   const reasons = ['payment', 'price', 'more', 'other'];
-  const keys = reasons.flatMap((reason, i) => (i < 2 ? PLAY_RETRY_STAGES : ['play_cancel_reason'])
+  const byReason = PLAY_RETRY_STAGES.slice(1);
+  const gates = ['hard_gate', 'hard_gate_all'];
+  const keys = reasons.flatMap((reason, i) => (i < 2 ? byReason : ['play_cancel_reason'])
     .flatMap(stage => dates.map(day => `${ns}:${stage}:android:${day}:reason:${reason}`)));
+  const offset = keys.length / dates.length;
+  keys.push(...gates.flatMap(src => PLAY_RETRY_STAGES.flatMap(stage =>
+    dates.map(day => `${ns}:${stage}:${src}:android:${day}`))));
   const values = await readKeys(keys, miss);
   if (miss.n > before) return title + '  미조회';
   if (values.every(v => v == null)) return title + '  기록 없음';
   const count = i => values.slice(i * dates.length, (i + 1) * dates.length).reduce((n, v) => n + Number(v || 0), 0);
-  const group = start => PLAY_RETRY_STAGES.map((_, i) => count(start + i)).join('/');
-  return `${title} (선택/CTA/성공/취소)  결제 수단 ${group(0)} · 가격 ${group(4)} · 더 사용 ${count(8)} · 기타/닫기 ${count(9)}`;
+  const group = start => byReason.map((_, i) => count(start + i)).join('/');
+  const rows = gates.map((src, index) => {
+    const totals = PLAY_RETRY_STAGES.map((_, i) => count(offset + index * PLAY_RETRY_STAGES.length + i));
+    return `안드 ${src === 'hard_gate' ? '신규' : '기존'} 관문 재시도 (노출/선택/CTA/성공/취소)  ${totals.join('/')}`;
+  });
+  return [`${title} 전체 (선택/CTA/성공/취소)  결제 수단 ${group(0)} · 가격 ${group(4)} · 더 사용 ${count(8)} · 기타/닫기 ${count(9)}`,
+    ...rows].join('\n');
 }
 
 async function playNoticeRows(ns, dates, readKeys, miss) {
@@ -655,6 +677,8 @@ async function main() {
   miss.n += cmInlineMiss.n;
   const cmSum = (i) => cmInline.slice(i * dates.length, (i + 1) * dates.length).reduce((sum, n) => sum + (Number(n) || 0), 0);
   console.log('코드 실패 → 열린 화면 안 체험 안내 (iOS)  ' + (cmInlineMiss.n ? '미조회' : `보임 ${cmSum(0)} → 체험 버튼 ${cmSum(1)}`));
+
+  console.log(await restoreTrialRow(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss));
 
   const prepaidKeys = PREPAID_STAGES.flatMap(st => dates.map(day => `${ns}:${st}:other:android:${day}`));
   const prepaidMiss = { n: 0 };
@@ -1198,5 +1222,5 @@ async function paidRenewalRow(ns, dates, read) {
   return `유료 월간 갱신 꺼짐 · 표시 ${show} · 관리 탭 ${manage} · 복귀 후 갱신 켜짐 ${on}`;
 }
 
-module.exports = { installRows, gateOfferRows, trialRouteRow, s1Row, earnPushRow, playRetryRow, reverse24Row, day0Row, gatePurchaseRows, funnelTotalRows, paidRenewalRow, gateReceiptRow, androidFirstOpenRow, return2Row, playNoticeRows, newbiePushRow, newbieD2PushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
+module.exports = { installRows, gateOfferRows, trialRouteRow, s1Row, earnPushRow, restoreTrialRow, playRetryRow, reverse24Row, day0Row, gatePurchaseRows, funnelTotalRows, paidRenewalRow, gateReceiptRow, androidFirstOpenRow, return2Row, playNoticeRows, newbiePushRow, newbieD2PushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
