@@ -27,10 +27,12 @@ function capCopy(fields: CapFields | undefined, timestamp: number | undefined, k
   return { value, at, key };
 }
 
+type WeeklyEligibility = (events: { ticker: string; date: string }[]) => Promise<boolean[]>;
+
 // 캘린더 라우트, SWR fetcher, 옵션 계산기는 부르지 않는다. 캘린더가 비면 마지막 정상 저장본까지만 읽는다.
 export async function readWeeklyStocks(
   week: ReturnType<typeof nextPreviewWeek>, now: number, pendingOnly = false,
-  fallback?: { through: string; clock: () => number; min?: number },
+  fallback?: { through: string; clock: () => number; min?: number; eligible?: WeeklyEligibility },
 ) {
   const [current, pack] = await Promise.all([
     getFromCache<EarningsCalendarPayload>(EARNINGS_CALENDAR_CACHE_KEY),
@@ -46,8 +48,10 @@ export async function readWeeklyStocks(
     const inWeek = calendarRows.filter(r => r.date >= start && r.date <= end);
     // ★관문 12180646: 원래 범위 밖(먼 주)은 «48시간 내 묶음 + 첫 만기 관측 일치»만 — 오래된 값·뒤 만기 값을 카드에 내지 않는다.
     const strict = start !== week.start;
-    const stocks = inWeek.length ? await rankWeeklyStocks(inWeek, pack, now, pendingOnly, strict) : [];
-    if (!pendingOnly || !fallback || stocks.filter(s => stockReleasePending(s, fallback.clock())).length >= (fallback.min ?? 1)) return stocks;
+    const stocks = inWeek.length ? await rankWeeklyStocks(inWeek, pack, now, pendingOnly, strict, fallback?.eligible) : [];
+    if (!pendingOnly || !fallback) return stocks;
+    const pending = stocks.filter(s => stockReleasePending(s, fallback.clock()));
+    if (pending.length >= (fallback.min ?? 1)) return pending;
     if (end >= fallback.through) return [];
     start = addDaysYmd(end, 1);
     const friday = addDaysYmd(end, 7);
@@ -56,7 +60,7 @@ export async function readWeeklyStocks(
 }
 
 async function rankWeeklyStocks(
-  inWeek: EarningsCalendarPayload['rows'], pack: ImpliedPack | null, now: number, pendingOnly: boolean, strict = false,
+  inWeek: EarningsCalendarPayload['rows'], pack: ImpliedPack | null, now: number, pendingOnly: boolean, strict: boolean, eligible?: WeeklyEligibility,
 ) {
   if (strict && !(pack?.v === 1 && Number.isFinite(pack.at) && now - pack.at <= IMPLIED_PACK_MAX_AGE_MS)) return [];
   const rows = pendingOnly
@@ -88,7 +92,10 @@ async function rankWeeklyStocks(
     if (pct == null || !(pct > 0)) return null;
     return { ...event, pct, expiry: first, source: 'observation', sourceKey: earningsObservationKey(row.ticker, row.date, sameDay) };
   }));
-  const stocks = readings.filter(s => s !== null);
+  // 상위 3개를 자르기 전에 발송 이력을 빼야 같은 주의 후순위 종목도 남는다.
+  const candidates = readings.filter(s => s !== null);
+  const allowed = eligible && candidates.length ? await eligible(candidates) : null;
+  const stocks = allowed ? candidates.filter((_, i) => allowed[i]) : candidates;
   if (!stocks.length) return [];
   const keys = stocks.flatMap(s => [FUNDAMENTALS_SWR_KEY(s.ticker), `cache:command:unified:v5:${s.ticker}`]);
   const copies = await mgetFromCache<CapCopy>(keys);

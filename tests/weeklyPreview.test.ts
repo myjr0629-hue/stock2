@@ -5,7 +5,7 @@ import Module from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { devKey } from '../src/lib/signals/plan';
 import { ANN_KEYS } from '../src/lib/push/announce';
-import { nextPreviewWeek, topWeeklyStocks, weeklyPayload, weeklyStockSentKey } from '../src/lib/push/weeklyPreview';
+import { nextPreviewWeek, topWeeklyStocks, weeklyAheadKey, weeklyPayload, weeklyStockSentKey } from '../src/lib/push/weeklyPreview';
 
 const now = Date.parse('2026-12-06T11:07:00Z');
 Date.now = () => now;
@@ -162,6 +162,18 @@ const { GET } = require('../src/app/api/cron/weekly-preview-push/route');
 
 const calendarKey = 'market:earnings-calendar:v4';
 const packKey = 'earnings:implied:v1';
+function aheadCalendar() {
+  const rows = [
+    ['2026-12-15', 'AAA', 'BBB', 'CCC', 'DDD'],
+    ['2026-12-22', 'EEE', 'FFF'],
+    ['2027-01-05', 'GGG', 'HHH'],
+    ['2027-01-12', 'III', 'JJJ'],
+  ].flatMap(([date, ...names]) => names.map(ticker => ({ ticker, date, hour: 'amc' })));
+  cache.set(calendarKey, { ok: true, rows });
+  cache.set(packKey, { v: 1, at: now, cells: Object.fromEntries(rows.map(({ ticker, date }) =>
+    [ticker + '|' + date, { p: 3, f: '2027-01-15', e: '2027-01-15' }])) });
+  return rows.map(r => weeklyAheadKey(r.ticker, r.date));
+}
 const day = '2026-12-09';
 const rows = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE'].map(ticker => ({ ticker, date: day, hour: 'amc' }));
 const cal = { ok: true, rows: [...rows, { ticker: 'LATER', date: '2026-12-14', hour: 'amc' }] };
@@ -342,6 +354,21 @@ async function main() {
   const short = (await (await call('dry=1&locale=en')).json()).previews.en;
   assert.equal(short.reason, 'insufficient-stocks'); assert.equal(short.payload, null);
   assert.equal(claims.size, 0);
+  // 이력은 주별로 상위 3개를 자르기 전에 적용한다. 구형 '1'과 다른 주 기록은 제외한다.
+  const keys = aheadCalendar();
+  const aheadNames = async () => (await (await call('dry=1&locale=en')).json()).stocks.map((s: any) => s.ticker);
+  promoMarks.set(keys[0], '1');
+  promoMarks.set(keys[1], '2026-11-30');
+  promoMarks.set(keys[2], week.start);
+  assert.deepEqual(await aheadNames(), ['CCC', 'DDD']);
+  promoMarks.set(keys[2], '1');
+  assert.deepEqual(await aheadNames(), ['EEE', 'FFF']);
+  for (const k of keys.slice(3, 6)) promoMarks.set(k, '1');
+  assert.deepEqual(await aheadNames(), ['GGG', 'HHH']);
+  promoMarks.set(keys[6], '1');
+  assert.deepEqual(await aheadNames(), []); // 4주 밖은 제외
+  promoMarks.clear();
+  cache.delete(calendarKey);
   cache.set(packKey, pack);
   assert.equal(history.size, 0);
   // [5] 실적 7일 기록이 있는 기기는 미리보기와 실발송 모두 제외한다.
