@@ -223,7 +223,7 @@ export async function runCouponPurchase(deps: {
   /** 사용자 확인일 뿐 SDK의 무료 적용 검증이 아니다. 결제 창에서 무료 표시를 별도로 확인해야 한다. */
   codeAppliedConfirmed: boolean;
   purchase: () => Promise<BuyOutcome>;
-  recheck: () => Promise<boolean>;
+  recheck: (onProInfo?: BuyOutcome['onProInfo']) => Promise<boolean>;
   notifyPro: () => void;
   track: (stage: 'code_cta' | 'code_pro') => void;
 }): Promise<CouponBuyResult> {
@@ -235,7 +235,7 @@ export async function runCouponPurchase(deps: {
   if (r.ok && r.isPro) { deps.notifyPro(); deps.track('code_pro'); return 'pro'; }
   if (r.ok) {
     let pro = false;
-    try { pro = await deps.recheck(); } catch { pro = false; }
+    try { pro = await deps.recheck(r.onProInfo); } catch { pro = false; }
     if (pro) { deps.notifyPro(); deps.track('code_pro'); return 'pro'; }
     return 'pending';
   }

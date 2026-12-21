@@ -133,7 +133,7 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
         if (result.ok) req.onPurchased?.();
         return result;
       },
-      recheck: () => refreshProAfterRedeem('sheet'),
+      recheck: onProInfo => refreshProAfterRedeem('sheet', undefined, false, onProInfo),
       notifyPro: () => notifyProPurchased(true),
       track: (stage) => { void funnel().then((m) => m.trackFunnel(stage, { src: req.src })).catch(() => {}); },
     });

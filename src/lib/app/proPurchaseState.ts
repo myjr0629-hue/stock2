@@ -40,7 +40,8 @@ export function createProPurchaseState() {
           const { onProInfo, ...outcome } = result;
           const pro = await recheckApprovedPurchase(() => recheck(onProInfo));
           if (pro) { confirm(); return { ...outcome, isPro: true }; }
-          return outcome;
+          // 쿠폰 시트의 추가 조회에서 처음 권한이 확인될 수 있다.
+          return result;
         } catch {
           confirm();
           return { ok: false, isPro: false };

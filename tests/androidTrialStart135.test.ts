@@ -19,7 +19,7 @@ function setup() {
   const storage = new Map<string, string>();
   const events: unknown[] = [];
   let at = Date.now();
-  const state = { delayed: false, reads: 0, platform: 'android', fail: false, blocked: false };
+  const state = { delayed: false, emptyReads: 0, reads: 0, platform: 'android', fail: false, blocked: false };
   const cap = {
     isNativePlatform: () => true, getPlatform: () => state.platform, isPluginAvailable: () => true,
     registerPlugin: () => ({
@@ -55,7 +55,7 @@ function setup() {
   const buy = async () => info(state.delayed);
   stub('@revenuecat/purchases-capacitor', { LOG_LEVEL: {}, Purchases: {
     setLogLevel: async () => {}, configure: async () => {}, purchasePackage: buy, purchaseSubscriptionOption: buy,
-    invalidateCustomerInfoCache: async () => {}, getCustomerInfo: async () => { state.reads++; return info(); },
+    invalidateCustomerInfoCache: async () => {}, getCustomerInfo: async () => { return info(++state.reads <= state.emptyReads); },
     restorePurchases: async () => info(),
   } });
   function restart() {
@@ -67,12 +67,52 @@ function setup() {
     renderToStaticMarkup(createElement(function Probe() { hook = useProStatus('ko'); return null; }));
     return {
       buy: () => hook.purchase('monthly', 'settings', pkg),
+      annual: () => hook.purchase('annual', 'gate_first', {
+        packageType: 'ANNUAL', product: { ...pkg.product, identifier: 'sub:annual' },
+      }),
       offer: (option: unknown = promo) => hook.purchaseOffer({ platform: 'android', pkg, option }, 'trial_expired_offer'),
       restore: () => hook.restore('settings'),
     };
   }
   return { state, events, restart, next };
 }
+
+test('쿠폰 시트에서 네 번째 조회로 처음 확인한 체험도 한 번만 전송', async t => {
+  const { state, events, restart, next } = setup();
+  state.delayed = true;
+  state.emptyReads = 3;
+  const hook = restart();
+  const { runCouponPurchase } = require('../src/lib/app/couponGuide');
+  const { refreshProAfterRedeem } = require('../src/lib/app/redeem');
+  const timer = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms: number) =>
+    timer(fn, ms === 3000 || ms === 8000 ? 0 : ms));
+  next('TRIAL');
+  const stages: string[] = [];
+  const result = await runCouponPurchase({
+    redeemOpened: true, codeAppliedConfirmed: true, purchase: hook.buy,
+    recheck: (onProInfo?: (info: unknown) => void) => refreshProAfterRedeem('sheet', undefined, false, onProInfo),
+    notifyPro: () => {}, track: (stage: string) => stages.push(stage),
+  });
+  assert.equal(result, 'pro');
+  assert.equal(state.reads, 4);
+  assert.deepEqual(stages, ['code_cta', 'code_pro']);
+  assert.deepEqual(events, [{ name: 'trial_start' }]);
+  state.delayed = false;
+  await restart().buy();
+  assert.equal(events.length, 1);
+});
+
+test('연간은 분리된 요금제와 접미사 모두 허용하고 첫 유료·체험만 판정', async () => {
+  const { events, restart, next } = setup();
+  const hook = restart();
+  next('TRIAL', { productPlanIdentifier: 'annual' }); await hook.annual();
+  next('NORMAL', { productIdentifier: 'sub:annual', productPlanIdentifier: null }); await hook.annual();
+  next('INTRO', { productPlanIdentifier: 'annual', originalPurchaseDate: new Date(0).toISOString() }); await hook.annual();
+  next('TRIAL', { productPlanIdentifier: null }); await hook.annual();
+  next('TRIAL', { productPlanIdentifier: 'annual', ownershipType: 'UNKNOWN' }); await hook.annual();
+  assert.deepEqual(events, [{ name: 'trial_start' }, { name: 'purchase', currency: 'USD', value: 9.99 }]);
+});
 
 test('즉시 체험·재조회 할인 결제 → 같은 구매를 모듈 재시작 후 반대 경로로 재입력해도 각 1회', async () => {
   const { state, events, restart, next } = setup();
