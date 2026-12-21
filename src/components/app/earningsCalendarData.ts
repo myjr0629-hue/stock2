@@ -1,13 +1,23 @@
 // 앱 실적 화면 전용. 실패를 0건으로 저장하지 않고 마지막 정상본을 보존한다.
 // 서버의 90초 실패 캐시가 지난 뒤부터 지수 백오프 3회(90·180·360초).
 import { validateRowImplied, type RowImplied } from '@/lib/earnings/earningsImplied';
-import { phaseOf } from '@/lib/earningsWeek';
+import { addDaysYmd, phaseOf } from '@/lib/earningsWeek';
+import { earningsMonday } from '@/lib/app/reportLink';
 import { etDateOf } from '@/lib/marketCalendar';
 
 const CACHE_KEY = 'signum:earnings-calendar:v1';
 const RETRY_MS = [90_000, 180_000, 360_000] as const;
 const REQUEST_TIMEOUT_MS = 60_000;
 const MAX_CACHE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** 화면의 날짜순 목록에서 지정한 주의 첫 발표일만 찾는다. 빈 주에서 다음 주로 넘어가지 않는다. */
+export function earningsWeekTarget(weeks: readonly string[], days: readonly { date: string }[]) {
+  const week = weeks.length === 1 ? earningsMonday(weeks[0]) : null;
+  if (!week) return { week: null, landingDay: null };
+  const friday = addDaysYmd(week, 4);
+  const landingDay = days.find(d => d.date >= week && d.date <= friday)?.date ?? null;
+  return { week, landingDay };
+}
 
 type CalendarRow = { ticker: string; date: string; hour?: string | null; implied?: RowImplied | null };
 type Snapshot = { ok: true; rows: CalendarRow[]; generatedAt: string };

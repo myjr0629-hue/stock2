@@ -1,6 +1,26 @@
 /** Local destinations only. Native taps and ordinary web URLs share date validation. */
 export const REPORT_OPEN_EVENT = 'signumhq:report-open';
-export const weeklyPushPath = (locale: string) => `/${locale}/app-view/earnings`;
+
+/** week는 미국 시장 달력의 월요일. 기기 시간대에 따라 날짜가 바뀌지 않게 한다. */
+export function earningsMonday(value: unknown): string | null {
+    const day = reportDate(value);
+    if (!day) return null;
+    const date = new Date(day);
+    date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+    return date.toISOString().slice(0, 10);
+}
+
+export function weeklyPushPath(locale: string, firstDate?: unknown): string {
+    const week = earningsMonday(firstDate);
+    return `/${locale}/app-view/earnings${week ? `?week=${week}` : ''}`;
+}
+
+/** 원격 경로는 직접 열지 않는다. 주간 실적 링크의 날짜만 받아 저장된 언어로 다시 만든다. */
+export function weeklyTap(locale: string, path: unknown) {
+    const match = typeof path === 'string' && /^\/(?:ko|en|ja)\/app-view\/earnings\?week=(\d{4}-\d{2}-\d{2})$/.exec(path);
+    const week = match && reportDate(match[1]);
+    return { target: weeklyPushPath(locale, week), wide: week ? 1 as const : undefined };
+}
 
 export function nightPushPath(locale: string, watchlist: readonly string[]): string {
     return `/${locale}/app-view/cmd?t=${encodeURIComponent(watchlist[0] || 'NVDA')}`;

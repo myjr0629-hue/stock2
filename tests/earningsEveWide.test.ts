@@ -289,7 +289,7 @@ test('변동폭이 없으면 숫자 없이, 하루 1통·당일 공지/실적 �
   assert.ok(f.sent.some(it => it.token === annOld));
 });
 
-test('탭 통계는 넓힌 키로 분리(w=1), 기존 push_earn 탭은 그대로', async t => {
+test('w=1 탭은 출처별로 분리하고 push_earn·push_weekly 합계는 유지한다', async t => {
   const cache = new Map<string, unknown>();
   const stub = (path: string, exports: object) => {
     const id = require.resolve(path);
@@ -314,8 +314,10 @@ test('탭 통계는 넓힌 키로 분리(w=1), 기존 push_earn 탭은 그대로
     process.env.VERCEL_ENV = 'production';
     trackFunnel('push_open', { src: 'push_earn', locale: 'ja', wide: 1 });
     trackFunnel('push_open', { src: 'push_earn', locale: 'ko' });
-    for (let i = 0; i < 50 && urls.length < 2; i++) await new Promise(r => setTimeout(r, 5));
-    assert.equal(urls.length, 2);
+    trackFunnel('push_open', { src: 'push_weekly', wide: 1 });
+    trackFunnel('push_open', { src: 'push_weekly' });
+    for (let i = 0; i < 50 && urls.length < 4; i++) await new Promise(r => setTimeout(r, 5));
+    assert.equal(urls.length, 4);
     for (const url of urls) {
       await POST(new server.NextRequest(new URL(url, 'https://local.test')));
       await Promise.all(pending.splice(0));
@@ -327,6 +329,8 @@ test('탭 통계는 넓힌 키로 분리(w=1), 기존 push_earn 탭은 그대로
     ].sort());
     assert.equal(cache.get('fx:push_open:push_earn:ios:' + day), 2);
     assert.equal(cache.get('fx:push_open:push_earn:ios:' + day + ':wide'), 1);
+    assert.equal(cache.get('fx:push_open:push_weekly:ios:' + day), 2);
+    assert.equal(cache.get('fx:push_open:push_weekly:ios:' + day + ':ahead'), 1);
   } finally {
     if (prev === undefined) delete process.env.VERCEL_ENV;
     else process.env.VERCEL_ENV = prev;

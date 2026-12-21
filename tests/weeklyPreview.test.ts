@@ -166,6 +166,7 @@ let failAll = false;
 let throwBatch = 0;
 let active = 0;
 const batches: number[] = [];
+let expectedWeekQuery = '';
 let afterBatch = () => {};
 mock('../src/lib/push/sendSignal', { sendSignalPushes: async (items: any[]) => {
   assert.equal(active, 0);
@@ -176,7 +177,7 @@ mock('../src/lib/push/sendSignal', { sendSignalPushes: async (items: any[]) => {
   if (batches.length === throwBatch) throw Error();
   afterBatch();
   for (const it of items) {
-    assert.equal(it.data.path, `/${it.data.locale}/app-view/earnings`);
+    assert.equal(it.data.path, `/${it.data.locale}/app-view/earnings${expectedWeekQuery}`);
     assert.equal(it.data.src, 'push_weekly');
     assert.equal(it.data.type, 'weekly');
     deliveries.push(it.token);
@@ -588,6 +589,7 @@ async function main() {
   locks.delete(lockKey);
   history.clear();
   const aheadKeys = aheadCalendar();
+  expectedWeekQuery = '?week=2026-12-21'; // 12/15 발송 이력 제외 후 12/22 발표
   for (const k of aheadKeys.slice(0, 4)) promoMarks.set(k, '1');
   aheadReads.length = 0;
   failAll = true;
@@ -611,8 +613,11 @@ async function main() {
   }
   assert.ok(6 * 60 > require('../src/app/api/cron/weekly-preview-push/route').maxDuration);
   const layout = fs.readFileSync('src/app/[locale]/app-view/layout.tsx', 'utf8');
-  assert.match(layout, /type === 'weekly'\) trackFunnel\('push_open', \{ src: 'push_weekly' \}\)/);
-  assert.match(layout, /type === 'weekly' \? weeklyPushPath\(loc\)/);
+  assert.ok(layout.includes("type === 'weekly' ? weeklyTap(loc, action?.notification?.data?.path) : null"));
+  assert.ok(layout.includes("if (weekly) trackFunnel('push_open', { src: 'push_weekly', wide: weekly.wide })"));
+  assert.ok(layout.includes('const target = weekly?.target'));
+  assert.ok(layout.includes("sessionStorage.setItem('signumhq.pendingDeepLink', target)"));
+  assert.ok(layout.includes('router.push(target)'));
   console.log('weeklyPreview PASS');
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

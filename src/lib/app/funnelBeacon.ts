@@ -128,6 +128,7 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
       return fetch(q, { method: 'POST', keepalive: true }).then(r => r.ok, () => false);
     };
     const earn = stage === 'push_open' && src === EARN_SRC ? `&locale=${opts.locale ?? 'en'}${opts.wide === 1 ? '&w=1' : ''}`
+      : stage === 'push_open' && src === 'push_weekly' && opts.wide === 1 ? '&w=1'
       : plat !== 'web' && !reminder && !arm && earnSession.take(src, stage, Date.now()) ? '&via=push_earn'
       : plat !== 'web' && !reminder && !arm && newbieD2Session.take(src, stage, Date.now()) ? `&via=${NEWBIE_D2_SRC}` : '';
     const queued = appVersion(plat).then((v) =>

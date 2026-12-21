@@ -50,7 +50,7 @@ export function weeklyPayload(loc: PushLocale, week: ReturnType<typeof nextPrevi
       ja: { title: `今後の決算（${from}〜）：${names}`, body: 'オプションが織り込む変動幅です。銘柄別の予想と実際の値動きをアプリで比較できます。' },
       en: { title: `Upcoming earnings from ${from}: ${names}`, body: 'Options-implied moves. Compare expected and actual moves in the app.' },
     };
-    return { ...aheadCopy[loc], path: weeklyPushPath(loc) };
+    return { ...aheadCopy[loc], path: weeklyPushPath(loc, ahead) };
   }
   const copy = {
     ko: { title: `다음 주 실적: ${names}`, body: `옵션이 예상한 변동폭입니다.${fomc ? '\n' : ' '}${fomc}앱에서 종목별 예상과 실제 변동폭을 비교하세요.` },

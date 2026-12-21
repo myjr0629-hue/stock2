@@ -204,6 +204,8 @@ export async function POST(req: NextRequest) {
           await bump(funnelKeys(ns, day, st, EARN_SRC, p).main);
         if (p !== 'web' && q.get('via') === NEWBIE_D2_SRC && earnGate(s, st))
           await bump(funnelKeys(ns, day, st, NEWBIE_D2_SRC, p).main);
+        if (p !== 'web' && st === 'push_open' && s === 'push_weekly' && q.get('w') === '1')
+          await bump(`${k.main}:ahead`);
         if (ns === 'fx' && p !== 'web' && st === 'push_open' && s === EARN_SRC) {
           const locale = q.get('locale');
           // 넓힌 실적 전날 푸시(data.w=1) 탭은 별도 통계 키·push_open 세부(:wide)로 나눈다.

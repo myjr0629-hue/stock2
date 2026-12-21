@@ -9,15 +9,15 @@
 //   발표 시각(amc/bmo)이 비면 «시간 미정» 으로 두고 추정하지 않는다.
 // ============================================================================
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
 import { LogoWithBadge } from '@/components/app/watchlist/StarButton';
 import { useStarLongPress, lpRowClass } from '@/components/app/watchlist/useLongPress';
 import { useAppWatchlist } from '@/lib/app/watchlist';
 import { AiBadge } from '@/components/app/AiBadge';
 import { InviteShareButton } from '@/components/app/InviteShareButton';
-import { watchEarningsCalendar } from '@/components/app/earningsCalendarData';
+import { earningsWeekTarget, watchEarningsCalendar } from '@/components/app/earningsCalendarData';
 import { useInviteShareEnabled } from '@/lib/invite/useInvite';
 import { daysBetweenYmd, etDateOf } from '@/lib/marketCalendar';
 // 표 칸과 «관전 포인트» 문구의 숫자는 같은 포맷 함수로 만든다(문구는 서버가 같은 함수로 채운다 — 2026-10-04)
@@ -75,7 +75,12 @@ const T = {
 const AI_ARIA = { ko: 'AI 생성 문구', en: 'AI-generated', ja: 'AI生成' } as const;
 
 export default function EarningsPage() {
+  return <Suspense fallback={null}><EarningsCalendar /></Suspense>;
+}
+
+function EarningsCalendar() {
   const router = useRouter();
+  const search = useSearchParams();
   const markReportedOpened = useReviewPrompt(EARNINGS_REVIEW);
   const openRow = (e: Row) => {
     if (e.implied?.reported === true) markReportedOpened();
@@ -130,6 +135,21 @@ export default function EarningsPage() {
     return [...m.entries()].map(([date, list]) => ({ date, rows: list }))
       .sort((a, b) => a.date.localeCompare(b.date));
   }, [rows]);
+
+  const { week, landingDay } = earningsWeekTarget(search.getAll('week'), byDate);
+  const landingRow = useRef<HTMLDivElement>(null);
+  const landedWeek = useRef<string | null>(null);
+  // 캐시에 없으면 새 목록을 기다리고, 이미 이동했다면 갱신 때 사용자의 스크롤을 되돌리지 않는다.
+  useEffect(() => {
+    if (landedWeek.current !== week) landedWeek.current = null;
+    if (!landingDay || landedWeek.current === week) return;
+    const frame = requestAnimationFrame(() => {
+      if (!landingRow.current) return;
+      landingRow.current.scrollIntoView({ block: 'start' });
+      landedWeek.current = week;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [week, landingDay]);
 
   const months = useMemo(() => [...new Set(byDate.map((g) => g.date.slice(0, 7)))], [byDate]);
   const monthCount = (m: string) =>
@@ -201,7 +221,7 @@ export default function EarningsPage() {
             const d = new Date(`${g.date}T00:00:00Z`);
             const days = daysBetweenYmd(todayET, g.date) ?? 0;
             return (
-              <div key={g.date} className={s.ecD}>
+              <div key={g.date} className={s.ecD} ref={g.date === landingDay ? landingRow : undefined}>
                 <div className={s.ecDHead}>
                   <span className={s.ecDNum}>
                     <b className="num">{d.getUTCDate()}</b><s>{t.mon(d.getUTCMonth() + 1)}</s>
