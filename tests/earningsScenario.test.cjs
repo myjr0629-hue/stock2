@@ -33,9 +33,9 @@ const model = require('../src/lib/earningsScenario/model');
 const snap = require('../src/lib/earningsScenario/snapshot');
 const { CONFIRMED_EARNINGS } = require('../src/lib/earningsConfirmed');
 const eligibleEvents = CONFIRMED_EARNINGS.filter(e => snap.SCENARIO_TICKERS.includes(e.ticker) && e.date > '2026-10-21');
-// 합성 만기 목록은 11/06 뒤 발표(예: NVDA 11/17 — 11/9 확정 목록 추가)도 덮는다 — 목록 데이터가 늘어도 원본 요청 수 시험이 흔들리지 않게
-// 11/26: 목록에 AVGO 12/9 가 들어와 합성 만기에 12/11 을 더했다(같은 이유)
-const expiryFor = e => e.date < '2026-10-30' ? '2026-10-30' : e.date < '2026-11-06' ? '2026-11-06' : e.date < '2026-11-20' ? '2026-11-20' : '2026-12-11';
+// 모의 응답과 캐시가 같은 만기를 쓰도록 한다. JPM 1/14 장전 발표까지 포함한다.
+const expirations = ['2026-10-30', '2026-11-06', '2026-11-20', '2026-12-11', '2027-01-15'];
+const expiryFor = e => expirations.find(d => e.hour === 'bmo' ? d >= e.date : d > e.date);
 const chainFor = expiry => { const raw = chain(); raw.chain.forEach(r => r.option.expiration = expiry); return raw; };
 const { SCENARIO_COPY } = require('../src/lib/earningsScenario/copy');
 const { blackScholes: bs, scenario, closeAt } = model;
@@ -67,7 +67,7 @@ let mockEnv = {};
 const vendorFetch = async (input, init) => {
   vendorCalls.push({ path: new URL(input).pathname, method: init.method, date: new URL(input).searchParams.get('date') });
   assert.equal(init.method, 'GET'); assert.equal(init.cache, 'no-store');
-  return Response.json(new URL(input).pathname.includes('/expirations/') ? { expirations: ['2026-10-30', '2026-11-06', '2026-11-20', '2026-12-11'] }
+  return Response.json(new URL(input).pathname.includes('/expirations/') ? { expirations }
     : chainFor(new URL(input).pathname.split('/')[4]), { status: vendorStatus });
 };
 const serviceExports = {};
@@ -85,7 +85,7 @@ function fillCaches() {
   values.set('market:earnings-calendar:v4', { rows: snap.SCENARIO_TICKERS.map(ticker => ({ ...event, ticker })) });
   values.set('intrinio:eod:snapshot', JSON.stringify(eod())); values.set('earnings:implied:v1', implied());
   for (const t of snap.SCENARIO_TICKERS) {
-    values.set(snap.rawExpirationsKey(t, '2026-10-21'), { expirations: ['2026-10-30', '2026-11-06', '2026-11-20', '2026-12-11'] });
+    values.set(snap.rawExpirationsKey(t, '2026-10-21'), { expirations });
     values.set(snap.rawChainKey(t, '2026-10-30'), JSON.stringify(chain()));
   }
   for (const e of eligibleEvents) values.set(snap.rawChainKey(e.ticker, expiryFor(e)), JSON.stringify(chainFor(expiryFor(e))));
@@ -375,16 +375,24 @@ test('사이트맵: 신규3개·ko전용1개·hreflang, 기존 XML 바이트 동
     const added = current.filter(r => r.url.endsWith('/tools/earnings-scenario'));
     assert.equal(added.length, locales ? 1 : 3);
     assert.ok(added.every(r => Object.keys(r.alternates.languages).length === 4 && !r.lastModified));
-    // T28(2026-10-25): flow·실적 주간에 의도적으로 더한 hreflang 대체 링크만 걷어 내고 기존 XML 과 바이트 비교한다(대체 링크 자체는 seoEarningsTicker 시험이 검사).
-    const t28 = r => /\/flow\/[^/]+$|\/earnings-week$/.test(r.url);
-    assert.ok(current.filter(t28).every(r => Object.keys(r.alternates?.languages ?? {}).length === 4));
-    const withoutT28 = current.map(r => (t28(r) ? (({ alternates, ...rest }) => rest)(r) : r));
-    assert.equal(resolveSitemap(withoutT28.filter(r => !r.url.endsWith('/tools/earnings-scenario') && !r.url.endsWith('/learn/market-selloff'))), resolveSitemap(old));
+    // 과거 XML과 비교하기 전에 10/25 flow·실적 주간, 11/30 홈·종목 목록의 언어 링크를 검증하고 분리한다.
+    const legacy = current.map(entry => {
+      const pathname = new URL(entry.url).pathname;
+      if (!/^\/(en|ko|ja)(\/tickers|\/flow\/[^/]+|\/earnings-week)?$/.test(pathname)) return entry;
+      const { alternates, ...rest } = entry;
+      const suffix = pathname.slice(3);
+      const url = l => `https://www.signumhq.com/${l}${suffix}`;
+      assert.deepEqual(alternates.languages, { en: url('en'), ko: url('ko'), ja: url('ja'), 'x-default': url('en') });
+      return rest;
+    });
+    assert.equal(resolveSitemap(legacy.filter(r => !r.url.endsWith('/tools/earnings-scenario') && !r.url.endsWith('/learn/market-selloff'))), resolveSitemap(old));
   }
 });
 test('보호 대상 영수증·read-check 소스 바이트 동일, 기존 페이지3언어 HTML 동일', async () => {
   // 시나리오 추가의 보호 대상에 한정한다. 다른 기능의 정상 후속 수리를 막지 않는다.
-  const modified = execFileSync('git', ['diff', BASE_COMMIT, '--name-only', '--diff-filter=MDR', '--',
+  // 12/14 영수증 실제값 포맷 함수 분리 이후의 소스를 고정한다. HTML은 분리 전과 계속 비교한다.
+  const protectedBase = '0bfaa5a3e';
+  const modified = execFileSync('git', ['diff', protectedBase, '--name-only', '--diff-filter=MDR', '--',
     'src/lib/seo/sitemap.ts', ':(literal)src/app/[locale]/tools/read-check',
     ':(literal)src/app/[locale]/receipts/earnings'], { cwd: root, encoding: 'utf8' }).trim();
   assert.equal(modified, 'src/lib/seo/sitemap.ts');
@@ -396,7 +404,8 @@ test('보호 대상 영수증·read-check 소스 바이트 동일, 기존 페이
   stub('../src/components/share/ShareLanding', { ShareLanding: () => null });
   for (const file of ['src/app/[locale]/tools/read-check/page.tsx', 'src/app/[locale]/receipts/earnings/page.tsx']) {
     const source = fs.readFileSync(path.join(root, file));
-    const oldSource = execFileSync('git', ['show', `${BASE_COMMIT}:${file}`], { cwd: root }); assert.deepEqual(source, oldSource);
+    assert.deepEqual(source, execFileSync('git', ['show', `${protectedBase}:${file}`], { cwd: root }));
+    const oldSource = execFileSync('git', ['show', `${BASE_COMMIT}:${file}`], { cwd: root });
     const before = load(file, oldSource.toString()), after = require(path.join(root, file));
     for (const l of ['ko','en','ja']) {
       const p = { ...props(l), searchParams: Promise.resolve({ week: '2026-10-12' }) };
