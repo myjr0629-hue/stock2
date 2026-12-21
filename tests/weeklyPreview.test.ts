@@ -70,6 +70,17 @@ const history = new Set<string>();
 const aheadReads: string[] = [];
 const aheadWrites: string[] = [];
 const promoMarks = new Map<string, string>();
+const alertKeys = new Set<string>();
+const messages: string[] = [];
+let enableAlerts = false;
+let snsFails = false;
+mock('../src/lib/ai/creditAlert', {
+  alertsEnabled: () => enableAlerts,
+  snsOpsAlert: async (subject: string, message: string) => {
+    messages.push(subject + '\n' + message);
+    return !snsFails;
+  },
+});
 let historyFails = false;
 const redis = {
   pipeline: () => {
@@ -111,8 +122,15 @@ const redis = {
     locks.delete(keys[0]);
     return 1;
   },
-  set: async (k: string, value: string, opts: { ex: number }) => {
+  del: async (k: string) => Number(alertKeys.delete(k)),
+  set: async (k: string, value: string, opts: { ex: number; nx?: boolean }) => {
     assert.ok(opts.ex >= 7 * 86400);
+    if (k.startsWith('push:alert:weekly-skip:')) {
+      assert.equal(opts.nx, true);
+      if (alertKeys.has(k)) return null;
+      alertKeys.add(k);
+      return 'OK';
+    }
     assert.ok(deliveries.length > 0);
     markAttempts++;
     if (markAttempts <= markFailures) {
@@ -253,6 +271,69 @@ async function checkReports(statsKey: string) {
       assert.equal(row.taps.ios, 7); assert.equal(row.stats.sent, 47); assert.equal(row.stats.fail, 2);
     }
   }
+}
+
+async function checkSkipAlerts() {
+  const sentBefore = deliveries.length;
+  assert.equal(alertKeys.size + messages.length, 0);
+  enableAlerts = true;
+  cache.set(calendarKey, cal);
+  cache.set(packKey, pack);
+  devices.clear();
+  promoMarks.clear();
+  const mark = (id: string) => promoMarks.set(ANN_KEYS.dev(devKey(id)), 'earn');
+  devices.set('ios-a', { locale: 'ko' });
+  devices.set('android:b', { locale: 'ko', platform: 'android' });
+  devices.set('ios-c', { locale: 'en' });
+  devices.set('ios-d', { locale: 'en' });
+  devices.set('ios-off', { locale: 'ko', preferences: { morning: false } });
+  mark('ios-a'); mark('ios-c');
+  const half = await (await call('dry=1')).json();
+  assert.equal(half.alert, 'ok'); // 전체·ko·en 정확히 절반, ja 대상 없음
+  assert.deepEqual(half.skipSummary.map((r: any) => [r.targets, r.skipped]), [[4, 2], [2, 1], [2, 1], [0, 0]]);
+  assert.equal(alertKeys.size + messages.length, 0);
+
+  promoMarks.clear();
+  mark('ios-a'); mark('android:b');
+  assert.equal((await (await call('locale=ko')).json()).reason, 'no-targets');
+  assert.equal(alertKeys.size + messages.length, 0); // 실발송은 전원 제외여도 경보 없음
+  Date.now = () => now - 86400_000; // 토요일, 다음 날 실발송과 같은 주
+  const checks = await Promise.all([call('dry=1'), call('dry=1&locale=ko')]);
+  const results = await Promise.all(checks.map(r => r.json()));
+  assert.deepEqual(results.map(r => r.alert).sort(), ['duplicate', 'sent']);
+  assert.deepEqual([...alertKeys], ['push:alert:weekly-skip:2026-12-07']);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /2026-12-07.*50% 초과/);
+  assert.match(messages[0], /전체 대상 4 · 건너뜀 2/);
+  assert.match(messages[0], /ko 대상 2 · 건너뜀 2 · 사유 earn-7d 2/);
+  assert.match(messages[0], /en 대상 2 · 건너뜀 0/);
+  assert.match(messages[0], /ja 대상 0 · 건너뜀 0/);
+  for (const id of devices.keys()) assert.ok(!messages[0].includes(id) && !messages[0].includes(devKey(id)));
+  Date.now = () => now;
+  assert.equal((await (await call('dry=1')).json()).alert, 'duplicate');
+  assert.equal(messages.length, 1);
+
+  // 다음 주에는 새 경보. 종목 부족과 7일 제한이 겹쳐도 기기당 한 번만 센다.
+  Date.now = () => now + 6 * 86400_000;
+  cache.set(calendarKey, { ok: true, rows: [] });
+  cache.delete(calendarKey + ':last-good');
+  promoMarks.clear();
+  mark('ios-c');
+  snsFails = true;
+  const log = console.error;
+  try {
+    console.error = () => {};
+    const failed = await call('dry=1');
+    assert.equal(failed.status, 503);
+    assert.equal((await failed.json()).alert, 'failed');
+  } finally { console.error = log; }
+  assert.equal(alertKeys.size, 1);
+  snsFails = false;
+  assert.equal((await (await call('dry=1')).json()).alert, 'sent');
+  assert.ok(alertKeys.has('push:alert:weekly-skip:2026-12-14'));
+  assert.match(messages.at(-1)!, /전체 대상 4 · 건너뜀 4 · 사유 insufficient-stocks 3, earn-7d 1/);
+  assert.equal(deliveries.length, sentBefore);
+  assert.equal(network, 0);
 }
 
 async function main() {
@@ -521,6 +602,9 @@ async function main() {
   assert.ok([...history].every(k => /:(EEE|FFF):2026-12-22$/.test(k)));
 
   const cron = JSON.parse(fs.readFileSync('vercel.json', 'utf8')).crons;
+  assert.deepEqual(cron.filter((c: any) => c.path.startsWith('/api/cron/weekly-preview-push?dry')),
+    [{ path: '/api/cron/weekly-preview-push?dry=1', schedule: '7 11 * * 6' }]);
+  await checkSkipAlerts();
   for (const [loc, schedule] of [['ko', '7 11 * * 0'], ['ja', '13 11 * * 0'], ['en', '7 22 * * 0']]) {
     assert.deepEqual(cron.filter((c: any) => c.path === '/api/cron/weekly-preview-push?locale=' + loc)
       .map((c: any) => c.schedule), [schedule]);

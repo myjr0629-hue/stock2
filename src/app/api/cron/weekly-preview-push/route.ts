@@ -4,6 +4,7 @@ import { PUSH_LOCALES, type PushLocale } from '@/lib/push/aiLine';
 import { planPush } from '@/lib/push/send';
 import { sendSignalPushes, type SignalPushItem } from '@/lib/push/sendSignal';
 import { nextPreviewWeek, weeklyAheadKey, weeklyPayload, weeklyStockSentKey } from '@/lib/push/weeklyPreview';
+import { alertWeeklySkips, weeklySkipSummary } from '@/lib/push/weeklyPreviewAlert';
 import { addDaysYmd } from '@/lib/earningsWeek';
 import { devKey } from '@/lib/signals/plan';
 import { ANN_KEYS } from '@/lib/push/announce';
@@ -83,7 +84,10 @@ export async function GET(request: Request) {
     const { targets } = await planPush('morning', now);
     const redis = Redis.fromEnv();
     // 실적 전날 푸시의 7일 제한만 적용한다. 일반 모닝·마감 계획은 바꾸지 않는다.
-    const locales = locale ? [locale] : PUSH_LOCALES;
+    // 주당 한 번인 경보에는 단일 언어 미리보기 요청에서도 세 언어를 모두 집계한다.
+    const locales = dry ? PUSH_LOCALES : [locale!];
+    const count = (loc: PushLocale) => targets.ios[loc].length + targets.android[loc].length;
+    const planned = dry ? locales.map(locale => ({ locale, targets: count(locale) })) : [];
     for (const loc of locales) {
       for (const platform of ['ios', 'android'] as const) {
         const tokens = targets[platform][loc];
@@ -96,12 +100,14 @@ export async function GET(request: Request) {
         targets[platform][loc] = eligible;
       }
     }
-    const count = (loc: PushLocale) => targets.ios[loc].length + targets.android[loc].length;
     if (dry) {
-      const previews = Object.fromEntries(locales.map(loc => [
+      const previews = Object.fromEntries((locale ? [locale] : locales).map(loc => [
         loc, { targets: count(loc), payload: weeklyPayload(loc, week, stocks, ahead), reason: stocks.length < 2 ? 'insufficient-stocks' : null, ahead },
       ]));
-      return Response.json({ ...base, stocks, previews });
+      const skipSummary = weeklySkipSummary(planned.map(r => ({ ...r, eligible: count(r.locale) })), stocks.length < 2);
+      const alert = await alertWeeklySkips(redis, week.start, skipSummary).catch(() => 'failed');
+      if (alert === 'failed') console.error('[weekly-preview] skip-alert-failed', week.start);
+      return Response.json({ ...base, stocks, previews, skipSummary, alert }, { status: alert === 'failed' ? 503 : 200 });
     }
 
     // Live requests require one locale. Reserve only after all read-only preparation succeeds.
