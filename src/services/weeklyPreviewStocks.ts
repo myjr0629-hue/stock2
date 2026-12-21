@@ -32,7 +32,7 @@ type WeeklyEligibility = (events: { ticker: string; date: string }[]) => Promise
 // 캘린더 라우트, SWR fetcher, 옵션 계산기는 부르지 않는다. 캘린더가 비면 마지막 정상 저장본까지만 읽는다.
 export async function readWeeklyStocks(
   week: ReturnType<typeof nextPreviewWeek>, now: number, pendingOnly = false,
-  fallback?: { through: string; clock: () => number; min?: number; eligible?: WeeklyEligibility },
+  fallback?: { through: string; clock: () => number; min?: number; confirmedOnly?: boolean; eligible?: WeeklyEligibility },
 ) {
   const [current, pack] = await Promise.all([
     getFromCache<EarningsCalendarPayload>(EARNINGS_CALENDAR_CACHE_KEY),
@@ -45,9 +45,11 @@ export async function readWeeklyStocks(
   // 같은 캘린더·변동폭 묶음을 재사용한다. 주별로 순위를 매겨 먼 주의 대형주가 앞 주를 밀어내지 않게 한다.
   let { start, end } = week;
   while (true) {
-    const inWeek = calendarRows.filter(r => r.date >= start && r.date <= end);
     // ★관문 12180646: 원래 범위 밖(먼 주)은 «48시간 내 묶음 + 첫 만기 관측 일치»만 — 오래된 값·뒤 만기 값을 카드에 내지 않는다.
     const strict = start !== week.start;
+    // 주간 푸시만 원래 주를 넘기면 회사 공지로 확정된 발표만 순위·발송 이력 조회에 넘긴다.
+    const confirmedOnly = strict && fallback?.confirmedOnly;
+    const inWeek = calendarRows.filter(r => r.date >= start && r.date <= end && (!confirmedOnly || r.dateStatus === 'confirmed'));
     const stocks = inWeek.length ? await rankWeeklyStocks(inWeek, pack, now, pendingOnly, strict, fallback?.eligible) : [];
     if (!pendingOnly || !fallback) return stocks;
     const pending = stocks.filter(s => stockReleasePending(s, fallback.clock()));

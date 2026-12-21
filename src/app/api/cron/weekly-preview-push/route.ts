@@ -67,7 +67,7 @@ export async function GET(request: Request) {
       // ★12/20 실적 없는 주(연말) — 4주 안 «2종목 이상 발표 예정» 첫 주로 대체(먼 주는 엄격 판정). 이미 «다가오는»으로 보낸 발표는 다시 고르지 않는다.
       const history = Redis.fromEnv();
       const fresh = await readWeeklyStocks(week, now, true, {
-        through: addDaysYmd(week.end, 28), clock: Date.now, min: 2,
+        through: addDaysYmd(week.end, 28), clock: Date.now, min: 2, confirmedOnly: true,
         async eligible(events) {
           const seen = await history.mget<unknown[]>(...events.map(s => weeklyAheadKey(s.ticker, s.date)));
           // 같은 주 다른 언어는 허용한다. 구형 값 '1'은 발송 주를 알 수 없어 제외한다.

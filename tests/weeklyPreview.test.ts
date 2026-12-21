@@ -67,6 +67,7 @@ const claims = new Set<string>();
 const locks = new Map<string, string>();
 const counts = new Map<string, number>();
 const history = new Set<string>();
+const aheadReads: string[] = [];
 const aheadWrites: string[] = [];
 const promoMarks = new Map<string, string>();
 let historyFails = false;
@@ -92,8 +93,11 @@ const redis = {
     };
   },
   smembers: async (key: string) => { assert.equal(key, 'push:token_list'); plans++; return [...devices.keys()]; },
-  mget: async (...keys: string[]) => keys.map(k => k.startsWith('push:tokens:')
-    ? devices.get(k.slice('push:tokens:'.length)) : promoMarks.get(k)),
+  mget: async (...keys: string[]) => {
+    aheadReads.push(...keys.filter(k => k.startsWith('push:weekly:ahead:')));
+    return keys.map(k => k.startsWith('push:tokens:')
+      ? devices.get(k.slice('push:tokens:'.length)) : promoMarks.get(k));
+  },
   eval: async (script: string, keys: string[], [owner]: string[]) => {
     if (keys.length === 2) {
       assert.match(script, /'NX', 'EX', 900/);
@@ -169,20 +173,27 @@ const { GET } = require('../src/app/api/cron/weekly-preview-push/route');
 
 const calendarKey = 'market:earnings-calendar:v4';
 const packKey = 'earnings:implied:v1';
-function aheadCalendar() {
-  const rows = [
+function aheadCalendar(confirmed = true) {
+  const scheduled = [
     ['2026-12-15', 'AAA', 'BBB', 'CCC', 'DDD'],
     ['2026-12-22', 'EEE', 'FFF'],
     ['2027-01-05', 'GGG', 'HHH'],
     ['2027-01-12', 'III', 'JJJ'],
-  ].flatMap(([date, ...names]) => names.map(ticker => ({ ticker, date, hour: 'amc' })));
+  ].flatMap(([date, ...names]) => names.map(ticker => ({ ticker, date, hour: 'amc', dateStatus: confirmed ? 'confirmed' : 'est' })));
+  const rows = [
+    ...scheduled,
+    { ticker: 'EST', date: '2026-12-22', hour: 'bmo', etTime: '07:00', dateStatus: 'est' },
+    { ticker: 'UNK', date: '2026-12-22', hour: 'bmo' },
+  ];
   cache.set(calendarKey, { ok: true, rows });
   cache.set(packKey, { v: 1, at: now, cells: Object.fromEntries(rows.map(({ ticker, date }) =>
     [ticker + '|' + date, { p: 3, f: '2027-01-15', e: '2027-01-15' }])) });
-  return rows.map(r => weeklyAheadKey(r.ticker, r.date));
+  return scheduled.map(r => weeklyAheadKey(r.ticker, r.date));
 }
 const day = '2026-12-09';
-const rows = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE'].map(ticker => ({ ticker, date: day, hour: 'amc' }));
+const rows = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE'].map(ticker => ({
+  ticker, date: day, hour: 'amc', ...(ticker === 'ONE' && { dateStatus: 'est' }),
+}));
 const cal = { ok: true, rows: [...rows, { ticker: 'LATER', date: '2026-12-14', hour: 'amc' }] };
 const pack = { v: 1, cells: Object.fromEntries(['ONE', 'THREE', 'FOUR', 'FIVE', 'LATER'].map(t => [
   `${t}|${t === 'LATER' ? '2026-12-14' : day}`, { p: 1.2, f: '2026-12-18', e: '2026-12-18', b: 'eod', s: '2026-12-04' },
@@ -273,6 +284,11 @@ async function main() {
 
   // 주간 원천의 발표 완료 행은 카드 순위를 매기기 전에 제외한다. 푸시는 기존 순위를 쓴다.
   const { readWeeklyStocks } = require('../src/services/weeklyPreviewStocks');
+  // 원래 주는 확정 제한을 켜고 다시 읽어도 예정·표식 없는 행 모두 유지한다.
+  const original = await readWeeklyStocks(week, now, true, {
+    through: '2027-01-08', clock: Date.now, min: 2, confirmedOnly: true,
+  });
+  assert.deepEqual(original.map((s: { ticker: string }) => s.ticker), ['ONE', 'THREE', 'FOUR']);
   for (const actual of [{ epsActual:0 }, { revenueActual:0 }]) {
     cache.set(calendarKey, { ...cal, rows: cal.rows.map(row => row.ticker === 'ONE'
       ? { ...row, ...actual } : { ...row, confirmedEtTime:'16:15' }) });
@@ -361,6 +377,14 @@ async function main() {
   const short = (await (await call('dry=1&locale=en')).json()).previews.en;
   assert.equal(short.reason, 'insufficient-stocks'); assert.equal(short.payload, null);
   assert.equal(claims.size, 0);
+  // 먼 주가 전부 미확정이면 이력 조회·발송·기록 없이 기존 경로로 건너뛴다.
+  aheadCalendar(false);
+  aheadReads.length = 0;
+  const skipped = await (await call('locale=en')).json();
+  assert.equal(skipped.reason, 'insufficient-stocks');
+  assert.equal(skipped.sent, 0);
+  assert.deepEqual(aheadReads, []);
+  assert.equal(claims.size + deliveries.length + history.size + aheadWrites.length, 0);
   // 이력은 주별로 상위 3개를 자르기 전에 적용한다. 구형 '1'과 다른 주 기록은 제외한다.
   const keys = aheadCalendar();
   const aheadNames = async () => (await (await call('dry=1&locale=en')).json()).stocks.map((s: any) => s.ticker);
@@ -484,14 +508,17 @@ async function main() {
   history.clear();
   const aheadKeys = aheadCalendar();
   for (const k of aheadKeys.slice(0, 4)) promoMarks.set(k, '1');
+  aheadReads.length = 0;
   failAll = true;
   assert.equal((await call('locale=en')).status, 503);
+  assert.deepEqual(aheadReads, aheadKeys.slice(0, 6));
   assert.deepEqual(aheadWrites, []);
   failAll = false;
   const aheadResult = await (await call('locale=en')).json();
   assert.equal(aheadResult.sent, 45);
   assert.deepEqual(aheadWrites, aheadKeys.slice(4, 6));
   assert.equal(history.size, 90);
+  assert.ok([...history].every(k => /:(EEE|FFF):2026-12-22$/.test(k)));
 
   const cron = JSON.parse(fs.readFileSync('vercel.json', 'utf8')).crons;
   for (const [loc, schedule] of [['ko', '7 11 * * 0'], ['ja', '13 11 * * 0'], ['en', '7 22 * * 0']]) {
