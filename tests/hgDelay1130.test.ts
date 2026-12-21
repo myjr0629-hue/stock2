@@ -2753,6 +2753,34 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     assert.equal(storage.getItem(pendingKey), null);
     assert.ok(!events.includes('fr_judge/hg_timeout'));
   });
+  await t.test('3회차 시간 초과 재판정 중 잠긴 기능을 누르면 준비 중인 gate_first만 열린다', async t => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    platform = 'android';
+    wall = true;
+    const tick = installClock(t);
+    let releaseInfo!: () => void;
+    let releaseStore!: (pro: boolean) => void;
+    infoResponse = new Promise(resolve => { releaseInfo = resolve; });
+    t.after(() => { wall = false; infoResponse = storeResponse = null; });
+    await renderCold();
+    await tick(16_000);
+    await tick(0);
+    await tick(25_000);
+    assert.deepEqual(retries(), ['fr_judge/hg_rt_to']);
+    storeResponse = new Promise(resolve => { releaseStore = resolve; });
+    const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.textContent === 'ad-test')!;
+    const props = Object.keys(button).find(k => k.startsWith('__reactProps$'))!;
+    await act(async () => (button as any)[props].onClick());
+    assert.ok(require('../src/lib/app/trialAnnounce').gateFlowActive());
+    assert.equal(dialogs(), 0);
+    await act(async () => releaseInfo());
+    await tick(0);
+    await act(async () => releaseStore(false));
+    assert.deepEqual(events.filter(e => e.startsWith('open/')), ['open/gate_first']);
+    assert.deepEqual(retries(), ['fr_judge/hg_rt_to', 'fr_judge/hg_rt_busy']);
+    assert.equal(dialogs(), 1);
+  });
   await t.test('1~2회차 설정 실패는 재시도를 예약하지 않는다', async t => {
     const tick = installClock(t);
     for (const completed of [0, 1]) {

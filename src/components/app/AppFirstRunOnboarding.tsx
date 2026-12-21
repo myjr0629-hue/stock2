@@ -932,6 +932,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // ★12/20 같은 세션 1회 재시도 — 이번 회차 판정이 시간 초과로 끝났는지(재시도 예약 조건).
   const [timedOutRun, setTimedOutRun] = useState<HardGateRun | null>(null);
   const [retryRun, setRetryRun] = useState<HardGateRun | null>(null);
+  const retryCheck = useRef<() => GateRetryResult | null>(() => 'gone');
   useEffect(() => {
     if (waitBeforeGate) { gateStarted.current = null; return; }
     // 재시도 판정의 결과는 한 번만 기록한다(재시도가 아니면 아무것도 하지 않는다).
@@ -960,8 +961,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     const value = readGateValue(locale, false, myGateTickers());
     const androidRun = android ? run : null;
     const { attempt: gateAttempt, end: endJudgement } = beginGateJudgement(androidRun);
-    // 재시도 판정은 iOS 도 이미 열린 다른 결제 화면 위에 겹쳐 열지 않는다.
-    const held = () => (android || gateRetry.judging(run)) && !sheetOpen.current && anyPaywallMounted();
+    // 재판정·카드 조회 사이에 잠긴 기능을 누르면 화면이 붙기 전부터 광고·결제 흐름이 진행 중이다.
+    const held = () => !sheetOpen.current && (gateRetry.judging(run)
+      ? retryCheck.current() !== null
+      : android && anyPaywallMounted());
     // 시간 초과 뒤 재시도는 이미 센 판정 결과(hg_timeout 등)를 다시 세지 않는다. 결과는 hg_rt_* 로 센다.
     const quietRetry = () => gateRetry.judging(run) && gateRetry.kind(run) === 'to';
     void withinDeadline(async () => {
@@ -1023,7 +1026,6 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   // ★12/20 관문 회차(3회차 이상)에서 설정 실패·저장값 없음 또는 판정 시간 초과면 25초 뒤 한 번 더 판정한다(lib/app/hardGateRetry).
   //   다른 시트·결제 화면·광고·평점 요청과 겹치면 건너뛴다. 재판정 중에는 로딩 고리로 앱 화면을 가리지 않는다.
-  const retryCheck = useRef<() => GateRetryResult | null>(() => 'gone');
   retryCheck.current = () => {
     if (!run || run !== hardGateRuns.current || !alive.current) return 'gone';
     if (!afterOnboarding || visible || reverseHold || gateSheet !== null || autoOpening) return 'busy';
