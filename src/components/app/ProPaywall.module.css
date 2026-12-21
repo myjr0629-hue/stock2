@@ -48,6 +48,19 @@
   animation: rise 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Android 기존 관문만. 88vh 시트의 기본 여백(위아래 6vh)이 시스템 바보다 작을 때만
+   필요한 만큼 이동한다. 양쪽 다 부족하면 시트 안에서 계속 스크롤할 수 있게 높이도 제한한다. */
+@supports (top: clamp(0px, 1px, 2px)) {
+  html:global(.native-android) [data-hard-gate="existing"] .sheet {
+    --gate-top: max(20px, min(64px, max(env(safe-area-inset-top, 0px), var(--sig-top-floor, 0px))));
+    --gate-bottom: max(20px, min(64px, var(--app-bottom-safe, 0px)));
+    --gate-height: min(88vh, 100vh - var(--gate-top) - var(--gate-bottom));
+    --gate-gap: calc((100vh - var(--gate-height)) / 2);
+    max-height: var(--gate-height);
+    top: clamp(var(--gate-top) - var(--gate-gap), 0px, var(--gate-gap) - var(--gate-bottom));
+  }
+}
+
 /* 상단 헤어라인 — 시트가 «떠 있다»는 느낌은 이 1px 이 만든다. */
 .sheet::before {
   content: '';

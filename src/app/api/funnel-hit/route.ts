@@ -193,6 +193,11 @@ export async function POST(req: NextRequest) {
           if (arm) await bump(`${ns}:playnotice:${st}:${arm}:${day}`);
           return;
         }
+        // 기존 관문 CTA 상태는 단독 집계만 한다. 결제 비콘과 버전표를 동시에 덮지 않는다.
+        if (st.startsWith('hg_cta_')) {
+          if (s === 'hard_gate_all' && p === 'android') await bump(k.main);
+          return;
+        }
         if (return2) {
           const on = await readGateKey('return-2nd-launch-metrics:on');
           if (on === 1 || on === '1') await bump(k.main);

@@ -44,7 +44,7 @@ import redeemStyles from './RedeemCodeLink.module.css';
 import { useProStatus } from '@/hooks/useProStatus';
 import type { useGateExitOffer } from './useGateExitOffer';
 import type { useHardGateReward } from './useHardGateReward';
-import { observePaywallCta, type CtaObservation } from '@/lib/app/paywallCtaVisibility';
+import { existingGateCtaState, observePaywallCta, type CtaObservation } from '@/lib/app/paywallCtaVisibility';
 import { beginPaymentSheetRequest } from '@/lib/app/paymentSheetActivity';
 import { getProSnapshot } from '@/lib/app/proEntitlement';
 import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT, type CodeMissInlineDetail } from '@/lib/app/codeMissInline';
@@ -1041,6 +1041,20 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
   // ── 초점: 열리면 닫기 버튼(첫 페인트에 보이는 컨트롤), 닫히면 연 자리로 ──
   //   시트 위에 떠도 초점이 아래 시트에 남아 Tab·스크린리더가 가려진 시트를 돌지 않게.
   const sheetRef = useRef<HTMLDivElement>(null);
+  // 기존 cta_seen은 첫 전체 교차를 센다. Play 안내가 뒤늦게 들어온 뒤에도 누를 수 있는지는 별도로 한 번만 확인한다.
+  const gateSampled = useRef(false);
+  useEffect(() => {
+    if (funnelSrc !== 'hard_gate_all' || !gateVisible || gateSampled.current || shellPlatform() !== 'android') return;
+    const timer = window.setTimeout(() => {
+      const sheet = sheetRef.current, button = ctaRef.current;
+      if (!sheet || !button || document.visibilityState !== 'visible' || acted.current || sheet.scrollTop !== 0) return;
+      gateSampled.current = true;
+      const stage = existingGateCtaState(sheet, button);
+      void funnel().then(m => m.trackFunnel(stage, { src: funnelSrc })).catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [funnelSrc, gateVisible]);
+
   const observation = useRef<CtaObservation>({ stage: null, scrolledAt: null });
   useLayoutEffect(() => {
     if (waitingForC || !gateVisible || !sheetRef.current || !ctaRef.current) return;

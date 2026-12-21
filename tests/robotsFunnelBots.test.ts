@@ -104,6 +104,15 @@ async function main() {
   assert.match(rows[9], /7일 체험 재제안 · android/);
   assert.match(rows[2], /신규 설치 관문 · ios \| 0\/1\/1 \| cta 0 · code 0 · restore 1 · close 0 · plan_change 0 · ad 0/);
   assert.ok(rows.filter((_: string, index: number) => index !== 2).every((row: string) => row.includes('0/0/0') && row.includes('restore 0')));
+  writes.clear();
+  for (const st of ['hg_cta_ready', 'hg_cta_disabled', 'hg_cta_clipped', 'hg_cta_covered']) {
+    for (const [s, p] of [['hard_gate_all', 'android'], ['hard_gate', 'android'], ['hard_gate_all', 'ios']]) {
+      await POST(new server.NextRequest(`https://local.test/api/funnel-hit?st=${st}&s=${s}&p=${p}`));
+      await Promise.all(pending.splice(0));
+    }
+    assert.equal(writes.get(`fxp:${st}:hard_gate_all:android:${day}`), 1);
+  }
+  assert.equal(writes.size, 4, '안드 기존 관문만 집계하고 open·cta·버전표는 그대로 둔다');
   console.log('✓ funnel: 새 단계와 첫 동작 저장·플랫폼별 리포트');
   console.log('✓ funnel: 봇 수집 차단 및 브라우저·네이티브 집계');
 }

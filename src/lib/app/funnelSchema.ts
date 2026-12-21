@@ -58,6 +58,7 @@ export const FUNNEL_STAGES = [
   'hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start',
   'trial_start_route', // 스토어 체험 확인 직후 내 종목 도달 여부
   'hg_all_check', 'hg_all_skip',
+  'hg_cta_ready', 'hg_cta_disabled', 'hg_cta_clipped', 'hg_cta_covered',
   'buy_ok', 'buy_cancel', 'buy_err',            // 결제 결과
   'restore_ok', 'restore_none', 'restore_err',  // 복원 결과(none = 복원할 구매 없음)
   'code_open', 'code_cta', 'code_pro',          // 🎟 쿠폰 코드 입력을 열었다 · (안드) 안내 시트의 [계속] = 구독 결제 창 열기(2026-10-06, lib/app/couponGuide.ts)

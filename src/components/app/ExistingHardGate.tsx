@@ -108,7 +108,7 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
 
   if (on === false) return children;
   if (adPass.checkingGrant || adPass.passed || !sheet || tierDecision !== 'revenuecat') return null;
-  return <div hidden={documentRoute} data-hard-gate={documentRoute ? undefined : ''}>
+  return <div hidden={documentRoute} data-hard-gate={documentRoute ? undefined : 'existing'}>
     <sheet.Paywall gateValue={sheet.gateValue} adPassOffer={adPass.offer} visible={!documentRoute} src="hard_gate_all" locale={locale} offers={sheet.offers} annualOn={sheet.annualOn} onDone={close} />
   </div>;
 }

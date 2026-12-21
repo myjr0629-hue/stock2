@@ -271,6 +271,7 @@ test('실제 마운트·복귀 · off HTML/판정 보존 · 같은 날 PRO 만�
   active = {};
   await resume();
   assert.match(html(), /hard_gate_all/);
+  assert.match(html(), /data-hard-gate="existing"/, '시스템 바 보정은 기존 관문에만 적용한다');
   assert.doesNotMatch(html(), /daily_open/);
   assert.equal(events.filter(e => e.startsWith('hg_all_check')).length, 2);
   purchasesPending = true;

@@ -458,3 +458,32 @@ test('day0 안드로이드 영수증 노출·집계 없음', async () => {
   assertReceiptEvents('day0', false, 'mine');
   sheet.unmount();
 });
+
+test('안드 기존 관문은 첫 교차 뒤 비활성·잘림·중앙 가림을 별도 구분한다', t => {
+  const { existingGateCtaState } = require('../src/lib/app/paywallCtaVisibility');
+  const doc = (globalThis as any).document;
+  const previous = { width: win.innerWidth, height: win.innerHeight, hit: doc.elementFromPoint };
+  t.after(() => {
+    win.innerWidth = previous.width; win.innerHeight = previous.height; doc.elementFromPoint = previous.hit;
+  });
+  win.innerWidth = 360; win.innerHeight = 640;
+  const sheet = { clientTop: 1, clientHeight: 561, getBoundingClientRect: () => ({ top: 29 }) };
+  let bottom = 590;
+  const button = {
+    disabled: false, closest: () => null,
+    getBoundingClientRect: () => ({ left: 40, right: 320, width: 280, height: 46, top: bottom - 46, bottom }),
+    contains: (node: unknown) => node === button,
+  };
+  const state = () => existingGateCtaState(sheet, button);
+  doc.elementFromPoint = (x: number, y: number) => { assert.deepEqual([x, y], [180, 567]); return button; };
+  assert.equal(state(), 'hg_cta_ready');
+  doc.elementFromPoint = () => ({});
+  assert.equal(state(), 'hg_cta_covered');
+  bottom = 592;
+  assert.equal(state(), 'hg_cta_clipped');
+  bottom = 590;
+  button.disabled = true;
+  assert.equal(state(), 'hg_cta_disabled');
+  button.disabled = false;
+  assert.equal(existingGateCtaState(sheet, { ...button, closest: () => sheet }), 'hg_cta_disabled');
+});

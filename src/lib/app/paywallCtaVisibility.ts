@@ -66,3 +66,15 @@ export function observePaywallCta(sheet: HTMLElement, button: HTMLElement, state
     document.removeEventListener('visibilitychange', visibility);
   };
 }
+
+// 안드 기존 관문에서 레이아웃이 바뀐 뒤의 상태를 별도로 잰다. 네이티브 뷰는 DOM 적중 검사 밖이다.
+export function existingGateCtaState(sheet: HTMLElement, button: HTMLButtonElement) {
+  if (button.disabled || button.closest('[inert]')) return 'hg_cta_disabled';
+  const box = button.getBoundingClientRect();
+  const root = sheet.getBoundingClientRect();
+  if (!box.width || !box.height || box.top < Math.max(0, root.top + sheet.clientTop) ||
+      box.bottom > Math.min(window.innerHeight, root.top + sheet.clientTop + sheet.clientHeight) ||
+      box.left < 0 || box.right > window.innerWidth) return 'hg_cta_clipped';
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return button.contains(hit) ? 'hg_cta_ready' : 'hg_cta_covered';
+}
