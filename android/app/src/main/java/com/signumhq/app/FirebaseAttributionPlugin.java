@@ -30,7 +30,9 @@ public class FirebaseAttributionPlugin extends Plugin {
                     params.putString(FirebaseAnalytics.Param.CURRENCY, currency);
                     params.putDouble(FirebaseAnalytics.Param.VALUE, value);
                 }
-            } else if (!"trial_start".equals(name)) {
+            } else if ("trial_start".equals(name)) {
+                NativeOpen.onTrial(getContext().getApplicationContext());
+            } else {
                 return;
             }
             FirebaseAnalytics.getInstance(getContext().getApplicationContext()).logEvent(name, params);

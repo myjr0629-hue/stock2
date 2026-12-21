@@ -79,7 +79,8 @@ const APPLE_CUSTOM_PRODUCT_PAGES: Record<StoreApp, Readonly<Record<string, strin
  *   기본 제품 페이지 첫 장은 실적 내용이 아니라 글 → 스토어 사이 맥락이 끊겼다.
  */
 const EARNINGS_CPP = '733de44b-12e6-4177-839d-f997945af2ae';
-const EARNINGS_FROM = /^(medium|bsky|note)_[a-z0-9_]{1,40}$/;
+// SIGNUM 공유 실적 카드와 검색 링크(종목·허브·하단 고정 링크 포함).
+const EARNINGS_FROM = /^(?:share_earn|seo_[a-z0-9_]{1,20}|(?:medium|bsky|note)_[a-z0-9_]{1,40})$/;
 function earningsProductPage(app: StoreApp, from: string): string | undefined {
   return app === 'signum' && EARNINGS_FROM.test(from) ? EARNINGS_CPP : undefined;
 }

@@ -79,6 +79,7 @@ dependencies {
     // Matches both Capacitor push plugins' firebase-messaging 25.0.1.
     implementation platform('com.google.firebase:firebase-bom:34.10.0')
     implementation 'com.google.firebase:firebase-analytics'
+    implementation 'com.android.installreferrer:installreferrer:2.2'
     // Already packaged by purchases-capacitor via purchases-hybrid-common 18.18.0.
     compileOnly 'com.revenuecat.purchases:purchases:10.11.0'
     testImplementation "junit:junit:$junitVersion"

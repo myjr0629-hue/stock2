@@ -6,6 +6,8 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 
+import com.android.installreferrer.api.InstallReferrerClient;
+import com.android.installreferrer.api.InstallReferrerStateListener;
 import com.getcapacitor.CapConfig;
 
 import java.io.File;
@@ -15,6 +17,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
@@ -33,7 +36,10 @@ final class NativeOpen {
                 if (!hasProductionHost(CapConfig.loadDefault(app).getServerUrl())) return;
                 PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
                 deliver(new File(app.getNoBackupFilesDir(), "native_open"), info.versionName,
-                        info.firstInstallTime == info.lastUpdateTime, NativeOpen::post);
+                        info.firstInstallTime == info.lastUpdateTime, version -> {
+                            String tags = PlayReferrer.first(referrerFile(app), () -> readPlay(app));
+                            return post("native_open", version, tags);
+                        });
             } catch (IOException | PackageManager.NameNotFoundException | RuntimeException ignored) {
                 // State survives a failed attempt. Telemetry must not interrupt launch.
             }
@@ -88,8 +94,46 @@ final class NativeOpen {
         }
     }
 
-    private static boolean post(String version) throws IOException {
-        URL url = new URL("https://www.signumhq.com/api/funnel-hit?st=native_open&s=app&p=android&v=" + version);
+    private static File referrerFile(Context app) {
+        return new File(app.getNoBackupFilesDir(), "play_referrer");
+    }
+
+    // Binder calls, including getInstallReferrer(), stay off the UI callback thread.
+    private static String readPlay(Context app) throws Exception {
+        InstallReferrerClient client = InstallReferrerClient.newBuilder(app).build();
+        CompletableFuture<Boolean> ready = new CompletableFuture<>();
+        try {
+            client.startConnection(new InstallReferrerStateListener() {
+                @Override public void onInstallReferrerSetupFinished(int code) {
+                    ready.complete(code == InstallReferrerClient.InstallReferrerResponse.OK);
+                }
+                @Override public void onInstallReferrerServiceDisconnected() {
+                    ready.complete(false);
+                }
+            });
+            return ready.get() ? client.getInstallReferrer().getInstallReferrer() : null;
+        } finally {
+            client.endConnection();
+        }
+    }
+
+    // The existing RevenueCat conversion is already verified and deduplicated.
+    // Serializing behind launch also covers a trial arriving while Play is binding.
+    static void onTrial(Context app) {
+        if (BuildConfig.DEBUG) return;
+        WORKER.execute(() -> {
+            try {
+                if (!hasProductionHost(CapConfig.loadDefault(app).getServerUrl())) return;
+                String tags = PlayReferrer.saved(referrerFile(app));
+                if (!tags.isEmpty()) post("play_trial", BuildConfig.VERSION_NAME, tags);
+            } catch (IOException | RuntimeException ignored) {
+                // Attribution must not affect the purchase or Firebase reporting.
+            }
+        });
+    }
+
+    private static boolean post(String stage, String version, String tags) throws IOException {
+        URL url = new URL("https://www.signumhq.com/api/funnel-hit?st=" + stage + "&s=app&p=android&v=" + version + tags);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         try {
             conn.setConnectTimeout(5000);
@@ -101,7 +145,8 @@ final class NativeOpen {
             conn.setDoOutput(true);
             conn.setFixedLengthStreamingMode(0);
             conn.getOutputStream().close();
-            return conn.getResponseCode() == 204 && "1".equals(conn.getHeaderField("X-Signum-Native-Open"));
+            return conn.getResponseCode() == 204 &&
+                    (!stage.equals("native_open") || "1".equals(conn.getHeaderField("X-Signum-Native-Open")));
         } finally {
             conn.disconnect();
         }

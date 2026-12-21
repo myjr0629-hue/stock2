@@ -62,6 +62,16 @@ function etDate(): string {
  */
 type HitPlatform = 'android' | 'ios' | 'desktop';
 
+// 같은 사람 클릭의 국가만 보조 필드로 둔다. 원래 분류·초대 판정에는 영향을 주지 않는다.
+function recordSmartClick(request: NextRequest, from: string | null, fields: string[]) {
+  const country = request.headers.get('x-vercel-ip-country');
+  const device = fields[0]?.split('|')[0];
+  if ((device === 'ios' || device === 'desktop') && fields[0] === device + '|human' && country && /^[A-Z]{2}$/.test(country)) {
+    fields = [...fields, device + '|country:' + country];
+  }
+  return recordClick('sg', from, fields);
+}
+
 async function bump(key: string): Promise<void> {
   const current = (await getFromCache<number>(key)) || 0;
   await setInCache(key, current + 1, 60 * 60 * 24 * 45); // 45-day TTL auto-cleans old daily keys
@@ -146,7 +156,7 @@ export async function GET(request: NextRequest) {
       const fromTag = normalizeFrom(request.nextUrl.searchParams.get('from'));
       const fields = clickFields(request.headers, request.method, refBucketFor(request));
       const humanField = fields[0];
-      after(() => recordClick('sg', fromTag, fields));
+      after(() => recordSmartClick(request, fromTag, fields));
       after(() => recordHit(fromTag, giftOs(request) ?? 'desktop'));
       // 맥 UA iPad 는 QR 화면의 터치 감지가 붙인 gift_os=ios 로만 iOS 로 판정된다(giftOs) — 추천 터치도 같은 판정을 쓴다.
       scheduleInviteTouch(request, fromTag, humanField, giftOs(request) ?? 'desktop');
@@ -163,7 +173,7 @@ export async function GET(request: NextRequest) {
       // 채널별 클릭은 기존 집계(clk:sg 사람 판정·mkt:attr:hit)에 그대로 센다 — 캠페인 링크도 같은 채널 표에 잡히게.
       const fromTag = normalizeFrom(request.nextUrl.searchParams.get('from'));
       const fields = clickFields(request.headers, request.method, refBucketFor(request));
-      after(() => recordClick('sg', fromTag, fields));
+      after(() => recordSmartClick(request, fromTag, fields));
       const platform: HitPlatform = giftOs(request) ?? 'desktop';
       after(() => recordHit(fromTag, platform));
     }
@@ -201,7 +211,7 @@ export async function GET(request: NextRequest) {
   after(() => recordRef('sg', fromTag, refDevice(ua), refBucket));
   // ★2026-10-04 사람 판정 집계(clk:sg:<from>:<날짜>) — 원시 카운터(mkt:attr:hit)는 아래에서 예전 그대로 센다. lib/marketing/clickHuman.ts
   const clickFieldsNow = clickFields(request.headers, request.method, refBucket);
-  after(() => recordClick('sg', fromTag, clickFieldsNow));
+  after(() => recordSmartClick(request, fromTag, clickFieldsNow));
   // ★2026-10-06 «친구에게 PRO 1개월 선물» 링크(from=gift) — «초대자별» 사람 클릭 한 칸(clk:gift:<ref 첫 글자>:<ET날짜> 의 «<ref>|<기기>|human», lib/gift/giftClick.ts).
   //   태그 단위 합계(clk:sg·code·coupon:gift, mkt:attr:hit:gift)는 이 줄 없이도 위·아래 기존 집계가 그대로 센다. ref 는 형식 검사를 통과한 익명 id 만(lib/gift/gift.ts).
   //   사람 클릭만 센다 — 수집기·미리보기가 초대자 칸을 늘리지 않게. 쿠폰 화면 단추·«내 쿠폰 받기»는 같은 ref 를 비콘에 실어 같은 칸에 더한다.

@@ -3,6 +3,7 @@ import { readGateKey } from '@/services/gateConfigRead';
 import { reportDate } from '@/lib/app/reportLink';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache } from '@/services/redisClient';
+import { clickDevice } from '@/lib/marketing/clickHuman';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
   TRIAL_ROUTES, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
@@ -42,6 +43,27 @@ async function bumpField(key: string, field: string): Promise<void> {
   if (!(field in next) && Object.keys(next).length >= 400) return;
   next[field] = (Number(next[field]) || 0) + 1;
   await setInCache(key, next, TTL);
+}
+
+// 동적 채널은 닫힌 화면 출처(s)와 분리한다. 하루 표의 필드로만 저장한다.
+function playTags(q: URLSearchParams): string | null {
+  const tag = (name: string) => {
+    const values = q.getAll(name);
+    return values.length === 1 && /^[a-zA-Z0-9_-]{1,64}$/.test(values[0]) ? values[0] : '';
+  };
+  const src = tag('src');
+  return src ? src + '|' + tag('campaign') : null;
+}
+
+// 조회 장애로 하루치 전체가 초기화되지 않게 엄격 읽기만 허용한다.
+function recordInstall(key: string, field: string) {
+  after(async () => {
+    try {
+      const { ok, value } = await getAuthoritativeCache<Record<string, number>>(key);
+      if (!ok || (value && !Object.hasOwn(value, field) && Object.keys(value).length >= 400)) return;
+      await setAuthoritativeCache(key, { ...value, [field]: (Number(value?.[field]) || 0) + 1 }, TTL);
+    } catch { /* 수신 확인·결제와 분리 */ }
+  });
 }
 
 /** 다른 사이트가 우리 숫자를 부풀리지 못하게 — 오리진이 있으면 우리 것이어야 한다(없으면 네이티브·구형 허용). */
@@ -94,6 +116,13 @@ export async function POST(req: NextRequest) {
       });
       return new NextResponse(null, { status: 204 });
     }
+    if (st === 'play_trial') {
+      const tags = playTags(q);
+      if (s === 'app' && p === 'android' && v !== 'na' && tags) {
+        recordInstall(`${ns}:install:trial:android:${day}`, tags);
+      }
+      return new NextResponse(null, { status: 204 });
+    }
     if (st === 'native_open') {
       if (s !== 'app' || p !== 'android' || v === 'na') return new NextResponse(null, { status: 204 });
       // This one daily table is both the count and the version breakdown. Old servers
@@ -104,6 +133,8 @@ export async function POST(req: NextRequest) {
         if (ok && (!value || Object.hasOwn(value, v) || Object.keys(value).length < 400) &&
           await setAuthoritativeCache(key, { ...value, [v]: (Number(value?.[v]) || 0) + 1 }, TTL)) {
           // 국가별 첫 실행(광고 캠페인 국가와 대조용) — 응답 뒤, 실패해도 수신 확인에는 영향 없음.
+          const tags = playTags(q);
+          if (tags) recordInstall(`${ns}:install:open:android:${day}`, tags);
           const cc = req.headers.get('x-vercel-ip-country');
           const bucket = cancelCountry(cc && /^[A-Z]{2}$/.test(cc) ? cc : null);
           after(async () => { try { await bump(`${k.main}:country:${bucket}`); } catch { /* 집계 보조 */ } });
@@ -138,6 +169,15 @@ export async function POST(req: NextRequest) {
     if (st === 'onb_tap' && s === 'onb_legal' && p === 'android') {
       const country = req.headers.get('x-vercel-ip-country');
       breakdown = `${k.main}:country:${cancelCountry(country && /^[A-Z]{2}$/.test(country) ? country : null)}`;
+    }
+    // iOS는 신규 표식, 웹은 법적 고지 노출에서 재노출을 뺀 근사치. 국가는 요청 헤더에서만 읽는다.
+    const countryEvent = p === 'ios' && st === 'fr_judge' && s === 'hg_mark' ? 'open'
+      : p === 'ios' && st === 'trial_start_route' ? 'trial'
+      : p === 'web' && st === 'onb_show' && s === 'onb_legal' ? 'open'
+      : p === 'web' && st === 'onb_show' && s === 'onb_lrep' ? 'repeat' : null;
+    const country = req.headers.get('x-vercel-ip-country');
+    if (countryEvent && country && /^[A-Z]{2}$/.test(country) && (p !== 'web' || clickDevice(ua) === 'desktop')) {
+      recordInstall(`${ns}:install:${countryEvent}:${p}:${day}`, country);
     }
     const reverse = reverse24Metric(st, s, p, q.get('r24'), q.get('moment'));
     const arm = playNoticeArm(st, s, p, q.get('arm'));

@@ -2,7 +2,7 @@
   "timing": {},
   "results": {
     "gemini": {
-      "error": "Cannot find module '@google/genai'\nRequire stack:\n- /Volumes/macportable/signum-worktrees/earn-season-1218/scripts/test-claude-vs-gemini.js"
+      "error": "Cannot find module '@google/genai'\nRequire stack:\n- /Volumes/macportable/signum-worktrees/install-attrib-1221/scripts/test-claude-vs-gemini.js"
     },
     "claude": {
       "error": "Resolved credential object is not valid"
