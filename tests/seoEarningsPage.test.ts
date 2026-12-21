@@ -183,11 +183,11 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
     await assert.rejects(page.default(props('ko', 'BRK.B')), /NEXT_HTTP_ERROR_FALLBACK;404/);
     await assert.rejects(page.default(props('ko', 'nvda')), (e: any) => /NEXT_REDIRECT/.test(e.digest || e.message) && /\/ko\/earnings\/NVDA/.test(e.digest || ''));
   });
-  await test('사이트맵 — 허브 3 + index 종목만 ×3(hreflang) · noindex 종목 없음', async () => {
+  await test('사이트맵 — 허브·주간 채점표 + index 종목만 ×3(hreflang) · noindex 종목 없음', async () => {
     const all = await sitemap();
     const ep = all.filter((e: any) => /^\/(ko|en|ja)\/earnings(\/|$)/.test(new URL(e.url).pathname));
     const urls = ep.map((e: any) => new URL(e.url).pathname).sort();
-    const want = ['ko', 'en', 'ja'].flatMap((l) => [`/${l}/earnings`, `/${l}/earnings/LRCX`, `/${l}/earnings/${T}`]).sort();
+    const want = ['ko', 'en', 'ja'].flatMap((l) => [`/${l}/earnings`, `/${l}/earnings/scorecard`, `/${l}/earnings/LRCX`, `/${l}/earnings/${T}`]).sort();
     assert.deepEqual(urls, want);
     const nv = ep.find((e: any) => e.url === `${BASE}/ko/earnings/${T}`);
     assert.equal(nv.alternates.languages.en, `${BASE}/en/earnings/${T}`);
