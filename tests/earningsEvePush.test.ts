@@ -366,7 +366,7 @@ function stub(path: string, exports: object) {
   require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
 }
 
-test('관리자 인증 · dry 시각 모의 · 실발송에 at 금지', async () => {
+test('관리자 인증 · dry 시각 모의 · 실발송에 at 금지', async t => {
   const f = fixture();
   f.add({ lastSeenAt: undefined });
   f.add({ locale: 'en', platform: 'android' });
@@ -397,6 +397,14 @@ test('관리자 인증 · dry 시각 모의 · 실발송에 at 금지', async ()
     const ny = await us.json();
     assert.equal(ny.en.android, 1);
     assert.equal(ny.ko.ios, 0);
+    // 실제 시각보다 10분 뒤 미리보기여도 첫 묶음부터 time_up이 되지 않는다.
+    t.mock.method(Date, 'now', () => now - 600_000);
+    t.mock.method(require('../src/lib/push/runNewbieD1'), 'loadEvents', async () =>
+      [{ ticker: 'MU', date: '2026-12-18', time: '08:00', pct: 4.2 }]);
+    f.add({ firstSeenAt: new Date(age(2)).toISOString(), tz: 'Asia/Seoul', watchlist: { t: ['MU'] } });
+    const future = await (await GET(new Request(url + '?dry=1&at=' + at, { headers }))).json();
+    assert.equal(future.newbieD2.skipped.time_up, undefined);
+    assert.equal(future.newbieD2.wouldSend, 1);
   } finally {
     if (prev === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = prev;

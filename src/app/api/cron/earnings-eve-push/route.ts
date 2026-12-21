@@ -23,8 +23,8 @@ export async function GET(request: Request) {
     return Response.json({ error: 'Invalid preview' }, { status: 400, headers });
   try {
     const redis = Redis.fromEnv();
-    const begun = Date.now();
     const now = at ? () => Date.parse(at) : Date.now;
+    const begun = now(); // 미리보기의 마감 시각도 후보 판정과 같은 시계로 계산한다.
     const result = await runEarnEve({
       redis, now, dry,
       card: async ms => (await readOneStockCard(ms, now)).card,
