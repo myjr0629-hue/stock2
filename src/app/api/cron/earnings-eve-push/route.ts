@@ -43,7 +43,7 @@ export async function GET(request: Request) {
     // 새 Vercel 크론 없이 시간대마다 저녁 한 번을 맞추려고 신규 D+1 크론(하루 2회) 대신 여기에 붙였다. 실패해도 기존 결과는 그대로.
     const newbieD2 = await runNewbieD2(redis, dry, {
       now, until: begun + 280_000,
-      events: (ms, wideMode) => loadEvents(ms, wideMode),
+      events: loadEvents,
       send: async item => (await sendSignalPushes([item])).get(item.id),
     }).catch(() => ({ error: 'newbie-d2-failed' }));
     return Response.json({ ...result, wide, newbieD2 }, { headers });

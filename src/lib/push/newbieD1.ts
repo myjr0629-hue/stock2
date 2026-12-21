@@ -1,4 +1,5 @@
-import { impliedForRow, type ImpliedPack } from '@/lib/earnings/earningsImplied';
+import { impliedForRow, impliedRowKey, type ImpliedPack } from '@/lib/earnings/earningsImplied';
+import { isFrozenTime, type FrozenExpected } from '@/lib/earnings/frozenExpected';
 import { etDateOf, shiftCalendarDay } from '@/lib/signals/calendar';
 import { tapPathOf } from '@/lib/signals/copy';
 import { devKey, inQuietHours, sanitizeTickers } from '@/lib/signals/plan';
@@ -36,14 +37,18 @@ function releaseTime(row: CalendarRow): string {
   return row.hour === 'bmo' ? '08:00' : row.hour === 'amc' ? '16:30' : '12:00';
 }
 
-export function upcomingEvents(rows: CalendarRow[], pack: ImpliedPack | null, now: number, wide = false): EarningsEvent[] {
+export function upcomingEvents(rows: CalendarRow[], pack: ImpliedPack | null, now: number, wide = false,
+  frozen?: ReadonlyMap<string, FrozenExpected>): EarningsEvent[] {
   const today = etDateOf(now);
   const end = shiftCalendarDay(today, 14);
   const events: EarningsEvent[] = [];
   for (const row of rows) {
     // 오늘(ET) 발표는 빼고 내일부터 — 발표가 이미 끝났는데 저장본에 실적값이 아직 없을 때 «발표 예정»으로 알리지 않는다(관문 12100216 ②).
     if (row.date <= today || row.date > end || Number.isFinite(row.epsActual) || Number.isFinite(row.revenueActual)) continue;
-    const implied = impliedForRow(row, pack, now);
+    // D+2는 캘린더처럼 고정 시각 뒤 값이 없으면 갱신된 묶음으로 대체하지 않는다.
+    const implied = frozen && isFrozenTime(row, now)
+      ? frozen.get(impliedRowKey(row.ticker, row.date))
+      : impliedForRow(row, pack, now);
     if (implied || (wide && reportDate(row.date))) events.push({ ticker: row.ticker, date: row.date, dateStatus: row.dateStatus, time: releaseTime(row), pct: implied?.pct ?? null });
   }
   return events.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.ticker.localeCompare(b.ticker));

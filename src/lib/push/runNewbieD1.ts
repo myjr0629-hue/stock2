@@ -40,7 +40,7 @@ redis.call('EXPIRE', KEYS[7], 172800)
 return 'ready'
 `;
 
-export async function loadEvents(now: number, wide: boolean) {
+export async function loadEvents(now: number, wide: boolean, campaign: 'd1' | 'd2' = 'd1') {
   const [calendar, { readImpliedPack }, { getFromCache }] = await Promise.all([
     import('@/services/earningsCalendarService'), import('@/services/earningsImpliedService'), import('@/services/redisClient'),
   ]);
@@ -49,8 +49,14 @@ export async function loadEvents(now: number, wide: boolean) {
     getFromCache<Calendar>(calendar.EARNINGS_CALENDAR_CACHE_KEY).then(v => v ?? getFromCache<Calendar>(calendar.EARNINGS_CALENDAR_LAST_GOOD_KEY)),
     readImpliedPack(),
   ]);
-  if (wide && !snapshot?.ok) return null;
-  return snapshot?.ok && (pack || wide) ? upcomingEvents(calendar.withConfirmedDates(snapshot).rows, pack, now, wide) : [];
+  if (!snapshot?.ok) return wide ? null : [];
+  if (campaign === 'd1' && !pack && !wide) return [];
+  const rows = calendar.withConfirmedDates(snapshot).rows;
+  if (campaign === 'd1') return upcomingEvents(rows, pack, now, wide);
+  const { readFrozenExpected } = await import('@/services/frozenExpectedService');
+  const today = etDateOf(now);
+  const frozen = await readFrozenExpected(rows.filter(r => r.date > today), now, { pack, persist: false });
+  return upcomingEvents(rows, pack, now, wide, frozen);
 }
 
 const runtime = {

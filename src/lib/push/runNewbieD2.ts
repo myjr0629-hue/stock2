@@ -134,7 +134,7 @@ export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = runti
       result.candidates++;
       if (result.wouldSend >= RUN_CAP) { skip('run_cap'); continue; }
       if (late()) { skip('time_up'); return result; }
-      if (events === undefined) events = await deps.events(start, false).catch(() => null);
+      if (events === undefined) events = await deps.events(start, false, 'd2').catch(() => null);
       const d1 = d1Content(d1Raw);
       const picked = await newbieD2Item(device, events, data, deps.now(), d1).catch(() => null);
       if (!picked) { skip(d1 ? 'no_new_content' : 'no_data'); continue; }

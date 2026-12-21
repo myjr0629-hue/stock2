@@ -8,7 +8,7 @@ import { FLASH_KEYS } from '../src/lib/signals/earningsFlash';
 import { devKey, SIG_KEYS } from '../src/lib/signals/plan';
 import { ANN_DEV_TTL_S, ANN_KEYS } from '../src/lib/push/announce';
 import { d1Content, differsFromD1 } from '../src/lib/push/newbieD2';
-import { runNewbieD1 } from '../src/lib/push/runNewbieD1';
+import { loadEvents, runNewbieD1 } from '../src/lib/push/runNewbieD1';
 import { runNewbieD2 } from '../src/lib/push/runNewbieD2';
 import type { SignalPushItem, SendOutcome } from '../src/lib/push/sendSignal';
 import { TRIAL_PUSH_KEY } from '../src/lib/push/trialPush';
@@ -23,12 +23,12 @@ const day = '2026-12-10';
 const now = Date.parse(day + 'T10:00:00Z');
 const firstSeen = (hours: number, at = now) => new Date(at - hours * H).toISOString();
 const SWITCH = 'newbie-d2:on';
-const statsKey = 'push:stats:newbie-d2:' + day;
 const d1Key = (token: string) => 'push:newbie:d1:sent:' + devKey(token);
 const d2Key = (token: string) => 'push:newbie:d2:sent:' + devKey(token);
 const lines = (line: string) => ({ ko: { line }, en: { line }, ja: { line } });
 
-function fixture(count = 1) {
+function fixture(count = 1, etDay = day) {
+  const statsKey = 'push:stats:newbie-d2:' + etDay;
   const kv = new Map<string, string>([[SWITCH, '1']]);
   const pttl = new Map<string, number>();
   const stats: Record<string, number> = {};
@@ -45,7 +45,7 @@ function fixture(count = 1) {
       if (op === 'EXISTS') return Number(kv.has(k));
       if (op === 'PTTL') return kv.has(k) ? (pttl.get(k) ?? -1) : -2;
       assert.ok(!readOnly, op + ' ' + k);
-      assert.ok(k === 'push:newbie:d2:attempts:' + day || k.startsWith('push:newbie:d2:sent:')
+      assert.ok(k === 'push:newbie:d2:attempts:' + etDay || k.startsWith('push:newbie:d2:sent:')
         || k === 'push:newbie:d1:attempts:' + day || k.startsWith('push:newbie:d1:sent:'), k);
       if (op === 'SET') {
         assert.deepEqual([a[1], a[2]], ['NX', 'EX']);
@@ -104,6 +104,41 @@ test('스위치 꺼짐·없음·읽기 실패 = 0통, 드라이런은 읽기만'
     assert.deepEqual([...f.kv], before);
     assert.deepEqual(f.sent, []); assert.deepEqual(f.stats, {});
   }
+});
+
+test('D+2 장전 발표는 전날 마감 고정값을 쓴다. 고정값이 없으면 새 묶음으로 되돌리지 않는다', async t => {
+  const at = Date.parse('2026-12-15T00:00:00Z'); // 월요일 ET 19시
+  const row = { ticker: 'MU', date: '2026-12-15', hour: 'bmo' };
+  const key = 'MU|2026-12-15';
+  const pack = { v: 1, cells: { [key]: { p: 5.8, e: '2026-12-18', f: '2026-12-18' } } };
+  let fixed = true;
+  let reads = 0;
+  function stub(path: string, exports: object) {
+    const id = require.resolve(path);
+    const previous = require.cache[id];
+    require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
+    t.after(() => { if (previous) require.cache[id] = previous; else delete require.cache[id]; });
+  }
+  stub('../src/services/earningsCalendarService', { withConfirmedDates: (v: unknown) => v });
+  stub('../src/services/redisClient', { getFromCache: async () => ({ ok: true, rows: [row] }) });
+  stub('../src/services/earningsImpliedService', { readImpliedPack: async () => pack });
+  stub('../src/services/frozenExpectedService', { readFrozenExpected: async (rows: unknown[], ms: number, opts: object) => {
+    reads++;
+    assert.deepEqual(rows, [row]);
+    assert.deepEqual(opts, { pack, persist: false });
+    return fixed && ms === at ? new Map([[key, { pct: 4.2 }]]) : new Map();
+  } });
+  const f = fixture(1, '2026-12-14');
+  f.register({ tz: 'America/New_York', firstSeenAt: firstSeen(48, at) });
+  const result = await runNewbieD2(f.redis as unknown as Redis, false, { ...f.deps, now: () => at, events: loadEvents });
+  assert.equal(result.sent, 1);
+  assert.equal(reads, 1);
+  assert.match(f.sent[0].body, /±4\.2%/);
+  fixed = false;
+  assert.deepEqual(await loadEvents(at, false, 'd2'), []);
+  assert.equal((await loadEvents(at - 4 * H, false, 'd2'))?.[0].pct, 5.8);
+  assert.equal((await loadEvents(at, false))?.[0].pct, 5.8);
+  assert.equal(reads, 3);
 });
 
 test('첫 등록 40~72시간만', async () => {
