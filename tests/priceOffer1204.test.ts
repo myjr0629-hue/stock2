@@ -39,7 +39,11 @@ stub('../src/services/revenueCat', { loadExpiredOffer: async () => { offerReads+
   platform: snap.platform, pkg: { product: { currencyCode: 'USD' } }, priceString, regularPriceString: 'STORE-R',
 } : null; } });
 const hits: string[] = [];
-stub('../src/lib/app/funnel', { trackFunnel: (stage: string) => hits.push(stage) });
+const skips: string[] = [];
+stub('../src/lib/app/funnel', { trackFunnel: (stage: string, detail: { src: string }) => {
+  hits.push(stage);
+  if (stage === 'price_offer_skip') skips.push(detail.src);
+} });
 const { preparePriceAnswer, returningPriceOffer, buyPriceOffer } = require('../src/services/priceOffer');
 
 test('스위치 비활성·오류·모양 불일치, 오퍼 없음, 기간 불일치, 미해지', async () => {
@@ -47,6 +51,7 @@ test('스위치 비활성·오류·모양 불일치, 오퍼 없음, 기간 불�
     flag = on; readable = on !== true;
     assert.equal(await preparePriceAnswer(), null);
   }
+  assert.deepEqual(skips, ['po_off', 'po_error', 'po_error', 'po_error']);
   assert.equal(reads, 0); assert.equal(priceOfferState(), null);
   flag = readable = true;
   assert.equal(await preparePriceAnswer('another-period'), null);
@@ -58,6 +63,18 @@ test('스위치 비활성·오류·모양 불일치, 오퍼 없음, 기간 불�
   assert.equal(await preparePriceAnswer(), null);
   assert.match(priceOfferState()!, /^pending/);
   available = true;
+});
+
+test('고객 조회 예외·시간 초과는 각각 po_nosnap 한 번, 설정 HTTP 오류는 po_error', async t => {
+  const before = skips.length;
+  for (const error of [new Error('sdk'), new Error('timeout')]) {
+    const read = t.mock.method(require('../src/services/trialRenewalOff'), 'readTrialRenewalOff', async () => { throw error; });
+    assert.equal(await preparePriceAnswer(), null);
+    read.mock.restore();
+  }
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ on: false }, { status: 503 }));
+  assert.equal(await preparePriceAnswer(), null);
+  assert.deepEqual(skips.slice(before), ['po_nosnap', 'po_nosnap', 'po_error']);
 });
 
 test('Play 월간 즉시 · 연간/다른 기본 요금제는 같은 기간 만료 첫 복귀 · 노출 한 번', async () => {
@@ -123,7 +140,9 @@ test('권위 저장소의 숫자·문자 1만 on, 실패·무응답은 off', asy
   }
   for (const failure of [async () => ({ ok: false, value: 1 }), async () => { throw new Error(); }, () => new Promise(() => {})]) {
     reply = failure;
-    assert.deepEqual(await (await GET()).json(), { on: false });
+    const response = await GET();
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { on: false });
   }
 });
 

@@ -21,11 +21,14 @@ export function claimPriceOffer(key: string): boolean {
   } catch { return false; }
 }
 
-export async function priceOfferOn(): Promise<boolean> {
+/** 조회 실패는 null. 구매·복귀 시에는 true일 때만 진행한다. */
+export async function priceOfferOn(): Promise<boolean | null> {
   try {
     const r = await fetchResponseWithDeadline('/api/app/price-offer', 2200, { cache: 'no-store' });
-    return r.ok && (await r.json()).on === true;
-  } catch { return false; }
+    if (!r.ok) return null;
+    const { on } = await r.json();
+    return typeof on === 'boolean' ? on : null;
+  } catch { return null; }
 }
 
 export function priceOfferCta(locale: string, price: string) {

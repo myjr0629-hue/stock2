@@ -38,12 +38,13 @@ function priceTrial(info: CustomerInfo, platform: string, now: number): PriceTri
 }
 
 // ★12/21 30일 iOS 해지 사유 «가격» 13 → 첫 달 할인 노출 0. 못 보인 단계를 하나 남긴다(price_offer_skip · 출처 po_*).
-export type PriceSkip = 'po_off' | 'po_nosnap' | 'po_notrial' | 'po_period' | 'po_cantbuy' | 'po_state' | 'po_nooffer';
+export type PriceSkip = 'po_off' | 'po_error' | 'po_nosnap' | 'po_notrial' | 'po_period' | 'po_cantbuy' | 'po_state' | 'po_nooffer';
 const skipPrice = (src: PriceSkip) => { trackFunnel('price_offer_skip', { src }); return null; };
 
 export async function preparePriceAnswer(expectedPeriod?: string): Promise<PreparedPriceOffer | null> {
-  if (!await priceOfferOn()) return skipPrice('po_off');
-  const snapshot = await readTrialRenewalOff(true);
+  const on = await priceOfferOn();
+  if (!on) return skipPrice(on === false ? 'po_off' : 'po_error');
+  const snapshot = await readTrialRenewalOff(true).catch(() => null);
   if (!snapshot) return skipPrice('po_nosnap');
   const trial = priceTrial(snapshot.customerInfo, snapshot.platform, Date.now());
   if (!trial) return skipPrice('po_notrial');

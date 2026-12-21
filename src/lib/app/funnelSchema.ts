@@ -140,7 +140,7 @@ export const FUNNEL_SRCS = [
   'trial_expired_offer',            // ★11/12 그 페이월 안의 «월간 첫 달 할인» 카드(open = 카드가 보였다 · cta = 할인 카드로 결제 단추 · buy_* = 할인 결제 결과)
   'codeuser_week',
   'gate_exit_offer',
-  'po_off', 'po_nosnap', 'po_notrial', 'po_period', 'po_cantbuy', 'po_state', 'po_nooffer', 'po_held', // ★12/21 해지 사유 «가격» → 첫 달 할인 못 보인 이유(price_offer_skip 전용)
+  'po_off', 'po_error', 'po_nosnap', 'po_notrial', 'po_period', 'po_cantbuy', 'po_state', 'po_nooffer', 'po_held', // ★12/21 해지 사유 «가격» → 첫 달 할인 못 보인 이유(price_offer_skip 전용)
   'gate_first',                     // ★11/16 하루 첫 게이트 탭(«광고 보고 잠금해제»)이 광고 전에 연 페이월(lib/app/gatePaywall ①) — 닫으면 광고가 이어진다
   'ad_nofill',                      // ★11/16 네이티브 보상형 광고가 안 나왔을 때 대체 30초 창 전에 연 페이월(lib/app/gatePaywall ②)
   'os_ask_a_show', 'os_ask_a_cta', 'os_ask_a_buy', 'os_ask_a_close', 'os_ask_a_ad', 'os_ask_a_code', 'os_ask_a_restore', 'os_ask_a_terms', 'os_ask_a_privacy', 'os_ask_a_monthly', 'os_ask_a_annual', 'os_ask_a_lifetime',
