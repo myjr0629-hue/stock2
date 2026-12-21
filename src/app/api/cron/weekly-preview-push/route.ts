@@ -8,7 +8,7 @@ import { alertWeeklySkips, weeklySkipSummary } from '@/lib/push/weeklyPreviewAle
 import { addDaysYmd } from '@/lib/earningsWeek';
 import { devKey } from '@/lib/signals/plan';
 import { ANN_KEYS } from '@/lib/push/announce';
-import { saveCampaignStats } from '@/lib/push/campaignStats';
+import { saveCampaignStats, type FailReasons } from '@/lib/push/campaignStats';
 import { getAuthoritativeCache } from '@/services/redisClient';
 import { readWeeklyStocks } from '@/services/weeklyPreviewStocks';
 import { weekdayOfYmd } from '@/lib/earningsWeek';
@@ -132,6 +132,7 @@ export async function GET(request: Request) {
     let aheadRecorded = false;
     const warnings: string[] = [];
     const platformSent = { ios: 0, android: 0 };
+    const failReasons: FailReasons = { ios: {}, android: {} };
     try {
       for (let i = 0; i < items.length; i += BATCH_SIZE) {
         if (Date.now() + BATCH_ALLOWANCE_MS + FINISH_RESERVE_MS > now + maxDuration * 1000) break;
@@ -139,6 +140,13 @@ export async function GET(request: Request) {
         // 개별 전송기는 실패 상태를 돌려준다. 묶음 예외면 남은 대상은 미시도로 보고한다.
         const outcomes = await sendSignalPushes(batch).catch(() => null);
         attempted += batch.length;
+        for (const item of batch) {
+          const status = outcomes?.get(item.id);
+          if (status === 'ok') continue;
+          const reason = !outcomes ? 'batch-error' : status === 'dead' || status === 'fail' ? status : 'other';
+          const counts = failReasons[item.platform];
+          counts[reason] = (counts[reason] ?? 0) + 1;
+        }
         if (!outcomes) break;
         const delivered = batch.filter(item => outcomes.get(item.id) === 'ok');
         sent += delivered.length;
@@ -175,8 +183,8 @@ export async function GET(request: Request) {
       const unattempted = items.length - attempted;
       const key = `push:stats:weekly:${week.today}`;
       const counters = { targets: items.length, sent, fail, unattempted, iosSent: platformSent.ios, androidSent: platformSent.android };
-      if (!await saveCampaignStats(redis, key, loc, counters).catch(() => false)) warnings.push('weekly-stats-failed');
-      return Response.json({ ...base, locale: loc, targets: items.length, sent, fail, unattempted, warnings }, { status: sent ? 200 : 503 });
+      if (!await saveCampaignStats(redis, key, loc, counters, failReasons).catch(() => false)) warnings.push('weekly-stats-failed');
+      return Response.json({ ...base, locale: loc, targets: items.length, sent, fail, failReasons, unattempted, warnings }, { status: sent ? 200 : 503 });
     } finally {
       // 표식 미저장은 TTL까지 잠금을 보존한다. 해제 실패도 전송 결과를 뒤집지 않는다.
       if (!sent || marked) await redis.eval(release, [lockKey], [owner]).catch(() => {

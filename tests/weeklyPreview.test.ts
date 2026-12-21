@@ -46,8 +46,9 @@ mock('../src/services/redisClient', {
     return { ok: true, value: flag };
   },
   getFromCache: async (key: string) => { reads.push(key); return cache.get(key) ?? null; },
-  setInCache: async (key: string, value: unknown) => {
+  setInCache: async (key: string, value: unknown, ttl: number) => {
     assert.match(key, /^push:stats:weekly:/);
+    assert.equal(ttl, 60 * 86400);
     if (statsFailure === 'snapshot-false') return false;
     if (statsFailure === 'snapshot-throw') throw Error();
     cache.set(key, value);
@@ -163,6 +164,7 @@ const load = (Module as any)._load;
 };
 const deliveries: string[] = [];
 let failAll = false;
+let customOutcomes: Map<string, string> | undefined;
 let throwBatch = 0;
 let active = 0;
 const batches: number[] = [];
@@ -182,7 +184,7 @@ mock('../src/lib/push/sendSignal', { sendSignalPushes: async (items: any[]) => {
     assert.equal(it.data.type, 'weekly');
     deliveries.push(it.token);
   }
-  return new Map(items.map(it => [it.id, !failAll && it.platform === 'ios' ? 'ok' : 'fail']));
+  return customOutcomes ?? new Map(items.map(it => [it.id, !failAll && it.platform === 'ios' ? 'ok' : 'fail']));
 } });
 mock('../src/services/eodSnapshot', { readEodCloses: async () => ({
   date: '2026-10-30', rows: new Map([['SHOP', { c: 200 }]]),
@@ -514,10 +516,14 @@ async function main() {
   afterBatch = () => assert.equal(claims.has(enMark), batches.length > 1);
   const retried = await (await call('locale=en')).json();
   assert.equal(retried.sent, 45); assert.equal(retried.fail, 0);
+  assert.deepEqual(retried.failReasons, { ios: {}, android: {} });
   assert.deepEqual(batches, [20, 20, 5]); assert.equal(locks.size, 0);
   assert.equal((await (await call('locale=en')).json()).reason, 'already-sent');
   const statsKey = 'push:stats:weekly:2026-12-06';
-  assert.deepEqual(cache.get(statsKey + ':en'), { targets: 46, sent: 45, fail: 1, unattempted: 0, iosSent: 45, androidSent: 0 });
+  assert.deepEqual(cache.get(statsKey + ':en'), {
+    targets: 46, sent: 45, fail: 1, unattempted: 0, iosSent: 45, androidSent: 0,
+    failReasons: { ios: { fail: 1 }, android: {} },
+  });
   await checkReports(statsKey);
 
   claims.delete(enMark);
@@ -525,6 +531,8 @@ async function main() {
   throwBatch = 2;
   const interrupted = await (await call('locale=en')).json();
   assert.deepEqual([interrupted.sent, interrupted.fail, interrupted.unattempted], [20, 20, 5]);
+  assert.deepEqual(interrupted.failReasons, { ios: { 'batch-error': 20 }, android: {} });
+  assert.deepEqual(cache.get(statsKey + ':en').failReasons, { ios: { fail: 1, 'batch-error': 20 }, android: {} });
   assert.equal((await (await call('locale=en')).json()).reason, 'already-sent');
 
   claims.delete(enMark);
@@ -533,10 +541,42 @@ async function main() {
   afterBatch = () => { Date.now = () => now + 270_000; };
   const slow = await (await call('locale=en')).json();
   assert.deepEqual([slow.sent, slow.unattempted, batches.length], [20, 25, 1]);
+  assert.deepEqual(slow.failReasons, { ios: {}, android: {} });
   Date.now = () => now;
   assert.equal(network, 0);
 
   afterBatch = () => {};
+  // iOS 4대, Android 3대. 알 수 없는 상태와 누락된 결과는 원문 없이 other로만 센다.
+  claims.delete('push:sent:weekly:2026-12-07:ja');
+  for (let i = 0; i < 3; i++) {
+    devices.set('mixed-' + i, { locale: 'ja' });
+    devices.set('mixed:' + i, { locale: 'ja', platform: 'android' });
+  }
+  customOutcomes = new Map([['0', 'ok'], ['1', 'dead'], ['2', 'dead'], ['3', 'unknown'], ['4', 'fail'], ['5', 'ok']]);
+  const mixed = await (await call('locale=ja')).json();
+  customOutcomes = undefined;
+  const reasons = { ios: { dead: 2, other: 1 }, android: { fail: 1, other: 1 } };
+  assert.deepEqual([mixed.sent, mixed.fail, mixed.unattempted], [2, 5, 0]);
+  assert.deepEqual(mixed.failReasons, reasons);
+  assert.deepEqual(cache.get(statsKey + ':ja').failReasons, reasons);
+  assert.equal(counts.get('failReasons.android.fail'), 2);
+  assert.equal(counts.get('ja_failReasons.android.fail'), 1);
+  assert.equal(counts.get('ja_failReasons.ios.dead'), 2);
+
+  // 마지막 묶음이 20대 미만이어도 예외는 실제 시도한 플랫폼별 대수만 센다.
+  claims.delete('push:sent:weekly:2026-12-07:ja');
+  batches.length = 0;
+  throwBatch = 1;
+  const batchFailure = await call('locale=ja');
+  throwBatch = 0;
+  assert.equal(batchFailure.status, 503);
+  const aborted = await batchFailure.json();
+  assert.deepEqual([aborted.sent, aborted.fail, aborted.unattempted], [0, 7, 0]);
+  assert.deepEqual(aborted.failReasons, { ios: { 'batch-error': 4 }, android: { 'batch-error': 3 } });
+  assert.deepEqual(cache.get(statsKey + ':ja').failReasons, {
+    ios: { ...reasons.ios, 'batch-error': 4 }, android: { ...reasons.android, 'batch-error': 3 },
+  });
+
   const lockKey = 'push:lock:weekly:2026-12-07:en';
   claims.delete(enMark);
   markAttempts = 0; markFailures = 3;
