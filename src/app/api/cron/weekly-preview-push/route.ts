@@ -123,6 +123,7 @@ export async function GET(request: Request) {
     if (claim !== 'acquired') throw Error('weekly lock unavailable');
 
     let sent = 0, attempted = 0, marked = false;
+    let aheadRecorded = false;
     const warnings: string[] = [];
     const platformSent = { ios: 0, android: 0 };
     try {
@@ -150,9 +151,13 @@ export async function GET(request: Request) {
             for (const item of delivered) {
               const dev = devKey(item.token);
               for (const stock of stocks) history.set(weeklyStockSentKey(dev, stock.ticker, stock.date), '1', { ex: 14 * 86400 });
-              if (ahead) for (const stock of stocks) history.set(weeklyAheadKey(stock.ticker, stock.date), week.start, { ex: 40 * 86400 });
+            }
+            // 첫 성공 묶음에서만 전역 이력을 쓴다. 파이프라인이 실패하면 다음 성공 묶음에서 다시 시도한다.
+            if (ahead && !aheadRecorded) {
+              for (const stock of stocks) history.set(weeklyAheadKey(stock.ticker, stock.date), week.start, { ex: 40 * 86400 });
             }
             await history.exec();
+            if (ahead) aheadRecorded = true;
           } catch {
             if (!warnings.includes('weekly-history-failed')) warnings.push('weekly-history-failed');
           }

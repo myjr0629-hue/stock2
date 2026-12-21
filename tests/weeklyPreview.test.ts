@@ -67,6 +67,7 @@ const claims = new Set<string>();
 const locks = new Map<string, string>();
 const counts = new Map<string, number>();
 const history = new Set<string>();
+const aheadWrites: string[] = [];
 const promoMarks = new Map<string, string>();
 let historyFails = false;
 const redis = {
@@ -74,6 +75,12 @@ const redis = {
     const keys: string[] = [];
     return {
       set: (k: string, value: string, opts: { ex: number }) => {
+        if (k.startsWith('push:weekly:ahead:')) {
+          assert.equal(value, week.start);
+          assert.equal(opts.ex, 40 * 86400);
+          aheadWrites.push(k);
+          return;
+        }
         assert.equal(value, '1');
         assert.equal(opts.ex, 14 * 86400);
         keys.push(k);
@@ -469,6 +476,22 @@ async function main() {
   assert.deepEqual((await lostHistory.json()).warnings, ['weekly-history-failed']);
   assert.equal((await (await call('locale=en')).json()).reason, 'already-sent');
   assert.equal(network, 0);
+
+  // 성공 기기 45대(20+20+5)에도 전역 이력은 발표마다 한 번만 쓴다.
+  historyFails = releaseFails = false;
+  claims.delete(enMark);
+  locks.delete(lockKey);
+  history.clear();
+  const aheadKeys = aheadCalendar();
+  for (const k of aheadKeys.slice(0, 4)) promoMarks.set(k, '1');
+  failAll = true;
+  assert.equal((await call('locale=en')).status, 503);
+  assert.deepEqual(aheadWrites, []);
+  failAll = false;
+  const aheadResult = await (await call('locale=en')).json();
+  assert.equal(aheadResult.sent, 45);
+  assert.deepEqual(aheadWrites, aheadKeys.slice(4, 6));
+  assert.equal(history.size, 90);
 
   const cron = JSON.parse(fs.readFileSync('vercel.json', 'utf8')).crons;
   for (const [loc, schedule] of [['ko', '7 11 * * 0'], ['ja', '13 11 * * 0'], ['en', '7 22 * * 0']]) {
