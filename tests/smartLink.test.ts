@@ -96,6 +96,9 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
     for (const tag of ['medium_mu1217', 'bsky_mu1217', 'note_mu1217']) assert.ok(appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b-12e6-4177-839d-f997945af2ae&pt=1234&ct=' + tag + '&mt=8'), tag);
     for (const tag of ['medium', 'note_', 'notes_mu']) assert.ok(!appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b'), tag);
     assert.ok(!appleStoreUrl(base, 'medium_mu1217', 'uc', '1234').includes('ppid=733de44b'));
+    // ★12/21 채점표·시나리오 하단 바·매체 제안 링크 → 실적 CPP. 로케일 밖·접두만 같은 태그는 그대로.
+    for (const tag of ['scorecard_en', 'scorecard_ja', 'scorecard_ko', 'scenario_en', 'us_score_pub', 'jp_score_pub']) assert.ok(appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b-12e6-4177-839d-f997945af2ae&pt=1234&ct=' + tag + '&mt=8'), tag);
+    for (const tag of ['scorecard_fr', 'scorecard', 'kr_score_pub']) assert.ok(!appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b'), tag);
   });
   await t('안드로이드 리퍼러: utm_source=<from>·utm_medium=smartlink 그대로(캠페인 토큰은 iOS 에만)', () => {
     const play = playUrlWithReferrer('https://play.google.com/store/apps/details?id=com.signumhq.app', 'geeknews');

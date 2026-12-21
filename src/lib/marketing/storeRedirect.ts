@@ -80,7 +80,9 @@ const APPLE_CUSTOM_PRODUCT_PAGES: Record<StoreApp, Readonly<Record<string, strin
  */
 const EARNINGS_CPP = '733de44b-12e6-4177-839d-f997945af2ae';
 // SIGNUM 공유 실적 카드와 검색 링크(종목·허브·하단 고정 링크 포함).
-const EARNINGS_FROM = /^(?:share_earn|seo_[a-z0-9_]{1,20}|(?:medium|bsky|note)_[a-z0-9_]{1,40})$/;
+// ★12/21 실적 채점표(/earnings/scorecard → scorecard_<loc>)·시나리오(scenario_<loc>) 하단 바와
+//   매체 제안 링크(us_score_pub·jp_score_pub)도 같은 CPP 로 — 기본 페이지 첫 장(실시간 주가·AI)은 채점표에서 온 사람과 맥락이 끊긴다.
+const EARNINGS_FROM = /^(?:share_earn|seo_[a-z0-9_]{1,20}|(?:medium|bsky|note)_[a-z0-9_]{1,40}|(?:scorecard|scenario)_(?:en|ja|ko)|(?:us|jp)_score_pub)$/;
 function earningsProductPage(app: StoreApp, from: string): string | undefined {
   return app === 'signum' && EARNINGS_FROM.test(from) ? EARNINGS_CPP : undefined;
 }
