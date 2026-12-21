@@ -16,9 +16,16 @@ export type ViewScreen = typeof VIEW_SCREENS[number];
 export const PLAY_RETRY_STAGES = ['retry_show', 'play_cancel_reason', 'retry_cta', 'retry_ok', 'retry_cancel'] as const;
 export type PlayRetryStage = typeof PLAY_RETRY_STAGES[number];
 export type PlayCancelReason = 'payment' | 'price' | 'more' | 'other';
+// ProPaywall에서 일반 플랜으로 7일 체험을 제시하는 관문 밖 출처. FUNNEL_SRCS 순서.
+export const PLAY_RETRY_MORE_SRCS = [
+  'settings', 'value_wall', 'ad_modal', 'dash_gate', 'wl_paywall', 'gate_first', 'ad_nofill', 'trial_announce', 'daily_open',
+] as const satisfies readonly FunnelSrc[];
+export function isMorePlayRetrySource(src: FunnelSrc) {
+  return PLAY_RETRY_MORE_SRCS.some(s => s === src);
+}
 export function isPlayRetrySource(src: FunnelSrc) {
   return src === 'hard_gate' || src === 'hard_gate_all' || src === 'hard_gate_onestock' || src === 'first_run' ||
-    src === 'day0' || src === 'reverse24' || src === 'reoffer';
+    src === 'day0' || src === 'reverse24' || src === 'reoffer' || isMorePlayRetrySource(src);
 }
 export function isPlayRetryStage(stage: FunnelStage): stage is PlayRetryStage {
   return PLAY_RETRY_STAGES.some(s => s === stage);

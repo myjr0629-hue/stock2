@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hardGateRuns } from '../src/lib/app/hardGateDelay';
+import { PLAY_RETRY_MORE_SRCS } from '../src/lib/app/funnelSchema';
 import { expectPlayReturn, keepPlayRetryOnReturn, readPlayRetrySwitch } from '../src/lib/app/playRetry';
 
 function stub(path: string, exports: object) {
@@ -10,10 +11,15 @@ function stub(path: string, exports: object) {
   require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
 }
 
-test('Upstash play-retry:on · 명시적 1만 허용, HTTP·본문·저장소 실패는 off', async t => {
+test('Play 재시도 스위치 3개 독립 · 명시적 1만 허용, HTTP·본문·저장소 실패는 off', async t => {
   let value: unknown;
   let existing: unknown;
+  let more: unknown;
   stub('@upstash/redis', { Redis: { fromEnv: () => ({ get: async (k: string) => {
+    if (k === 'play-retry:more:on') {
+      if (more instanceof Error) throw more;
+      return more;
+    }
     if (k === 'play-retry:existing:on') {
       if (existing instanceof Error) throw existing;
       return existing;
@@ -28,19 +34,27 @@ test('Upstash play-retry:on · 명시적 1만 허용, HTTP·본문·저장소 �
     assert.equal(await readPlayRetrySwitch(), value === 1 || value === '1');
     existing = value;
     assert.equal(await readPlayRetrySwitch('hard_gate_all'), value === 1 || value === '1');
+    more = value;
+    assert.equal(await readPlayRetrySwitch('wl_paywall'), value === 1 || value === '1');
   }
   value = 1;
-  assert.deepEqual(await (await GET()).json(), { on: true, existing: false });
+  assert.deepEqual(await (await GET()).json(), { on: true, existing: false, more: false });
   existing = 1;
   value = new Error();
-  assert.deepEqual(await (await GET()).json(), { on: false, existing: true });
+  assert.deepEqual(await (await GET()).json(), { on: false, existing: true, more: false });
+  existing = new Error();
+  more = '1';
+  assert.deepEqual(await (await GET()).json(), { on: false, existing: false, more: true });
   assert.equal((await GET()).headers.get('cache-control'), 'no-store');
-  for (const reply of [() => new Response('{'), () => Response.json({ on: 'true' }),
-    () => Response.json({ on: true }, { status: 503 }), () => { throw Error(); }]) {
+  for (const reply of [() => new Response('{'), () => Response.json({ on: 'true', more: 'true' }),
+    () => Response.json({ on: true, existing: true, more: true }, { status: 503 }), () => { throw Error(); }]) {
     request.mock.mockImplementation(async () => reply());
     assert.equal(await readPlayRetrySwitch(), false);
     assert.equal(await readPlayRetrySwitch('hard_gate_all'), false);
+    assert.equal(await readPlayRetrySwitch('gate_first'), false);
   }
+  request.mock.mockImplementation(async () => Response.json({ on: true, existing: true }));
+  assert.equal(await readPlayRetrySwitch('daily_open'), false);
 });
 
 test('취소·관리 복귀의 두 이벤트만 유지하고 다음 복귀와 무관한 시트에는 적용하지 않는다', t => {
@@ -446,9 +460,13 @@ test('재시도 SDK 대기 중 연간 체험이 사라지면 구매가 시작되
   assert.equal(purchases.length, 1);
 });
 
-for (const mode of ['payment', 'price', 'off', 'switch off', 'pro', 'late pro', 'sdk pro', 'pending', 'sync failed', 'hidden',
-  'covered', 'no trial', 'no phase', 'discount', 'price changed', 'product changed', 'option changed', 'expired', 'remount'] as const) {
-  test('기존 관문 · ' + mode, async t => {
+const weekModes = ['payment', 'price', 'off', 'switch off', 'pro', 'late pro', 'sdk pro', 'pending', 'sync failed', 'hidden',
+  'covered', 'no trial', 'no phase', 'discount', 'price changed', 'product changed', 'option changed', 'expired', 'remount', 'error', 'another source'] as const;
+for (const src of ['hard_gate_all', ...PLAY_RETRY_MORE_SRCS] as const) {
+  const existing = src === 'hard_gate_all';
+  const trialHead = existing || src === 'daily_open' || src === 'trial_announce';
+  const modes = existing || src === 'wl_paywall' ? weekModes : ['payment', 'off'] as const;
+  for (const mode of modes) test(src + ' · ' + mode, async t => {
     // 기존 설치는 신규 회차를 생성하지 않는다.
     t.mock.getter(hardGateRuns, 'current', () => null);
     const gate = require('../src/lib/app/gatePaywall');
@@ -459,7 +477,7 @@ for (const mode of ['payment', 'price', 'off', 'switch off', 'pro', 'late pro', 
     sharedPro = inStore = false;
     isPro = mode === 'pro';
     purchasePending = mode === 'pending';
-    result = cancelled;
+    result = mode === 'error' ? { ok: false, isPro: false } : cancelled;
     customer = async () => mode === 'sdk pro' ? { entitlements: { active: { pro: {} } } } : free;
     fresh = deal;
     const week = { ...monthly, trialDays: 7, pkg: { product: { ...annual.pkg.product, identifier: 'monthly' } } };
@@ -474,31 +492,45 @@ for (const mode of ['payment', 'price', 'off', 'switch off', 'pro', 'late pro', 
     if (mode === 'sync failed') t.mock.method(require('../src/lib/app/foregroundProSync'), 'foregroundSyncState', () => 'failed');
     let enabled = mode !== 'off', exits = 0;
     t.mock.method(globalThis, 'fetch', async (url: string) => Response.json(url === '/api/app/play-retry'
-      ? { on: !enabled, existing: enabled } : { on: false }));
+      ? { on: !enabled, existing: existing ? enabled : !enabled, more: existing ? !enabled : enabled } : { on: false }));
     const { root, tap, el, button } = mount('android');
     t.after(async () => { await act(async () => root.unmount()); });
     const render = (key: string) => act(async () => root.render(createElement(ProPaywall, {
-      key, offers, src: 'hard_gate_all', hardGate: true, trialHead: true, locale: 'ko', onClose() {},
+      key, offers, ...(src === 'wl_paywall' ? { lead: 'watchlist' } : { src }),
+      hardGate: existing, trialHead, locale: 'ko', onClose() {},
       gateExit: { offer: mode === 'discount' ? deal : null, stillShowing: () => true, tryOpen() { exits++; } },
     })));
     const shown = () => el.toString().includes('data-play-retry=');
     await render('a');
     if (mode === 'pending') { assert.ok(button('cta')?.hasAttribute('disabled')); return; }
-    if (mode === 'no trial' || mode === 'no phase') await tap('monthly');
+    if (mode !== 'discount' && (!trialHead || mode === 'no trial' || mode === 'no phase')) await tap('monthly');
     if (mode === 'late pro') sharedPro = true;
     if (mode === 'hidden') Object.assign(document, { visibilityState: 'hidden' });
     if (mode === 'covered') Object.assign(document, { querySelectorAll: () => [{}] });
     await tap('cta');
-    if (['off', 'pro', 'late pro', 'sync failed', 'hidden', 'covered', 'no trial', 'no phase', 'discount'].includes(mode)) {
+    if (['off', 'error', 'pro', 'late pro', 'sync failed', 'hidden', 'covered', 'no trial', 'no phase', 'discount'].includes(mode)) {
       assert.equal(shown(), false);
       assert.deepEqual(exposures, []);
-      if (mode === 'off') assert.equal(exits, 1);
+      if (mode === 'off') assert.equal(exits, existing ? 1 : 0);
       if (mode === 'discount') assert.equal(discounted.length, 1);
       return;
     }
     assert.ok(shown());
     assert.equal(exits, 0);
-    assert.deepEqual(exposures, ['hard_gate_all']);
+    assert.deepEqual(exposures, [src]);
+    assert.equal(purchases.length, 1);
+    if (mode === 'another source') {
+      await tap('기타 / 닫기');
+      t.mock.method(globalThis, 'fetch', async () => Response.json({ on: true, existing: true, more: true }));
+      await act(async () => root.render(createElement(ProPaywall, {
+        key: 'other', offers, src: existing ? 'daily_open' : 'hard_gate_all', hardGate: !existing, trialHead: true, locale: 'ko', onClose() {},
+      })));
+      await tap('cta');
+      assert.equal(purchases.length, 2);
+      assert.equal(shown(), false);
+      assert.deepEqual(exposures, [src]);
+      return;
+    }
     if (mode === 'remount') {
       await tap('기타 / 닫기');
       await render('b');
@@ -532,7 +564,24 @@ for (const mode of ['payment', 'price', 'off', 'switch off', 'pro', 'late pro', 
     const bought = price || mode === 'payment';
     assert.equal(purchases.length, bought ? 2 : 1);
     if (bought) assert.equal(purchases[1][2], refreshed[Number(price)].pkg);
-    assert.deepEqual(events.map(e => e.split('/').slice(0, 2).join('/')), ['play_cancel_reason/hard_gate_all',
-      ...(bought ? ['retry_cta/hard_gate_all', price ? 'retry_ok/hard_gate_all' : 'retry_cancel/hard_gate_all'] : [])]);
+    assert.deepEqual(events.map(e => e.split('/').slice(0, 2).join('/')), ['play_cancel_reason/' + src,
+      ...(bought ? ['retry_cta/' + src, (price ? 'retry_ok/' : 'retry_cancel/') + src] : [])]);
   });
 }
+
+test('만료 체험자 할인 카드 취소는 관문 밖 재시도에서 제외', async t => {
+  exposures.length = purchases.length = discounted.length = 0;
+  sharedPro = isPro = inStore = purchasePending = false;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ on: true, existing: true, more: true }));
+  const { root, tap, el } = mount('android');
+  t.after(async () => { await act(async () => root.unmount()); });
+  await act(async () => root.render(createElement(ProPaywall, {
+    offers: [monthly, annual], src: 'trial_expired', locale: 'ko', onClose() {},
+    context: { title: '', lede: '', cta: '', sections: [] }, discountOffer: deal,
+  })));
+  await tap('cta');
+  assert.deepEqual(discounted, [deal]);
+  assert.equal(purchases.length, 0);
+  assert.deepEqual(exposures, []);
+  assert.doesNotMatch(el.toString(), /data-play-retry=/);
+});

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { isPlayRetrySource, type FunnelSrc, type PlayCancelReason, type PlayRetryStage } from '@/lib/app/funnelSchema';
+import { isMorePlayRetrySource, isPlayRetrySource, type FunnelSrc, type PlayCancelReason, type PlayRetryStage } from '@/lib/app/funnelSchema';
 import { foregroundSyncState, subscribeForegroundSync } from '@/lib/app/foregroundProSync';
 import { storeProSignal } from '@/lib/app/gatePaywall';
 import { hardGateRuns } from '@/lib/app/hardGateDelay';
@@ -26,7 +26,7 @@ function record(stage: PlayRetryStage, src: FunnelSrc, reason?: PlayCancelReason
 
 export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boolean, busy: boolean, discount: ExpiredOffer | null,
   selected: PlanOffer | null, onTop: () => boolean) {
-  const existing = src === 'hard_gate_all';
+  const requiresWeek = src === 'hard_gate_all' || isMorePlayRetrySource(src);
   const eligible = enabled && isPlayRetrySource(src) && shellPlatform() === 'android';
   const run = currentRun();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
@@ -42,9 +42,9 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
   const shown = useRef<object | null>(null);
   const latest = useRef({ selected, offers, onTop });
   useLayoutEffect(() => { latest.current = { selected, offers, onTop }; });
-  const changed = existing && prompt && prompt.week !== playWeekId(prompt.reason === 'price' ? annual : selected);
+  const changed = requiresWeek && prompt && prompt.week !== playWeekId(prompt.reason === 'price' ? annual : selected);
   const invalid = !eligible || !prompt || prompt.run !== run || prompt.src !== src || sharedPro() ||
-    changed || (existing && sync === 'failed') || (prompt.reason === 'price' && !annual);
+    changed || (requiresWeek && sync === 'failed') || (prompt.reason === 'price' && !annual);
   const blocked = sync === 'failed' || !!prompt?.blocked || (!!prompt?.discount && prompt.discount !== discountId);
 
   // React가 다음 화면을 그리기 전 연속 탭과 이미 폐기한 시트의 콜백도 차단한다.
@@ -110,16 +110,16 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
     };
   }, [eligible, run, src]);
 
-  const existingReady = () => latest.current.onTop() && !couponGuide.getSnapshot() &&
+  const weekReady = () => latest.current.onTop() && !couponGuide.getSnapshot() &&
     foregroundSyncState() === 'idle' && isAppInForeground();
   const available = () => eligible && switchedOn.current && run === currentRun() && !sharedPro() &&
     !proPurchaseState.getSnapshot() && !isStoreFlowActive();
   function ask(original: PlanOffer | string | null) {
     if (!original || askedPlayRuns.has(run) || !available()) return false;
     if (typeof original === 'string' ? original !== discountId : !original.pkg?.product?.identifier) return false;
-    const week = existing && typeof original !== 'string' ? playWeekId(original) : null;
-    if (existing && (!week || week !== playWeekId(latest.current.selected) || !existingReady())) return false;
-    if (existing) setSync('idle');
+    const week = requiresWeek && typeof original !== 'string' ? playWeekId(original) : null;
+    if (requiresWeek && (!week || week !== playWeekId(latest.current.selected) || !weekReady())) return false;
+    if (requiresWeek) setSync('idle');
     askedPlayRuns.add(run);
     expectPlayReturn(offers);
     update(typeof original === 'string' ? { discount: original, run, src } : { original, run, src, week: week ?? undefined });
@@ -136,7 +136,7 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
     if (reason === 'price' && !annual) { update(null); return false; }
     record('play_cancel_reason', src, reason);
     if (reason === 'more') { update(null); return true; }
-    update({ ...prompt, reason, week: existing && reason === 'price' ? playWeekId(annual) ?? undefined : prompt.week });
+    update({ ...prompt, reason, week: requiresWeek && reason === 'price' ? playWeekId(annual) ?? undefined : prompt.week });
     return false;
   }
   async function manage() {
@@ -162,7 +162,7 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
     const askedAt = Date.now();
     const [on, before, freshOffers] = await Promise.all([readPlayRetrySwitch(src),
       withinDeadline(readTrialCustomerInfo, TRIAL_START_BEFORE_READ_MS).catch(() => null),
-      existing ? withinDeadline(getProOffers, 4000).catch(() => []) : null]);
+      requiresWeek ? withinDeadline(getProOffers, 4000).catch(() => []) : null]);
     checking.current = false;
     setWaiting(false);
     if (prompt !== current.current || id !== generation.current) return;
@@ -178,15 +178,15 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
       return;
     }
     const freshTarget = freshOffers?.find(p => p.plan === target?.plan);
-    if (existing && (!prompt.week || prompt.week !== playWeekId(freshTarget))) {
+    if (requiresWeek && (!prompt.week || prompt.week !== playWeekId(freshTarget))) {
       update(null);
       return;
     }
     const valid = () => {
       if (id !== generation.current || !available()) return false;
-      if (!existing) return foregroundSyncState() === 'idle' && isAppInForeground();
+      if (!requiresWeek) return foregroundSyncState() === 'idle' && isAppInForeground();
       const visible = reason === 'price' ? playAnnualTrial(latest.current.offers) : latest.current.selected;
-      return existingReady() && prompt.week === playWeekId(visible);
+      return weekReady() && prompt.week === playWeekId(visible);
     };
     if (!valid()) return;
     function reject() {

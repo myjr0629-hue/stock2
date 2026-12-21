@@ -9,6 +9,8 @@ async function enabled(key: string) {
 }
 
 export async function GET() {
-  const [on, existing] = await Promise.all([enabled('play-retry:on'), enabled('play-retry:existing:on')]);
-  return Response.json({ on, existing }, { headers: { 'cache-control': 'no-store' } });
+  const [on, existing, more] = await Promise.all([
+    enabled('play-retry:on'), enabled('play-retry:existing:on'), enabled('play-retry:more:on'),
+  ]);
+  return Response.json({ on, existing, more }, { headers: { 'cache-control': 'no-store' } });
 }

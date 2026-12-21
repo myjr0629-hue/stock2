@@ -51,7 +51,7 @@ import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT, type CodeMissInli
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { gateReceiptCopy } from '@/lib/app/gateReceiptCopy';
 import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
-import { type Day0Route, isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type GateOffer, type FunnelSrc } from '@/lib/app/funnelSchema';
+import { type Day0Route, isMorePlayRetrySource, isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type GateOffer, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
 import { couponGuide } from '@/lib/app/couponGuide';
@@ -876,8 +876,11 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
   const restoreFocus = useRestoreTrialFocus(regularIos,
     trialScreen && gateVisible && !waitingForC && !isPro && !purchasePending && !adPass?.busy && !exitOffer
       ? selectedOffer : null, busy, ctaRef, onTop);
+  // 내 종목·설정 등은 trialHead 없이도 선택한 상품의 체험 일수를 버튼과 약관에 표시한다.
+  const moreRetry = isMorePlayRetrySource(funnelSrc);
   const retry = usePlayRetry(funnelSrc, offers,
     gateVisible && !waitingForC && !isPro && !previewPlans && !previewPrice && !adPass?.busy &&
+      (!moreRetry || (trialDays === 7 && !hardGate && !offer && !context && !keepOpenWhilePro)) &&
       (funnelSrc !== 'hard_gate_all' || (hardGate && trialScreen && !exitOffer && !onS1Shown)),
     busy || purchasePending, offerSelected ? exitOffer : null, selectedOffer, onTop);
   const retryAnnual = retry.annual;
@@ -941,7 +944,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
       // 정가 결제와 같게 — 스토어 승인 뒤 권한 동기화가 늦어도 관문에 가두지 않는다(관문 12100220 ①).
       if (hardGate && r.ok && !r.isPro) { onClose(); return; }
       if (r.busy || (r.ok && r.isPro)) return; // 위 effect 가 닫는다
-      if (r.cancelled && exitOffer && funnelSrc !== 'hard_gate_all' && !retryReason && !closedByUser.current && retry.ask(actualDiscount)) return;
+      if (r.cancelled && exitOffer && funnelSrc !== 'hard_gate_all' && !moreRetry && !retryReason && !closedByUser.current && retry.ask(actualDiscount)) return;
       if (r.cancelled) showPrepaid();
       if (!r.ok && !r.cancelled) { markSessionError(); setNote(t.failed); }
       return;
@@ -997,7 +1000,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
       if (hardGate && alive.current && !closedByUser.current && !exitOffer && (shellPlatform() === 'android' || shellPlatform() === 'ios')) gateExit?.tryOpen(undefined, () => hasRegularMonthly.current);
     }
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
-  }, [busy, purchasePending, retry, purchase, noticeArm, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, onAskAction, showPrepaid, firstAction]);
+  }, [busy, purchasePending, retry, moreRetry, purchase, noticeArm, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, onAskAction, showPrepaid, firstAction]);
 
   const handleSubscribe = () => {
     restoreFocus.tap();

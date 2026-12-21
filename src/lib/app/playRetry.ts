@@ -1,16 +1,17 @@
 import type { ExpiredOffer, PlanOffer } from '@/services/revenueCat';
-import type { FunnelSrc } from './funnelSchema';
+import { isMorePlayRetrySource, type FunnelSrc } from './funnelSchema';
 import { trialDaysFor, type TrialProductLike } from './proPlans';
 import { fetchResponseWithDeadline } from './requestDeadline';
 
 export async function readPlayRetrySwitch(src?: FunnelSrc) {
   try {
     const res = await fetchResponseWithDeadline('/api/app/play-retry', 2000, { cache: 'no-store' });
-    return res.ok && (await res.json())?.[src === 'hard_gate_all' ? 'existing' : 'on'] === true;
+    const field = src === 'hard_gate_all' ? 'existing' : src && isMorePlayRetrySource(src) ? 'more' : 'on';
+    return res.ok && (await res.json())?.[field] === true;
   } catch { return false; }
 }
 
-// 기존 관문에서 보여 준 상품·옵션·갱신가와 재조회한 상품을 비교한다.
+// 기존 관문과 관문 밖에서 보여 준 상품·옵션·갱신가를 재조회한 상품과 비교한다.
 export function playWeekId(offer?: PlanOffer | null) {
   if (!offer || offer.plan === 'lifetime' || offer.trialDays !== 7 || !offer.priceString?.trim()) return null;
   const { pkg } = offer;

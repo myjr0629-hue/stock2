@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import { REF_BUCKETS, refBucketFromHost, refBucketFromUrl, isRefBucket } from '../src/lib/marketing/referrer';
 import {
-  FUNNEL_STAGES, FUNNEL_SRCS, FUNNEL_PLATFORMS, outcomeStage, normalizeVersion, normalizeCode, funnelNs, funnelKeys, isFunnelSrc,
+  FUNNEL_STAGES, FUNNEL_SRCS, PLAY_RETRY_MORE_SRCS, FUNNEL_PLATFORMS, outcomeStage, normalizeVersion, normalizeCode, funnelNs, funnelKeys, isFunnelSrc,
 } from '../src/lib/app/funnelSchema';
 import { decideReplicate, shouldFallbackToUpstash } from '../src/services/redisClient';
 import { refKey, refBucketFor, refDevice } from '../src/lib/marketing/clickRef';
@@ -114,6 +114,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const r = require('../scripts/mkt-funnel.js');
     assert.deepEqual(r.STAGES, [...FUNNEL_STAGES]);
     assert.deepEqual(r.SRCS, [...FUNNEL_SRCS]);
+    assert.deepEqual(r.PLAY_RETRY_MORE_SRCS, [...PLAY_RETRY_MORE_SRCS]);
+    assert.deepEqual(r.PLAY_RETRY_MORE_SRCS, FUNNEL_SRCS.filter(src => r.PLAY_RETRY_MORE_SRCS.includes(src)));
     assert.deepEqual(r.PLATS, [...FUNNEL_PLATFORMS]);
   });
 
