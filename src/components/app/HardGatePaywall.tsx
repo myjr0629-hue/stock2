@@ -62,7 +62,8 @@ export async function prepareHardGate(started: number, refresh = false, timing: 
   return { ...verdict, offers, annualOn, pending } as const;
 }
 
-export function HardGatePaywall({ s1, locale, offers, annualOn, onDone, gateValue, oneStockTicker, ask, askSession, adPassOffer = null, visible = true, src = 'hard_gate' }: {
+export function HardGatePaywall({ onGateShown, s1, locale, offers, annualOn, onDone, gateValue, oneStockTicker, ask, askSession, adPassOffer = null, visible = true, src = 'hard_gate' }: {
+  onGateShown?: () => void;
   s1?: { onShown(): void; onFree(): void };
   ask?: AskMoment; askSession?: OneStockSession; locale: string; offers: PlanOffer[]; annualOn: boolean; gateValue?: GateValue | null; onDone: () => void; adPassOffer?: AdPassOffer | null; visible?: boolean; src?: HardGateSource; oneStockTicker?: string | null;
 }) {
@@ -83,5 +84,5 @@ export function HardGatePaywall({ s1, locale, offers, annualOn, onDone, gateValu
     const src = ask && askSession?.claimAskEvent(ask, action);
     if (src) trackFunnel('onestock_why', { src });
   }
-  return <ProPaywall gateExit={shellPlatform() === 'android' || shellPlatform() === 'ios' ? gateExit : undefined} dashboardAsk={ask === 'c'} onAskAction={ask ? recordAsk : undefined} dismissAsk={ask === 'a' || ask === 'c' ? askSession?.dismissAsk : undefined} {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
+  return <ProPaywall onGateShown={onGateShown} gateExit={shellPlatform() === 'android' || shellPlatform() === 'ios' ? gateExit : undefined} dashboardAsk={ask === 'c'} onAskAction={ask ? recordAsk : undefined} dismissAsk={ask === 'a' || ask === 'c' ? askSession?.dismissAsk : undefined} {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
 }

@@ -441,7 +441,7 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { weekPeriod?: string; priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, day0Route, reverseMoment, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, day0Route, reverseMoment, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
   gateExit?: ReturnType<typeof useGateExitOffer>;
   dashboardAsk?: boolean;
   locale: string;
@@ -452,6 +452,7 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
   onClose: () => void;
   hardGate?: boolean;
   dismissAsk?: () => void;
+  onGateShown?: () => void;
   onS1Shown?: () => void;
   onAskAction?: (action: AskAction) => void;
   gateValue?: GateValue | null;
@@ -594,7 +595,10 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
       const offerAtOpen = hardGate && funnelSrc === 'hard_gate' ? gateOffer.current : null;
       const iosTrialAtOpen = hardGate && shellAtOpen !== 'android' ? (iosTrialShown.current ? 'hg_ios_trial' : 'hg_ios_plain') : null;
       // 표시 커밋에서 관찰을 닫는다. 동적 모듈을 기다리는 동안의 pause도 이미 열린 회차다.
-      if (scheduledRun) reportGateOpen(scheduledRun, detail);
+      if (scheduledRun) {
+        reportGateOpen(scheduledRun, detail);
+        onGateShown?.();
+      }
       void funnel().then(m => {
         if (!scheduledRun) m.trackFunnel('open', { src: funnelSrc, ...detail });
         if (sampleShown) m.trackFunnel('onestock_gate', { src: funnelSrc });
@@ -610,7 +614,7 @@ export function ProPaywall({ onS1Shown, gateExit, dashboardAsk = false, locale, 
       document.addEventListener('visibilitychange', record);
       return () => document.removeEventListener('visibilitychange', record);
     }
-  }, [waitingForC, gateVisible, funnelSrc, variant, card, receipt, loc, scheduledRun, onAskAction, onS1Shown, hardGate, day0Route, reverseMoment]);
+  }, [waitingForC, gateVisible, funnelSrc, variant, card, receipt, loc, scheduledRun, onAskAction, onGateShown, onS1Shown, hardGate, day0Route, reverseMoment]);
 
   const askCardShown = useRef(false);
   useLayoutEffect(() => {

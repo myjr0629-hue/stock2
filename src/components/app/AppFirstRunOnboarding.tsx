@@ -127,7 +127,7 @@ function reportOneStockWhy(run: HardGateRun, src: 'os_target' | 'os_switch_off' 
   trackFunnel('onestock_why', { src });
 }
 export type NewGatePaywalls = 'normal' | 'daily' | 'none';
-type GateSheet = { ask?: AskMoment; blockedSession?: OneStockSession; oneStockTicker?: string | null; Sheet: typeof HardGatePaywall; gateValue: GateValue | null; offers: PlanOffer[]; annualOn: boolean };
+type GateSheet = { onShown?: () => void; ask?: AskMoment; blockedSession?: OneStockSession; oneStockTicker?: string | null; Sheet: typeof HardGatePaywall; gateValue: GateValue | null; offers: PlanOffer[]; annualOn: boolean };
 
 /** sessionStorage — 막혀 있으면 null(진행 상태 보존·노출 가드가 예전 동작으로 돌아간다) */
 function sessionStore(): Storage | null {
@@ -393,6 +393,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const sheetOpen = useRef(false);
   useLayoutEffect(() => { sheetOpen.current = gateSheet !== null; }, [gateSheet]);
   const finishGate = useCallback(() => {
+    if (gateRetry.judging(hardGateRuns.current)) gateRetry.settle(hardGateRuns.current, 'off');
     reportGateUnopened(hardGateRuns.current, 'hg_nr_closed');
     finishedHardGateRun = hardGateRuns.current;
     setFinishedRun(finishedHardGateRun);
@@ -938,6 +939,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     // 재시도 판정의 결과는 한 번만 기록한다(재시도가 아니면 아무것도 하지 않는다).
     const settleRetry = (result: GateRetryResult) => { if (gateRetry.judging(run)) gateRetry.settle(run, result); };
     if (adPass.passed || !afterOnboarding || gateSwitch === false) {
+      settleRetry('off');
       setGateSheet(null);
       gateStarted.current = null;
       return;
@@ -992,8 +994,9 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
           finishGate();
           return;
         }
-        setGateSheet(previous => ({ ...result, gateValue, blockedSession: previous?.blockedSession }));
-        settleRetry('open');
+        // 상품이 준비돼도 PRO·이용권 확인으로 표시가 취소될 수 있다. 실제 open과 함께 기록한다.
+        const onShown = gateRetry.judging(run) ? () => settleRetry('open') : undefined;
+        setGateSheet(previous => ({ ...result, gateValue, onShown, blockedSession: previous?.blockedSession }));
         return;
       }
       if (result.pending && sheetOpen.current) {
@@ -1126,7 +1129,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>
       {gateSheet && !adPass.checkingGrant && tierDecision !== 'loading'
         ? <gateSheet.Sheet key={gateSheet.ask ?? (gateSheet.oneStockTicker ? 'one-stock' : 'scheduled')}
-            ask={gateSheet.ask} askSession={gateSheet.ask ? gateSheet.blockedSession : undefined}
+            onGateShown={gateSheet.onShown} ask={gateSheet.ask} askSession={gateSheet.ask ? gateSheet.blockedSession : undefined}
             src={gateSheet.ask || gateSheet.oneStockTicker ? 'hard_gate_onestock' : 'hard_gate'} oneStockTicker={gateSheet.oneStockTicker}
             gateValue={gateSheet.ask ? currentAskValue : gateSheet.gateValue} adPassOffer={adPass.offer} visible={!legalDoc} locale={locale} offers={gateSheet.offers} annualOn={gateSheet.annualOn} onDone={finishGate} />
         : <div className={styles.overlay} role="dialog" aria-modal="true" aria-busy="true">

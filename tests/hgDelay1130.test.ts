@@ -2781,6 +2781,25 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     assert.deepEqual(retries(), ['fr_judge/hg_rt_to', 'fr_judge/hg_rt_busy']);
     assert.equal(dialogs(), 1);
   });
+  await t.test('재판정 상품 준비 뒤 표시 직전 PRO 확인으로 닫히면 재시도 열림도 기록하지 않는다', async t => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    platform = 'android';
+    const tick = installClock(t);
+    let releaseInfo!: () => void;
+    infoResponse = new Promise(resolve => { releaseInfo = resolve; });
+    t.after(() => { infoResponse = null; });
+    await renderCold();
+    await tick(16_000);
+    await tick(0);
+    await tick(25_000);
+    const pro = t.mock.method(require('../src/lib/app/proEntitlement'), 'useWatchlistPro', () => ({ isPro: true }));
+    await act(async () => releaseInfo());
+    await tick(0);
+    assert.ok(pro.mock.callCount() > 0);
+    assert.ok(!events.includes('open/hard_gate'));
+    assert.deepEqual(retries(), ['fr_judge/hg_rt_to', 'fr_judge/hg_rt_off']);
+  });
   await t.test('1~2회차 설정 실패는 재시도를 예약하지 않는다', async t => {
     const tick = installClock(t);
     for (const completed of [0, 1]) {
