@@ -551,7 +551,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
   //   판정 시각은 화면이 열린 순간 하나로 고정 — 같은 방문의 열림·버튼이 같은 변형으로 집계되게(검토 12100849 ②)
   const [openedAt] = useState(() => Date.now());
   const card = (onAskAction || isGateValueSurface(funnelSrc)) && value?.locale === loc && !(value.expiresAt != null && value.expiresAt <= openedAt) ? value : null;
-  const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? (card.kind === 'mine' ? 'mine' : 'value') : 'base') : undefined;
+  const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? (card.kind ?? 'value') : 'base') : undefined;
   // ★12/14 iOS 만 — 안드는 결제 수단 예고 실험(12/17 판독) 중이고, 영어+Play 안내에서 주 버튼이 375×667 첫 화면 밖으로 밀린다(fix2 계산 −31px).
   const [receiptIos] = useState(() => shellPlatform() === 'ios');
   const receipt = receiptIos && variant && card?.receipt ? gateReceiptCopy(card.receipt, loc) : null;
@@ -623,7 +623,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     const record = () => {
       if (document.visibilityState === 'hidden' || askCardShown.current) return;
       askCardShown.current = true;
-      void funnel().then(m => m.trackFunnel('gate_value_shown', { src: funnelSrc, locale: loc, variant: card.kind === 'mine' ? 'mine' : 'value' })).catch(() => {});
+      void funnel().then(m => m.trackFunnel('gate_value_shown', { src: funnelSrc, locale: loc, variant: card.kind ?? 'value' })).catch(() => {});
     };
     record();
     if (!askCardShown.current) {

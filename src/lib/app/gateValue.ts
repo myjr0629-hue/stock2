@@ -21,7 +21,7 @@ export interface GateValue {
   why: string;
   expiresAt?: number;
   /** ★12/10 «내 종목 다음 사건» 카드(lib/app/gateMyStock) — 계측 변형 'mine' */
-  kind?: 'mine';
+  kind?: 'mine' | 'mineai';   // mineai = ★12/22 본인 종목의 저장된 AI 해석(services/gateMyInsight)
   receipt?: GateReceipt;
 }
 
@@ -60,7 +60,7 @@ export async function readGateValue(locale: string, ask = false, myTickers: read
       || typeof card.why !== 'string' || !card.why.trim()) return null;
     return { locale: card.locale, ticker: card.ticker, why: card.why,
       ...(card.expiresAt ? { expiresAt: card.expiresAt } : {}),
-      ...(card.kind === 'mine' ? { kind: 'mine' as const } : {}),
+      ...(card.kind === 'mine' || card.kind === 'mineai' ? { kind: card.kind as 'mine' | 'mineai' } : {}),
       ...(validReceipt(card.receipt) ? { receipt: card.receipt } : {}) };
   } catch { return null; }
 }

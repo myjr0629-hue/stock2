@@ -502,7 +502,7 @@ async function gateOfferRows(ns, dates, platform, read) {
   const rows = [];
   groups.forEach(([phase, plan], i) => {
     const days = values.slice(i * dates.length, (i + 1) * dates.length);
-    for (const locale of ['ko', 'en', 'ja']) for (const variant of ['mine', 'value', 'base']) {
+    for (const locale of ['ko', 'en', 'ja']) for (const variant of ['mine', 'mineai', 'value', 'base']) {
       const counts = ['week', 'other', 'none'].map(trial => days.reduce((n, day) =>
         n + (Number(day?.[`${locale}|${variant}|${trial}`]) || 0), 0));
       if (counts.some(Boolean)) rows.push(`${platform} · ${phase} · ${locale} · ${variant} · ${plan} | ${counts.join('/')}`);
@@ -754,7 +754,7 @@ async function main() {
   console.log('\n── 체험 화면 인사이트 · 화면 언어별 버튼/열림 ──');
   const gateKeys = [];
   for (const src of ['hard_gate', 'hard_gate_all', 'first_run', 'hard_gate_onestock', 'day0']) for (const platform of ['ios', 'android']) {
-    for (const locale of ['ko', 'en', 'ja']) for (const variant of ['base', 'value', 'mine']) {
+    for (const locale of ['ko', 'en', 'ja']) for (const variant of ['base', 'value', 'mine', 'mineai']) {
       // 종목 1개 제안 화면은 언어·변형별로 카드 표시만 저장된다(열림·버튼은 원래 줄에서 본다)
       for (const stage of src === 'hard_gate_onestock' ? (variant !== 'base' ? ['gate_value_shown'] : []) : variant !== 'base' ? ['open', 'cta', 'gate_value_shown'] : ['open', 'cta']) {
         for (const day of dates) gateKeys.push([`${ns}:${stage}:${src}:${platform}:${day}:gate:${locale}:${variant}`, `${SRC_KO[src]} · ${platform} · ${locale} · ${variant}`, stage]);

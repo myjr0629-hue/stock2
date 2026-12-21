@@ -6,7 +6,7 @@
 //   · 끄기: 레디스 todaypicks:off (재배포 없이) 또는 TODAY_PICKS_OFF=1 → { off: true, items: [] }.
 //   · 응답은 그 언어 한 벌(label·asOf·what·why)과 선별 시각뿐 — 내부 사실(facts)은 싣지 않는다.
 // ============================================================================
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { getAuthoritativeCache } from '@/services/redisClient';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import { selectGateValue } from '@/lib/app/gateValue';
@@ -14,6 +14,8 @@ import { parseMyTickers, selectMyStockCard } from '@/lib/app/gateMyStock';
 import { readCachedMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { readImpliedPack } from '@/services/earningsImpliedService';
 import { readGateReceipts, type SelectGateReceipt } from '@/services/gateReceipt';
+import { readMyInsights, selectMyInsightCard } from '@/services/gateMyInsight';
+import { generateLines } from '@/services/watchlistAiLineService';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView } from '@/lib/todayPicks/view';
 import type { Loc } from '@/lib/todayPicks/types';
@@ -40,6 +42,9 @@ export async function GET(request: Request) {
                 const mineRead = mine.length || sample.length
                     ? withinDeadline(() => Promise.all([readCachedMarketEarningsCalendar(), readImpliedPack()]), 800).catch(() => null)
                     : Promise.resolve(null);
+                // ★12/22 45일 안 실적이 없는 내 종목 — «내 종목» 화면의 저장된 해석. 영수증처럼 제때 도착한 것만 쓴다(카드를 늦추지 않는다)
+                let insights: Awaited<ReturnType<typeof readMyInsights>> = null;
+                if (mine.length) void readMyInsights(mine).then(read => { insights = read; }).catch(() => undefined);
                 const picksRead = withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS).catch(() => null);
                 // 영수증은 기존 읽기와 병렬로 시작한다. 완료된 경우에만 선택 함수가 준비된다.
                 let selectReceipt: SelectGateReceipt | undefined;
@@ -52,6 +57,13 @@ export async function GET(request: Request) {
                 if (read && !read.off && view && !view.off) {
                     const [cal, pack] = got ?? [null, null];
                     if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
+                    const own = insights as Awaited<ReturnType<typeof readMyInsights>>;
+                    if (!card && own) {
+                        card = selectMyInsightCard(own.lines, mine, loc);
+                        // 쓸 수 있는 해석이 없으면 응답 뒤에 앞의 2종목만 다시 확인한다(하루 상한·잠금·쉬기는 서비스가 지킨다)
+                        const due = card || loc === 'ja' ? [] : mine.filter(t => !own.failed.has(t)).slice(0, 2);
+                        if (due.length) after(() => generateLines(due, { deadline: Date.now() + 15_000 }).then(() => undefined, () => undefined));
+                    }
                     // 무료 열람 종목은 관심 종목과 따로 고른다. 가까운 발표가 내 종목을 앞지르지 않게 한다.
                     if (!card && cal && sample.length) {
                         const free = selectMyStockCard(cal.rows || [], pack, sample, loc);

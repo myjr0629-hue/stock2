@@ -1,0 +1,68 @@
+// ============================================================================
+// 관문 머리 카드 «내 종목 AI 해석» (2026-12-22)
+// ----------------------------------------------------------------------------
+//   30일 판독: 본인 종목 카드 버튼률 42%(16/38) vs 일반 종목 카드 10%(23/221).
+//   그런데 45일 안 실적이 없는 종목(MU·AVGO·COIN·MSTR·IONQ·QQQ…)을 가진 사람에게는 남의 종목 카드가 나갔다.
+//   → 실적 카드가 없으면 «내 종목» 화면이 이미 쓰는 저장된 해석(wlai)을 본인 종목으로 싣는다. 새 문구·새 프롬프트 없음.
+//   출구 검사·세션 기한은 entryOf 가 그대로 본다. 여기서는 가격이 레벨을 건넜을 위험만 더 막는다(화면과 달리 현재가가 없다).
+// ============================================================================
+import type { GateValue } from '@/lib/app/gateValue';
+import type { Loc } from '@/lib/todayPicks/types';
+import { AI_LEVEL_KEYS } from '@/lib/app/watchlistAiLine';
+import { formatLevelPrice } from '@/lib/optionLevelGate';
+import { entryOf, readLines, type StoredLine } from '@/services/watchlistAiLineService';
+
+const FRESH_MS = 15 * 60_000;       // «내 종목» 화면의 확인 주기와 같다
+const MAX_AGE_MS = 7 * 3600_000;    // 정규장 하나 길이. 장이 닫힌 동안 쓴 글은 세션 기한(entryOf)만 본다
+const SAFE_DISTANCE = 0.05;         // 15분이 지난 글은 글 속 레벨이 가격에서 5% 넘게 떨어져 있을 때만
+
+/** 이 글을 쓴 뒤 가격이 글 속 레벨을 건넜을 위험이 작은가 */
+export function levelsStillHold(s: Pick<StoredLine, 'at' | 'spot' | 'lv' | 'facts'>, insight: string, now: number): boolean {
+  const age = now - s.at;
+  if (!Number.isFinite(age) || age < -60_000 || (age > MAX_AGE_MS && s.facts?.quote?.session !== 'closed')) return false;
+  if (age <= FRESH_MS) return true;
+  if (!(s.spot > 0)) return false;
+  return AI_LEVEL_KEYS.every(k => {
+    const level = s.lv?.[k];
+    // 감마 구간을 말하는 글은 Gamma Flip 을 적지 않아도 그 레벨을 건너면 거짓이 된다
+    const used = level && (insight.includes(formatLevelPrice(level)) || (k === 'gf' && /감마|gamma/i.test(insight)));
+    if (!level || !used) return true;
+    return Math.abs(level - s.spot) / s.spot > SAFE_DISTANCE;
+  });
+}
+
+/** 카드가 종목 이름을 앞에 따로 굵게 쓴다 — 글 맨 앞의 같은 이름만 뗀다 */
+export function withoutTicker(insight: string, ticker: string): string {
+  const text = insight.trim();
+  if (!text.startsWith(ticker) || /[A-Z0-9.\-]/.test(text.charAt(ticker.length))) return text;
+  return text.slice(ticker.length).replace(/^[\s:,、·]+/, '');
+}
+
+// 카드 글은 두 줄(270px)로 고정이라 넘치면 «…»로 잘린다. 12/22 실측 16종목: 한국어 62자까지 두 줄, 영어는 약 82자까지.
+const EN_TWO_LINES = 82;
+
+/** 영어가 두 줄을 넘으면 마지막 절(«, the next test is …»)만 떼어 온전한 문장으로 끝낸다. 그래도 넘치면 쓰지 않는다 */
+export function fitTwoLines(why: string, loc: Loc): string | null {
+  if (loc !== 'en' || why.length <= EN_TWO_LINES) return why;
+  const head = why.slice(0, why.lastIndexOf(', '));
+  return why.includes(', ') && head.length <= EN_TWO_LINES ? head : null;
+}
+
+export function selectMyInsightCard(lines: Record<string, StoredLine | null>, tickers: readonly string[], loc: Loc, now = Date.now()): GateValue | null {
+  if (loc === 'ja') return null;    // 일본어 해석에 어색한 낱말이 남아 있어(12/22 실측) 결제 화면에는 아직 싣지 않는다
+  for (const ticker of tickers) {
+    const stored = lines[ticker];
+    const entry = entryOf(stored, loc, now);
+    if (!stored || !entry?.insight || !levelsStillHold(stored, entry.insight, now)) continue;
+    const why = fitTwoLines(withoutTicker(entry.insight, ticker), loc);
+    if (!why) continue;
+    return { locale: loc, ticker, why, kind: 'mineai', expiresAt: Math.min(entry.insightUntil ?? Infinity, now + FRESH_MS) };
+  }
+  return null;
+}
+
+/** 저장본만 읽는다(생성·공급사 호출 0). 끄기는 «내 종목» 줄과 같은 wlai:off. */
+export async function readMyInsights(tickers: readonly string[]) {
+  const read = await readLines([...tickers]);
+  return read.off ? null : read;
+}
