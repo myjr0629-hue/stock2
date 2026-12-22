@@ -128,6 +128,8 @@ async function codeStartedProSince(since: number): Promise<boolean> {
 }
 let listening = false;
 let refreshing = false;
+// 결과 확인(최대 11초) 중에 다른 번호를 시도하고 돌아온 복귀 — 버리지 않고 확인이 끝나면 이어서 본다(12/22)
+let returnedDuring: RedeemReturn | null = null;
 
 /** ★11/23 코드 입력 창을 열고 돌아올 때까지(30분 상한)·돌아와 PRO 재조회 중인가 — 하루 첫 페이월(daily_open)이 이 사이엔 뜨지 않게 읽는다(동작 변화 없음) */
 export function redeemReturnActive(now = Date.now()): boolean {
@@ -205,7 +207,8 @@ export async function claimPromoYear(appUserId: () => Promise<string | null | un
 
 function onAppActive() {
   const p = pending;
-  if (!p || refreshing) return;
+  if (refreshing) { returnedDuring = p; return; }   // 복귀 신호는 겹쳐 온다 — 어느 시도의 복귀인지까지 기억한다
+  if (!p) return;
   if (Date.now() - p.at > RETURN_WINDOW_MS) { pending = null; return; }
   const purchaseOnly = p.purchaseOnly === true;
   // 마지막 재조회에도 미반영이면 다음 복귀에서 구매 시각만 확인한다(프로모션 재청구 없음).
@@ -244,6 +247,9 @@ function onAppActive() {
       refreshing = false;
       if (codeMiss && (!pending || pending === p)) document.dispatchEvent(new CustomEvent(CODE_MISS_EVENT, { detail: { path: p.fromPath } }));
       notifyPaymentSheetActivity();
+      const again = !!pending && pending !== p && returnedDuring === pending;
+      returnedDuring = null;
+      if (again) onAppActive();
     });
 }
 

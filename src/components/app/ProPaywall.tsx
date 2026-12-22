@@ -839,8 +839,9 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     return () => overlay.removeEventListener('app:gate-back', closeByUser);
   }, [hardGate, gateExit, closeByUser, waitingForC]);
   const codeOpenedAt = useRef(0);   // 이 화면에서 마지막으로 «코드 입력»을 누른 시각 — 그 전에 시작한 조회의 안내는 받지 않는다
-  // 이 화면에서 «코드 입력»을 정확히 한 번 연 경우에만 받는다 — 두 번째 시도부터는 어느 시도의 결과인지 가를 수 없으니 받지 않고,
-  //   코드를 연 적 없는 화면도 받지 않는다(관문 12090749 ①②)
+  // 이 화면에서 «코드 입력»을 연 적이 있을 때만 받는다. 12/22: 두 번째 시도부터 막던 제한을 풀었다 — 번호가 여러 개인 코드 글에서 온 사람은
+  //   여러 번 시도하는데 바로 그 사람들에게 안내가 빠졌다. 늦은 결과는 startedAt, 진행 중 시도는 redeemReturnActive,
+  //   성공은 PRO 재확인·거두기 이벤트가 거른다.
   const codeOpens = useRef(0);
   const plansRef = useRef(plans);
   plansRef.current = plans;
@@ -1067,7 +1068,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     const take = (ev: Event) => {
       if (!alive.current || ev.defaultPrevented) return;
       const detail = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail;
-      if (codeOpens.current !== 1 || !detail || !(detail.startedAt >= codeOpenedAt.current)) return;
+      if (codeOpens.current < 1 || !detail || !(detail.startedAt >= codeOpenedAt.current)) return;
       const trials = detail.trials;
       const fresh = trials?.find(x => x.plan === trialPlan?.plan && x.product === productIdOf(trialPlan));
       if (!trials || !fresh || fresh.trialDays !== trialDays) return;   // 방금 다시 받은 체험 일수와 화면 표시가 다르면 받지 않는다

@@ -138,6 +138,26 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     await close(); locale = 'ko';
   });
 
+  await t.test('12/22 결과 확인(11초) 중 다른 번호를 시도하고 돌아와도 그 결과를 이어서 확인', async () => {
+    const keep = storage.getItem(stamp); values.delete(stamp); await draw();
+    const base = shown();
+    await open(); await backgroundTrip(); await tick(2000);
+    await open();                                   // 두 번째 번호 — 아직 돌아오지 않음
+    await tick(1000); await tick(8000);             // 첫 확인이 끝나도 진행 중 시도 위에는 띄우지 않는다
+    assert.equal(shown(), base);
+    assert.equal(redeem.redeemReturnActive(), true);
+    await finishChecks();
+    assert.equal(shown(), base + 1);
+    await close(); values.delete(stamp);
+    await open(); await backgroundTrip(); await tick(2000);
+    await open(); await backgroundTrip();           // 확인 중에 돌아옴 — 예전엔 이 복귀가 버려졌다
+    await tick(1000); await tick(8000);
+    assert.equal(shown(), base);
+    await tick(3000); await tick(8000);
+    assert.equal(shown(), base + 1);
+    assert.equal(redeem.redeemReturnActive(), false);
+    await close(); values.delete(stamp); if (keep) storage.setItem(stamp, keep);
+  });
   await t.test('24시간 내 두 번째 미노출 · 정확히 24시간 후 다시 가능', async () => {
     const first = Number(storage.getItem(stamp));
     now = first + 86_400_000 - 11_001;
@@ -347,16 +367,22 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     assert.equal(count('fr_judge/cm_inline_cta'), ctaBase + 1);
     await click(el => el.textContent === redeem.redeemCopy('ko').label);
     assert.equal(container.textContent.includes(line), false);
-    // 두 번째 코드 시도부터는 어느 시도의 결과인지 가를 수 없어 받지 않는다
+    // 12/22 여러 번호를 이어서 시도하는 사람 — 앞 시도의 늦은 결과는 받지 않고, 마지막 시도가 실패하면 다시 안내한다
+    const lateResult = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now() - 60_000, trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    await act(async () => { doc.dispatchEvent(lateResult); });
+    assert.equal(lateResult.defaultPrevented, false);
+    assert.equal(container.textContent.includes(line), false);
     const again = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(again); });
-    assert.equal(again.defaultPrevented, false);
+    assert.equal(again.defaultPrevented, true);
+    assert.ok(container.textContent.includes(line));
+    await tick(1);
     // 체험 화면이 아니면(체험 머리 없음) 받지 않는다
     await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'settings', offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
     const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev2); });
     assert.equal(ev2.defaultPrevented, false);
-    assert.equal(count('fr_judge/cm_inline'), inlineBase + 1);
+    assert.equal(count('fr_judge/cm_inline'), inlineBase + 2);
     purchase = 'ok'; await draw();
   });
   await t.test('12/9 c29 상품 식별자가 다르면(다른 월간 상품의 자격) 받지 않음', async () => {
