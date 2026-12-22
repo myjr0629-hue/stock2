@@ -15,13 +15,16 @@ function validReceipt(r: GateReceipt | undefined): r is GateReceipt {
     && typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date);
 }
 
+export const GATE_CARD_KINDS = ['mine', 'mineai', 'whypop'] as const;
+export type GateCardKind = (typeof GATE_CARD_KINDS)[number];
+
 export interface GateValue {
   locale: Loc;
   ticker: string;
   why: string;
   expiresAt?: number;
   /** ★12/10 «내 종목 다음 사건» 카드(lib/app/gateMyStock) — 계측 변형 'mine' */
-  kind?: 'mine' | 'mineai';   // mineai = ★12/22 본인 종목의 저장된 AI 해석(services/gateMyInsight)
+  kind?: GateCardKind;   // whypop = ★12/22 인기 종목이 오늘 움직인 이유(내 종목 카드가 없을 때) · mineai = ★12/22 본인 종목의 저장된 AI 해석(services/gateMyInsight)
   receipt?: GateReceipt;
 }
 
@@ -60,7 +63,7 @@ export async function readGateValue(locale: string, ask = false, myTickers: read
       || typeof card.why !== 'string' || !card.why.trim()) return null;
     return { locale: card.locale, ticker: card.ticker, why: card.why,
       ...(card.expiresAt ? { expiresAt: card.expiresAt } : {}),
-      ...(card.kind === 'mine' || card.kind === 'mineai' ? { kind: card.kind as 'mine' | 'mineai' } : {}),
+      ...(GATE_CARD_KINDS.includes(card.kind) ? { kind: card.kind as GateCardKind } : {}),
       ...(validReceipt(card.receipt) ? { receipt: card.receipt } : {}) };
   } catch { return null; }
 }

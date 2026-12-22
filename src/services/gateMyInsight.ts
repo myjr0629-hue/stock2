@@ -75,6 +75,13 @@ export function selectMyMoveCard(moves: Record<string, PublicMove>, tickers: rea
   return null;
 }
 
+/** 내 종목 카드가 없을 때 — 인기 종목 중 가장 크게 움직인 것의 확인된 이유. 옵션 용어 카드보다 누구나 읽을 수 있다. */
+export function selectPopularMoveCard(moves: Record<string, PublicMove>, loc: Loc, now = Date.now()): GateValue | null {
+  const order = Object.values(moves).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).map(m => m.ticker);
+  const card = selectMyMoveCard(moves, order, loc, now);
+  return card && { ...card, kind: 'whypop' };
+}
+
 /** 저장본만 읽는다(생성·공급사 호출 0). 끄기는 «내 종목» 줄과 같은 wlai:off. */
 export async function readMyInsights(tickers: readonly string[]) {
   const read = await readLines([...tickers]);

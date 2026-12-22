@@ -14,9 +14,10 @@ import { parseMyTickers, selectMyStockCard } from '@/lib/app/gateMyStock';
 import { readCachedMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { readImpliedPack } from '@/services/earningsImpliedService';
 import { readGateReceipts, type SelectGateReceipt } from '@/services/gateReceipt';
-import { readMyInsights, selectMyInsightCard, selectMyMoveCard } from '@/services/gateMyInsight';
+import { readMyInsights, selectMyInsightCard, selectMyMoveCard, selectPopularMoveCard } from '@/services/gateMyInsight';
 import { generateLines } from '@/services/watchlistAiLineService';
 import { readMoves } from '@/services/watchlistMovePublic';
+import { PREWARM_TICKERS } from '@/lib/popularTickers';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView } from '@/lib/todayPicks/view';
 import type { Loc } from '@/lib/todayPicks/types';
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
                 let insights: Awaited<ReturnType<typeof readMyInsights>> = null;
                 if (mine.length) void readMyInsights(mine).then(read => { insights = read; }).catch(() => undefined);
                 let moves: Awaited<ReturnType<typeof readMoves>> = {};
-                if (mine.length) void readMoves(mine).then(read => { moves = read; }).catch(() => undefined);
+                void readMoves([...mine, ...PREWARM_TICKERS]).then(read => { moves = read; }).catch(() => undefined);
                 const picksRead = withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS).catch(() => null);
                 // 영수증은 기존 읽기와 병렬로 시작한다. 완료된 경우에만 선택 함수가 준비된다.
                 let selectReceipt: SelectGateReceipt | undefined;
@@ -73,6 +74,7 @@ export async function GET(request: Request) {
                         const free = selectMyStockCard(cal.rows || [], pack, sample, loc);
                         if (free) card = { ...free, kind: undefined };
                     }
+                    if (!card) card = selectPopularMoveCard(moves, loc);
                     if (!card && view) card = selectGateValue(view, loc);
                     if (card && selectReceipt) {
                         const receipt = selectReceipt(card.ticker);

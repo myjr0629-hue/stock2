@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, beforeEach } from 'node:test';
+import { gateFunnelDetail } from '../src/lib/app/funnelSchema';
 import { whyFits, type WatchlistWhyLine } from '../src/lib/app/watchlistAiLine';
 
 const cache = new Map<string, unknown>();
@@ -8,7 +9,7 @@ const file = require.resolve('../src/services/redisClient');
 const mget = async (keys: string[]) => { if (fail) throw Error(); return keys.map(k => cache.get(k) ?? null); };
 require.cache[file] = { id: file, filename: file, loaded: true, exports: { getFromCache: async (k: string) => cache.get(k) ?? null, mgetFromCache: mget, mgetFromCacheStrict: mget, setInCache: async () => true, claimAiRegenSlot: async () => true } } as never;
 const { readMoves, readClosedMoves, whyLineOf, moveDay, moveUntil, MOVE_PUBLIC_SWITCH } = require('../src/services/watchlistMovePublic') as typeof import('../src/services/watchlistMovePublic');
-const { selectMyMoveCard } = require('../src/services/gateMyInsight') as typeof import('../src/services/gateMyInsight');
+const { selectMyMoveCard, selectPopularMoveCard } = require('../src/services/gateMyInsight') as typeof import('../src/services/gateMyInsight');
 const { moveKey } = require('../src/services/watchlistMoveShadow') as typeof import('../src/services/watchlistMoveShadow');
 
 const at = Date.parse('2026-12-22T10:00:00Z');           // 05:00 ET
@@ -67,5 +68,11 @@ test('big-mover row and paywall card reuse the same line', async () => {
   assert.equal(selectMyMoveCard(moves, ['TSLA', 'AMD'], 'en', at)?.why, 'Chip stocks fell after the House passed a bill tightening AI export controls');
   assert.equal(selectMyMoveCard(moves, ['AMD'], 'ko', at)?.kind, 'mineai');
   assert.equal(selectMyMoveCard(moves, ['TSLA'], 'ko', at), null);
+  // 내 종목이 없을 때는 가장 크게 움직인 인기 종목의 이유 — 따로 센다
+  const two = { AMD: moves.AMD, MU: { ...moves.AMD, ticker: 'MU', change: -6 } };
+  assert.deepEqual([selectPopularMoveCard(two, 'ko', at)?.ticker, selectPopularMoveCard(two, 'ko', at)?.kind], ['MU', 'whypop']);
+  assert.equal(selectPopularMoveCard({}, 'ko', at), null);
+  assert.equal(selectPopularMoveCard(two, 'ko', moves.AMD.until), null);
+  assert.deepEqual(gateFunnelDetail('cta', 'hard_gate_all', 'ko', 'whypop'), { locale: 'ko', variant: 'whypop' });
   assert.deepEqual(whyLineOf(moves.AMD, 'ja'), { why: line.ja, next: null, until: moves.AMD.until, session: 'pre', change: -4.7 });
 });
