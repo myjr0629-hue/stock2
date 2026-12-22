@@ -76,6 +76,15 @@ function intraday(saved: SavedQuote | null, day: string, now: number): Quote | n
   return { price, change: (price / prev - 1) * 100, at, session: phase };
 }
 
+/** 마감 뒤 공식 종가가 적재되기 전 — 마감 2분 안의 마지막 정규장 체결. 적재기의 임시 종가(15:57)보다 뒤다 */
+function lastRegular(saved: SavedQuote | null, day: string): Quote | null {
+  const rt = saved?.rt, price = rt?.normal_market_hours_last_price, prev = rt?.eod_close_price;
+  const at = Date.parse(rt?.normal_market_hours_last_time ?? ''), close = etWallTimeToMs(day, sessionCloseMinutes(day));
+  if (!price || !prev || !(price > 0) || !(prev > 0) || rt?.eod_close_date !== prevTradingDate(day) ||
+      !(at >= close - 120_000 && at <= close + 60_000)) return null;
+  return { price, change: (price / prev - 1) * 100, at, session: 'closed' };
+}
+
 /** 정규장 중에는 저장된 5분 안 체결값, 마감 뒤에는 그날 공식 종가 — 공급사 호출 없음. 없거나 늦으면 null */
 export async function readSessionQuote(ticker: string, now = Date.now()): Promise<Quote | null> {
   const day = moveDay(now);
@@ -84,8 +93,10 @@ export async function readSessionQuote(ticker: string, now = Date.now()): Promis
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 800); });
   try {
-    const saved = phase === 'closed' ? closing(ticker, day)
-      : mgetFromCacheStrict<SavedQuote>([SNAP_LAST_GOOD_PREFIX + ticker]).then(r => intraday(r[0], day, now));
+    const stored = () => mgetFromCacheStrict<SavedQuote>([SNAP_LAST_GOOD_PREFIX + ticker]).then(r => r[0]);
+    const saved = phase === 'closed'
+      ? closing(ticker, day).then(async official => official ?? lastRegular(await stored(), day))
+      : stored().then(s => intraday(s, day, now));
     return await Promise.race([saved, limit]);
   } catch {
     return null;

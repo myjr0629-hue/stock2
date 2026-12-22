@@ -19,8 +19,11 @@ test('정규장 중 5분 안 체결값만, 장 밖·늦은 값·다른 날 종�
   assert.equal(await readSessionQuote('NVDA', at('14:40')), null);
   reads = 0;
   assert.equal(await readSessionQuote('NVDA', at('08:00')), null);
-  assert.equal(await readSessionQuote('NVDA', at('16:30')), null);   // 공식 종가가 아직 없으면 지어내지 않는다
+  row = saved(at('15:57'));
+  assert.equal(await readSessionQuote('NVDA', at('16:30')), null);   // 마감 전 값은 종가가 아니다
+  row = saved(at('15:59'));
+  assert.equal((await readSessionQuote('NVDA', at('16:30'))).price, 135.5);   // 공식 종가 전에는 마지막 정규장 체결
   official = { close: 134.92, prevClose: 141.44 };
   assert.equal((await readSessionQuote('NVDA', at('16:30'))).price, 134.92);
-  assert.deepEqual([reads, closes], [0, 2]);
+  assert.deepEqual([reads, closes], [2, 3]);
 });
