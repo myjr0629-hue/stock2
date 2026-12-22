@@ -4,6 +4,7 @@ import { toLoc } from '@/lib/earningsWeek';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { mdName, nameWithTicker } from '@/lib/seo/earningsPage';
 import { earningsSymbol, percent, timeET, WHY_COPY, whyMetadata, whyPath } from '@/lib/seo/whyPage';
+import { MARKET_COPY } from '@/lib/seo/whyMarket';
 import { readWhyHub } from '@/services/whyPageService';
 import { moveDay } from '@/services/watchlistMovePublic';
 
@@ -29,6 +30,7 @@ export default async function WhyHub(props: Props) {
   const { l, rows, heading } = await load(props);
   await markPageView('why', l);
   return <WhyPage l={l} heading={heading} modified={Math.max(0, ...rows.map(r => r.move.at)) || null}>
+    <p><strong><a href={whyPath(l, 'market')}>{MARKET_COPY[l].link}</a></strong></p>
     <ul>{rows.map(({ move: m, change, at }) => <li key={m.ticker}>
       <strong><a href={whyPath(l, m.ticker)}>{nameWithTicker(earningsSymbol(m.ticker), l)}</a> · {percent(change)}</strong>
       <small>{WHY_COPY[l][m.session]} · {timeET(at, l)}</small>

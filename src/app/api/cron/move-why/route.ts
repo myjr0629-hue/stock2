@@ -6,6 +6,7 @@ import { etDateOf, isNonTradingDay } from '@/lib/marketCalendar';
 import { generateLines } from '@/services/watchlistAiLineService';
 import { loadMovers } from '@/services/todayPicksService';
 import { moveDay, moveKey } from '@/services/watchlistMovePublic';
+import { readWhyMarket } from '@/services/whyMarketService';
 import { readWhyFeed } from '@/services/whyPageService';
 import { getFromCache, mgetFromCache, setInCache } from '@/services/redisClient';
 import { INDEXNOW_HOST, submitIndexNow } from '@/lib/seo/indexNow';
@@ -33,8 +34,11 @@ async function countUpdated(tickers: string[], since: number): Promise<number> {
 async function tellSearchEngines(now: number): Promise<number> {
     const today = moveDay(now), key = 'why:indexnow:' + today;
     const [done, moves] = await Promise.all([getFromCache<string[]>(key), readWhyFeed(now)]);
+    const market = await readWhyMarket(now);
+    const candidates = moves.map(({ ticker, session, date }) => ({ ticker, session, date }));
+    if (market.modified) candidates.push({ ticker: 'market', session: market.session, date: market.day });
     const sent = new Set(Array.isArray(done) ? done : []);
-    const fresh = moves.filter(m => m.date === today && !sent.has(m.ticker + ':' + m.session));
+    const fresh = candidates.filter(m => m.date === today && !sent.has(m.ticker + ':' + m.session));
     if (!fresh.length) return 0;
     const paths = ['/why', ...new Set(fresh.map(m => '/why/' + m.ticker))];
     const res = await submitIndexNow(paths.flatMap(p => ['en', 'ja', 'ko'].map(l => `https://${INDEXNOW_HOST}/${l}${p}`)));

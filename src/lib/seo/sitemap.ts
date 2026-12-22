@@ -82,7 +82,10 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
     })
     .catch(() => ({ earningsTickers: [], hasHub: false, hasScorecard: false }));
 
-  const why = await import('@/services/whyPageService').then(m => m.whySitemapEntries()).catch(() => []);
+  const why: { path: string; at: number }[] = await import('@/services/whyPageService').then(m => m.whySitemapEntries()).catch(() => []);
+
+  const market = await import('@/services/whyMarketService').then(m => m.readWhyMarket(now)).catch(() => null);
+  if (market?.modified) why.push({ path: '/why/market', at: market.modified });
 
   for (const loc of locales) {
     for (const { path, at } of why) {

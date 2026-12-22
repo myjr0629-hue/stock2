@@ -15,6 +15,7 @@ import { MOVE_PUBLIC_SWITCH, moveKey, moveDay, publicMove, whyLineOf, type Publi
 
 const symbols = new Set([...FLOW_TICKERS, ...PREWARM_TICKERS, ...EARNINGS_PAGE_TICKERS,
   ...EARNINGS_INDEX_NAMES.keys()].map(canonicalShareClass).filter(isFlowTicker));
+symbols.delete('MARKET');
 export const isWhyTicker = (ticker: string) => symbols.has(ticker);
 
 type Doc = NonNullable<Parameters<typeof publicMove>[0]>;
@@ -36,7 +37,7 @@ function articleUrl(article: object) {
   } catch { /* 원문 주소가 없으면 매체만 표시한다. */ }
 }
 
-function session(date: string, now: number): Quote['session'] {
+export function whySession(date: string, now: number): Quote['session'] {
   const clock = etClock(now);
   if (clock.date !== date || clock.minutes >= sessionCloseMinutes(date)) return 'closed';
   return clock.minutes < 570 ? 'pre' : 'reg';
@@ -49,7 +50,7 @@ function project(doc: Doc | null, ticker: string, date: string, now: number, cur
       !doc.cited.every(a => typeof a?.title === 'string' && a.title.trim() && typeof a.source === 'string' &&
         a.source.trim() && Date.parse(a.publishedAt) <= doc.at)) return null;
   const move = publicMove(doc, date, current ? now : doc.at);
-  if (!move || moveDay(doc.at) !== date || session(date, doc.at) !== move.session ||
+  if (!move || moveDay(doc.at) !== date || whySession(date, doc.at) !== move.session ||
       Object.values(move.text).some(s => !s.trim())) return null;
   const { sector, market } = doc.facts;
   const articles = doc.cited;
@@ -64,14 +65,14 @@ type SavedQuote = { rt?: {
 } };
 
 function intraday(saved: SavedQuote | null, day: string, now: number): Quote | null {
-  const rt = saved?.rt, phase = session(day, now);
+  const rt = saved?.rt, phase = whySession(day, now);
   if (!rt || phase === 'closed' || rt.eod_close_date !== prevTradingDate(day)) return null;
   const price = phase === 'pre' ? rt.last_price : rt.normal_market_hours_last_price;
   const at = Date.parse((phase === 'pre' ? rt.last_time : rt.normal_market_hours_last_time) ?? '');
   const prev = rt.eod_close_price;
   if (!price || !prev || price <= 0 || prev <= 0 || !Number.isFinite(price) || !Number.isFinite(prev) ||
       !Number.isFinite(at) || at > now || now - at > (phase === 'pre' ? 30 : 5) * 60_000 ||
-      moveDay(at) !== day || session(day, at) !== phase) return null;
+      moveDay(at) !== day || whySession(day, at) !== phase) return null;
   return { price, change: (price / prev - 1) * 100, at, session: phase };
 }
 
@@ -97,7 +98,7 @@ async function batches<T>(items: T[], read: (part: T[]) => Promise<void>) {
   await Promise.all(Array.from({ length: Math.min(4, Math.ceil(items.length / 120)) }, worker));
 }
 
-type Mode = 'detail' | 'link' | 'hub' | 'sitemap' | 'feed';
+type Mode = 'market' | 'detail' | 'link' | 'hub' | 'sitemap' | 'feed';
 async function read(tickers: string[], day: string, now: number, mode: Mode): Promise<WhyView[]> {
   // 기존 실적·flow의 본문은 링크 조회 지연에 오래 묶이지 않게 한다.
   const budget = mode === 'link' ? 800 : 4000;
@@ -115,12 +116,12 @@ async function read(tickers: string[], day: string, now: number, mode: Mode): Pr
 async function load(tickers: string[], day: string, now: number, mode: Mode, deadline: number): Promise<WhyView[]> {
   const [on] = await mgetFromCacheStrict<unknown>([MOVE_PUBLIC_SWITCH]);
   if (on !== 1 && on !== '1') return [];
-  const phase = session(day, now);
+  const phase = whySession(day, now);
   const stamp = [day, phase, Math.floor(now / TTL)].join('/');
   if (snapshot.stamp !== stamp) snapshot = { stamp, memo: new Map() };
   const { memo } = snapshot;
   const dates = [day];
-  const days = mode === 'hub' ? 1 : mode === 'feed' ? 3 : 5;
+  const days = mode === 'hub' || mode === 'market' ? 1 : mode === 'feed' ? 3 : 5;
   while (dates.length < days) dates.push(prevTradingDate(dates[dates.length - 1]));
   const missing = dates.flatMap(date => tickers.map(ticker => ({ ticker, date, key: moveKey(ticker, date) })))
     .filter(r => !memo.has(r.key));
@@ -133,12 +134,12 @@ async function load(tickers: string[], day: string, now: number, mode: Mode, dea
 
   // 스위치와 장중 체결은 5분 메모 밖에서 매번 대조한다.
   if (Date.now() >= deadline) return [];
-  const candidates = tickers.filter(t => mode === 'detail' || memo.get(moveKey(t, day)));
+  const candidates = tickers.filter(t => mode === 'detail' || (mode === 'market' && marketFunds.has(t)) || memo.get(moveKey(t, day)));
   const quotes = new Map<string, Quote | null>();
   if (phase === 'closed') {
     await Promise.all(candidates.map(async t => {
       const close = closing(t, day);
-      quotes.set(t, await (mode === 'feed' ? close : close.catch(() => null)));
+      quotes.set(t, await (mode === 'feed' || mode === 'market' ? close : close.catch(() => null)));
     }));
   } else {
     await batches(candidates, async part => {
@@ -155,6 +156,14 @@ async function load(tickers: string[], day: string, now: number, mode: Mode, dea
     const history = dates.slice(1).flatMap(date => memo.get(moveKey(ticker, date)) ?? []);
     return { ticker, day, now, quote, current, history, modified: current?.at ?? history[0]?.at ?? null };
   });
+}
+
+export const benchmarks = ['SPY', 'QQQ', 'DIA', 'IWM'] as const;
+export const sectorFunds = ['XLK', 'XLC', 'XLY', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLP', 'XLRE', 'XLU'];
+const marketFunds = new Set([...benchmarks, ...sectorFunds]);
+
+export function readWhyMarketRows(now: number) {
+  return read([...new Set([...symbols, ...marketFunds])], moveDay(now), now, 'market');
 }
 
 // 동시에 들어온 목록 요청은 하나로 합친다. 읽기 실패 시 빈 목록을 반환한다.

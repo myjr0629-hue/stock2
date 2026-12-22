@@ -1,6 +1,8 @@
 import { moveLanguageFits } from '@/lib/ai/watchlistMoveGuard';
 import type { Loc } from '@/lib/earningsWeek';
 import { percent, timeET, WHY_COPY, whyHeading, whyPath } from '@/lib/seo/whyPage';
+import { MARKET_COPY, marketHeading, marketSummary, rankedFunds, fundName, reasonContext } from '@/lib/seo/whyMarket';
+import { readWhyMarket } from '@/services/whyMarketService';
 import { readWhyFeed, type WhyMove } from '@/services/whyPageService';
 
 export const feedMinutes = 10;
@@ -88,21 +90,38 @@ function paragraphs([m, ...others]: WhyMove[], l: Loc) {
 
 export async function whyItems(l: Loc, base: string, now: number, channel: 'smartnews' | 'rss') {
   const moves = await readWhyFeed(now).catch(() => []);
-  return groups(moves, l).map(group => {
-    const m = group[0];
-    const { title } = whyHeading({ ticker: m.ticker, current: m, day: m.date, now }, l);
-    const url = base + whyPath(l, m.ticker);
+  const market = await readWhyMarket(now).catch(() => null);
+  function item(slug: string, heading: { title: string; description: string }, day: string, session: string, at: number, lines: string[]) {
+    const url = base + whyPath(l, slug);
     const image = escapeXml(url + '/opengraph-image');
-    const body = paragraphs(group, l).map(s => `<p>${escapeXml(s)}</p>`).join('');
+    const body = lines.map(s => `<p>${escapeXml(s)}</p>`).join('');
     return `<item>
-<title>${escapeXml(title)}</title>
+<title>${escapeXml(heading.title)}</title>
 <link>${escapeXml(url + '?from=' + channel + '_' + l)}</link>
-<guid isPermaLink="false">signumhq:why:${m.ticker}:${m.date}:${m.session}</guid>
-<pubDate>${new Date(m.at).toUTCString()}</pubDate>
+<guid isPermaLink="false">signumhq:why:${slug}:${day}:${session}</guid>
+<pubDate>${new Date(at).toUTCString()}</pubDate>
 <dc:creator>SIGNUM HQ</dc:creator>
 <media:thumbnail url="${image}"/>
-<description>${escapeXml(m.text[l])}</description>
-<content:encoded><![CDATA[<img src="${image}" alt="${m.ticker}"/>${body}]]></content:encoded>
+<description>${escapeXml(heading.description)}</description>
+<content:encoded><![CDATA[<img src="${image}" alt="${slug}"/>${body}]]></content:encoded>
 </item>`;
-  }).join('\n');
+  }
+  const items = groups(moves, l).map(group => {
+    const m = group[0];
+    const heading = whyHeading({ ticker: m.ticker, current: m, day: m.date, now }, l);
+    return item(m.ticker, heading, m.date, m.session, m.at, paragraphs(group, l));
+  });
+  if (market?.modified && market.reason) {
+    const h = marketHeading(market, l), c = MARKET_COPY[l];
+    const funds = ([1, -1] as const).flatMap(sign => {
+      const rows = rankedFunds(market, sign).map(({ ticker, quote }) =>
+        fundName(ticker, l) + ' ' + percent(quote.change) + ' (' + timeET(quote.at, l) + ')');
+      return rows.length ? [[sign > 0 ? c.gain : c.loss, ...rows].join(' · ')] : [];
+    });
+    const sources = market.reason.sources.map(a => a.source + ' (' + timeET(Date.parse(a.publishedAt), l) + ')');
+    items.unshift(item('market', h, market.day, market.session, market.reason.at, [
+      h.description, reasonContext(market.reason, l), marketSummary(market, l), ...funds, [WHY_COPY[l].sources, ...sources].join(' · '), c.ai, WHY_COPY[l].note,
+    ]));
+  }
+  return items.join('\n');
 }
