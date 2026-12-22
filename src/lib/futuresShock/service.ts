@@ -33,6 +33,23 @@ if ARGV[3] == '1' then
 end
 return 1`;
 
+/** 원인 없이 나간 같은 사건의 글만 바꾼다 — 그 사이 더 큰 사건이나 원인 있는 글이 들어왔으면 그대로 둔다. */
+export const REVISE = `
+local raw = redis.call('GET',KEYS[1])
+if not raw then return 0 end
+local shown, event = cjson.decode(raw), cjson.decode(ARGV[1])
+if shown.id ~= event.id or shown.at > event.at or (shown.sources and #shown.sources > 0) then return 0 end
+redis.call('SET',KEYS[1],ARGV[1],'KEEPTTL')
+redis.call('LPUSH',KEYS[2],ARGV[1])
+redis.call('EXPIRE',KEYS[2],2592000)
+return 1`;
+export const TAKE_REVISION = `
+if tonumber(redis.call('GET',KEYS[1]) or 0) >= 8 or redis.call('EXISTS',KEYS[2]) == 1 then return 0 end
+redis.call('INCR',KEYS[1])
+redis.call('EXPIRE',KEYS[1],172800)
+redis.call('SET',KEYS[2],1,'EX',840)
+return 1`;
+
 export async function drainShockQueue(redis: Redis, pushEnabled: () => Promise<boolean>, send: Parameters<typeof pushShock>[3], now = Date.now) {
     const rows = await redis.hgetall<Record<string, Shock>>(PENDING);
     for (const event of Object.values(rows || {}).sort((a, b) => a.at - b.at)) {
@@ -69,8 +86,11 @@ export async function processShock(dry: boolean) {
             return !!await redis().eval(PUBLISH, [state(e), LATEST, 'futures:shock:' + e.day, PENDING], [JSON.stringify(e), LIMITS.ttl, notify ? 1 : 0]);
         },
         push: drain,
+        current: () => redis().get<Shock>(LATEST),
+        async takeRevision(e) { return !!await redis().eval(TAKE_REVISION, ['futures:shock:revisions:' + e.id, 'futures:shock:revision-wait:' + e.id], []); },
+        async revise(e) { return !!await redis().eval(REVISE, [LATEST, 'futures:shock:' + e.day], [JSON.stringify(e)]); },
     };
     const result = await runShock(deps, dry);
-    if (!dry && result.status !== 'inactive' && result.status !== 'published') await drain();
+    if (!dry && result.status !== 'inactive' && result.status !== 'published' && result.status !== 'revised') await drain();
     return result;
 }

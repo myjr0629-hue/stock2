@@ -345,6 +345,46 @@ async function workflow() {
     b = backdrop(2);
     assert.equal((await runShock(d)).status, 'published');
     assert.deepEqual([calls.publishes, calls.pushes], [3, 3]);
+    // 12/22: 원인 없이 나간 브리핑은 원인 기사가 나온 뒤 다시 쓴다 — 알림·새 발행 없이, 근거가 확인될 때만.
+    b = backdrop(2);
+    const unexplained = JSON.stringify({ ...JSON.parse(serialize), evidenceIds: [] });
+    let shown: Shock | null = null, slots = 1;
+    const revised: Shock[] = [];
+    const rd: ShockDeps = { ...d, reserve: async () => false, takeAttempt: async () => { throw Error('first-publication budget'); },
+        current: async () => shown, takeRevision: async () => slots-- > 0, revise: async e => { revised.push(e); return true; } };
+    const base = triggersFor(b, historyAt(now), now)[0];
+    const first = checkDraft({ ...facts, backdrop: b }, base, unexplained, [], historyAt(now))!;
+    assert.equal(first.sources.length, 0);
+    assert.equal((await runShock(rd)).status, 'already-seen');            // 떠 있는 글 없음
+    shown = { ...first, sources: facts.news.slice(0, 1) };
+    assert.equal((await runShock(rd)).status, 'already-seen');            // 원인이 이미 있음
+    for (const other of [{ direction: 'down' as const }, { session: '2020-01-02' }, { expiresAt: now }]) {
+        shown = { ...first, ...other };
+        assert.equal((await runShock(rd)).status, 'already-seen');
+    }
+    assert.equal(slots, 1);
+    shown = first;
+    const pushes = calls.pushes, publishes = calls.publishes;
+    assert.equal((await runShock({ ...rd, generate: async () => unexplained })).status, 'already-seen');   // 여전히 근거 없음 → 그대로
+    assert.equal(revised.length, 0);
+    slots = 1;
+    assert.equal((await runShock(rd)).status, 'revised');
+    assert.equal(revised[0].id, first.id);
+    assert.ok(revised[0].sources.length > 0);
+    assert.deepEqual([calls.pushes, calls.publishes], [pushes, publishes]);
+    assert.equal((await runShock(rd)).status, 'already-seen');            // 간격 안
+    // 움직임이 문턱 아래로 줄어도 절반 이상 남았으면 다시 쓰고, 되돌렸으면 그대로 둔다
+    slots = 1; b = backdrop(0.93);
+    assert.equal((await runShock(rd)).status, 'revised');
+    assert.equal(revised[1].pct, 0.93);
+    slots = 1; b = backdrop(0.3);
+    assert.equal((await runShock(rd)).status, 'below-threshold');
+    assert.equal(slots, 1);
+    const { shockNews } = require('../src/lib/futuresShock/inputs');
+    const old = (id: string, ms: number) => ({ id, k: id, summaryEN: 'EN ' + id, source: 'CNBC', publishedAt: iso(ms) });
+    const doc = { v: 1, day: 'x', at: '', items: [old('fixture-0', now - 60_000), old('law', now - 5 * 3600_000), old('stale', now - 7 * 3600_000), old('future', now + 60_000)] };
+    assert.deepEqual(shockNews([{ ...source, id: 'fixture-0' }], [doc, doc, null], now).map((n: { id: string; headline: string }) => [n.id, n.headline]),
+        [['fixture-0', source.headline], ['law', 'EN law']]);
     const sanitized: Shock[] = [];
     const result = await runShock({ ...d, backdrop: async () => marketFacts.backdrop, reserve: async () => true,
         generate: async () => JSON.stringify(mixed), publish: async event => { sanitized.push(event); return true; } });
@@ -656,6 +696,7 @@ async function routes() {
         const state = (await importModule(pathToFileURL(require.resolve('./_giftLuaMock.mjs')).href)).mockRedis();
         const samples: Record<string, unknown> = { prior: historyAt(now)[0] };
         Redis.fromEnv = () => ({
+            get: async () => null,
             hgetall: async (key: string) => key.includes('overnight:') ? samples : null,
             multi: () => ({ hsetnx: (_key: string, id: string, value: unknown) => ({ expire: () => ({ exec: async () => { samples[id] ??= value; } }) }) }),
             eval: (script: string, keys: string[], args: unknown[]) => state.eval(script, keys.length, ...keys, ...args.map(String)),
@@ -668,6 +709,20 @@ async function routes() {
             assert.equal(response.status, 200);
         }
         assert.equal(rejectedDrafts, 3);
+        // 12/22 다시 쓰기 저장: 간격·횟수 상한, 원인 없는 같은 사건만 교체, 만료 유지
+        const { REVISE, TAKE_REVISION } = require('@/lib/futuresShock/service');
+        const run = (script: string, keys: string[], ...args: string[]) => state.eval(script, keys.length, ...keys, ...args);
+        assert.equal(await run(TAKE_REVISION, ['rev:n', 'rev:wait']), 1);
+        assert.equal(await run(TAKE_REVISION, ['rev:n', 'rev:wait']), 0);
+        const blank = { ...shock, sources: [], at: shock.at - 1 };
+        const put = (v: object) => run("return redis.call('SET',KEYS[1],ARGV[1],'EX',900) and 1 or 0", ['rev:latest'], JSON.stringify(v));
+        // 모의 해석기에 목록 명령이 없어 기록용 LPUSH 한 줄만 빼고 판정·교체 원문을 그대로 돌린다
+        const revise = (v: object) => run(REVISE.replace(/^redis\.call\('LPUSH'.*$/m, ''), ['rev:latest', 'rev:day'], JSON.stringify(v));
+        assert.equal(await revise(shock), 0);
+        for (const kept of [shock, { ...blank, id: 'other' }, { ...blank, at: shock.at + 1 }]) { await put(kept); assert.equal(await revise(shock), 0); }
+        await put(blank);
+        assert.equal(await revise(shock), 1);
+        assert.equal(await revise(shock), 0);
     } finally {
         Redis.fromEnv = saved.client; cache.getAuthoritativeCache = saved.flag; cache.mgetFromCache = saved.mget;
         ladder.runLadder = saved.ladder; dealer.getDealerGamma = saved.dealer; Date.now = saved.now;
