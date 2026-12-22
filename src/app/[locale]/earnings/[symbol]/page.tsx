@@ -46,7 +46,7 @@ function metaParts(view: EarningsPageView, l: Loc, nowMs: number) {
   // 오늘 이미 나온 발표(«발표됨 · 결과 집계 중») — 같은 날짜를 «다음 발표»로 부르지 않는다
   const reported = view.next && view.next.phase === 'done' ? view.next : null;
   const est = upcoming && upcoming.dateStatus !== 'confirmed' ? c.estTag : '';
-  const date = upcoming ? `${mdName(upcoming.date, l)}${est}` : null;
+  const date = upcoming ? `${mdName(upcoming.date, l)}${l === 'en' ? ', ' + upcoming.date.slice(0, 4) : ''}${est}` : null;
   const shown = upcoming ?? reported;
   const local = shown ? localWhenText(shown, l) : null;
   const last = view.history[0] ?? null;

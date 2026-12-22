@@ -737,7 +737,7 @@ const JA: EpCopy = {
 
 const EN: EpCopy = {
   kicker: 'US stock earnings · Expected vs actual',
-  h1: (n) => `${n} Earnings Date, Expected Move vs Actual`,
+  h1: (n) => `${n} Next Earnings Date, Expected Move vs Actual`,
   lead: (n) => `How far the options market priced ${n} stock to move around earnings (the expected move), recorded next to the actual regular-session closing move after the report.`,
   nextT: 'Next earnings report',
   reportedT: 'Latest earnings report',
@@ -801,17 +801,18 @@ const EN: EpCopy = {
   asOf: ({ at }) => `Stored data read at ${at} UTC`,
   disc: 'Information and education only. Not investment advice or a recommendation to buy or sell, and no guarantee of accuracy or results.',
   metaTitle: ({ name, pct, date, graded, reported }) => (reported ? `${name} Earnings Reported ${reported} · Results Being Tallied${pct ? ` · Pre-Report Expected Move ${pct}` : ''} | SIGNUM HQ`
-    : pct && date ? `${name} Earnings Date ${date} · Expected Move ${pct} | SIGNUM HQ`
-    : date ? `${name} Earnings Date ${date} · Expected Move vs Actual | SIGNUM HQ`
+    : pct && date ? `${name} Next Earnings Date: ${date} · Expected Move ${pct} | SIGNUM HQ`
+    : date ? `${name} Next Earnings Date: ${date} · Expected Move vs Actual | SIGNUM HQ`
     : graded ? `${name} Earnings Expected Move vs Actual · ${graded} Graded | SIGNUM HQ`
-    : `${name} Earnings Date, Expected Move vs Actual | SIGNUM HQ`),
+    : `${name} Next Earnings Date, Expected Move vs Actual | SIGNUM HQ`),
   metaDesc: ({ name, pct, date, last, reported }) => [
     reported ? `${name} reported earnings on ${reported}; results are being tallied.` : date ? `${name} reports earnings next on ${date}.` : '',
     pct ? (reported ? `Before the report, options implied a ${pct} move.` : `Options imply a ${pct} move.`) : '',
     last ? `Last report (${md(last.date, 'en')}): expected ${expectedText(last.expectedPct)}, actual ${actualText(last.actualPct, last.expectedPct)} — ${last.beyond ? 'outside' : 'within'} the range.` : '',
     'Pre-report options pricing next to the actual closing move, report by report.',
   ].filter(Boolean).join(' '),
-  slotTitle: ({ name, slot }) => `${name} Earnings Date & Time — ${md(slot.etDate, 'en')}, ${slot.etTime ? `${clock12(slot.etTime, 'en')} ET` : slot.hour === 'amc' ? 'After the Close' : 'Before the Open'}${slot.confirmed ? '' : ' (est.)'} | SIGNUM HQ`,
+  // 12/23: 영어 검색어는 «{T} next earnings date»·«… 2027»이 대부분 — Next 와 연도를 제목에
+  slotTitle: ({ name, slot }) => `${name} Next Earnings Date & Time: ${md(slot.etDate, 'en')}, ${slot.etDate.slice(0, 4)}, ${slot.etTime ? `${clock12(slot.etTime, 'en')} ET` : slot.hour === 'amc' ? 'After the Close' : 'Before the Open'}${slot.confirmed ? '' : ' (est.)'} | SIGNUM HQ`,
   slotLine: ({ name, slot, pct, asOf }) => [
     slot.etTime
       ? `${name} reports earnings on ${longDate(slot.etDate, 'en')} at ${clock12(slot.etTime, 'en')} ET (${slot.confirmed ? 'company-confirmed' : 'estimated'}).`

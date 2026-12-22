@@ -120,7 +120,7 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
     assert.equal(mja.title, `${EARNINGS_COMPANIES[T].ja}(${T})決算発表は日本時間いつ？${jN} 米国引け後(予定) | SIGNUM HQ`);
     assert.ok(mja.description.startsWith(`${EARNINGS_COMPANIES[T].ja}(${T})の決算発表は日本時間${jN}、米国の引け後(NY ${jD}基準・予定日・企業発表前)。オプション価格基準の予想変動幅は±8.4%`), mja.description);
     const men = await page.generateMetadata(props('en', T));
-    assert.equal(men.title, `${EARNINGS_COMPANIES[T].en} (${T}) Earnings Date & Time — ${EP.md(D, 'en')}, After the Close (est.) | SIGNUM HQ`);
+    assert.equal(men.title, `${EARNINGS_COMPANIES[T].en} (${T}) Next Earnings Date & Time: ${EP.md(D, 'en')}, ${D.slice(0, 4)}, After the Close (est.) | SIGNUM HQ`);
     assert.match(men.description, /^.+ reports earnings on .+ after the close \(estimated date\)\. Options imply a ±8\.4% move/);
     assert.equal(men.openGraph.title, men.title);
     // 첫 단락(같은 <p> 안) 끝에 같은 한 줄 — 배치는 그대로
@@ -410,7 +410,7 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
       const pre = await render('2026-11-17T21:10:00Z');
       assert.equal(pre.ko.m.title, `${NV.ko} 실적 발표일·시간 — 한국시간 11월 18일(수) 오전 6시 20분 | SIGNUM HQ`);
       assert.equal(pre.ja.m.title, `${NV.ja}決算発表は日本時間いつ？11月18日(水) 午前6時20分 | SIGNUM HQ`);
-      assert.equal(pre.en.m.title, `${NV.en} Earnings Date & Time — Nov 17, 4:20 PM ET | SIGNUM HQ`);
+      assert.equal(pre.en.m.title, `${NV.en} Next Earnings Date & Time: Nov 17, 2026, 4:20 PM ET | SIGNUM HQ`);
       assert.ok(pre.ko.m.description.startsWith(`${NV.ko} 실적 발표 시간은 한국시간 11월 18일(수) 오전 6시 20분(뉴욕 11월 17일 16:20, 회사 공지)입니다. 옵션 가격 기준 예상 변동폭은 ±6.9%(11/17 장중 호가 기준)입니다.`), pre.ko.m.description);
       assert.ok(pre.ja.m.description.startsWith(`${NV.ja}の決算発表は日本時間11月18日(水)午前6時20分(NY 11月17日 16:20・企業発表済み)。`), pre.ja.m.description);
       assert.ok(pre.en.m.description.startsWith(`${NV.en} reports earnings on Tue, Nov 17, 2026 at 4:20 PM ET (company-confirmed). Options imply a ±6.9% move (Nov 17 live quotes).`), pre.en.m.description);
@@ -428,7 +428,7 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
       const nextNames = { ko: /다음 실적 발표일은 2026년 11월 17일/, ja: /次回の決算発表日は2026年11月17日/, en: /next report on Tue, Nov 17, 2026/ };
       for (const l of ['ko', 'ja', 'en'] as const) {
         const { h, m, faq } = post[l];
-        assert.doesNotMatch(m.title, /실적 발표일 11월 17일|決算発表はいつ？米国11月17日|Earnings Date Nov 17|발표일·시간|日本時間いつ|Date & Time/, `${l} title`);
+        assert.doesNotMatch(m.title, /실적 발표일 11월 17일|決算発表はいつ？米国11月17日|Earnings Date:? Nov 17|발표일·시간|日本時間いつ|Date & Time/, `${l} title`);
         assert.doesNotMatch(m.description, /실적 발표 시간은 한국시간|の決算発表は日本時間|reports earnings on/, `${l} desc (no upcoming slot)`);
         assert.doesNotMatch(m.description, /실적 발표일은 11월 17일|決算発表日は米国11月17日|reports earnings next on Nov 17/, `${l} desc`);
         assert.ok(faq.every((q: any) => !nextNames[l].test(q.acceptedAnswer.text)), `${l} FAQ JSON-LD`);
@@ -491,8 +491,8 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
     assert.equal(t({ date: '2026-11-02', hour: 'bmo', etTime: '07:00', dateStatus: 'confirmed' }, 'ko'), 'X 실적 발표일·시간 — 한국시간 11월 2일(월) 오후 9시 | SIGNUM HQ');
     // 장전 · 예정 — 같은 날, 숫자 없음
     assert.equal(t({ date: '2026-11-19', hour: 'bmo', dateStatus: 'est' }, 'ko'), 'X 실적 발표일·시간 — 한국시간 11월 19일(목) 미국 장 시작 전(예정) | SIGNUM HQ');
-    assert.equal(t({ date: '2026-11-19', hour: 'bmo', dateStatus: 'est' }, 'en'), 'X Earnings Date & Time — Nov 19, Before the Open (est.) | SIGNUM HQ');
-    assert.equal(t({ date: '2026-11-19', hour: 'amc', etTime: '16:20', dateStatus: 'confirmed' }, 'en'), 'X Earnings Date & Time — Nov 19, 4:20 PM ET | SIGNUM HQ');
+    assert.equal(t({ date: '2026-11-19', hour: 'bmo', dateStatus: 'est' }, 'en'), 'X Next Earnings Date & Time: Nov 19, 2026, Before the Open (est.) | SIGNUM HQ');
+    assert.equal(t({ date: '2026-11-19', hour: 'amc', etTime: '16:20', dateStatus: 'confirmed' }, 'en'), 'X Next Earnings Date & Time: Nov 19, 2026, 4:20 PM ET | SIGNUM HQ');
     // 장전/장후도 모름 → null(기존 틀) · 잘못된 날짜 → null
     assert.equal(EP.slotOf({ date: '2026-11-19', hour: '', dateStatus: 'est' }), null);
     assert.equal(EP.slotOf({ date: 'x', hour: 'amc' }), null);
