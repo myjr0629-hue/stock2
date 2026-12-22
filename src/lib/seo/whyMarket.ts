@@ -7,7 +7,7 @@ import { EP_LOCALES, mdName } from './earningsPage';
 import { percent, timeET, WHY_COPY } from './whyPage';
 
 type Text = Record<Loc, string>;
-export type MarketReason = { kind: 'futures' | 'close' | 'sector'; at: number; text: Text; sources: WhyMove['sources'] };
+export type MarketReason = { kind: 'futures' | 'sector'; at: number; text: Text; sources: WhyMove['sources'] };
 export type MarketStock = { move: WhyMove; change: number; at: number };
 export type Fund = { ticker: string; quote: WhyView['quote'] };
 export type MarketView = {
@@ -76,11 +76,6 @@ export function reasonContext(reason: MarketReason, l: Loc) {
     en: 'This was the reported driver of the move in Nasdaq futures.',
     ko: '나스닥 선물의 등락 배경으로 보도된 내용입니다.',
     ja: 'ナスダック先物の値動きの背景として報じられました。',
-  }[l];
-  if (reason.kind === 'close') return {
-    en: 'The closing report cited this news as context. A direct link to the market move is unconfirmed.',
-    ko: '장 마감 리포트가 짚은 배경입니다. 증시 등락과의 직접적인 인과관계는 확인되지 않았습니다.',
-    ja: '取引終了後のレポートが取り上げた材料です。相場との直接の因果関係は確認されていません。',
   }[l];
   return {
     en: 'Reports linked moves in at least three stocks in the sector to the same event.',

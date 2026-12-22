@@ -1,10 +1,6 @@
 import { cache } from 'react';
 import { readSessionShocks } from '@/lib/futuresShock/read';
 import { sessionAt, tidyText, type Shock } from '@/lib/futuresShock/event';
-import { selectServedBrief } from '@/lib/ai/crossBriefServe';
-import type { ClosingNarrative, ReportText } from '@/lib/ai/closingReport';
-import { etWallTimeToMs } from '@/lib/marketSession';
-import { sessionCloseMinutes } from '@/lib/marketCalendar';
 import { marketDirection, publishable, sectorReason, type MarketReason, type MarketView } from '@/lib/seo/whyMarket';
 import { benchmarks, readWhyMarketRows, sectorFunds, whySession } from './whyPageService';
 import { MOVE_PUBLIC_SWITCH, moveDay } from './watchlistMovePublic';
@@ -22,34 +18,12 @@ export function shockReason(events: Shock[], day: string, now: number, direction
     const sources = e.sources.filter(s => e.evidenceIds.includes(s.id))
       .map(({ headline: title, source, publishedAt }) => ({ title, source, publishedAt }));
     if (sources.length !== e.evidenceIds.length || !sources.every(s => cited(s, e.at))) continue;
-    const cause = (l: keyof ReportText) => tidyText(e.copy[l]?.cause || '').trim();
+    const cause = (l: keyof Shock['copy']) => tidyText(e.copy[l]?.cause || '').trim();
     const text = { en: cause('en'), ko: cause('ko'), ja: cause('ja') };
     if (!publishable(text, 0)) continue;
     return { kind: 'futures', at: e.at, sources, text };
   }
   return null;
-}
-
-type ReportNews = Source & { id: string; timing: string; publishedEt: string };
-export function closingReason(n: ClosingNarrative, news: ReportNews[], at: number, close: number): MarketReason | null {
-  if (!n?.why || !n.causeRefs?.length || !news?.length) return null;
-  const refs = news.filter(s => s.timing === 'before_or_during_cash_session' && cited(s, close + 59999)
-    && n.causeRefs.some(ref => ref.newsId === s.id && ref.kind === 'reported_context'));
-  // 날짜·기사 시각이 실제로 들어 있는 서사만 쓴다. 마감 뒤의 소식이나 전망은 이어 붙이지 않는다.
-  const first = (l: keyof ReportText) => n.why[l].split(/(?<=。)|(?<!\b[A-Z]\.)(?<=[.!?])\s+/u)
-    .map(s => s.trim()).find(s => refs.some(r => s.includes(r.publishedEt))) ?? '';
-  const text = { en: first('en'), ko: first('ko'), ja: first('ja') };
-  const sources = refs.filter(r => Object.values(text).some(s => s.includes(r.publishedEt)))
-    .map(({ title, source, publishedAt }) => ({ title, source, publishedAt }));
-  return sources.length && publishable(text, 0) ? { kind: 'close', text, sources, at } : null;
-}
-
-async function closeBrief(day: string, now: number) {
-  const picked = await selectServedBrief(async key => (await mgetFromCacheStrict([key]))[0], [day]);
-  const b = picked?.brief;
-  const at = Date.parse(b?.generatedAt), close = etWallTimeToMs(day, sessionCloseMinutes(day));
-  if (!(at >= close && at <= now)) return null;
-  return closingReason(b.structured?.closingNarrative, b.reportEvidence?.news, at, close);
 }
 
 function empty(now: number): MarketView {
@@ -75,7 +49,6 @@ async function build(now: number): Promise<MarketView> {
   if (direction === 'unknown') return v;
   try {
     if (direction !== 'mixed') v.reason = shockReason(await readSessionShocks(v.day), v.day, now, direction);
-    if (!v.reason && v.session === 'closed') v.reason = await closeBrief(v.day, now);
   } catch {
     // 상위 근거의 읽기 실패를 정상적인 근거 없음으로 해석하지 않는다.
     return v;

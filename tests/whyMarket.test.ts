@@ -43,7 +43,7 @@ stub('../src/services/intrinioClient', {
 
 const { MOVE_PUBLIC_SWITCH, moveDay, moveKey } = require('../src/services/watchlistMovePublic');
 const { whySession } = require('../src/services/whyPageService');
-const { readWhyMarket, closingReason } = require('../src/services/whyMarketService');
+const { readWhyMarket } = require('../src/services/whyMarketService');
 const { rankedFunds, sectorReason } = require('../src/lib/seo/whyMarket');
 const page = require('../src/app/[locale]/why/market/page');
 const hub = require('../src/app/[locale]/why/page');
@@ -234,47 +234,6 @@ test('스위치 차단, 읽기 실패, 예약 경로, 외부 요청 없음', asy
   await assert.rejects(ticker.default(props()), /404/);
   await assert.rejects(page.default(props('fr')), /404/);
   assert.equal(http, 0);
-});
-
-test('마감 검사를 통과한 서사의 첫 보도 문장만 채택하고 마감 뒤 기사·검사 탈락은 제외', async () => {
-  const { buildGenerationGuard, crossBriefKey } = require('../src/lib/ai/crossBriefServe');
-  const { newsEvidence, regularClose } = require('../scripts/lambda-cross-sector/closingReport');
-  const fixture = require('./fixtures/crossBriefServe.v4.json');
-  const d = '2026-10-22', generated = new Date('2026-10-22T21:50:00Z');
-  reset(d, 1080);
-  const close = (symbol: string, changePct: number) => regularClose({ symbol, changePct, price: 100, prevClose: 101,
-    marketTime: '2026-10-22T20:00:00Z', source: 'YAHOO', isStale: false }, symbol, d, generated);
-  const news = newsEvidence([{ title: 'Morning release', published_utc: '2026-10-22T12:30:00Z', source: 'Source' }], d, generated);
-  const tri = (ko: string, en: string, ja: string) => ({ ko, en, ja });
-  const n = {
-    version: 1, causeRefs: [{ newsId: 'market-1', kind: 'reported_context' }],
-    verdict: tri('S&P 500 -1.21%, NASDAQ 종합 -2.60%로 성장주 중심 하락.', 'S&P 500 -1.21% and NASDAQ Composite -2.60% closed lower, led by growth stocks.', 'S&P 500 -1.21%、NASDAQ総合 -2.60%で成長株中心に下落。'),
-    whatHappened: tri('반도체가 약세를 주도했으며 주도주 낙폭이 시장보다 컸다.', 'Semiconductors led the decline, with leaders falling more than the market.', '半導体が下落を主導し、主力株の下落幅が市場を上回った。'),
-    why: tri('2026-10-22 08:30 ET Source 보도는 장중 재료다. 성장주 부담으로 연결된다는 해석이며 인과는 미확인이다.', 'The Source report at 2026-10-22 08:30 ET provided session context. A link to growth-stock pressure is interpretation, not a confirmed cause.', '2026-10-22 08:30 ETのSource報道は取引中の背景材料。成長株への圧力との関連は解釈で、因果は未確認。'),
-    indicators: tri('당장의 불안이 석 달 뒤보다 낮다(VIX/VIX3M). 금리·달러·옵션 포지션 수치는 제공되지 않았다.', 'Near-term fear is below three-month fear (VIX/VIX3M). Yield, dollar and options positioning readings are not provided.', '当面の不安は三か月先より低い(VIX/VIX3M)。金利・ドル・オプションの数値は提供されていない。'),
-    watchNext: tri('일정은 제공되지 않았다. 단기 불안이 커지면 부담 증가, 줄면 긴장 완화로 해석한다.', 'No schedule is provided. Higher near-term fear indicates more strain, lower fear indicates easing strain.', '予定は提供されていない。当面の不安拡大は負担増、縮小は緊張緩和を示す。'),
-  };
-  const b = structuredClone(fixture.brief);
-  b.date = d;
-  b.generatedAt = generated.toISOString();
-  b.reportEvidence = { news, regularClose: { spx: close('^GSPC', -1.21), nasdaq: close('^IXIC', -2.60) }, events: [] };
-  b.structured.closingNarrative = n;
-  b.structured.marketOverview.summary = n.verdict;
-  b.guard = buildGenerationGuard({ brief: b, source: fixture.prompt + JSON.stringify(b.reportEvidence), provider: 'a55', model: 'fixture' });
-  assert.ok(b.guard.ok, JSON.stringify(b.guard.reasons));
-  data.set(crossBriefKey('v4', d), b);
-  chips.forEach(t => stock(t, -3));
-  shock('up');
-  assert.equal((await meta()).description, 'The Source report at 2026-10-22 08:30 ET provided session context.');
-  assert.equal((await meta('ja')).description, '2026-10-22 08:30 ETのSource報道は取引中の背景材料。');
-  assert.equal((await meta('ko')).description, '2026-10-22 08:30 ET Source 보도는 장중 재료다.');
-  assert.equal(closingReason(n, [{ ...news[0], timing: 'after_cash_close' }], now, now), null);
-  now += 600000;
-  b.guard.ok = false;
-  assert.equal((await meta()).description, line.en);
-  now += 600000;
-  failure = 'postmarket:';
-  assert.equal((await meta()).robots.index, false);
 });
 
 test('검색 통보는 종목이 없어도 세션별 한 번, 실패 후에만 재시도', async () => {
