@@ -72,6 +72,11 @@ test('4% before rounding on both observations, direction, session, date and fres
     }
 });
 
+test('English body keeps the first complete clause', () => {
+    assert.equal(fitWhyBody('Chip stocks fell as Congress passed a chip-export control bill; Nvidia dropped with the group.', 'en', -4), 'Chip stocks fell as Congress passed a chip-export control bill.');
+    assert.equal(fitWhyBody('Chip stocks fell after the House passed a bill tightening AI chip export controls on China, dragging AMD lower with the group.', 'en', -7), 'Chip stocks fell after the House passed a bill tightening AI chip export controls on China.');
+});
+
 test('mega caps alert from 3%, everything else from 4%', () => {
     for (const [t, change, ok] of [['NVDA', -3.05, true], ['NVDA', -2.95, false], ['TSLA', -3.5, false], ['AMD', -3.9, false], ['AAPL', -3.2, true]] as const)
         assert.equal(!!detectMoveWhy(move(t, reg, change, loss), quote(reg, change), reg), ok, t + change);

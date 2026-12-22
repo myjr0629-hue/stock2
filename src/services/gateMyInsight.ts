@@ -74,7 +74,11 @@ const FINISH: Record<'ko' | 'ja', [RegExp, string]> = {
 
 /** 이유 글을 카드 두 줄에 맞춘다. 앞 절만 남기면 «하락했고»·«下落し»처럼 말이 끊긴다 — 끝맺을 수 있는 말만 끝맺고 아니면 쓰지 않는다. */
 export function fitMoveLine(text: string, loc: Loc): string | null {
-  if (loc === 'en') return fitTwoLines(text, loc);
+  if (loc === 'en') {
+    // «…a bill; Nvidia dropped with the group.» — 쌍반점 앞은 그 자체로 온전한 문장이다
+    const head = text.length > EN_TWO_LINES ? text.split('; ')[0] : text;
+    return fitTwoLines(head, loc);
+  }
   const max = loc === 'ko' ? KO_TWO_LINES_EM : JA_TWO_LINES_EM;
   if (lineWidthEm(text) <= max) return text;
   const head = text.slice(0, Math.max(text.lastIndexOf(loc === 'ko' ? ', ' : '、'), 0));

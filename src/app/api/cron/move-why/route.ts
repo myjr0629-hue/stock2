@@ -5,16 +5,29 @@ import { PREWARM_TICKERS } from '@/lib/ai/creditPacing';
 import { etDateOf, isNonTradingDay } from '@/lib/marketCalendar';
 import { generateLines } from '@/services/watchlistAiLineService';
 import { loadMovers } from '@/services/todayPicksService';
-import { moveDay } from '@/services/watchlistMovePublic';
+import { moveDay, moveKey } from '@/services/watchlistMovePublic';
 import { readWhyFeed } from '@/services/whyPageService';
-import { getFromCache, setInCache } from '@/services/redisClient';
+import { getFromCache, mgetFromCache, setInCache } from '@/services/redisClient';
 import { INDEXNOW_HOST, submitIndexNow } from '@/lib/seo/indexNow';
 
 // 많이 담지만 인기 목록에 없는 종목 — 빠지면 장전 글에 머문다
 const ALSO_HELD = ['MRVL', 'SNDK', 'RKLB', 'ASTS', 'IONQ', 'RGTI', 'OKLO', 'VST', 'NVO'];
 
+const CHUNK = 50;
+
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
+
+/** 이번 회차에 실제로 다시 확인된 종목 수 — 0 이면 겉으로만 성공한 것이다 */
+async function countUpdated(tickers: string[], since: number): Promise<number> {
+    const day = moveDay(since);
+    let n = 0;
+    for (let i = 0; i < tickers.length; i += CHUNK) {
+        const docs = await mgetFromCache<{ at?: number }>(tickers.slice(i, i + CHUNK).map(t => moveKey(t, day))).catch(() => []);
+        n += docs.filter(d => (d?.at ?? 0) >= since).length;
+    }
+    return n;
+}
 
 // «오늘 왜» 글은 몇 시간 안에만 검색된다 — 이 날 처음 이유가 나온 종목의 공개 페이지를 바로 알린다(종목·세션마다 한 번)
 async function tellSearchEngines(now: number): Promise<number> {
@@ -38,8 +51,12 @@ export async function GET(req: NextRequest) {
     const movers = await loadMovers(t0).then(m => m.rows.map(r => r.ticker)).catch(() => [] as string[]);
     // 크게 움직인 종목부터 — 시간이 모자라면 뒤쪽 인기 종목이 다음 회차로 밀린다.
     const targets = [...new Set([...movers.slice(0, 25), ...ALSO_HELD, ...PREWARM_TICKERS])];
-    const r = await generateLines([], { whyTickers: targets, loc: 'en', deadline: t0 + 270_000 });
+    // 저장소는 한 번에 읽는 키 수가 제한된다 — 100종목을 넘기면 읽기가 통째로 비어 아무것도 갱신되지 않는다
+    for (let i = 0; i < targets.length && Date.now() < t0 + 235_000; i += CHUNK) {
+        await generateLines([], { whyTickers: targets.slice(i, i + CHUNK), loc: 'en', deadline: t0 + 270_000 });
+    }
+    const updated = await countUpdated(targets, t0);
     const told = await tellSearchEngines(Date.now()).catch((e: Error) => { console.warn('[Cron/MoveWhy] 검색 통보 실패:', e?.message); return 0; });
-    console.log(`[Cron/MoveWhy] ${targets.length}종목 ${r.ms}ms 검색 통보 ${told}`);
-    return NextResponse.json({ success: true, tickers: targets.length, movers: movers.length, ms: Date.now() - t0 });
+    console[updated ? 'log' : 'error'](`[Cron/MoveWhy] ${targets.length}종목 중 ${updated} 갱신 ${Date.now() - t0}ms 검색 통보 ${told}`);
+    return NextResponse.json({ success: true, tickers: targets.length, updated, movers: movers.length, ms: Date.now() - t0 });
 }

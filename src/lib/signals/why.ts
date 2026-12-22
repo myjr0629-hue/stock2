@@ -40,9 +40,9 @@ export function fitWhyBody(raw: string, loc: Loc, change: number): string | null
     if (loc === 'en') {
         if (!text.endsWith('.') || /[.!?]\s+[A-Z]/.test(text.replace(/\b(?:[A-Z]\.){2,}/g, ''))) return null;
         if (fits(text)) return text;
-        const head = text.split(/, (?:and|with) /)[0];
+        const head = text.split(/, (?:and|with|dragging|weighing|pulling|sending|leaving) |; /)[0];
         return /\b(?:fell|rose|slid|gained|dropped|climbed) (?:after|as|amid|on|following|over|because) .+/i.test(head)
-            && fits(head + '.') ? head + '.' : null;
+            && head.length < 100 ? head + '.' : null;
     }
     if (loc === 'ko' ? !/습니다\.$/.test(text) || /[.!?]\s/.test(text)
         : !/(?:です|ます|ました|でした)。$/.test(text) || /。.+。/.test(text)) return null;
