@@ -238,6 +238,43 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
     assert.notEqual(run.stored, true);
   });
 
+  // 12/23 운영: 주가 급락 다음 날 새 행사가(NVDA 46/216·COIN 58/124)를 결측으로 세어 종목 전체가 하루 전 판본에 머물렀다
+  const LISTED = [101, 102, 103, 104, 106];
+  const withPrev = (over: any = {}) => ({ prevStatus: 'OK', prevChainDate: '2026-10-08', prevStrikes: { expiration: E1, withOi: STRIKES }, ...over });
+  await t('[12/23] 직전 판본에 없던 새 행사가는 결측으로 세지 않는다 — 비율이 커도 저장하고 부분 입력은 밝힌다', async () => {
+    mem.clear(); missingExp = null; nullOiStrikes = 0; activeFarNull = [101, 102, 103];   // 16 중 6(38%)
+    const run: any = withPrev();
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+    assert.equal(d.options_status, 'OK');
+    assert.equal(run.stored, true);
+    assert.ok(/^oi_missing:6\//.test(d.partialReason), d.partialReason);
+    activeFarNull = [];
+  });
+  await t('[12/23] 직전 판본에 OI 가 있던 행사가의 결측은 새 상장이 아니다 — 막는다', async () => {
+    mem.clear(); activeFarNull = LISTED;
+    const run: any = withPrev({ prevStrikes: { expiration: E1, withOi: [...STRIKES, ...LISTED] } });
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+    assert.notEqual(d.options_status, 'OK');
+    assert.notEqual(run.stored, true);
+    activeFarNull = [];
+  });
+  await t('[12/23] 만기가 바뀌어 비교할 판본이 없으면 5개 행사가 이상이 전부 콜·풋 쌍으로 빌 때만 새 상장', async () => {
+    for (const [strikes, calls, ok] of [[LISTED, 0, true], [LISTED.slice(0, 4), 0, false], [LISTED, 1, false]] as const) {
+      mem.clear(); activeFarNull = [...strikes]; nullOiStrikes = calls;
+      const run: any = withPrev({ prevStrikes: { expiration: '2026-01-02', withOi: STRIKES } });
+      const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+      assert.equal(d.options_status === 'OK', ok, strikes.length + '/' + calls);
+    }
+    activeFarNull = []; nullOiStrikes = 0;
+  });
+  await t('[12/23] 새 행사가가 너무 많아 남은 계약이 40% 미만이면 막는다', async () => {
+    mem.clear(); activeFarNull = [101, 102, 103, 104, 106, 107, 108, 109];   // 26 중 16(62%)
+    const run: any = withPrev();
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+    assert.notEqual(d.options_status, 'OK');
+    activeFarNull = [];
+  });
+
   console.log('3. refreshStructureForWarm · inspectStoredVersions');
   await t('refreshStructureForWarm — 날짜 없는 프로브가 있어도 벤더 직접으로 새 판본을 저장하고 결과를 돌려준다', async () => {
     mem.clear(); missingExp = null; putProbe(null);

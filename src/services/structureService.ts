@@ -246,6 +246,13 @@ function refreshMinMs(v: StoredVersion | null | undefined): number {
     return v?.data?.debug?.chainSource === 'vendor-direct' ? 5 * 60 * 1000 : VERSION_FRESH_MS;
 }
 
+/** 판본에서 OI 가 실제로 있던 행사가(0 은 결측을 0 으로 채운 것일 수 있어 뺀다) */
+function strikesWithOi(data: any): ComputeOpts['prevStrikes'] {
+    const s = data?.structure;
+    if (!Array.isArray(s?.strikes)) return undefined;
+    return { expiration: data.expiration ?? null, withOi: s.strikes.filter((_: number, i: number) => Number(s.callsOI?.[i]) > 0 || Number(s.putsOI?.[i]) > 0) };
+}
+
 const refreshMemo = new Map<string, number>();
 
 /**
@@ -273,6 +280,7 @@ function scheduleRefresh(ticker: string, opts: { reason: string; prevChainDate?:
             prevStatus: cur?.data?.options_status ?? opts.prevStatus ?? null,
             prevHasGamma: Array.isArray(cur?.data?.structure?.gexCum) && cur!.data.structure.gexCum.some((x: any) => x != null),
             prevImpliedMove: cur?.data?.impliedMove ?? null,
+            prevStrikes: strikesWithOi(cur?.data),
         };
         try {
             await getStructureData(t, null, null, true, run);
@@ -297,6 +305,8 @@ export type ComputeOpts = {
     noPartialStore?: boolean;
     /** [11/6 T43] 갱신 경로 표식 — 있으면(갱신 시작 때의 판본 값) 저장 직전 판본을 다시 읽어 같은 세션 실시간의 관측 시각 순서까지 맞춘다. */
     prevImpliedMove?: any;
+    /** 지금 판본의 만기와 OI 가 있던 행사가 — 새로 상장된 행사가와 공급사 결측을 가른다 */
+    prevStrikes?: { expiration: string | null; withOi: number[] };
 };
 
 /** 판본 읽기 한 종목분 — vendorEod = 같은 mget 으로 읽은 «공급사 최신 체인 날짜»(levels:vendor-eod — 공급사 지연 판정의 기준) */
@@ -1044,7 +1054,20 @@ async function getStructureDataImpl(
         && !(!c._intrinio && Number(c.last_quote?.midpoint) > 0);
     const liveContracts = relevantContracts.filter((c: any) => !isDeadRow(c));
     const liveNullOi = nullOiCount - (relevantContracts.length - liveContracts.length);
-    let options_status: "OK" | "PENDING" | "FAILED" = (liveContracts.length > 0 && (liveNullOi / liveContracts.length) < 0.20) ? "OK" : "PENDING";
+    // ★ [2026-12-23] 오늘 새로 상장된 행사가는 결측이 아니다 — 체인 날짜(전일 마감)에는 없던 계약이라 OI 가 있을 수 없다.
+    //   주가가 크게 움직인 다음 날 새 행사가가 20%를 넘기면 종목 전체가 버려져 전날 레벨에 머물렀다.
+    //   증거: ① 직전 판본(같은 만기)에서 OI 가 없던 행사가 ② 비교할 판본이 없으면, 결측이 5개 행사가 이상이고 «전부» 콜·풋이 함께 빈 모양
+    //   (공급사가 잘린 체인은 콜 또는 풋이 이어서 빈다). 직전 판본에 OI 가 있던 행사가의 결측은 예전처럼 센다(정상 판본 보호).
+    const strikeOf = (c: any) => c.details?.strike_price || c.strike_price || 0;
+    const nullLive = liveContracts.filter((c: any) => c.open_interest === undefined || c.open_interest === null);
+    const hasOi = new Set<number>(cleanContracts.map((c) => c.k));
+    const prevOi = computeOpts.prevStrikes?.expiration === targetExpiry ? new Set(computeOpts.prevStrikes!.withOi) : null;
+    const nullStrikes = new Set<number>(nullLive.map(strikeOf));
+    const allPaired = nullStrikes.size >= 5 && Array.from(nullStrikes).every((k) => !hasOi.has(k));
+    const newListed = nullLive.filter((c: any) => !hasOi.has(strikeOf(c)) && (prevOi ? !prevOi.has(strikeOf(c)) : allPaired)).length;
+    const judged = liveContracts.length - newListed;
+    let options_status: "OK" | "PENDING" | "FAILED" = (judged > 0 && judged >= liveContracts.length * 0.4
+        && ((liveNullOi - newListed) / judged) < 0.20) ? "OK" : "PENDING";
 
     if (totalStatsContracts === 0) options_status = "PENDING";
     // ★ [2026-09-27] OI 가 빠진 계약이 있으면 맥스페인·콜월·풋플로어·PCR 은 «남은 계약»으로만 계산된다.
@@ -1546,6 +1569,7 @@ async function getStructureDataImpl(
                 ? "netGex null: underlyingPrice missing (chain OK) — status downgraded OK→PENDING"
                 : "netGex null: insufficient data");
 
+        if (!requestedExp && computeOpts.prevStatus === 'OK') console.warn(`[structure] ${ticker}: 새 계산을 버리고 지금 판본(${computeOpts.prevChainDate}) 유지 — ${gexNotes} · ${partialReasons.join(',') || '-'}`);
         const failResponse = {
             ticker,
             expiration: targetExpiry,
@@ -1846,6 +1870,7 @@ export async function refreshStructureForWarm(ticker: string, opts: { expectChai
             expectChainDate: opts.expectChainDate,
             noPartialStore: true,
             prevImpliedMove: cur?.data?.impliedMove ?? null,
+            prevStrikes: strikesWithOi(cur?.data),
         };
         const d: any = await getStructureData(t, null, null, true, run);
         return {
