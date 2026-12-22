@@ -48,9 +48,19 @@ export function timeET(ms: number, l: Loc) {
   return mdName(date, l) + ' ' + [Math.floor(minutes / 60), minutes % 60].map(x => String(x).padStart(2, '0')).join(':') + ' ET';
 }
 
+// 영어 검색에서 실제로 쓰는 이름 — «Advanced Micro Devices» 가 아니라 «why is AMD stock down»으로 찾는다
+const SEARCH_NAME: Record<string, string> = {
+  GOOGL: 'Google', GOOG: 'Google', META: 'Meta', PLTR: 'Palantir', COIN: 'Coinbase', MU: 'Micron', SMCI: 'Supermicro', ARM: 'Arm',
+  BABA: 'Alibaba', JPM: 'JPMorgan', SOFI: 'SoFi', HOOD: 'Robinhood', RIVN: 'Rivian', UBER: 'Uber', ADBE: 'Adobe', COST: 'Costco', F: 'Ford',
+  SNAP: 'Snap', RBLX: 'Roblox', DKNG: 'DraftKings', MRVL: 'Marvell', GME: 'GameStop', IONQ: 'IonQ', RGTI: 'Rigetti', OKLO: 'Oklo',
+  ANET: 'Arista', UNH: 'UnitedHealth',
+};
+const headingName = (ticker: string, l: Loc) => l !== 'en' ? nameWithTicker(earningsSymbol(ticker), l)
+  : ticker === 'AMD' ? 'AMD' : SEARCH_NAME[ticker] ? `${SEARCH_NAME[ticker]} (${ticker})` : nameWithTicker(earningsSymbol(ticker), l);
+
 export function whyHeading(v: Pick<WhyView, 'ticker' | 'current' | 'day' | 'now'>, l: Loc) {
   const m = v.current, date = mdName(v.day, l), today = etClock(v.now).date === v.day;
-  const name = nameWithTicker(earningsSymbol(v.ticker), l);
+  const name = headingName(v.ticker, l);
   if (!m) return {
     title: { en: name + ' Stock Price and Recent Moves', ko: name + ' 주가와 최근 등락 이유', ja: name + 'の株価と最近の値動き' }[l],
     description: {

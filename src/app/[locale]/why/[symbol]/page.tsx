@@ -66,7 +66,7 @@ export default async function WhyTickerPage(props: Props) {
   if (comparison && m) questions.push([c.peerQ, comparison + ' · ' + timeET(m.at, l)]);
   if (next) questions.push([c.earningsQ, next]);
 
-  return <WhyPage l={l} ticker={ticker} heading={heading} modified={view.modified} faq={questions.length >= 2 ? questions : []}>
+  return <WhyPage l={l} ticker={ticker} heading={heading} modified={view.modified} published={m?.at} faq={questions.length >= 2 ? questions : []}>
     {change != null && <section className="quote">
       <small>{stamp}</small>
       <div className="number">{price}{percent(change)}</div>

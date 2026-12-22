@@ -128,9 +128,10 @@ async function check(label: string, run: () => Promise<void>) { await run(); con
       assert.equal(normalizeFrom('why_nvda_' + l), 'why_nvda_' + l);
       assert.doesNotMatch(h, /javascript:|RAW_HIDDEN|BODY_HIDDEN|NewsArticle/);
       assert.ok(pv.includes('why_ticker/' + l));
-      const [page, faq] = ld(h);
+      const [page, article, faq] = ld(h);
       assert.equal(page['@type'], 'WebPage'); assert.equal(page.url, m.alternates.canonical);
       assert.equal(page.dateModified, new Date(nv.at).toISOString());
+      assert.equal(article['@type'], 'Article'); assert.ok(article.datePublished <= article.dateModified);
       assert.equal(faq['@type'], 'FAQPage'); assert.equal(faq.mainEntity.length, 3);
       for (const q of faq.mainEntity) assert.ok(h.includes('<dt>' + q.name + '</dt>'));
       if (process.env.WHY_HTML_DIR) writeFileSync(process.env.WHY_HTML_DIR + '/why-' + l + '.html',

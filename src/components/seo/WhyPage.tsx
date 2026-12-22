@@ -35,14 +35,18 @@ const css = `
 `;
 
 export type Questions = [string, string][];
-export function WhyPage({ l, ticker, heading, modified, faq = [], children }: {
-  l: Loc; ticker?: string; heading: Heading; modified: number | null; faq?: Questions; children: ReactNode;
+export function WhyPage({ l, ticker, heading, modified, published, faq = [], children }: {
+  l: Loc; ticker?: string; heading: Heading; modified: number | null; /** 지금 보여 주는 이유가 확인된 시각 — 있을 때만 글(Article)로 표시한다 */ published?: number | null; faq?: Questions; children: ReactNode;
 }) {
   const c = WHY_COPY[l];
   const url = publicBase() + whyPath(l, ticker);
   const ld = { '@context': 'https://schema.org', '@graph': [
     { '@type': 'WebPage', '@id': url + '#page', name: heading.title, description: heading.description, url, inLanguage: l,
       isAccessibleForFree: true, ...(modified && { dateModified: new Date(modified).toISOString() }) },
+    ...(published ? [{ '@type': 'Article', '@id': url + '#article', headline: heading.title, description: heading.description, inLanguage: l,
+      datePublished: new Date(published).toISOString(), dateModified: new Date(Math.max(published, modified ?? 0)).toISOString(),
+      image: [url + '/opengraph-image'], mainEntityOfPage: { '@id': url + '#page' },
+      author: { '@type': 'Organization', name: 'SIGNUM HQ', url: publicBase() }, publisher: { '@type': 'Organization', name: 'SIGNUM HQ', url: publicBase() } }] : []),
     ...(faq.length ? [{ '@type': 'FAQPage', '@id': url + '#faq', inLanguage: l,
       mainEntity: faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) }] : []),
   ] };
