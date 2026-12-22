@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { wideItem } from '../src/lib/push/newbieD1Wide';
+import { nextEarningsItem } from '../src/lib/push/newbieD1';
+import { d1Content, type NewbieD2Device } from '../src/lib/push/newbieD2';
+import { newbieD2Item } from '../src/lib/push/runNewbieD2';
+
+const now = Date.parse('2026-12-21T17:43:00Z');
+const device = { token: 't', dev: 'd', platform: 'ios', locale: 'ko', tz: 'Asia/Seoul', tickers: ['MU'], closing: true } as unknown as NewbieD2Device;
+const report = { date: '2026-12-18', lines: { ko: { line: '두 지수가 함께 상승 마감했다.' }, en: { line: 'x' }, ja: { line: 'x' } } };
+const data = (stock: unknown, closing: unknown) => ({ stock: async () => stock, closing: async () => closing }) as never;
+const card = { ticker: 'JPM', date: '2027-01-14', pct: 6.1 };
+
+test('내 종목 요약이 없으면 장마감 리포트로 잇는다 — 그 알림을 켠 기기만', async () => {
+  assert.equal((await wideItem(device, [], data({ ticker: 'MU', body: '전 거래일 종가 대비 +1%' }, report), now))!.rank, 3);
+  const r = await wideItem(device, [], data(null, report), now);
+  assert.equal(r!.rank, 4);
+  assert.equal(r!.item.title, '12/18 장마감 리포트');
+  assert.equal(await wideItem({ ...device, closing: false }, [], data(null, report), now), null);
+  assert.equal(await wideItem(device, [], data(null, null), now), null);
+});
+
+test('다음 실적 한 종목 — 숫자가 있을 때만, 기존 문구 그대로', () => {
+  const item = nextEarningsItem(device, card)!;
+  assert.equal(item.title, 'JPM 실적 발표 예정');
+  assert.equal(item.body, '2027-01-14 발표 예정 · 옵션 예상 변동폭 ±6.1%');
+  assert.equal(nextEarningsItem(device, { ...card, pct: null }), null);
+  assert.equal(nextEarningsItem(device, null), null);
+});
+
+test('D+2 — 보낼 내용이 없을 때만 다음 실적, D+1 과 같으면 보내지 않는다', async () => {
+  const next = async () => card;
+  assert.deepEqual(d1Content('r5:JPM'), { kind: 'earn', ticker: 'JPM' });
+  const none = data(null, null);
+  assert.deepEqual((await newbieD2Item(device, [], none, now, d1Content('r4:'), next))!.content, { kind: 'earn', ticker: 'JPM' });
+  assert.equal(await newbieD2Item(device, [], none, now, d1Content('r5:JPM'), next), null);
+  assert.equal((await newbieD2Item(device, [], data(null, report), now, null, next))!.content.kind, 'close', '장마감 리포트가 먼저 — «종목 움직임»으로 잘못 세지 않는다');
+  assert.equal(await newbieD2Item(device, [], none, now, null), null);
+});

@@ -93,11 +93,14 @@ export function createWideData(day: string): WideData {
   };
 }
 
-export async function wideItem(device: SignalDevice, events: EarningsEvent[], data: WideData, now: number):
+/** closing: 종목 요약이 없을 때 장마감 리포트로 이어도 되나(그 알림을 켜 둔 기기). 넘기지 않으면 예전처럼 끝낸다. */
+export async function wideItem(device: SignalDevice & { closing?: boolean }, events: EarningsEvent[], data: WideData, now: number):
   Promise<{ rank: 2 | 3 | 4; item: SignalPushItem } | null> {
   const { locale, tickers } = device;
   const event = events.find(e => e.dateStatus === 'confirmed' && tickers.includes(e.ticker));
   let rank: 2 | 3 | 4, title: string, body: string, payload: Record<string, string>;
+  // ★12/22 종목 요약은 장중 시세나 «숫자 없는» AI 줄이 있어야 나온다 — 없으면 내 종목이 있는 신규만 빈손이었다.
+  const stock = !event && tickers.length ? await data.stock(tickers, locale, now) : null;
   if (event) {
     rank = 2;
     const date = md(event.date);
@@ -108,14 +111,13 @@ export async function wideItem(device: SignalDevice, events: EarningsEvent[], da
       ja: `${event.ticker} 決算発表日 ${date} 確定 — 銘柄のフローを見る`,
     }[locale];
     payload = { t: event.ticker, path: tapPathOf(event.ticker) };
-  } else if (tickers.length) {
+  } else if (stock) {
     rank = 3;
-    const stock = await data.stock(tickers, locale, now);
-    if (!stock) return null;
     title = { ko: `${stock.ticker} 종목 요약`, en: `${stock.ticker} stock update`, ja: `${stock.ticker} 銘柄サマリー` }[locale];
     body = stock.body;
     payload = { t: stock.ticker, path: tapPathOf(stock.ticker) };
   } else {
+    if (tickers.length && !device.closing) return null;
     rank = 4;
     const report = await data.closing();
     const line = report?.lines[locale].line;

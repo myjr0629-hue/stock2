@@ -4,7 +4,7 @@ import { etDateOf } from '@/lib/signals/calendar';
 import { FLASH_KEYS } from '@/lib/signals/earningsFlash';
 import { SIG_KEYS } from '@/lib/signals/plan';
 import { ANN_KEYS } from './announce';
-import { newbieDevice, newbieItem, upcomingEvents } from './newbieD1';
+import { newbieDevice, newbieItem, upcomingEvents, nextEarningsItem, type NextEarnings } from './newbieD1';
 import { newbieD1Mark, NEWBIE_D2_SENT_KEY } from './newbieD2';
 import { createWideData, wideItem } from './newbieD1Wide';
 import type { SignalDevice } from '@/lib/signals/types';
@@ -59,13 +59,17 @@ export async function loadEvents(now: number, wide: boolean, campaign: 'd1' | 'd
   return upcomingEvents(rows, pack, now, wide, frozen);
 }
 
+export const loadNextEarnings = async (now: number): Promise<NextEarnings> =>
+  (await (await import('@/services/oneStockCard')).readOneStockCard(now)).card;
+
 const runtime = {
   now: Date.now,
   events: loadEvents,
+  card: loadNextEarnings,
   send: async (item: SignalPushItem) => (await (await import('./sendSignal')).sendSignalPushes([item])).get(item.id),
 };
 
-export async function runNewbieD1(redis: Redis, dry: boolean, deps: typeof runtime & { wideData?: typeof createWideData } = runtime) {
+export async function runNewbieD1(redis: Redis, dry: boolean, deps: Omit<typeof runtime, 'card'> & { card?: typeof loadNextEarnings; wideData?: typeof createWideData } = runtime) {
   const skipped: Record<string, number> = {};
   const skip = (reason: string) => { skipped[reason] = (skipped[reason] || 0) + 1; };
   const preview: Array<{ locale: string; ticker: string; title: string }> = [];
@@ -80,7 +84,8 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: typeof runti
   const dayCap = wide ? 60 : DAY_CAP;
   const [events, tokens] = await Promise.all([deps.events(start, wide), redis.smembers<string[]>('push:token_list')]);
   const statsKey = `push:stats:newbie:${day}`;
-  type Candidate = { device: SignalDevice; raw: unknown; item: SignalPushItem; rank: number };
+  let next: Promise<NextEarnings> | undefined;
+  type Candidate = { device: SignalDevice & { closing: boolean }; raw: unknown; item: SignalPushItem; rank: number };
   const ranked: Candidate[] = [];
   async function deliver({ device, raw, item, rank }: Candidate) {
     if (result.wouldSend >= RUN_CAP) { skip('run_cap'); return; }
@@ -91,6 +96,7 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: typeof runti
         const fresh = await wideItem(device, [], data, deps.now()).catch(() => null);
         if (!fresh) { skip('no_data'); return; }
         item = fresh.item;
+        rank = fresh.rank;
       }
       const claimAt = deps.now();
       if (etDateOf(claimAt) !== day) { skip('day_changed'); return; }
@@ -139,6 +145,11 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: typeof runti
       if (!item && data && (events || !device.tickers.length)) {
         const fallback = await wideItem(device, events ?? [], data, now).catch(() => null);
         if (fallback) { item = fallback.item; rank = fallback.rank; }
+      }
+      // 주말~월요일 마감 전처럼 장마감 리포트도 없는 때 — 다음 실적 한 종목(5순위)
+      if (!item && data && deps.card) {
+        item = nextEarningsItem(device, await (next ??= deps.card(now).catch(() => null)));
+        rank = 5;
       }
       if (!item) { skip('no_data'); continue; }
       const candidate = { device, raw, rank, item };

@@ -812,7 +812,7 @@ async function main() {
       ['onb_done', ['onb_legal', 'onb_value', 'onb_notif', 'onb_oldalert', 'onb_lko', 'onb_len', 'onb_lja']],
       ['onb_skip', ['onb_value', 'onb_notif']],
       ['onb_pick', ['onb_n1', 'onb_n2', 'onb_n3', 'onb_dflt', 'onb_dkeep', 'onb_dedit']],
-      ['onb_perm', ['onb_allow', 'onb_deny']],
+      ['onb_perm', ['onb_allow', 'onb_deny', 'onb_quiet']],
       ['onb_card', ['onb_ai', 'onb_noai', 'onb_earn']],
       ['onb_nudge', ['onb_legal']],
       ['onb_pin', ['onb_legal']],

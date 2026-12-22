@@ -9,7 +9,7 @@ import { parseRecord, wantsPush, type PushTokenRecord } from './prefs';
 import { TRIAL_PUSH_HOURS } from './trialPush';
 import { reportDate } from '@/lib/app/reportLink';
 
-export function newbieDevice(token: string, raw: unknown, now: number, wide = false): SignalDevice | string {
+export function newbieDevice(token: string, raw: unknown, now: number, wide = false): (SignalDevice & { closing: boolean }) | string {
   const rec = parseRecord<PushTokenRecord>(raw);
   if (!rec || rec.app !== 'signum' || (rec.platform !== 'ios' && rec.platform !== 'android')) return 'unregistered';
   const age = now - Date.parse(rec.firstSeenAt ?? '');
@@ -24,7 +24,7 @@ export function newbieDevice(token: string, raw: unknown, now: number, wide = fa
   const tz = rec.tz || null;
   if (inQuietHours(tz, now, TRIAL_PUSH_HOURS[1] * 60, TRIAL_PUSH_HOURS[0] * 60)) return 'quiet_hours';
   const locale = rec.locale === 'ko' || rec.locale === 'ja' ? rec.locale : 'en';
-  return { token, dev: devKey(token), platform: rec.platform, locale, tz, tickers: tickers ?? [] };
+  return { token, dev: devKey(token), platform: rec.platform, locale, tz, tickers: tickers ?? [], closing: wantsPush(rec, 'closing') };
 }
 
 type CalendarRow = Pick<EarningsRow, 'ticker' | 'date' | 'hour' | 'dateStatus' | 'confirmedEtTime' | 'etTime' | 'epsActual' | 'revenueActual'>;
@@ -52,6 +52,15 @@ export function upcomingEvents(rows: CalendarRow[], pack: ImpliedPack | null, no
     if (implied || (wide && reportDate(row.date))) events.push({ ticker: row.ticker, date: row.date, dateStatus: row.dateStatus, time: releaseTime(row), pct: implied?.pct ?? null });
   }
   return events.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.ticker.localeCompare(b.ticker));
+}
+
+/** 다음 실적 카드(readOneStockCard — 웹·관문과 같은 옵션 예상 변동폭) */
+export type NextEarnings = { ticker: string; date: string; pct: number | null } | null;
+
+/** ★12/22 보낼 내용이 하나도 없을 때의 마지막 후보 — 앱이 이미 고른 «다음 실적» 한 종목을 같은 문구로. */
+export function nextEarningsItem(device: SignalDevice, card: NextEarnings) {
+  if (!card || typeof card.pct !== 'number' || !(card.pct > 0)) return null;
+  return newbieItem({ ...device, tickers: [card.ticker] }, [{ ticker: card.ticker, date: card.date, time: '', pct: card.pct }]);
 }
 
 export function newbieItem(device: SignalDevice, events: EarningsEvent[]) {

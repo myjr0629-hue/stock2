@@ -7,13 +7,13 @@ import { devKey, inPushBlackout, SIG_KEYS } from '@/lib/signals/plan';
 import { ANN_DEV_TTL_S, ANN_KEYS } from './announce';
 import { proEvidence, proHashes } from './earningsEve';
 import { wideDayKey } from './earningsEveWide';
-import { newbieItem, type EarningsEvent } from './newbieD1';
+import { nextEarningsItem, newbieItem, type EarningsEvent, type NextEarnings } from './newbieD1';
 import { createWideData, wideItem } from './newbieD1Wide';
 import {
   d1Content, differsFromD1, newbieD2Device, newbieD2StatsKey, NEWBIE_D2_ATTEMPTS_KEY, NEWBIE_D2_SENT_KEY, NEWBIE_D2_SWITCH,
   NEWBIE_D2_SKIP_KEY, NEWBIE_D2_TYPE, type NewbieContent, type NewbieD2Device, type NewbieKind,
 } from './newbieD2';
-import { loadEvents, NEWBIE_LIFETIME } from './runNewbieD1';
+import { loadEvents, loadNextEarnings, NEWBIE_LIFETIME } from './runNewbieD1';
 import type { SignalPushItem } from './sendSignal';
 import { TRIAL_PUSH_KEY } from './trialPush';
 import { TRIAL_PUSH_OWNER_KEY } from './trialVerify';
@@ -66,7 +66,7 @@ function asD2(kind: NewbieKind, item: SignalPushItem): Picked {
  * 각 후보는 D+1 에 보낸 것과 종목 또는 종류가 달라야 한다(differsFromD1).
  */
 export async function newbieD2Item(device: NewbieD2Device, events: EarningsEvent[] | null, data: WideData, now: number,
-  d1: NewbieContent | 'unknown' | null): Promise<Picked | null> {
+  d1: NewbieContent | 'unknown' | null, next?: () => Promise<NextEarnings>): Promise<Picked | null> {
   const has = device.tickers.length > 0;
   const allowed = (kind: NewbieKind) => device.tickers.filter(ticker => differsFromD1({ kind, ticker }, d1, has));
   if (events?.length) {
@@ -76,12 +76,18 @@ export async function newbieD2Item(device: NewbieD2Device, events: EarningsEvent
   }
   if (has) {
     const tickers = allowed('move');
-    const r = tickers.length ? await wideItem({ ...device, tickers }, [], data, now) : null;
+    const r = tickers.length ? await wideItem({ ...device, tickers, closing: false }, [], data, now) : null;
     if (r) return asD2('move', r.item);
   }
   if (device.closing && differsFromD1({ kind: 'close', ticker: '' }, d1, has)) {
     const r = await wideItem({ ...device, tickers: [] }, [], data, now);
     if (r) return asD2('close', r.item);
+  }
+  // ★12/22 보낼 내용이 없으면 다음 실적 한 종목 — D+1 에 같은 종목 실적을 보냈으면 건너뛴다
+  const card = next ? await next() : null;
+  if (card && differsFromD1({ kind: 'earn', ticker: card.ticker }, d1, true)) {
+    const item = nextEarningsItem(device, card);
+    if (item) return asD2('earn', item);
   }
   return null;
 }
@@ -89,9 +95,10 @@ export async function newbieD2Item(device: NewbieD2Device, events: EarningsEvent
 const runtime = {
   now: Date.now,
   events: loadEvents,
+  card: loadNextEarnings,
   send: async (item: SignalPushItem) => (await (await import('./sendSignal')).sendSignalPushes([item])).get(item.id),
 };
-type Deps = typeof runtime & { wideData?: typeof createWideData; until?: number };
+type Deps = Omit<typeof runtime, 'card'> & { card?: typeof loadNextEarnings; wideData?: typeof createWideData; until?: number };
 
 export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = runtime) {
   const skipped: Record<string, number> = {};
@@ -106,6 +113,8 @@ export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = runti
   if (inPushBlackout(start)) { skip('blackout'); return result; }
   const data = (deps.wideData ?? createWideData)(day);
   let events: EarningsEvent[] | null | undefined;
+  let nextRead: Promise<NextEarnings> | undefined;
+  const next = deps.card && (() => nextRead ??= deps.card!(start).catch(() => null));
   const statsKey = newbieD2StatsKey(day);
   const tokens = await redis.smembers<string[]>(ANN_KEYS.tokens);
   const late = () => deps.until !== undefined && deps.now() > deps.until;
@@ -137,7 +146,7 @@ export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = runti
       if (late()) { skip('time_up'); return result; }
       if (events === undefined) events = await deps.events(start, false, 'd2').catch(() => null);
       const d1 = d1Content(d1Raw);
-      const picked = await newbieD2Item(device, events, data, deps.now(), d1).catch(() => null);
+      const picked = await newbieD2Item(device, events, data, deps.now(), d1, next).catch(() => null);
       if (!picked) { skip(d1 ? 'no_new_content' : 'no_data'); continue; }
       const { token, dev } = device;
       const keys = [NEWBIE_D2_SWITCH, ANN_KEYS.token(token), TRIAL_PUSH_OWNER_KEY(token), SIG_KEYS.cap(day, dev), FLASH_KEYS.cap(day, dev),

@@ -24,7 +24,7 @@ export const NEWBIE_D2_EVENING: readonly [number, number] = [19 * 60, 20 * 60];
 /** 내용 종류 — D+1 순위(r1 실적 예상폭 · r2 실적일 확정 · r3 종목 요약 · r4 장마감 리포트)와 같은 말 */
 export type NewbieKind = 'earn' | 'confirmed' | 'move' | 'close';
 export type NewbieContent = { kind: NewbieKind; ticker: string };
-const RANK_KIND: Record<string, NewbieKind> = { r1: 'earn', r2: 'confirmed', r3: 'move', r4: 'close' };
+const RANK_KIND: Record<string, NewbieKind> = { r1: 'earn', r2: 'confirmed', r3: 'move', r4: 'close', r5: 'earn' };   // r5 = 다음 실적 한 종목(12/22)
 
 /** D+1 표식 값 — `r{순위}:{종목}`(12/20부터). 그 전 표식은 '1'(내용 모름). */
 export const newbieD1Mark = (rank: number, ticker: string | undefined) => `r${rank}:${ticker ?? ''}`;
@@ -32,7 +32,7 @@ export const newbieD1Mark = (rank: number, ticker: string | undefined) => `r${ra
 /** D+1 표식 → 보낸 내용. 표식 없음 = null · 옛 표식('1') = 'unknown' */
 export function d1Content(raw: unknown): NewbieContent | 'unknown' | null {
   if (raw === null || raw === undefined || raw === '') return null;
-  const m = /^(r[1-4]):([A-Z][A-Z0-9.\-]{0,9})?$/.exec(String(raw));
+  const m = /^(r[1-5]):([A-Z][A-Z0-9.\-]{0,9})?$/.exec(String(raw));
   return m ? { kind: RANK_KIND[m[1]], ticker: m[2] ?? '' } : 'unknown';
 }
 
