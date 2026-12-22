@@ -407,7 +407,8 @@ function pageMetadata(locale: string, ticker: string, view: View | null, earning
   const hasMetric = money && (money.price != null || money.darkPoolPct != null || money.oiPcr != null
     || money.squeezeScore != null || view.lvl?.live || view.lvl?.asOf || view.lvl?.pending);
   return stockMetadata(locale, ticker, {
-    price: view?.levelsFresh ? view.m.price : null,
+    // 가격은 해설 사본의 나이와 무관하게 스스로 날짜를 검사한 값 — 장중에 직전 종가뿐이면 «최근값»이라고 하지 않는다
+    price: view && !view.priceIsClose ? view.m.price : null,
     hasAi: Boolean(hasMetric && view?.proseFresh && view.data?.tickerRead?.trim()),
     hasNews: !!view?.data?.cards?.some((card) => card.plainTitle),
     earningsDate: dayLbl(locale, earnings?.date),
