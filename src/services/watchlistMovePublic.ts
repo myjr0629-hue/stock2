@@ -1,0 +1,69 @@
+// 등락 이유(wl-ai:move) 저장본을 화면·알림·웹이 함께 읽는 한 곳. 읽기만 한다(모델·공급사 호출 0).
+// 두 번의 검사를 통과한 글(status 'ai')만 내보내고, 없으면 부르는 쪽이 쓰던 글을 그대로 둔다.
+import type { AiLineLocale, WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
+import type { MoveArticle, MoveFacts } from '@/lib/ai/watchlistMove';
+import type { MoveLine } from '@/lib/ai/watchlistMoveGuard';
+import { etDateOf, isNonTradingDay, prevTradingDate, sessionCloseMinutes } from '@/lib/marketCalendar';
+import { etClock, etWallTimeToMs, shiftDate } from '@/lib/marketSession';
+import { mgetFromCache } from './redisClient';
+import { moveKey } from './watchlistMoveShadow';
+
+export const MOVE_PUBLIC_SWITCH = 'wl-ai:move-public:v1';
+export interface PublicMove {
+    ticker: string; date: string; session: 'pre' | 'reg' | 'closed'; change: number; at: number; until: number;
+    text: Record<AiLineLocale, string>; cause: MoveLine['cause']; sources: Pick<MoveArticle, 'title' | 'source' | 'publishedAt'>[];
+}
+
+/** 지금 보여 줄 거래일 — 04:00 ET 전과 쉬는 날은 직전 거래일의 마감 글이다. */
+export function moveDay(now: number): string {
+    const day = etDateOf(now);
+    return isNonTradingDay(day) || etClock(now).minutes < 240 ? prevTradingDate(day) : day;
+}
+/** 글이 말하는 세션이 끝나는 시각. 마감 글은 다음 거래일 프리마켓이 열릴 때까지 맞는 말이다. */
+export function moveUntil(date: string, session: PublicMove['session']): number {
+    if (session === 'pre') return etWallTimeToMs(date, 570);
+    if (session === 'reg') return etWallTimeToMs(date, sessionCloseMinutes(date));
+    let next = shiftDate(date, 1);
+    while (isNonTradingDay(next)) next = shiftDate(next, 1);
+    return etWallTimeToMs(next, 240);
+}
+
+type Doc = { at: number; status: string; facts: MoveFacts | null; line?: MoveLine; cited?: MoveArticle[] };
+export function publicMove(doc: Doc | null | undefined, date: string, now: number): PublicMove | null {
+    const f = doc?.facts, l = doc?.line;
+    if (!doc || doc.status !== 'ai' || !f || !l || f.date !== date || !(doc.at <= now)) return null;
+    if (f.session !== 'pre' && f.session !== 'reg' && f.session !== 'closed') return null;
+    if (![l.ko, l.en, l.ja].every(s => typeof s === 'string' && s.length > 0)) return null;
+    const until = moveUntil(date, f.session);
+    // 장중 글은 방향이 바뀔 수 있다. 두 시간 넘게 다시 확인되지 않은 글은 내보내지 않는다.
+    if (now >= until || (f.session !== 'closed' && now - doc.at > 2 * 3600_000)) return null;
+    return { ticker: f.ticker, date, session: f.session, change: f.change, at: doc.at, until, text: { ko: l.ko, en: l.en, ja: l.ja },
+        cause: l.cause, sources: (doc.cited ?? []).map(({ title, source, publishedAt }) => ({ title, source, publishedAt })) };
+}
+
+/** 스위치가 꺼져 있거나 읽지 못하면 빈 결과. */
+export async function readMoves(tickers: readonly string[], now = Date.now()): Promise<Record<string, PublicMove>> {
+    const out: Record<string, PublicMove> = {};
+    const list = [...new Set(tickers)];
+    if (!list.length) return out;
+    const date = moveDay(now);
+    const [on, ...docs] = await mgetFromCache<unknown>([MOVE_PUBLIC_SWITCH, ...list.map(t => moveKey(t, date))]).catch(() => []);
+    if (on !== 1 && on !== '1') return out;
+    list.forEach((t, i) => { const m = publicMove(docs[i] as Doc, date, now); if (m) out[t] = m; });
+    return out;
+}
+/** 이미 끝난 정규장의 이유 — «오늘 볼 것»의 큰 폭 등락 줄이 다음 장까지 쓴다. 날짜는 카드가 함께 보여 준다. */
+export async function readClosedMoves(rows: readonly { ticker: string; session: string; changePct: number }[], now = Date.now()): Promise<Record<string, PublicMove['text']>> {
+    const out: Record<string, PublicMove['text']> = {};
+    if (!rows.length) return out;
+    const [on, ...docs] = await mgetFromCache<unknown>([MOVE_PUBLIC_SWITCH, ...rows.map(r => moveKey(r.ticker, r.session))]).catch(() => []);
+    if (on !== 1 && on !== '1') return out;
+    rows.forEach((r, i) => {
+        const d = docs[i] as Doc | null, l = d?.line;
+        if (d?.status === 'ai' && l && d.facts?.session === 'closed' && d.facts.date === r.session && d.at <= now
+            && Math.sign(d.facts.change) === Math.sign(r.changePct) && l.ko && l.en && l.ja) out[r.ticker] = { ko: l.ko, en: l.en, ja: l.ja };
+    });
+    return out;
+}
+export const whyLineOf = (m: PublicMove, loc: AiLineLocale): WatchlistWhyLine =>
+    ({ why: m.text[loc], next: null, until: m.until, session: m.session, change: m.change });

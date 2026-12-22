@@ -242,6 +242,14 @@
       "path": "/api/cron/watchlist-ai-line"
     },
     {
+      "schedule": "12,42 9-20 * * 1-5",
+      "path": "/api/cron/move-why"
+    },
+    {
+      "schedule": "18 21,22 * * 1-5",
+      "path": "/api/cron/move-why"
+    },
+    {
       "schedule": "*/10 13-21 * * 1-5",
       "path": "/api/cron/earnings-implied"
     },

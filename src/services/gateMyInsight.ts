@@ -12,6 +12,7 @@ import { AI_LEVEL_KEYS } from '@/lib/app/watchlistAiLine';
 import { lineWidthEm } from '@/lib/ai/watchlistLine';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
 import { entryOf, readLines, type StoredLine } from '@/services/watchlistAiLineService';
+import type { PublicMove } from '@/services/watchlistMovePublic';
 
 const FRESH_MS = 15 * 60_000;       // «내 종목» 화면의 확인 주기와 같다
 const MAX_AGE_MS = 7 * 3600_000;    // 정규장 하나 길이. 장이 닫힌 동안 쓴 글은 세션 기한(entryOf)만 본다
@@ -60,6 +61,16 @@ export function selectMyInsightCard(lines: Record<string, StoredLine | null>, ti
     const why = fitTwoLines(withoutTicker(entry.insight, ticker), loc);
     if (!why) continue;
     return { locale: loc, ticker, why, kind: 'mineai', expiresAt: Math.min(entry.insightUntil ?? Infinity, now + FRESH_MS) };
+  }
+  return null;
+}
+
+/** 본인 종목이 오늘 움직인 이유 — 확인된 글이 있으면 레벨 해석보다 먼저. 카드 글은 두 줄에 맞는 만큼만(넘치면 첫 절). */
+export function selectMyMoveCard(moves: Record<string, PublicMove>, tickers: readonly string[], loc: Loc, now = Date.now()): GateValue | null {
+  for (const ticker of tickers) {
+    const m = moves[ticker];
+    const why = m && m.until > now ? fitTwoLines(withoutTicker(m.text[loc], ticker), loc) : null;
+    if (why) return { locale: loc, ticker, why, kind: 'mineai', expiresAt: Math.min(m.until, now + FRESH_MS) };
   }
   return null;
 }

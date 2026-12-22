@@ -14,8 +14,9 @@ import { parseMyTickers, selectMyStockCard } from '@/lib/app/gateMyStock';
 import { readCachedMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { readImpliedPack } from '@/services/earningsImpliedService';
 import { readGateReceipts, type SelectGateReceipt } from '@/services/gateReceipt';
-import { readMyInsights, selectMyInsightCard } from '@/services/gateMyInsight';
+import { readMyInsights, selectMyInsightCard, selectMyMoveCard } from '@/services/gateMyInsight';
 import { generateLines } from '@/services/watchlistAiLineService';
+import { readMoves } from '@/services/watchlistMovePublic';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView } from '@/lib/todayPicks/view';
 import type { Loc } from '@/lib/todayPicks/types';
@@ -45,6 +46,8 @@ export async function GET(request: Request) {
                 // ★12/22 45일 안 실적이 없는 내 종목 — «내 종목» 화면의 저장된 해석. 영수증처럼 제때 도착한 것만 쓴다(카드를 늦추지 않는다)
                 let insights: Awaited<ReturnType<typeof readMyInsights>> = null;
                 if (mine.length) void readMyInsights(mine).then(read => { insights = read; }).catch(() => undefined);
+                let moves: Awaited<ReturnType<typeof readMoves>> = {};
+                if (mine.length) void readMoves(mine).then(read => { moves = read; }).catch(() => undefined);
                 const picksRead = withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS).catch(() => null);
                 // 영수증은 기존 읽기와 병렬로 시작한다. 완료된 경우에만 선택 함수가 준비된다.
                 let selectReceipt: SelectGateReceipt | undefined;
@@ -57,6 +60,7 @@ export async function GET(request: Request) {
                 if (read && !read.off && view && !view.off) {
                     const [cal, pack] = got ?? [null, null];
                     if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
+                    if (!card) card = selectMyMoveCard(moves, mine, loc);
                     const own = insights as Awaited<ReturnType<typeof readMyInsights>>;
                     if (!card && own) {
                         card = selectMyInsightCard(own.lines, mine, loc);

@@ -11,7 +11,7 @@
 
 import { ONE_STOCK_PICKS_KEY } from './oneStock';
 import { normalizeTicker } from '@/lib/app/watchlist';
-import { aiLineState, fillAiLine, type AiLineEntry } from '@/lib/app/watchlistAiLine';
+import { aiLineState, fillAiLine, type AiLineEntry, whyFits, type WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
 import {
   checkLevels, displayBasis, earningsPending, stockCardEtTime, stockReleasePending, fmtMD, priceBasisLabel, type LevelsVerdict, type WlLocale,
 } from '@/lib/app/watchlistInsights';
@@ -102,12 +102,14 @@ export interface ValueCard {
   basisShort: string;
   /** 자리표를 지금 가격으로 채운 AI 한 줄 — 지도가 서고 글이 지금 지형과 맞을 때만 */
   aiText: string | null;
+  /** 오늘 왜 움직였나 — 근거 기사로 확인된 글이 있을 때만(없으면 위 aiText) */
+  whyText: string | null;
   /** 글은 있는데 지형이 바뀌었다 → 그리지 않고 서버에 다시 써 달라고 알린다 */
   aiStale: boolean;
 }
 
 /** 내 종목 목록 행(buildRows)과 «같은 판정»으로 카드 하나를 만든다 — 같은 가격·레벨이라 같은 줄이 나온다. */
-export function buildValueCard(t: string, rt: CardRealtime | undefined, ai: AiLineEntry | null, loc: WlLocale, nowMs: number): ValueCard {
+export function buildValueCard(t: string, rt: CardRealtime | undefined, ai: AiLineEntry | null, loc: WlLocale, nowMs: number, why?: WatchlistWhyLine): ValueCard {
   const levels = checkLevels({
     price: rt?.price, maxPain: rt?.maxPain, callWall: rt?.callWall, putFloor: rt?.putFloor, gammaFlipLevel: rt?.gammaFlipLevel,
     levelsChainDate: rt?.levelsChainDate, levelsSource: rt?.levelsSource, hasLevelsMeta: rt?.hasLevelsMeta, levelsDropped: rt?.levelsDropped,
@@ -122,6 +124,7 @@ export function buildValueCard(t: string, rt: CardRealtime | undefined, ai: AiLi
     changePct: typeof rt?.changePct === 'number' && Number.isFinite(rt.changePct) ? rt.changePct : null,
     basisShort: priceBasisLabel(basis, loc, true),
     aiText: aiRow ? fillAiLine(ai, aiRow) : null,
+    whyText: whyFits(why, rt?.session === 'pre' || rt?.session === 'post' ? (rt.ext ? rt.session : 'closed') : rt?.session, rt?.changePct, nowMs) ? why.why : null,
     aiStale: !!aiRow && aiLineState(ai, aiRow) === 'stale',
   };
 }

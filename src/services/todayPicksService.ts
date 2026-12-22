@@ -18,6 +18,7 @@
  *   옵션 계열은 상위 3개 중 1개까지. 옛 선별로 즉시 되돌리기: GET /api/cron/today-picks?broad=0 (Redis 키 todaypicks:broad:off) 또는 환경변수 TODAY_PICKS_BROAD=0(재배포). 다시 켜기 ?broad=1.
  * 하루 AI 호출 상한: TODAY_PICKS_DAILY_CAP(기본 60). 키는 todaypicks:* — TTL 이 있고 Upstash 복제 목록 밖이라 EC2 레디스에만 쓴다(Upstash 명령 0).
  */
+import { readClosedMoves } from './watchlistMovePublic';
 import { readPromptVariant, type PromptVariant } from '@/lib/ai/promptVariant';
 import { latestShadow, saveShadow } from './todayPicksShadow';
 import { createHash } from 'node:crypto';
@@ -98,6 +99,9 @@ const isDoc = (d: any): d is TodayPicksDoc => !!d && d.v === 1 && Array.isArray(
 
 export interface ReadResult { doc: TodayPicksDoc | null; off: boolean; ageMs: number | null }
 
+/** 모델이 자기 입력 사정을 말한 흔적 — 사용자에게 뜻이 없는 말이다 */
+const INTERNAL_TALK = /\b(?:supplied|provided|confirming event)\b|제공되지|제공된 (?:자료|근거)|提供され/i;
+
 /** 끄기 스위치·문서를 mget하고 FINRA 사실을 같은 원천에서 대조한다. 너무 오래됐으면 문서는 null. */
 export async function readPicks(now = Date.now(), audience: 'public' | 'app' | 'share' = 'public'): Promise<ReadResult> {
     const started = Date.now();
@@ -125,7 +129,15 @@ export async function readPicks(now = Date.now(), audience: 'public' | 'app' | '
                 new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), budget); })]);
         } finally { if (timer) clearTimeout(timer); }
     }
+    // 큰 폭 등락은 확인된 이유가 있으면 그 이유로 쓴다. 이유를 못 찾은 글이 «근거가 제공되지 않았다»처럼 내부 사정을 말하면 규칙 문장으로 바꾼다.
+    const moverRows = all.flatMap((p: TodayPick) => p.facts.kind === 'mover' ? [{ ticker: p.ticker, session: p.facts.session, changePct: p.facts.changePct }] : []);
+    const reasons = await readClosedMoves(moverRows, now).catch(() => ({} as Awaited<ReturnType<typeof readClosedMoves>>));
     const items = all.map((p: TodayPick) => {
+        if (p.facts.kind === 'mover') {
+            const found = reasons[p.ticker];
+            if (found) return { ...p, why: found, whyAi: true };
+            return p.whyAi && Object.values(p.why).some(t => INTERNAL_TALK.test(t)) ? { ...p, why: ruleTexts(p.ticker, p.facts).fallback, whyAi: false } : p;
+        }
         if (p.facts.kind !== 'darkpool' || !current?.ok) return p;
         const r = current.map[p.ticker];
         if (!r?.date || r.date < p.asOf || !Number.isFinite(r.pct) || !(r.volRatio != null && Number.isFinite(r.volRatio)) || !(r.volume > 0)) return p;

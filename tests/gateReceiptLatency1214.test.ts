@@ -20,6 +20,7 @@ test('영수증 MGET 무응답 · main과 같은 시각에 앱 카드 반환(150
     getAuthoritativeCache: async () => ({ ok: true, value: 1 }),
     mgetFromCache: async (keys: string[]) => {
       // ★12/22 내 종목 해석(wlai) 읽기도 응답이 없다 — 그래도 카드 도착 시각은 같아야 한다
+      if (keys.some(k => k.startsWith('wl-ai:move'))) { starts.push('move'); return new Promise(() => {}); }
       if (keys.some(k => k.startsWith('wlai:'))) { starts.push('insight'); return new Promise(() => {}); }
       starts.push('actuals');
       if (receiptDelay == null) return new Promise(() => {});
@@ -61,7 +62,7 @@ test('영수증 MGET 무응답 · main과 같은 시각에 앱 카드 반환(150
     let duration: number | undefined;
     const pending = readGateValue('ko', false, ['ABC']).then(value => { duration = Date.now() - start; return value; });
     await tick(0);
-    assert.deepEqual(starts.sort(), handler === main ? ['calendar', 'pack', 'picks'] : ['actuals', 'calendar', 'insight', 'pack', 'picks']);
+    assert.deepEqual(starts.sort(), handler === main ? ['calendar', 'pack', 'picks'] : ['actuals', 'calendar', 'insight', 'move', 'pack', 'picks']);
     await tick(50);
     await tick(elapsed - 50);
     await tick(roundTrip);

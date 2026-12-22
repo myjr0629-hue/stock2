@@ -43,7 +43,7 @@ import p from './watchlist.module.css';
 import { levelOutOfRangeText } from '@/lib/optionLevelGate';
 import { useWatchlistAiLines, firstSeen } from '@/components/app/watchlist/useWatchlistAiLines';
 import { InviteShareButton } from '@/components/app/InviteShareButton';
-import { aiLineOrLocal, aiLineState, liveInsight, type WatchlistWhyLine, type AiLineEntry } from '@/lib/app/watchlistAiLine';
+import { aiLineOrLocal, aiLineState, liveInsight, whyFits, type WatchlistWhyLine, type AiLineEntry } from '@/lib/app/watchlistAiLine';
 import { SessionErrorMark } from '@/components/app/SessionErrorMark';
 import { noteTrialValueMoment, WL_AI_ATTR } from '@/lib/app/trialPushOptIn';
 
@@ -226,8 +226,7 @@ function buildRows(
     const aiRow = levels.ok ? { netGex: rt?.netGex, price: levels.S, maxPain: levels.mp, callWall: levels.cw, putFloor: levels.pf, gammaFlipLevel: levels.gf, chainDate: levels.chainDate } : null;
     const candidate = whyOf?.(t);
     const session = rt?.session === 'pre' || rt?.session === 'post' ? (rt.ext ? rt.session : 'closed') : rt?.session;
-    const why = candidate && candidate.until > Date.now() && session === candidate.session &&
-      rt?.changePct != null && Math.sign(rt.changePct) === Math.sign(candidate.change) ? candidate : null;
+    const why = whyFits(candidate, session, rt?.changePct) ? candidate : null;
     // 저장된 글이 지금 지형과 다르면(가격이 레벨을 건넘 등) 지금 가격으로 만든 사실 줄을 그린다 — 줄이 빠지는 행이 없게(12/4)
     const aiLine = aiRow ? aiLineOrLocal(aiE, aiRow, loc) : null;
     const aiText = why?.why ?? aiLine?.text ?? null;
@@ -368,6 +367,13 @@ function WatchlistInner() {
     if (!aiShownKey) return;
     for (const x of aiShownKey.split(',')) if (firstSeen(x)) trackWatchlist('wl_ai_seen', { t: x });
   }, [aiShownKey]);
+  const whyShown = useRef(false);
+  const whyAny = rows.some((r) => r.why);
+  useEffect(() => {
+    if (!whyAny || whyShown.current) return;
+    whyShown.current = true;
+    void import('@/lib/app/funnelBeacon').then((m) => m.trackFunnel('why_list', { src: 'dash' })).catch(() => {});
+  }, [whyAny]);
   // ★11/18 실제 종목의 AI 한 줄 = 체험 «첫 가치 순간» — 알림 다시 묻기 판정기에 알린다(화면 안에 그려졌는지는 판정기가 표식 칸으로 본다 · lib/app/trialPushOptIn)
   useEffect(() => { if (aiShownKey && !empty) noteTrialValueMoment(); }, [aiShownKey, empty]);
 

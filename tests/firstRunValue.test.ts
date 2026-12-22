@@ -354,10 +354,11 @@ class MemStorage implements StorageLike {
       assert.ok(labels.every(s => !FORBIDDEN.test(s)));
     }
   });
-  t('금융 공통어(Put Floor · Max Pain · Call Wall)는 한·일 화면에서도 번역하지 않는다', () => {
+  // 12/22: 처음 온 사람에게 보이는 빈 카드 안내는 레벨 이름 대신 «지금 주가와 움직인 이유»를 말한다
+  t('금융 공통어(Put Floor · Max Pain · Call Wall)를 한·일 화면에서 옮겨 적지 않는다 · 빈 카드 안내엔 레벨 이름이 없다', () => {
     for (const loc of ['ko', 'en', 'ja'] as const) {
       const e = firstRunCopy(loc).value.empty;
-      assert.ok(/Put Floor/.test(e) && /Max Pain/.test(e) && /Call Wall/.test(e), `${loc}: ${e}`);
+      assert.ok(!/Put Floor|Max Pain|Call Wall/.test(e), `${loc}: ${e}`);
     }
     const strs = [...allStrings('ko'), ...allStrings('ja')].join('\n');
     for (const bad of ['풋 플로어', '콜 월', '맥스 페인', '맥스페인', 'プットフロア', 'コールウォール', 'マックスペイン', '감마 노출', 'ガンマエクスポージャー']) assert.ok(!strs.includes(bad), `번역된 용어: ${bad}`);

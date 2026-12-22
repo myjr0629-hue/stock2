@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLiveQuotes } from '@/hooks/useLiveQuotes';
 import { fetchLevels, mergeRow, useWlNow, type LevelFields } from '@/components/app/watchlist/useWatchlistData';
-import type { AiLineEntry } from '@/lib/app/watchlistAiLine';
+import type { AiLineEntry, WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
 import type { WlLocale } from '@/lib/app/watchlistInsights';
 import {
   ONB_POPULAR, buildValueCard, defaultEarningsPicks, imminentEarnings, firstStockWithImplied, type OnbEarnings, type ValueCard,
@@ -106,6 +106,7 @@ const AI_TIMEOUT_MS = 12_000;
 // 서버가 «지금 만드는 중»(pending — 없는 종목 · 지형이 바뀐 글 stale 알림)이라 하면 3초·7초·14초·24초 뒤 그 종목만 다시(생성은 응답 뒤 1~3초)
 const AI_FOLLOW_UPS_MS = [3_000, 7_000, 14_000, 24_000];
 const AI_HINT_GAP_MS = 10 * 60_000;
+const whyMem = new Map<string, WatchlistWhyLine>();       // `${loc}:${T}` → 오늘 움직인 이유(확인된 것만)
 const aiMem = new Map<string, AiLineEntry | null>();     // `${loc}:${T}` → 글(없으면 null)
 const aiAt = new Map<string, number>();                   // 마지막으로 «정해진» 시각
 const aiFlight = new Set<string>();
@@ -122,7 +123,7 @@ function isAiEntry(x: any): x is AiLineEntry {
   return !!x && typeof x === 'object' && typeof x.text === 'string' && typeof x.chain === 'string' && !!x.lv && typeof x.lv === 'object' && !!x.sides && typeof x.sides === 'object';
 }
 
-async function fetchAiLines(tickers: string[], loc: WlLocale, stale: string[]): Promise<{ lines: Record<string, AiLineEntry | null>; pending: string[] }> {
+async function fetchAiLines(tickers: string[], loc: WlLocale, stale: string[]): Promise<{ lines: Record<string, AiLineEntry | null>; pending: string[]; why: Record<string, WatchlistWhyLine> }> {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const tid = setTimeout(() => ctl?.abort(), AI_TIMEOUT_MS);
   try {
@@ -133,7 +134,9 @@ async function fetchAiLines(tickers: string[], loc: WlLocale, stale: string[]): 
     const src = j && typeof j.lines === 'object' && j.lines ? j.lines : {};
     const lines: Record<string, AiLineEntry | null> = {};
     for (const t of tickers) lines[t] = isAiEntry(src[t]) ? src[t] : null;
-    return { lines, pending: Array.isArray(j?.pending) ? j.pending.filter((x: unknown): x is string => typeof x === 'string') : [] };
+    const why: Record<string, WatchlistWhyLine> = {};
+    for (const t of tickers) { const w = j?.why?.[t]; if (w && typeof w.why === 'string' && Number.isFinite(w.until) && Number.isFinite(w.change)) why[t] = w; }
+    return { lines, why, pending: Array.isArray(j?.pending) ? j.pending.filter((x: unknown): x is string => typeof x === 'string') : [] };
   } finally {
     clearTimeout(tid);
   }
@@ -146,9 +149,9 @@ function requestAi(list: readonly string[], loc: WlLocale, opts: { force?: boole
   if (!due.length) return;
   due.forEach((t) => aiFlight.add(aiKey(loc, t)));
   fetchAiLines(due, loc, opts.stale ?? [])
-    .then(({ lines, pending }) => {
+    .then(({ lines, pending, why }) => {
       const at = Date.now();
-      for (const t of due) { const k = aiKey(loc, t); aiMem.set(k, lines[t] ?? null); aiAt.set(k, at); aiFlight.delete(k); }
+      for (const t of due) { const k = aiKey(loc, t); aiMem.set(k, lines[t] ?? null); if (why[t]) whyMem.set(k, why[t]); else whyMem.delete(k); aiAt.set(k, at); aiFlight.delete(k); }
       notifyAi();
       const want = pending.filter((t) => due.includes(t));
       if (want.length && attempt < AI_FOLLOW_UPS_MS.length) later(() => requestAi(want, loc, { force: true, attempt: attempt + 1 }), AI_FOLLOW_UPS_MS[attempt]);
@@ -243,7 +246,7 @@ export function useValueData(picks: readonly string[], loc: WlLocale, active: bo
     if (!now) return m;
     for (const t of list) {
       const rt = mergeRow(live.quotes[t], levelMem.get(t)?.lv, live.settled(t));
-      m.set(t, buildValueCard(t, rt, aiMem.get(aiKey(loc, t)) ?? null, loc, now));
+      m.set(t, buildValueCard(t, rt, aiMem.get(aiKey(loc, t)) ?? null, loc, now, whyMem.get(aiKey(loc, t))));
     }
     return m;
   }, [list, live.quotes, live.settled, loc, now, tick, aiTick]);   // eslint-disable-line react-hooks/exhaustive-deps -- tick·aiTick: 모듈 캐시(levelMem·aiMem)가 바뀌었다는 표식

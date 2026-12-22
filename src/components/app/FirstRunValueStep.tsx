@@ -97,12 +97,12 @@ function PickCard({ card, loc, name, priceReady, levelsReady, earn, onRemove }: 
         )}
       </div>
 
-      {mapDone && card.aiText && (
+      {(card.whyText || (mapDone && card.aiText)) && (
         <div className={st.aiw}>
           <p className={st.ai}>
             <span className={st.aiTag} role="img" aria-label={t.aiAria}><i aria-hidden="true">✦</i>AI</span>
             <span className={st.aiTx}>
-              {card.aiText.split(' · ').map((seg, i, all) => (
+              {card.whyText ?? card.aiText!.split(' · ').map((seg, i, all) => (
                 <span key={i}>{i > 0 && ' '}<span className={st.aiSeg}>{emph(seg)}{i < all.length - 1 && ' ·'}</span></span>
               ))}
             </span>
@@ -164,17 +164,20 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
   // 응답이 늦게 오는 종목이 «없음»으로 세지지 않게). 종목 이름은 싣지 않고 하루 합계만 센다.
   const seenPicks = useRef(new Set<string>());
   const shownAi = useRef(new Set<string>());
+  const shownWhy = useRef(new Set<string>());
   const shownEarn = useRef(new Set<string>());
   useEffect(() => {
     for (const cd of data.cards) {
       seenPicks.current.add(cd.t);
-      if (cd.aiText) shownAi.current.add(cd.t);
+      if (cd.whyText || cd.aiText) shownAi.current.add(cd.t);
+      if (cd.whyText) shownWhy.current.add(cd.t);
       if (data.earnings(cd.t)) shownEarn.current.add(cd.t);
     }
   }, [data.cards, data.earnings]);
   const trackCards = () => {
     for (const tk of seenPicks.current) {
       trackFunnel('onb_card', { src: shownAi.current.has(tk) ? 'onb_ai' : 'onb_noai' });
+      if (shownWhy.current.has(tk)) trackFunnel('why_first', { src: 'dash' });
       if (shownEarn.current.has(tk)) trackFunnel('onb_card', { src: 'onb_earn' });
     }
   };

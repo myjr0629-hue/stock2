@@ -135,6 +135,8 @@
 }
 .chip[aria-pressed='true'] { border-color: rgba(34, 211, 238, 0.7); background: rgba(8, 47, 73, 0.62); color: #ecfeff; box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.18) inset; }
 .chip svg { flex: 0 0 auto; width: 14px; height: 14px; stroke-width: 3; color: #22d3ee; }
+.chip[aria-pressed='true'] { gap: 3px; padding: 0 3px; }
+.chip[aria-pressed='true'] svg { width: 12px; height: 12px; }
 .chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── 카드 ── */

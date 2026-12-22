@@ -45,6 +45,7 @@ export const FUNNEL_STAGES = [
   'prepaid_shown', 'prepaid_tap', 'prepaid_success', 'prepaid_cancel', 'prepaid_pending', 'prepaid_error', 'prepaid_pending_ent', 'prepaid_hidden_mismatch', 'prepaid_skip', 'cancel_country',
   ...PLAY_RETRY_STAGES,
   'shock_card_shown', 'shock_card_expand', 'shock_card_paywall',
+  'why_dash', 'why_hero', 'why_list', 'why_first',   // 12/22 «왜 움직였나» 글이 보임(실행당 자리·종목별 1회)
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다
   'close', // day0에서 직접 닫음(플랜 선택 등 첫 동작 이후도 포함)

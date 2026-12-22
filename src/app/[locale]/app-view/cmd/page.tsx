@@ -10,6 +10,7 @@ import { useTranslations } from 'next-intl';
 import { MobileAppFooter } from '@/components/mobile/MobileAppFooter';
 import { AdBanner } from '@/components/app/AdBanner';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
+import { MoveWhyHero } from '@/components/app/MoveWhyLine';
 import { AiBadge } from '@/components/app/AiBadge';
 import { GuruLensChip, GuruLensWhy, useTickerLens } from '@/components/app/GuruLens';
 import { SwipeableTabs } from '@/components/app/SwipeableTabs';
@@ -3475,6 +3476,11 @@ function CmdDetail({ ticker }: { ticker: string }) {
             </div>
           )}
         </div>
+
+        {/* 왜 움직였나 — 확인된 이유가 있을 때만 가격 바로 아래 한 줄 */}
+        <MoveWhyHero ticker={data.ticker} loc={locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en'}
+          session={isOpen ? 'reg' : effectiveSession === 'PRE' && hasExt ? 'pre' : 'closed'}
+          changePct={!isOpen && effectiveSession === 'PRE' && hasExt ? (badge.activeExtPctKnown ? badge.activeExtPct : null) : displayChangePct} />
 
         {/* ── 8-K disclosure badge: renders ONLY when a high-impact filing exists
                within 7 days (empty-space insert — no layout impact otherwise) ── */}

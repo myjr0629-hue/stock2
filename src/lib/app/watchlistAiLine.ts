@@ -148,6 +148,12 @@ export interface WatchlistWhyLine {
   change: number;
 }
 
+/** 이 글을 지금 이 행에 써도 되나 — 기한·세션·방향이 맞고, 움직임이 아직 남아 있을 때만. 마감 글은 다음 프리마켓 전까지 맞는 말이다. */
+export function whyFits(w: WatchlistWhyLine | undefined, session: string | null | undefined, changePct: number | null | undefined, now = Date.now()): w is WatchlistWhyLine {
+  return !!w && w.until > now && changePct != null && Math.abs(changePct) >= 0.5 && Math.sign(changePct) === Math.sign(w.change) &&
+    (w.session === 'closed' ? session !== 'pre' && session !== 'reg' : session === w.session);
+}
+
 const LV_NAME: Record<AiLevelKey, string> = { mp: 'Max Pain', cw: 'Call Wall', pf: 'Put Floor', gf: 'Gamma Flip' };
 
 /**

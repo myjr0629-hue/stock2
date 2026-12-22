@@ -359,7 +359,7 @@ test('public response bytes and one cache round trip unchanged, including existi
                 cache.set(MOVE_SWITCH, enabled);
                 reads = 0;
                 const response = await GET(new Request('http://local/?t=NVDA,AMD&loc=' + loc));
-                assert.equal(reads, 1);
+                assert.equal(reads, 2);   // 줄 읽기와 나란히 이유 읽기 한 번(12/22)
                 assert.equal(response.status, 200);
                 return Buffer.from(await response.arrayBuffer());
             };
