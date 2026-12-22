@@ -9,7 +9,7 @@
 import { asOfText, distStr, md, priceStr, whatText } from '@/lib/todayPicks/copy';
 import { weekdayOfDate } from '@/lib/marketSession';
 import { etDateOf, etMinutesOf } from '@/lib/marketCalendar';
-import type { DetectedSignal, EarnD1Facts, Loc, LocText, MaxPainFacts, MoveWhyFacts, WallFacts } from './types';
+import type { DetectedSignal, EarnD1Facts, Loc, LocText, MaxPainFacts, MoveWhyFacts, SignalEvent, WallFacts } from './types';
 import { SIG_LOCALES } from './types';
 
 export const SIG_ICON = '⚡';
@@ -154,6 +154,8 @@ export function copyAllLocales(s: DetectedSignal, ai?: Partial<LocText> | null):
 }
 
 /** 푸시를 눌렀을 때 가는 곳 — 그 종목의 Flow 화면(앱 안 경로만) */
-export function tapPathOf(ticker: string): string {
-    return `/app-view/flow?t=${encodeURIComponent(ticker)}&from=sig`;
+export function tapPathOf(ticker: string, event?: SignalEvent): string {
+    // «왜 움직였나»는 가격 바로 아래 그 이유가 보이는 종목 화면으로, 나머지 신호는 근거 수치가 있는 플로우로
+    const t = encodeURIComponent(ticker);
+    return event === 'move_why' ? `/app-view/cmd?t=${t}` : `/app-view/flow?t=${t}&from=sig`;
 }

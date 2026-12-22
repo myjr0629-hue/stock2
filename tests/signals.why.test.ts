@@ -118,7 +118,7 @@ test('one batch, per-device grouping and reranking, exact Flow and funnel, free 
     assert.equal(en.title, '⚡ AMD −4.8% intraday & 1 more');
     assert.equal(ja.title, '⚡ NVDA −5.3% · 取引中');
     assert.equal(ko.body, '✦ ' + sector.ko);
-    assert.equal(signalTapPath(ko.data.path), '/app-view/flow?t=NVDA&from=sig');
+    assert.equal(signalTapPath(ko.data.path), '/app-view/cmd?t=NVDA');
     assert.equal(ko.data.ev, 'move_why');
     assert.equal(signalFunnelSrc(ko.data.src), 'push_sig_why');
     assert.deepEqual(require('../scripts/mkt-funnel.js').SRCS, [...FUNNEL_SRCS]);

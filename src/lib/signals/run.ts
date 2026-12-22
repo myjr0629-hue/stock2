@@ -460,7 +460,7 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
                     return {
                         id: c.id, token: c.p.device.token, platform: c.p.device.platform, title: copy.title, body: copy.body, quiet: c.p.quiet,
                         thread: `sig-${c.p.sig.ticker}`,
-                        data: { type: 'wl_signal', path: tapPathOf(c.p.sig.ticker), ev: c.p.sig.event, t: c.p.sig.ticker, src: EVENT_FUNNEL_SRC[c.p.sig.event], locale: c.p.device.locale },
+                        data: { type: 'wl_signal', path: tapPathOf(c.p.sig.ticker, c.p.sig.event), ev: c.p.sig.event, t: c.p.sig.ticker, src: EVENT_FUNNEL_SRC[c.p.sig.event], locale: c.p.device.locale },
                     };
                 });
                 const outcomes = items.length ? await deps.sender.send(items) : new Map<string, SendOutcome>();
