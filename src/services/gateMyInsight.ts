@@ -9,6 +9,7 @@
 import type { GateValue } from '@/lib/app/gateValue';
 import type { Loc } from '@/lib/todayPicks/types';
 import { AI_LEVEL_KEYS } from '@/lib/app/watchlistAiLine';
+import { lineWidthEm } from '@/lib/ai/watchlistLine';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
 import { entryOf, readLines, type StoredLine } from '@/services/watchlistAiLineService';
 
@@ -40,16 +41,18 @@ export function withoutTicker(insight: string, ticker: string): string {
 
 // 카드 글은 두 줄(270px)로 고정이라 넘치면 «…»로 잘린다. 12/22 실측 16종목: 한국어 62자까지 두 줄, 영어는 약 82자까지.
 const EN_TWO_LINES = 82;
+const JA_TWO_LINES_EM = 37;    // 글 폭(em) — 앞에 붙는 종목 이름 몫을 뺀 값
 
-/** 영어가 두 줄을 넘으면 마지막 절(«, the next test is …»)만 떼어 온전한 문장으로 끝낸다. 그래도 넘치면 쓰지 않는다 */
+/** 두 줄을 넘으면 마지막 절(«, the next test is …»·«、次の節目は…»)만 떼어 온전한 문장으로 끝낸다. 그래도 넘치거나 남는 말이 없으면 쓰지 않는다 */
 export function fitTwoLines(why: string, loc: Loc): string | null {
-  if (loc !== 'en' || why.length <= EN_TWO_LINES) return why;
-  const head = why.slice(0, why.lastIndexOf(', '));
-  return why.includes(', ') && head.length <= EN_TWO_LINES ? head : null;
+  const fits = (s: string) => loc === 'en' ? s.length <= EN_TWO_LINES : loc === 'ja' ? lineWidthEm(s) <= JA_TWO_LINES_EM : true;
+  if (fits(why)) return why;
+  const cut = why.lastIndexOf(loc === 'ja' ? '、' : ', ');
+  const head = why.slice(0, Math.max(cut, 0));
+  return head.length >= 12 && fits(head) ? head : null;
 }
 
 export function selectMyInsightCard(lines: Record<string, StoredLine | null>, tickers: readonly string[], loc: Loc, now = Date.now()): GateValue | null {
-  if (loc === 'ja') return null;    // 일본어 해석에 어색한 낱말이 남아 있어(12/22 실측) 결제 화면에는 아직 싣지 않는다
   for (const ticker of tickers) {
     const stored = lines[ticker];
     const entry = entryOf(stored, loc, now);

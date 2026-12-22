@@ -33,6 +33,17 @@ FINAL OUTPUT SCHEMA (replaces the JSON shape above; top-level keys only): {"ko":
 
 /** nowMs = 판정 시각(생성 직후 = 지금, 저장본 = 읽는 순간). 지난 예정을 «예정»으로 말하면 탈락(evidenceTime 정본). */
 /** 한도를 넘은 해석은 첫 절(쉼표·세미콜론 앞)만 남겨 본다 — 그 절이 한도 안이고 8자 이상일 때만. 아니면 원문(검사에서 탈락). */
+/**
+ * 일본어 해석의 «뜻이 하나로 정해지는» 오기만 정본 용어로 고친다(12/22 운영 표본: MSTR 解ヘッジ · AAPL dealer ヘッジ · SPY dealer hedging · COIN 抑える呼値).
+ * 버리면 세 언어가 함께 탈락하므로 고칠 수 있는 것은 고친다. 뜻을 알 수 없는 것은 checkDepthLine 이 막는다. 숫자·레벨은 건드리지 않는다.
+ */
+export function repairJaInsight(text: string): string {
+    return text
+        .replace(/解ヘッジ/g, 'ディーラーのヘッジ')
+        .replace(/\s*(?:dealer\s*(?:ヘッジ|hedging)|ディーラーの?\s*hedging)\s*/gi, 'ディーラーのヘッジ')
+        .replace(/((?:変動|値動き)を抑える)呼値/g, '$1構造');
+}
+
 export function fitDepthLine(text: unknown, loc: AiLineLocale): unknown {
     if (typeof text !== 'string') return text;
     const t = text.trim();
@@ -98,6 +109,8 @@ export function checkDepthLine(text: unknown, loc: AiLineLocale, source: string,
     if (loc === 'ja' && (/解ヘッジ/.test(text) || /ガンマ[^、。！？,，;；]{0,24}(?:変動|値動き)を抑える呼値/.test(text))) {
         reasons.push('insight:ja-term');
     }
+    // 12/22 운영 표본 41개 중 «正ガンマ圏で value 、» — 번역되지 않은 영어 낱말. 종목·레벨 이름(대문자 시작)과 iPhone 류는 걸리지 않는다
+    if (loc === 'ja' && /(?<![A-Za-z])[a-z]{4,}(?![A-Za-z])/.test(text)) reasons.push('insight:ja-latin');
     if (adviceHit(text)) reasons.push('insight:advice');
     if (checkNumberGrounding(text, source).ungrounded.length > 0) reasons.push('insight:number');
     if (loc !== 'en' && !checkAmounts(source, text, loc).ok) reasons.push('insight:amount');

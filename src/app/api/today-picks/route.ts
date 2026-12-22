@@ -61,7 +61,7 @@ export async function GET(request: Request) {
                     if (!card && own) {
                         card = selectMyInsightCard(own.lines, mine, loc);
                         // 쓸 수 있는 해석이 없으면 응답 뒤에 앞의 2종목만 다시 확인한다(하루 상한·잠금·쉬기는 서비스가 지킨다)
-                        const due = card || loc === 'ja' ? [] : mine.filter(t => !own.failed.has(t)).slice(0, 2);
+                        const due = card ? [] : mine.filter(t => !own.failed.has(t)).slice(0, 2);
                         if (due.length) after(() => generateLines(due, { deadline: Date.now() + 15_000 }).then(() => undefined, () => undefined));
                     }
                     // 무료 열람 종목은 관심 종목과 따로 고른다. 가까운 발표가 내 종목을 앞지르지 않게 한다.

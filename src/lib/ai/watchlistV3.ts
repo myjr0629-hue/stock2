@@ -1,5 +1,5 @@
 import { buildLineUserPrompt, checkLineOutput, fitsLine, lineWidthEm, OPTIONS_MAP_SYSTEM, WL_LINE_MAX_EM, type LineFacts, type LineCheck, WL_LINE_LOCALES, WL_LINE_FORBIDDEN } from './watchlistLine';
-import { checkDepthLine, currentPositionClause } from './watchlistDepth';
+import { checkDepthLine, currentPositionClause, repairJaInsight } from './watchlistDepth';
 import { validateInsight } from './outputGate';
 import { STOCK_SESSION_LABELS, stockFactsOf } from './watchlistStockFacts';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
@@ -289,7 +289,7 @@ export function checkWatchlistV3Output(raw: string, f: LineFacts): LineCheck {
     const reasons = [...c.reasons];
     const insight = {} as Record<AiLineLocale, string>;
     for (const loc of WL_LINE_LOCALES) {
-        const value = typeof obj.insight?.[loc] === 'string' ? obj.insight[loc].trim() : '';
+        const value = typeof obj.insight?.[loc] === 'string' ? (loc === 'ja' ? repairJaInsight(obj.insight[loc].trim()) : obj.insight[loc].trim()) : '';
         insight[loc] = value;
         reasons.push(...checkWatchlistV3Insight(value, loc, f).map(r => `${loc}:${r}`));
         // 내보낼 칩 줄(모델 것 또는 사실 칩 줄)을 검사한다

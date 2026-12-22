@@ -30,6 +30,15 @@ test('세션 가격·등락 기준·관측 시각 미상·수집 시각 분리',
 test('주체·세션·숫자·감마 근거를 담은 정상 3언어 통과', () => {
     const c = check(good); assert.equal(c.ok, true, c.reasons.join(',')); assert.deepEqual(c.insight, insight);
 });
+test('일본어 오기 교정 — 12/22 운영 문장, 정상 문장·영어 고유명은 그대로', () => {
+    const { repairJaInsight } = require('../src/lib/ai/watchlistDepth');
+    assert.equal(repairJaInsight('MSTR 時間外、負ガンマ圏で解ヘッジが値動きを増幅する構造'), 'MSTR 時間外、負ガンマ圏でディーラーのヘッジが値動きを増幅する構造');
+    assert.equal(repairJaInsight('AAPL 時間外、正ガンマ圏で dealer ヘッジが値動きを抑える構図'), 'AAPL 時間外、正ガンマ圏でディーラーのヘッジが値動きを抑える構図');
+    assert.equal(repairJaInsight('SPY 時間外、正ガンマ圏で dealer hedgingが変動を抑える構造、次の節目はCall Wall $750'), 'SPY 時間外、正ガンマ圏でディーラーのヘッジが変動を抑える構造、次の節目はCall Wall $750');
+    for (const same of ['PLTR 時間外、正ガンマ圏でありディーラーのヘッジが変動を抑える傾向、次の節目はCall Wall $215', '呼値の単位が変わり']) assert.equal(repairJaInsight(same), same);
+    const { checkDepthLine } = require('../src/lib/ai/watchlistDepth');
+    assert.ok(!checkDepthLine('iPhone需要とxAI投資の報道、Call Wall $160', 'ja', 'x', now).includes('insight:ja-latin'));
+});
 test('일본어 해석의 잘못된 헤지·호가 표현만 거절하고 정상 용어와 다음 절은 보존', () => {
     for (const [ticker, netGex, bad, valid] of [
         ['MSTR', -100, '負ガンマ圏で解ヘッジが値動きを増幅する構造', '負ガンマ圏でディーラーのヘッジが値動きを増幅する構造'],
@@ -43,7 +52,10 @@ test('일본어 해석의 잘못된 헤지·호가 표현만 거절하고 정상
     const fb = { ...f, insightVariant: 'b' as const };
     assert.deepEqual(checkWatchlistV3Insight('NVDA 寄り前、呼値の単位が変わり、正ガンマ圏で次の節目はCall Wall $160', 'ja', fb, now), []);
     const ja = 'NVDA 寄り前の想定変動幅±3.2%、正ガンマ圏で変動を抑える呼値';
-    assert.deepEqual(check({ ...good, insight: { ...insight, ja } }).reasons, ['ja:insight:ja-term']);
+    const repaired = check({ ...good, insight: { ...insight, ja } });
+    assert.equal(repaired.ok, true, '고칠 수 있는 오기로 세 언어를 버리지 않는다');
+    assert.equal(repaired.insight!.ja, 'NVDA 寄り前の想定変動幅±3.2%、正ガンマ圏で変動を抑える構造');
+    assert.deepEqual(check({ ...good, insight: { ...insight, ja: 'NVDA 寄り前の想定変動幅±3.2%、正ガンマ圏で value' } }).reasons, ['ja:insight:ja-latin']);
 });
 test('결손·일부 언어 실패는 후보 전체 거절', () => {
     for (const value of [null, { ko: insight.ko }, { ...insight, en: '' }]) assert.equal(check({ ...chips, insight: value }).ok, false);

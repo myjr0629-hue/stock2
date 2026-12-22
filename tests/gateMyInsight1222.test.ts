@@ -34,8 +34,7 @@ test('본인 종목 해석 카드 — 종목 이름은 한 번만, 만료는 15�
   assert.equal(c.expiresAt, NOW + 15 * 60_000);
 });
 
-test('일본어·해석 없음·기한 지남이면 카드를 만들지 않는다', () => {
-  assert.equal(selectMyInsightCard({ MU: line() }, ['MU'], 'ja', NOW), null);
+test('해석 없음·기한 지남이면 카드를 만들지 않는다', () => {
   assert.equal(selectMyInsightCard({ MU: line({ insight: {} }) }, ['MU'], 'ko', NOW), null);
   assert.equal(selectMyInsightCard({ MU: null }, ['MU'], 'ko', NOW), null);
   live = false;
@@ -69,6 +68,9 @@ test('영어가 두 줄을 넘으면 마지막 절만 뗀다', () => {
     'after-hours: calls took 97% of large premium, so Call Wall $400 is the next test');
   assert.equal(fitTwoLines('x'.repeat(90), 'en'), null);
   assert.equal(fitTwoLines(MU, 'ko'), MU);
+  assert.equal(fitTwoLines('時間外、正ガンマ圏でありディーラーのヘッジが変動を抑える傾向、次の節目はCall Wall $215', 'ja'), '時間外、正ガンマ圏でありディーラーのヘッジが変動を抑える傾向');
+  assert.equal(fitTwoLines('時間外、大口プレミアムの97%がコールに集中', 'ja'), '時間外、大口プレミアムの97%がコールに集中');
+  assert.equal(fitTwoLines('時間外、' + '長'.repeat(50), 'ja'), null, '«時間外»만 남기지 않는다');
 });
 
 test('카드 GET — 실적 카드 먼저, 없으면 본인 종목 해석, 그것도 없으면 기존 카드와 뒤에서 확인', async () => {

@@ -8,7 +8,7 @@ import { cachedEvidence } from '@/lib/ai/tacticalPrompt';
 import { evidenceValidUntil } from '@/lib/ai/evidenceTime';
 import { newsForStock } from '@/lib/ai/stockEvidence';
 import { createHash } from 'node:crypto';
-import { checkDepthLine, flowSummary, rankStockContext, type StockContextInput } from '@/lib/ai/watchlistDepth';
+import { checkDepthLine, flowSummary, rankStockContext, repairJaInsight, type StockContextInput } from '@/lib/ai/watchlistDepth';
 import { readSessionArchiveMany } from '@/lib/sessionArchive';
 import { textIntegrityReasons } from '@/lib/ai/textIntegrity';
 /**
@@ -95,7 +95,8 @@ export interface StoredLine {
  * 08:29 에 «08:30 CPI 예정»으로 쓴 해석은 08:30 부터 나가지 않는다(관문 10/20 4차). 뉴스·일정 변화는 15분 확인의 해시가 잡는다.
  */
 export function insightLiveAt(s: StoredLine, loc: AiLineLocale, nowMs: number): string | undefined {
-    const candidate = s.insight?.[loc];
+    const raw = s.insight?.[loc];
+    const candidate = raw && loc === 'ja' ? repairJaInsight(raw) : raw;
     if (!candidate || !s.source || (s.revision === 3 && !s.facts?.quote)) return undefined;
     // v3 해석은 세션 표현(«NVDA 장전 …»)으로 시작한다 — 세션이 바뀌면 내보내지 않는다(관문 10241926 ②)
     if (s.revision === 3 && !quoteSessionLive(s.facts!.quote, s.at, nowMs)) return undefined;
