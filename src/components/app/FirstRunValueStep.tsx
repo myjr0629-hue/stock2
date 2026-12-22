@@ -342,6 +342,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
                 <b>{sample.t}</b>
                 <span className={sample.changePct! > 0 ? st.up : st.dn}><i className={st.tri} />{fmtSignedPct(sample.changePct!, 2)}</span>
                 <em>{sample.basisShort}</em>
+                <span className={st.sampleAdd}><i aria-hidden="true">+</i>{{ ko: '담기', en: 'Add', ja: '追加' }[loc]}</span>
               </span>
               <span className={st.ai}>
                 <span className={st.aiTag} role="img" aria-label={t.aiAria}><i aria-hidden="true">✦</i>AI</span>
