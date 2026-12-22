@@ -11,6 +11,7 @@ import { callBedrock, MODELS } from '@/services/bedrockClient';
 import { textGate, triLangGate } from '@/lib/ai/ladderGates';
 import { Redis } from "@upstash/redis";
 import { etDateOf } from '@/lib/marketCalendar';
+import { getFromCache } from '@/services/redisClient';
 import { readSessionArchive, saveSessionArchive } from '@/lib/sessionArchive';
 import { restoreKoSectorNames, restoreJaSectorNames } from '@/lib/ai/sectorLabels';
 import { restoreCommonTermNames } from '@/lib/ai/commonTerms';
@@ -643,6 +644,27 @@ const TRI_FALLBACK_MAX_ELAPSED_MS = 24 * 1000;
 
 /** 같은 프로세스에서 같은 종류를 동시에 요청하면(세 언어 스냅샷이 동시에 계산된다) 한 번만 생성한다 */
 const _triInflight = new Map<string, Promise<TriOutcome>>();
+
+/** 인스턴스 간 중복 생성 막기 — guardian:steady:on(재배포 없이 끄고 켠다, 기본 꺼짐). 읽기 실패는 «꺼짐»(예전 그대로) */
+const STEADY_ROTATION_TTL_MS = 10 * 60 * 1000;
+const STEADY_MAX_AGE_MS = 30 * 60 * 1000;
+const STEADY_CLAIM_SEC = 45;
+const STEADY_WAIT_MS = 5_000;
+type CachedLike = NonNullable<Awaited<ReturnType<typeof readStoredInsight>>>;
+let _steady = { on: false, at: 0 };
+async function steadyOn(): Promise<boolean> {
+    if (Date.now() - _steady.at > 60_000) {
+        const v = await getFromCache<unknown>('guardian:steady:on').catch(() => null);
+        _steady = { on: v === 1 || v === '1', at: Date.now() };
+    }
+    return _steady.on;
+}
+/** 이 글을 지금 내가 만들어도 되나 — 저장소가 없거나 오류면 true(만드는 쪽이 안전하다) */
+async function claimGeneration(type: InsightType): Promise<boolean> {
+    const redis = getRedis();
+    if (!redis) return true;
+    try { return await redis.set(`guardian:gen:claim:${type}`, Date.now(), { nx: true, ex: STEADY_CLAIM_SEC }) === 'OK'; } catch { return true; }
+}
 type TacticalDryRow = { ok: boolean; text: string | null; reasons: string[] };
 interface TriOutcome { parsed: boolean; out: Partial<Record<Locale, InsightOut>> }
 
@@ -1284,6 +1306,25 @@ export class IntelligenceNode {
         if (issues.length) {
             console.warn(`[IntelligenceNode] 재료 미완결(${issues.join(',')}) — 생성 안 함, 마지막 정상본 유지: ${type}/${locale}`);
             return IntelligenceNode.recoverInsightOut(type, locale, { translate: false, storedChecked: true, nums, tacticalPrompts });
+        }
+
+        // ★12/22 같은 글을 여러 인스턴스가 따로 만들거나, 순환매를 2분마다 다시 쓰지 않는다. 숫자는 화면 값으로 채워지고
+        //   방향·순위가 달라진 글은 위 검사에서 이미 떨어지므로(stored 없음) 여기 온 저장본은 «지금도 맞는 글»이다.
+        if (await steadyOn()) {
+            const usable = (s: CachedLike | null) => s && Date.now() - s.at < STEADY_MAX_AGE_MS && tacticalSessionAt(s.at) === tacticalSessionAt(Date.now())
+                && !lacksFuturesNow(type, s.futures, tacticalPrompts?.(locale))
+                ? { tpl: s.text, basis: s.basis ?? null, futures: s.futures, futuresPct: s.futuresPct, drivers: s.drivers } : null;
+            const keep = usable(stored);
+            if (keep && type === 'rotation' && now - stored!.at < STEADY_ROTATION_TTL_MS) return keep;
+            if (!await claimGeneration(type)) {
+                if (keep) return keep;
+                // 다른 인스턴스가 만드는 중 — 그 글을 잠깐 기다린다. 끝내 없으면 예전처럼 직접 만든다
+                for (let i = 0; i < 2; i++) {
+                    await new Promise((r) => setTimeout(r, STEADY_WAIT_MS));
+                    const made = usable(await readStoredInsight(type, locale, nums, tacticalPrompts));
+                    if (made) return made;
+                }
+            }
         }
 
         // ④-a 3개 언어 1호출 — 같은 재료로 ko·en·ja 를 한 번에(사실이 언어 간 같다). 통과한 언어는 전부 저장한다.
