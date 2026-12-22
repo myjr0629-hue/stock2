@@ -26,7 +26,8 @@
 //     ③ 목록 캐시 5분, age 는 응답할 때마다 published 로 다시 계산한다.
 //     ④ 번역은 «기사별»로 저장해(48시간) 이미 번역한 기사는 다시 부르지 않는다 — 캐시를 줄여도 호출이 늘지 않는다.
 // ============================================================================
-import { NextResponse } from 'next/server';
+import { retainMoveNews } from '@/services/watchlistMoveNews';
+import { after, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { getFromCache, setInCache } from '@/services/redisClient';
@@ -169,7 +170,7 @@ const FORECAST_HEADLINE = new RegExp([
 ].join('|'), 'i');
 
 /** 한 기사(원천 여럿에서 합친 것). exact = 원문과 초까지 같은 시각을 주는 원천(FMP·야후 자체 기사)에서 온 시각 */
-interface Art { title: string; url: string; source: string; ms: number; from: string; exact: boolean }
+interface Art { title: string; url: string; source: string; ms: number; from: string; exact: boolean; host?: string }
 
 const titleKey = (t: string) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40);
 /** 추적용 쿼리만 떼고 비교한다 — youtube.com/watch?v= 처럼 쿼리가 기사 자체인 주소가 있다 */
@@ -208,7 +209,7 @@ function mergeArticles(pools: RssArticle[][]): Art[] {
             if (uk) seen.set(uk, hit);
             continue;
         }
-        const art: Art = { title: String(a.title).slice(0, 220), url: a.url || '', source: a.publisher?.name || '', ms, from: a._source, exact };
+        const art: Art = { title: String(a.title).slice(0, 220), url: a.url || '', source: a.publisher?.name || '', ms, from: a._source, exact, host: a.sourceHost };
         out.push(art);
         seen.set(`t:${tk}`, art);
         if (uk) seen.set(uk, art);
@@ -352,7 +353,11 @@ async function build(ticker: string, t0: number): Promise<{ payload: any; ttl: n
     const pool = { fmp: stat(fmp), yahoo: stat(yahoo), gnews: { ...stat(gnews), fetched: gnewsAll.length } };
 
     const merged = mergeArticles([fmp, yahoo, gnews]);
-    const picked = merged.filter((a) => usable(a.title)).sort((a, b) => b.ms - a.ms).slice(0, MAX_ITEMS);
+    const relevant = merged.filter((a) => usable(a.title)).sort((a, b) => b.ms - a.ms);
+    const picked = relevant.slice(0, MAX_ITEMS);
+    try {
+        after(() => retainMoveNews(ticker, relevant).catch(() => undefined));
+    } catch { /* No request context in direct service calls. */ }
     const base = { ticker, pool, generatedAt: new Date().toISOString() };
     if (!picked.length) {
         // 뉴스가 없는 것은 «정상»이다. 원천이 전부 비었으면(장애일 수 있다) 1분, 아니면 5분 뒤 다시 본다.

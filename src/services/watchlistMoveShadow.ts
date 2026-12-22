@@ -1,0 +1,181 @@
+import { createHash } from 'node:crypto';
+import { etDateOf, prevTradingDate } from '@/lib/marketCalendar';
+import { FreshTierSkipped, withFreshTier } from '@/lib/ai/freshTier';
+import { LADDER_PURPOSES, runLadder, type LadderDeps } from '@/lib/ai/llmLadder';
+import { upstashStore, type LlmStore } from '@/lib/ai/llmStore';
+import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle } from '@/lib/ai/watchlistMove';
+import { checkMove, publisher, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
+import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
+import { claimAiRegenSlot, mgetFromCacheStrict, setInCache } from './redisClient';
+import { articleRef, mergeMoveNews, moveNewsKey, refreshMoveNews } from './watchlistMoveNews';
+import type { EarningsRow } from './earningsCalendarService';
+
+const TTL = 5 * 86400;
+export const MOVE_CAP = 300;
+export const moveDueKey = (ticker: string, date: string) => 'wl-ai:move-due:v2:' + date + ':' + ticker;
+export const moveKey = (ticker: string, date: string) => 'wl-ai:move:v2:' + date + ':' + ticker;
+const releaseKey = (day: string) => 'wl-ai:move-actuals:v2:' + day;
+
+export async function callMoveModel(system: string, input: object, dryRun = false, deps: Partial<LadderDeps> = {}) {
+    const res = await withFreshTier(() => runLadder({
+        purpose: 'WatchlistLine', system, locale: 'multi', userPrompt: JSON.stringify(input),
+        dryRun, expectJson: true, timeoutMs: 10_000, maxTokens: system === MOVE_SYSTEM ? 500 : 250,
+    }, async () => { throw new FreshTierSkipped(['no-legacy']); }, {
+        ...deps,
+        allowlist: () => ({ WatchlistLine: { ...LADDER_PURPOSES.WatchlistLine, retries: 0, sonnet: undefined, openai: undefined } }),
+    }));
+    return { raw: res.text, cost: res.costUsd, usage: res.usage, model: res.model };
+}
+
+type Answer = { raw: string } & Partial<Awaited<ReturnType<typeof callMoveModel>>>;
+type Audit = { writer: Answer | null; review: Answer | null; cited: MoveArticle[] };
+type Decision = Audit & ({ status: 'none'; reason: string } | { status: 'ai'; line: MoveLine });
+const none = (reason: string, audit: Audit = { writer: null, review: null, cited: [] }): Decision =>
+    ({ ...audit, status: 'none', reason });
+
+function identity(f: MoveFacts) {
+    return [f.date, f.ticker, Math.sign(f.change), f.session === 'closed', f.releaseAt];
+}
+const evidenceId = (a: MoveArticle) => JSON.stringify([a.title, publisher(a), a.publishedAt]);
+function inputKey(f: MoveFacts) {
+    const stable = [...identity(f), f.articles.map(evidenceId).sort()];
+    return 'wl-ai:move-result:v2:' + createHash('sha256').update(JSON.stringify(stable)).digest('hex');
+}
+
+function reuse(saved: Decision, f: MoveFacts): Decision {
+    const audit = { writer: saved.writer, review: saved.review, cited: saved.cited };
+    if (saved.status === 'none') return none(saved.reason, audit);
+    // A move can shrink below 5% without changing direction. Re-check
+    // against current values and remap citation numbers if order changed.
+    const evidence = saved.cited.map(a => 1 + f.articles.findIndex(x => evidenceId(a) === evidenceId(x)));
+    const checked = checkMove(JSON.stringify({ ...saved.line, evidence }), f);
+    return checked.ok ? { ...audit, status: 'ai', line: checked.line } : none(checked.reason, audit);
+}
+
+export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmStore, 'incrByFloat'>,
+    claim: typeof claimAiRegenSlot, model: (system: string, input: object) => Promise<Answer>) {
+    if (isMoveEtf(facts.ticker)) return none('etf');
+    if (!Number.isFinite(facts.change) || Math.abs(facts.change) < 0.7) return none('small');
+    if (!facts.articles.length) return none('no-title');
+    const key = inputKey(facts);
+    const audit: Audit = { writer: null, review: null, cited: [] };
+    const reserve = async () => {
+        const n = await store.incrByFloat('wl-ai:move-count:v2:' + etDateOf(at), 1, TTL);
+        if (n == null || !Number.isInteger(n) || n < 1) return 'budget-unavailable';
+        return n > MOVE_CAP ? 'cap' : null;
+    };
+    async function run(): Promise<Decision> {
+        const stop = await reserve();
+        if (stop) return none(stop);
+        const { articles, start, end, releaseAt, ...prices } = facts;
+        const headlines = articles.map(({ title, source, publishedAt }, i) =>
+            ({ id: i + 1, title, source, publishedAt, trusted: publisher(articles[i]).trusted }));
+        try { audit.writer = await model(MOVE_SYSTEM, { ...prices, start: new Date(start), end: new Date(end), releaseAt: releaseAt && new Date(releaseAt), headlines }); }
+        catch { return none('writer-unavailable'); }
+        const checked = checkMove(audit.writer.raw, facts);
+        audit.cited = checked.cited;
+        if (!checked.ok) return none(checked.reason, audit);
+        const limit = await reserve();
+        if (limit) return none(limit, audit);
+        const { en, ko, ja } = checked.line;
+        try { audit.review = await model(REVIEW_SYSTEM, { titles: checked.cited.map(a => a.title), en, ko, ja }); }
+        catch { return none('review-unavailable', audit); }
+        const reason = reviewFailure(audit.review.raw);
+        return reason ? none(reason, audit) : { ...audit, status: 'ai', line: checked.line };
+    }
+    try {
+        const [saved, prev] = await mgetFromCacheStrict<Decision & { facts: MoveFacts }>([key, moveKey(facts.ticker, facts.date)]);
+        if (saved) return reuse(saved, facts);
+        // Losing a headline alone never authorizes a new call.
+        if (prev?.facts?.articles.length && JSON.stringify(identity(prev.facts)) === JSON.stringify(identity(facts))
+            && facts.articles.every(a => prev.facts.articles.some(x => evidenceId(a) === evidenceId(x)))) return reuse(prev, facts);
+        if (!await claim(key + ':claim', { at }, TTL)) {
+            // A failed NX can mean contention or a storage fault. Do not
+            // replace the winner's result if it has already been published.
+            const [winner] = await mgetFromCacheStrict<Decision>([key]);
+            return winner ? reuse(winner, facts) : none('claim-unavailable');
+        }
+        const result = await run();
+        if (!await setInCache(key, { at, facts, ...result }, TTL)) return none('result-write', audit);
+        return result;
+    } catch { return none('storage', audit); }
+}
+
+interface Pulse { items?: { headline?: string; publishedAt: string; source: string }[] }
+interface Brief { date: string; guard?: { ok: boolean }; reportEvidence?: { news?: MoveArticle[] } }
+interface Calendar { rows?: EarningsRow[]; generatedAt?: string }
+type Actuals = Record<string, number>;
+
+// Retain actuals observed after the bell before the rolling calendar drops
+// yesterday. An estimated time or conference-call time is never a release.
+async function readReleases(calendar: Calendar | null, at: number, day: string, prev: string, old: Actuals, today: Actuals) {
+    const generated = Date.parse(calendar?.generatedAt ?? '');
+    const releases = { ...today };
+    const previous = { ...old };
+    if (generated <= at && at - generated <= 6 * 3600_000 && Array.isArray(calendar?.rows)) {
+        for (const row of calendar.rows) {
+            const ms = releaseTime(row);
+            if (ms == null || ms > generated) continue;
+            if (row.date === day) releases[row.ticker] = ms;
+            if (row.date === prev) previous[row.ticker] = ms;
+        }
+    }
+    if (Object.keys(releases).some(t => today[t] !== releases[t])) await setInCache(releaseKey(day), releases, TTL);
+    return (t: string) => [releases[t], previous[t]].filter(Number.isFinite);
+}
+
+export async function prepareMoveBatch(ts: string[], rows: Record<string, any>, at: number, digest: Pulse | null,
+    calendar: Calendar | null, news: Map<string, WhyTickerNews | null>) {
+    const day = etDateOf(at), prev = prevTradingDate(day);
+    const keys = ['newsarchive:v1:' + day, 'postmarket:cross-brief-v4:' + day, releaseKey(prev), releaseKey(day), ...ts.map(moveNewsKey)];
+    const docs = await mgetFromCacheStrict<unknown>(keys).catch(() => null);
+    const archive = docs?.[0] as Pulse | null;
+    const report = docs?.[1] as Brief | null;
+    const releases = await readReleases(docs ? calendar : null, at, day, prev, (docs?.[2] ?? {}) as Actuals, (docs?.[3] ?? {}) as Actuals);
+    const common: MoveArticle[] = [archive, digest].flatMap(p => Array.isArray(p?.items) ? p.items : [])
+        .map(a => ({ title: a.headline || '', publishedAt: a.publishedAt, source: a.source, via: 'pulse' }));
+    if (report?.date === day && report.guard?.ok === true) {
+        for (const a of report.reportEvidence?.news ?? []) {
+            common.push({ title: a.title, publishedAt: a.publishedAt, source: a.source, via: 'close' });
+        }
+    }
+    // The post row's changePct describes the regular close, not extended trading.
+    const cashRows = Object.fromEntries(Object.entries(rows).map(([t,r]) => [t, r.session === 'post' ? { ...r, session: 'closed' } : r]));
+    return async (ticker: string) => {
+        const f = buildWhyFacts(ticker, cashRows[ticker], null, [], null, movePeer(ticker), cashRows, at);
+        let facts: MoveFacts | null = null;
+        let until = at + 300_000;
+        let result: Decision = none('quote');
+        if (f && f.date === day && f.until > Date.now()) {
+            until = f.until;
+            // buildStockQuote rounds for display. Thresholds use the raw observation.
+            const row = cashRows[ticker];
+            f.change = f.session === 'pre' ? row.extendedChangePct : row.changePct;
+            facts = buildMoveFacts(f, at, [], releases(ticker));
+            if (!docs) result = none('storage');
+            else if (isMoveEtf(ticker, row.name, row.assetClass)) result = none('etf');
+            else if (Math.abs(f.change) < 0.7) result = none('small');
+            else {
+                const old = docs[4 + ts.indexOf(ticker)];
+                const current = news.get(ticker);
+                const fresh = current?.ticker === ticker && Array.isArray(current.items) ? current.items.flatMap(a => {
+                    const source = (a as { source?: string }).source;
+                    if (!a.url || !source || !isCompanyTitle(ticker, a.headline)) return [];
+                    return [{ title: a.headline, publishedAt: a.published, source, via: 'ticker' as const,
+                        ref: articleRef(a.url) }];
+                }) : [];
+                try {
+                    const own = await refreshMoveNews(ticker, Array.isArray(old) ? old : [], at);
+                    facts = buildMoveFacts(f, at, [...mergeMoveNews(fresh, own, at), ...common], releases(ticker));
+                    result = await decideMove(facts, at, upstashStore, claimAiRegenSlot, callMoveModel);
+                } catch { result = none('storage'); }
+            }
+        }
+        if (result.status === 'none' && result.reason === 'claim-unavailable') {
+            const [existing] = await mgetFromCacheStrict<{ at: number }>([moveKey(ticker, day)]);
+            if (existing && existing.at >= at) return;
+        }
+        if (!await setInCache(moveKey(ticker, day), { at, until, facts, ...result }, TTL)) throw new Error('move-write');
+        await setInCache(moveDueKey(ticker, day), until, 900);
+    };
+}

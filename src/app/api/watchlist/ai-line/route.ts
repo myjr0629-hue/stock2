@@ -53,7 +53,7 @@ export async function GET(request: Request) {
     const whyDue = tickers.filter(t => {
         const shadow = read.shadows[t];
         if (read.whyOn && (shadow?.status === 'ai' || shadow?.status === 'rule') && shadow.line && shadow.line.until > now) why[t] = shadow.line;
-        return !shadow || shadow.retryAt <= now;
+        return read.moveUntil ? read.moveUntil[t] <= now : !shadow || shadow.retryAt <= now;
     }).slice(0, MAX_BG);
     if (bg.length || whyDue.length) {
         after(async () => {

@@ -1,0 +1,102 @@
+import { isTrustedNewsHost, newsNamesFor } from '@/lib/news/company';
+import { repairJaInsight } from './watchlistDepth';
+import { eventNumbersGrounded } from './todayPicksEvent';
+import { lineLocaleReasons } from './watchlistLine';
+import { hasMalformedGrouping, amountsOk } from './amountGuard';
+import { inWindow, isCompanyTitle, moveDirection, type MoveArticle, type MoveFacts } from './watchlistMove';
+
+const publisherAliases: Record<string, string> = {
+    yahoofinance: 'finance.yahoo.com', financialtimes: 'ft.com', thewallstreetjournal: 'wsj.com',
+    investorsbusinessdaily: 'investors.com', themotleyfool: 'fool.com', '247wallst': '247wallst.com',
+    associatedpress: 'apnews.com', kalkinemedia: 'kalkine.com',
+};
+
+export function publisher(a: MoveArticle) {
+    const source = (a.host || a.source).toLowerCase().trim().replace(/^www\./, '');
+    const label = source.replace(/[^\p{L}\d]/gu, '');
+    const host = source.includes('.') && !/\s/.test(source);
+    const domain = host ? source : Object.hasOwn(publisherAliases, label) ? publisherAliases[label] : label + '.com';
+    const name = domain.replace(/\.(com|org|net|co\.uk|co\.kr|io|news)$/i, '').split('.').pop()!;
+    return { name, trusted: isTrustedNewsHost(domain) };
+}
+
+// A second publisher must corroborate more than the ticker and direction.
+// The reviewer then checks actual event identity and attribution, including
+// distinct transactions involving the very same companies.
+function eventWords(title: string, ticker: string) {
+    const omit = [ticker, ...newsNamesFor(ticker).titleNames].join(' ').toLowerCase().split(/\s+/);
+    const generic = /^(?:stock|share|price|today|trading|market|after|following|over|amid|with|from|this|that|nasdaq|nyse|rise|rose|fall|fell|climb|gain|jump|soar|rallie|slide|drop|higher|lower|surge|percent|news|deal|report|company|holding)$/;
+    return new Set((title.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(w => !omit.includes(w))
+        .map(w => w.replace(/s$/, '')).filter(w => !generic.test(w)));
+}
+function sourceFailure(cited: MoveArticle[], t: string) {
+    const primary = publisher(cited[0]);
+    const words = eventWords(cited[0].title, t);
+    const others = cited.slice(1);
+    if (!primary.trusted && (!primary.name || !others.some(a => {
+        const { name } = publisher(a);
+        return name && name !== primary.name && a.title.toLowerCase() !== cited[0].title.toLowerCase();
+    }))) return 'publisher';
+    if (others.some(a => ![...eventWords(a.title, t)].some(w => words.has(w)))) return 'unrelated-citation';
+    return null;
+}
+
+const strong = /급등|급락|폭등|폭락|가파르|가파른|큰\s*폭|크게\s*(?:올|오르|내|떨|상승|하락)|치솟|곤두박질|急騰|急落|暴騰|暴落|急伸|大幅|大きく|急上昇|急降下|\b(?:(?:soar|jump|skyrocket|plummet|crash|slump)(?:s|ed|ing)?|(?:surg|plung|tumbl)(?:es?|ed|ing)|sharply|steeply|dramatically)\b/i;
+const results = /\b(?:earnings|eps|quarterly results|results|profit[s]?|quarter|q[1-4](?:fy\d+)?|revenue (?:beat|miss)\w*)\b|실적|순이익|영업이익|決算|業績発表|四半期|純利益/i;
+const banned = /감마|콜\s*월|풋\s*월|맥스페인|매수|매도|사세요|파세요|사야|팔아야|사십시오|파십시오|전망|예측|것으로\s*보|ガンマ|コールウォール|プットウォール|買って|売って|買[いう](?:時|べき|推奨|なさい)|売[りる](?:時|べき|推奨|なさい)|見通し|予測|でしょう|\b(?:gamma|(?:call|put)[ -]?wall|max pain|forecast\w*|outlook|predict\w*|will|likely to|expected to|should|recommend\w*|sell|buy)\b/i;
+function grounded(line: string, title: string) {
+    const numbers = (s: string) => (s.normalize('NFKC').match(/\d+(?:,\d{3})*(?:\.\d+)?%?/g) ?? []).map(n => n.replace(/,/g, ''));
+    const allowed = new Set(numbers(title));
+    return !hasMalformedGrouping(line) && numbers(line).every(n => allowed.has(n));
+}
+
+export interface MoveLine { cause: 'company' | 'sector'; evidence: number[]; en: string; ko: string; ja: string }
+export type MoveCheck = { cited: MoveArticle[] } & ({ ok: false; reason: string } | { ok: true; line: MoveLine });
+
+export function checkMove(raw: string, f: MoveFacts): MoveCheck {
+    const cited: MoveArticle[] = [];
+    const fail = (reason: string): MoveCheck => ({ ok: false, reason, cited });
+    let v;
+    try { v = JSON.parse(raw); } catch { return fail('writer-json'); }
+    if (!v || Object.keys(v).sort().join() !== 'cause,en,evidence,ja,ko' || !Array.isArray(v.evidence)
+        || ![v.ko, v.en, v.ja].every(x => typeof x === 'string')) return fail('writer-schema');
+    if (v.cause === 'none') return fail(!v.evidence.length && !v.ko && !v.en && !v.ja ? 'writer-none' : 'writer-schema');
+    if (!['company', 'sector'].includes(v.cause) || !v.evidence.length || new Set(v.evidence).size !== v.evidence.length) return fail('evidence');
+    for (const n of v.evidence) {
+        if (!Number.isInteger(n) || n < 1 || n > 30 || !f.articles[n - 1]) return fail('evidence');
+        cited.push(f.articles[n - 1]);
+    }
+    if (!cited.every(a => inWindow(a, f))) return fail('time');
+    const anchor = cited[0];
+    const { title } = anchor;
+    const line: MoveLine = { cause: v.cause, evidence: v.evidence, en: v.en.trim(), ko: v.ko.trim(), ja: repairJaInsight(v.ja.trim()) };
+    const sentences = [line.en, line.ko, line.ja].join('\n').normalize('NFKC');
+    if (Math.abs(f.change) < 5 && strong.test(sentences)) return fail('magnitude');
+    if (cited.some((a, i) => results.test(a.title + (i ? '' : '\n' + sentences)) &&
+        (f.releaseAt == null || f.releaseAt > Date.parse(a.publishedAt)))) return fail('earnings');
+    if ((v.cause === 'company' && !isCompanyTitle(f.ticker, title)) || !moveDirection(f.ticker, title, f.change, v.cause)) return fail('subject-direction');
+    if (!grounded(sentences, title) || !eventNumbersGrounded(line.en, title)
+        || !amountsOk(title, line.ko, 'ko') || !amountsOk(title, line.ja, 'ja')) return fail('number');
+    // A coordinated party list must not borrow names from another headline.
+    const parties = line.en.match(/\b[A-Z][\w.-]*(?: [A-Z][\w.-]*)*(?:, | and | & )[A-Z][\w.-]*/g) ?? [];
+    if (cited.length > 1 && parties.some(pair => pair.split(/, | and | & /).some(name =>
+        !title.toLowerCase().includes(name.replace(/\.$/, '').toLowerCase())))) return fail('mixed-parties');
+    const sourceReason = sourceFailure(cited, f.ticker);
+    if (sourceReason) return fail(sourceReason);
+    if (banned.test(sentences.replace(/\b(?:deal|agreement) to buy\b/gi, 'acquisition'))) return fail('language-policy');
+    if ([...line.en].length < 60 || line.ko.length < 10 || line.ja.length < 10 ||
+        (['en','ko','ja'] as const).some(k => [...line[k]].length > 130 || /[\r\n<>]|https?:/i.test(line[k]) || lineLocaleReasons(line[k], k).length)
+        || !/습니다\.$/.test(line.ko) || !/(?:です|ます|ました|でした)。$/.test(line.ja)
+        || !line.en.endsWith('.') || /[.!?]\s+[A-Z]/.test(line.en.replace(/\b(?:[A-Z]\.){2,}/g, '')) || /。.+。/.test(line.ja) || /[.!?]\s+[A-Z가-힣]/.test(line.ko)) return fail('style');
+    return { ok: true, line, cited };
+}
+
+const reviewFields = ['supported', 'one_event', 'direction_ok', 'same_meaning', 'ko_natural', 'ja_natural'];
+export function reviewFailure(raw: string) {
+    let v;
+    try { v = JSON.parse(raw); } catch { return 'review-json'; }
+    if (!v || Object.keys(v).length !== reviewFields.length + 1 || typeof v.reason !== 'string'
+        || reviewFields.some(k => typeof v[k] !== 'boolean')) return 'review-schema';
+    const failed = reviewFields.filter(k => !v[k]);
+    return failed.length ? 'review-' + failed.join(',') : null;
+}

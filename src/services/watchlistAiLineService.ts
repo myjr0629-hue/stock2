@@ -1,5 +1,8 @@
 import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
+import { movePeer } from '@/lib/ai/watchlistMove';
+import { moveEnabled, MOVE_SWITCH } from './watchlistMoveNews';
+import { moveDueKey, prepareMoveBatch } from './watchlistMoveShadow';
 import { getSectorForTicker } from '@/services/universePolicy';
 import { generateWhy, shadowView, WHY_SWITCH, whyKey, type WhyShadow } from './watchlistWhyShadow';
 import { WL_V3_SYSTEM, wlV3System, buildWatchlistV3Prompt, checkWatchlistV3Output, checkWatchlistV3Insight, factChips } from '@/lib/ai/watchlistV3';
@@ -136,7 +139,7 @@ export function storedMatchesFacts(s: StoredLine | null | undefined, f: LineFact
     return aiLineState(e, { netGex: f.gamma.netGex, price: f.spot, maxPain: f.lv.mp, callWall: f.lv.cw, putFloor: f.lv.pf, gammaFlipLevel: f.lv.gf, chainDate: f.chain }) === 'ok';
 }
 
-export interface ReadResult { lines: Record<string, StoredLine | null>; failed: Set<string>; off: boolean; whyOn: boolean; shadows: Record<string, WhyShadow | null> }
+export interface ReadResult { lines: Record<string, StoredLine | null>; failed: Set<string>; off: boolean; whyOn: boolean; moveUntil?: Record<string, number>; shadows: Record<string, WhyShadow | null> }
 
 /** 글·«쉬는 중» 표식·끄기 스위치를 한 번에(mget 한 번) */
 export async function readLines(tickers: string[], loc?: AiLineLocale, now = Date.now()): Promise<ReadResult> {
@@ -146,7 +149,7 @@ export async function readLines(tickers: string[], loc?: AiLineLocale, now = Dat
     const offset = keys.length;
     const day = etDateOf(now);
     const shadows: ReadResult['shadows'] = {};
-    if (loc) keys.push(WHY_SWITCH, ...tickers.map(t => whyKey(loc, t, day)));
+    if (loc) keys.push(WHY_SWITCH, ...tickers.map(t => whyKey(loc, t, day)), MOVE_SWITCH, ...tickers.map(t => moveDueKey(t, day)));
     const vals = await mgetFromCache<any>(keys).catch(() => keys.map(() => null));
     const off = !!vals[0];
     tickers.forEach((t, i) => {
@@ -157,7 +160,11 @@ export async function readLines(tickers: string[], loc?: AiLineLocale, now = Dat
         lines[t] = v && typeof v === 'object' && v.v === 1 ? (v as StoredLine) : null;
         if (vals[1 + tickers.length + i]) failed.add(t);
     });
-    return { lines, failed, off, shadows, whyOn: vals[offset] === 1 || vals[offset] === '1' };
+    const whyOn = vals[offset] === 1 || vals[offset] === '1';
+    const moveIndex = offset + 1 + tickers.length;
+    const moveUntil = loc && !whyOn && moveEnabled(vals[moveIndex])
+        ? Object.fromEntries(tickers.map((t, i) => [t, Number(vals[moveIndex + 1 + i]) || 0])) : undefined;
+    return { lines, failed, off, shadows, whyOn, moveUntil };
 }
 
 /**
@@ -346,8 +353,8 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
     const uniq = [...new Set([...legacy, ...whyRequested])];
     if (aiLineOff()) { uniq.forEach((t) => { out[t] = 'off'; }); return { asked: uniq.length, out, reasons, ms: 0 }; }
 
-    const { lines, failed, off, shadows } = await readLines(uniq, whyRequested.size ? opts.loc ?? 'ko' : undefined, t0);
-    const whyDue = new Set([...whyRequested].filter(t => !(shadows[t] && shadows[t]!.retryAt > t0)));
+    const { lines, failed, off, shadows, moveUntil } = await readLines(uniq, whyRequested.size ? opts.loc ?? 'ko' : undefined, t0);
+    const whyDue = new Set([...whyRequested].filter(t => moveUntil ? moveUntil[t] <= t0 : !(shadows[t] && shadows[t]!.retryAt > t0)));
     if (off) { uniq.forEach((t) => { out[t] = 'off'; }); return { asked: uniq.length, out, reasons, ms: Date.now() - t0 }; }
     const whyLock = (t: string) => 'wl-ai:lock:' + t;
     const keys = [...uniq.map(lockKey), ...uniq.filter(t => whyDue.has(t)).map(whyLock)];
@@ -384,14 +391,16 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
             if (whyDue.has(t)) batchTodo.push(t);
         } else batchTodo.push(t);
     }
-    const chunkSize = whyDue.size ? 20 : BATCH_CHUNK;
+    // Separate, non-servable shadow. A public v2 always retains the old path.
+    const move = !!moveUntil && whyDue.size > 0;
+    const chunkSize = move ? 14 : whyDue.size ? 20 : BATCH_CHUNK;
     for (let c = 0; c < batchTodo.length && Date.now() < deadline; c += chunkSize) {
         const chunk = batchTodo.slice(c, c + chunkSize);
         let rows: Record<string, any> = {};
         const batchAt = Date.now();
         try {
             const whyTickers = chunk.filter(t => whyDue.has(t));
-            const sectorEtfs = whyTickers.map(getSectorForTicker).filter((s): s is string => !!s && !s.includes('_'));
+            const sectorEtfs = whyTickers.map(move ? movePeer : getSectorForTicker).filter((s): s is string => !!s && !s.includes('_'));
             const symbols = whyTickers.length ? [...new Set([...chunk, 'SPY', ...sectorEtfs])].slice(0, BATCH_CHUNK) : chunk;
             const payload = await processWatchlistBatch(symbols, 'price');
             for (const r of (payload?.results || []) as any[]) if (r?.ticker && r.realtime) rows[String(r.ticker).toUpperCase()] = r.realtime;
@@ -432,6 +441,19 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
             if (r.reasons?.length) reasons[f.ticker] = r.reasons;
             if (opts.detail) detail[f.ticker] = { facts: f.factsText, text: r.line?.text, ms: r.line?.ms, provider: r.line?.provider };
         });
+        if (move) {
+            const targets = chunk.filter(t => whyDue.has(t));
+            if (targets.length) {
+                const run = await prepareMoveBatch(targets, rows, batchAt, evidenceValues[0], evidenceValues[2], tickerNews).catch(() => null);
+                await pool(targets, 2, deadline - 26_000, async t => {
+                    try {
+                        if (!run) throw new Error('move-input');
+                        await run(t);
+                    } catch { (reasons[t] ??= []).push('move-unavailable'); }
+                });
+            }
+            continue;
+        }
         // Leave the existing cron/after enough time for all three credit rungs and the shadow writes.
         await pool(chunk.filter(t => whyDue.has(t)), GEN_CONCURRENCY, deadline - 34_000, async t => {
             try {

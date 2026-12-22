@@ -1,0 +1,370 @@
+import assert from 'node:assert/strict';
+import { test, beforeEach } from 'node:test';
+import { memoryStore } from '../src/lib/ai/llmStore';
+import { buildMoveFacts, movePeer, moveDirection, releaseTime, MOVE_SYSTEM, REVIEW_SYSTEM, type MoveArticle } from '../src/lib/ai/watchlistMove';
+import { checkMove, reviewFailure, publisher } from '../src/lib/ai/watchlistMoveGuard';
+import { buildWhyFacts } from '../src/lib/ai/watchlistWhy';
+
+const cache = new Map<string, any>(), claims = new Set<string>();
+let reads = 0, failRead = false, failWrite = false;
+function stub(id: string, exports: unknown) {
+    const filename = require.resolve(id);
+    require.cache[filename] = { id: filename, filename, loaded: true, exports } as any;
+}
+const day = '2026-12-21', at = Date.parse(day + 'T21:05:00Z');
+const row = (changePct: number) => ({ session: 'closed', price: 110, changePct });
+const article = (title: string, source = 'Reuters', publishedAt = day + 'T19:30:00Z'): MoveArticle =>
+    ({ title, source, via: 'ticker', publishedAt });
+const news = article('Nvidia shares rise after winning a supply contract with Zenith');
+function make(items = [news], change = 2, ticker = 'NVDA', now = at, releases: number[] = []) {
+    const f = buildWhyFacts(ticker, row(change), null, [], null, movePeer(ticker), { SPY: row(0.5), SMH: row(1) }, now)!;
+    return buildMoveFacts(f, now, items, releases);
+}
+const line = { cause: 'company', evidence: [1],
+    en: 'Nvidia shares rose after the company won a supply contract with Zenith.',
+    ko: '엔비디아는 제니스와 공급 계약을 맺은 뒤 주가가 올랐습니다.',
+    ja: 'エヌビディアはゼニスとの供給契約を受けて株価が上昇しました。' };
+const review = { supported: true, one_event: true, direction_ok: true, same_meaning: true, ko_natural: true, ja_natural: true, reason: '일치' };
+function reason(f: ReturnType<typeof make>, patch: object = {}) {
+    const r = checkMove(JSON.stringify({ ...line, ...patch }), f);
+    return r.ok ? 'pass' : r.reason;
+}
+const claim = async (k: string) => !claims.has(k) && !!claims.add(k);
+const mget = async (keys: string[]) => { reads++; if (failRead) throw Error(); return keys.map(k => cache.get(k) ?? null); };
+stub('../src/services/redisClient', {
+    getFromCache: async (k: string) => cache.get(k) ?? null,
+    mgetFromCache: mget, mgetFromCacheStrict: mget,
+    setInCache: async (k: string, v: unknown) => { if (failWrite) return false; cache.set(k, v); return true; },
+    claimAiRegenSlot: claim,
+});
+stub('../src/services/watchlistBatchService', { processWatchlistBatch: async (ts: string[]) => ({
+    results: ts.map(ticker => ({ ticker, realtime: { ...row(ticker === 'NVDA' ? 2 : 1), session: 'post', extendedPrice: 99, extendedChangePct: -1 } })),
+}) });
+const background: Function[] = [];
+stub('next/server', { ...require('next/server'), after: (fn: Function) => background.push(fn) });
+const { MOVE_SWITCH, moveEnabled, retainMoveNews, refreshMoveNews, moveNewsKey } = require('../src/services/watchlistMoveNews');
+const { decideMove, MOVE_CAP, callMoveModel, moveKey, prepareMoveBatch } = require('../src/services/watchlistMoveShadow') as typeof import('../src/services/watchlistMoveShadow');
+beforeEach(() => { cache.clear(); claims.clear(); reads = 0; failRead = failWrite = false; background.length = 0; });
+
+test('RKLB, NIO: two original out-of-window headlines, exact ET edges, early close, daylight saving', () => {
+    for (const [t, time, title] of [
+        ['RKLB', '04:52:01', 'Rocket Lab Takes Iridium In-House as Viasat Order and Space Force Flight Lift Shares'],
+        ['NIO', '07:55:00', 'Hong Kong Auto Stocks Rally Broadly, Led by NIO and XPeng as Brokerages Turn Bullish on Supply-Chain Upside'],
+    ]) {
+        const a = article(title, 'Reuters', day + 'T' + time + 'Z');
+        const f = make([a], 2, t);
+        assert.equal(f.articles.length, 0);
+        assert.equal(reason({ ...f, articles: [a] }), 'time');
+    }
+    for (const [date, start, close] of [[day, 9, 21], ['2026-12-24', 9, 18], ['2026-06-15', 8, 20]] as const) {
+        const clock = (h: number) => Date.parse(date + 'T' + String(h).padStart(2, '0') + ':00:00Z');
+        for (const [ms, size] of [[clock(start) - 1, 0], [clock(start), 1], [clock(close), 1], [clock(close) + 1, 0]]) {
+            assert.equal(make([{ ...news, publishedAt: new Date(ms).toISOString() }], 2, 'NVDA', clock(close) + 300000).articles.length, size);
+        }
+    }
+    assert.equal(make([{ ...news, publishedAt: day + 'T11:00:00' }]).articles.length, 0);
+});
+
+test('AMZN: neither numbers nor counterparties may be stitched across contracts', () => {
+    const a = article('Amazon (NASDAQ: AMZN) Stock Climbs 1.5% on Vistra and X-energy Nuclear Deal', 'kalkine.com');
+    const b = article('Amazon Stock Rises as It Locks In 1,872 MW of Nuclear Power', 'TradingView');
+    const patch = { evidence: [1,2], en: 'Amazon rose after signing a 20-year, 1,872 MW nuclear power deal with Vistra and X-energy.',
+        ko: '아마존은 비스트라·엑스에너지와 20년, 1,872MW 규모 원자력 발전 계약을 맺은 뒤 주가가 올랐습니다.',
+        ja: 'アマゾンは、ビストラおよびX-energyと20年・1,872MWの原子力発電契約を結んだことを受けて上昇しました。' };
+    assert.equal(reason(make([a,b], 1.98, 'AMZN'), patch), 'number');
+    assert.equal(reason(make([article('Amazon rises on 20-year, 1,872 MW nuclear deal with Vistra'),a], 2, 'AMZN'), patch), 'mixed-parties');
+    assert.equal(reviewFailure(JSON.stringify({ ...review, one_event: false })), 'review-one_event');
+});
+
+test('SMCI: each language independently blocked below five percent, even if title exaggerates', () => {
+    const a = article('Super Micro Computer (NASDAQ:SMCI) Soars On A Dense Flash Server For AI Storage');
+    const f = make([a], 1.5, 'SMCI');
+    for (const patch of [{ en: 'Super Micro soared on a dense flash server for AI storage.' },
+        { ko: '슈퍼마이크로는 AI 스토리지용 고밀도 플래시 서버를 내놓으면서 주가가 급등했습니다.' },
+        { ja: 'スーパーマイクロは、AIストレージ向けの高密度フラッシュサーバーを発表したことを受けて急騰しました。' }]) {
+        assert.equal(reason(f, patch), 'magnitude');
+    }
+    assert.equal(reason(make([news], 5), { en: line.en.replace('rose', 'soared') }), 'pass');
+    assert.equal(reason(make([news], -4.99), { ko: '주가가 폭락했습니다.' }), 'magnitude');
+});
+
+test('ARM, COST, V: reported figures require real, timely actuals and a stock subject', () => {
+    for (const [t, title] of [
+        ['ARM', 'Arm Holdings Q2FY27 Results: Revenue up 27% to $1.44bn, beats estimates'],
+        ['COST', 'Costco’s fiscal first-quarter sales rose 12.7%,...'],
+        ['V', 'Visa Powers Higher After Earnings Beat; Stock Primed For Agentic Payments'],
+    ]) {
+        assert.equal(reason(make([article(title)], 2, t), { en: 'Visa rose after an earnings beat as reported by the company yesterday.' }), 'earnings');
+        assert.equal(moveDirection(t, title, 1, 'company'), t === 'V');
+    }
+    const actual = { date: day, etTime: '08:01:02', epsActual: 0 };
+    assert.equal(releaseTime(actual as any), Date.parse(day + 'T13:01:02Z'));
+    for (const patch of [{ etTime: 'AMC' }, { etTime: undefined }, { epsActual: null }, { dateFrom: '2026-12-18' }])
+        assert.equal(releaseTime({ ...actual, ...patch } as any), null);
+    const v = article('Visa Powers Higher After Earnings Beat; Stock Primed For Agentic Payments');
+    for (const [time, pass] of [['2026-12-18T21:05Z', true], ['2026-12-18T20:59Z', false], ['2026-12-19T01:00Z', false],
+        [day + 'T08:59Z', false], [day + 'T13:00Z', true], [day + 'T19:31Z', false], [day + 'T21:05Z', false]] as const) {
+        assert.equal(reason(make([v], 2, 'V', at, [Date.parse(time)])) === 'pass', pass, time);
+    }
+});
+
+test('single weak outlet, aliases, a second unrelated event, independent corroboration', () => {
+    for (const [t, source, title] of [
+        ['MSFT', 'kalkine.com', 'Microsoft (NASDAQ: MSFT) Stock Rises 1.8% on Top 2027 Software Pick Calls'],
+        ['GOOGL', 'PrimeXBT', 'Alphabet Rises 2.89% as Investors Welcome Gemini Helium AI Model'],
+        ['COIN', 'Traders Union', 'Coinbase partners with Kakao Pay on Korean won stablecoin business as stock rises 4.7%'],
+        ['ABBV', 'Blockonomi', 'AbbVie (ABBV) Stock: Advances on $2.2 Billion Drug Deal After Trial Shows 22.24% Weight Loss'],
+    ]) assert.equal(reason(make([article(title, source)], 2, t)), 'publisher', t);
+    const a = { ...news, source: 'kalkine.com' };
+    assert.equal(reason(make([a, article('Nvidia wins Zenith supply contract', 'Kalkine Media')]), { evidence: [1,2] }), 'publisher');
+    assert.equal(reason(make([a, article('Nvidia gains after factory opening', 'Another')]), { evidence: [1,2] }), 'unrelated-citation');
+    assert.equal(reason(make([a,article('Nvidia signs Zenith contract', 'Newswire')]), { evidence: [1,2] }), 'pass');
+    assert.equal(publisher({ ...news, host: 'fake.reuters.com.invalid' }).trusted, false);
+    assert.equal(publisher({ ...news, host: 'ca.finance.yahoo.com' }).trusted, true);
+});
+
+test('new subjects, negation, wrong direction and sector counterexamples, priority over recency', () => {
+    for (const title of ['Nvidia supplier rises on a new plant', 'Nvidia may rise on a patent', 'Nvidia revenue rose after a merger',
+        'Nvidia fell while Tesla shares rose', 'Nvidia shares did not rise after a launch', 'Nvidia supplier signs a deal as stock rises'])
+        assert.equal(moveDirection('NVDA', title, 1, 'company'), false, title);
+    assert.equal(moveDirection('TSLA', 'Tesla Stocks Rise 2.82% as Seaport Lifts Its Target to $483', 4.6, 'company'), true);
+    assert.equal(moveDirection('LLY', "Eli Lilly Stocks Fall 2.26% as Novo's Glemway Approval Opens a New Obesity Front", -1, 'company'), true);
+    assert.equal(moveDirection('RKLB', 'Rocket Lab completes first launch under largest contract as stock rises 2.9%', 1, 'company'), true);
+    assert.equal(moveDirection('RGTI', 'Quantum stocks rally after a laboratory announces a breakthrough', 2, 'sector'), true);
+    for (const title of ['Quantum stocks rally', 'Quantum stocks fall after a new law', 'Tesla shares rise after Rigetti deal',
+        'Bank stocks rise after a Rigetti deal']) assert.equal(moveDirection('RGTI', title, 2, 'sector'), false, title);
+    const group = article('Chip stocks rise after a tax credit is extended');
+    assert.equal(make([group]).articles.length, 0);
+    assert.equal(reason(make([group, article('Nvidia announces a meeting')]), { cause: 'sector' }), 'pass');
+    const f = make([...Array.from({ length: 35 }, (_, i) => article('Nvidia hosts conference ' + i, 'AP', day + 'T20:00Z')),news,news]);
+    assert.equal(f.articles.length, 30);
+    assert.equal(f.articles[0], news);
+});
+
+test('strict JSON, exact numeric tokens, advice, forecasts, repair and all six review gates', () => {
+    const f = make();
+    assert.equal(reason(f), 'pass');
+    for (const patch of [{ evidence: [] }, { evidence: [2] }, { evidence: [1,1] }, { evidence: ['1'] },
+        { cause: 'market' }, { en: 'Short.' }, { en: 'x'.repeat(135) }, { ko: '감마 콜월 매수 추천' },
+        { ja: '買い推奨です。' }, { en: 'Investors should buy shares.' }, { ko: '주가가 오를 전망입니다.' },
+        { en: line.en + ' 2026' }, { ja: '가짜' }, { extra: true }]) assert.notEqual(reason(f, patch), 'pass');
+    assert.equal(reason(make([article(news.title + ' for $120 million')]), { en: line.en.replace('Zenith', 'Zenith for $12 million') }), 'number');
+    const fixed = checkMove(JSON.stringify({ ...line, ja: '解ヘッジで株価が上昇しました。' }), f);
+    assert.ok(fixed.ok && fixed.line.ja.includes('ディーラーのヘッジ'));
+    for (const key of Object.keys(review).filter(k => k !== 'reason')) {
+        for (const v of [false, undefined, 'true']) assert.ok(reviewFailure(JSON.stringify({ ...review, [key]: v })));
+    }
+    assert.ok(reviewFailure('invalid'));
+});
+
+test('single owner, two charged calls, no leakage to reviewer, stable on magnitude/peer changes and removal', async () => {
+    const store = memoryStore();
+    const calls: string[] = [];
+    const model = async (system: string, input: any) => {
+        calls.push(system);
+        if (system === REVIEW_SYSTEM) assert.deepEqual(input, { titles: [news.title], en: line.en, ko: line.ko, ja: line.ja });
+        else {
+            assert.equal(system, MOVE_SYSTEM);
+            assert.equal(input.headlines[0].id, 1);
+            assert.equal(input.choices, undefined);
+        }
+        return { raw: JSON.stringify(system === MOVE_SYSTEM ? line : review) };
+    };
+    const f = { ...make(), session: 'reg' as const };
+    const run = (x: typeof f | ReturnType<typeof make>) => decideMove(x, at, store, claim, model);
+    for (const x of [{ ...f, ticker: 'SPY' }, { ...f, ticker: 'XLC' }, { ...f, change: -0.6999 }, make([])]) {
+        assert.equal((await run(x)).status, 'none');
+    }
+    assert.equal(calls.length, 0);
+    await Promise.all([run(f), run(f)]);
+    const saved = await run({ ...f, change: 3, market: -2, sector: null, end: at + 1 });
+    assert.equal(saved.status, 'ai');
+    assert.equal(saved.cited[0].title, news.title);
+    assert.ok(saved.writer && saved.review);
+    assert.deepEqual(calls, [MOVE_SYSTEM, REVIEW_SYSTEM]);
+    const more = { ...f, articles: [news, article('Nvidia opens new factory')] };
+    await run(more);
+    assert.equal(calls.length, 4);
+    await run({ ...more, change: -1 });
+    assert.equal(calls.length, 5);
+    await run({ ...f, session: 'closed' });
+    assert.equal(calls.length, 7);
+    assert.equal(Number(store.data.get('wl-ai:move-count:v2:' + day)), 7);
+    cache.set(moveKey('NVDA', day), { ...saved, facts: more });
+    await run({ ...more, articles: [more.articles[1]] });
+    assert.equal(calls.length, 7);
+});
+
+test('300 aggregate slots including review, fail closed on storage, rejection and both model faults', async () => {
+    assert.equal(MOVE_CAP, 300);
+    const f = make();
+    let calls = 0;
+    async function run(start: number | null, fault = '') {
+        cache.clear(); claims.clear(); calls = 0;
+        const store = { incrByFloat: async () => start === null ? null : ++start };
+        return decideMove(f, at, store, claim, async system => {
+            calls++;
+            if (fault === (system === MOVE_SYSTEM ? 'writer' : 'review')) throw Error();
+            return { raw: JSON.stringify(system === MOVE_SYSTEM ? line : { ...review, supported: fault !== 'reject' }) };
+        });
+    }
+    for (const [start, n] of [[298,2], [299,1], [300,0], [null,0]] as const) {
+        const r = await run(start);
+        assert.equal(calls, n);
+        assert.equal(r.status, n === 2 ? 'ai' : 'none');
+        if (n === 1) assert.ok(r.writer && !r.review && !('line' in r));
+    }
+    for (const fault of ['writer','review','reject']) {
+        const r = await run(0, fault);
+        assert.ok(r.status === 'none' && !('line' in r));
+        if (fault === 'reject') assert.ok(r.writer && r.review && r.cited.length);
+    }
+    failRead = true;
+    assert.equal((await run(0)).status, 'none');
+    assert.equal(calls, 0);
+    failRead = false;
+    failWrite = true;
+    assert.equal((await run(0)).status, 'none');
+    assert.equal((await decideMove(f, at, memoryStore(), claim, async () => assert.fail())).status, 'none');
+    assert.equal((await decideMove(f, at, memoryStore(), async () => { throw Error(); }, async () => assert.fail())).status, 'none');
+});
+
+test('dry ladder uses only one provider, including invalid JSON', async () => {
+    let calls = 0;
+    await assert.rejects(callMoveModel(MOVE_SYSTEM, {}, true, {
+        store: memoryStore(), now: () => at, anthropicKey: () => 'fixture', openaiKey: () => 'fixture', hasAws: () => true,
+        callAnthropic: async () => {
+            calls++;
+            return { modelUsed: 'mock', parsed: { text: 'not json', stopReason: 'end_turn', refusalCategory: null,
+                hadThinking: false, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } } };
+        },
+        callOpenAI: async () => assert.fail(), callBedrock55: async () => assert.fail(),
+    }));
+    assert.equal(calls, 1);
+});
+
+test('cold RSS, freshness, per-symbol cooldown and two concurrent feeds', async () => {
+    let active = 0, peak = 0;
+    const calls: string[] = [];
+    const feed = async (tag: string, url: string) => {
+        calls.push(tag);
+        assert.match(url, /^https:\/\/(?:feeds\.finance\.yahoo\.com|news\.google\.com)\//);
+        peak = Math.max(peak, ++active);
+        await new Promise(r => setTimeout(r, 2));
+        active--;
+        return [{ url: 'https://example.invalid/a', title: news.title, sourceHost: 'reuters.com',
+            publisher: { name: 'Reuters' }, published_utc: news.publishedAt }];
+    };
+    await Promise.all(['NVDA','AMD','AAPL','TSLA'].map(t => refreshMoveNews(t, [], at, feed)));
+    assert.equal(peak, 2);
+    assert.equal(calls.length, 4);
+    const old = cache.get(moveNewsKey('NVDA'));
+    assert.equal(old.length, 1);
+    await refreshMoveNews('NVDA', [], at + 1, feed);
+    claims.clear();
+    await refreshMoveNews('NVDA', old, at + 1800000, feed);
+    assert.equal(calls.length, 4);
+    await refreshMoveNews('NVDA', old, at + 1800001, feed);
+    assert.equal(calls.length, 6);
+});
+
+test('off by default, corrected archive, closed cash quote, mget-visible none and failed write', async () => {
+    const orig = Date.now;
+    Date.now = () => at;
+    try {
+        const { generateLines, readLines } = require('../src/services/watchlistAiLineService');
+        const material = { title: news.title, source: news.source, url: 'https://example.invalid/article', ms: Date.parse(news.publishedAt) };
+        for (const val of [undefined, 0, 'true', 2]) assert.equal(moveEnabled(val), false);
+        cache.set('wl-ai:move-shadow:v1', 1);
+        await retainMoveNews('NVDA', [material]);
+        assert.equal(cache.has(moveNewsKey('NVDA')), false);
+        cache.set(MOVE_SWITCH, 1);
+        await retainMoveNews('NVDA', [material]);
+        await retainMoveNews('NVDA', [{ ...material, ms: at - 1 }]);
+        assert.equal(cache.get(moveNewsKey('NVDA')).length, 1);
+        await generateLines([], { whyTickers: ['NVDA'] });
+        const [doc] = await mget([moveKey('NVDA',day)]);
+        assert.equal(doc.status, 'none');
+        assert.equal(doc.reason, 'no-title');
+        assert.equal(doc.line, undefined);
+        assert.equal(doc.facts.change, 2);
+        assert.equal(doc.facts.sector.symbol, 'SMH');
+        assert.ok((await readLines(['NVDA'], 'ko', at)).moveUntil.NVDA > at);
+        failRead = true;
+        const run = await prepareMoveBatch(['NVDA'], { NVDA: row(1) }, at, null, null, new Map());
+        await run('NVDA');
+        assert.equal(cache.get(moveKey('NVDA',day)).reason, 'storage');
+        failWrite = true;
+        await assert.rejects(run('NVDA'), /move-write/);
+    } finally { Date.now = orig; }
+});
+
+test('previous trading day actual retained when rolling calendar has dropped it', async () => {
+    const orig = Date.now;
+    try {
+        const prev = '2026-12-18', close = Date.parse(prev + 'T22:00Z');
+        Date.now = () => close;
+        const calendar = { generatedAt: new Date(close).toISOString(), rows: [{ ticker: 'NVDA', date: prev, etTime: '16:05', epsActual: 1 } as any] };
+        await prepareMoveBatch(['NVDA'], { NVDA: row(1) }, close, null, calendar, new Map());
+        Date.now = () => at;
+        const run = await prepareMoveBatch(['NVDA'], { NVDA: row(0.69) }, at, null, null, new Map());
+        await run('NVDA');
+        const doc = cache.get(moveKey('NVDA',day));
+        assert.equal(doc.reason, 'small');
+        assert.equal(doc.facts.releaseAt, Date.parse(prev + 'T21:05Z'));
+    } finally { Date.now = orig; }
+});
+
+test('public response bytes and one cache round trip unchanged, including existing public why switch', async () => {
+    const orig = Date.now;
+    Date.now = () => at;
+    try {
+        const { GET } = require('../src/app/api/watchlist/ai-line/route');
+        const { whyKey } = require('../src/services/watchlistWhyShadow');
+        cache.set(moveKey('NVDA',day), { status: 'ai', line: { ...line, en: 'PRIVATE' } });
+        for (const flag of [undefined, 1]) for (const loc of ['en','ko','ja']) {
+            cache.set('wl-ai:v2', flag);
+            cache.set(whyKey(loc,'NVDA',day), { ticker: 'NVDA', day, loc, at, retryAt: at + 20000, status: 'ai', line: { text: 'current', until: at + 20000 } });
+            const read = async (enabled: number) => {
+                cache.set(MOVE_SWITCH, enabled);
+                reads = 0;
+                const response = await GET(new Request('http://local/?t=NVDA,AMD&loc=' + loc));
+                assert.equal(reads, 1);
+                assert.equal(response.status, 200);
+                return Buffer.from(await response.arrayBuffer());
+            };
+            const off = await read(0), on = await read(1);
+            assert.deepEqual(on, off);
+            assert.equal(on.includes('PRIVATE'), false);
+            assert.equal(on.includes('current'), !!flag);
+        }
+        assert.equal(background.length, 12);
+        assert.equal(claims.size, 0);
+    } finally { Date.now = orig; }
+});
+
+test('approved audit can be read by ticker via the common cache, and writer none never reaches review', async () => {
+    const orig = Date.now;
+    Date.now = () => at;
+    try {
+        const store = memoryStore();
+        const keep = await decideMove(make(), at, store, claim, async system =>
+            ({ raw: JSON.stringify(system === MOVE_SYSTEM ? line : review) }));
+        assert.equal(keep.status, 'ai');
+        cache.set(moveNewsKey('NVDA'), [{ ...news, fetchedAt: at, ref: 'n' }]);
+        const run = await prepareMoveBatch(['NVDA'], { NVDA: row(2) }, at, null, null, new Map());
+        await run('NVDA');
+        const [doc] = await mget(['wl-ai:move:v2:2026-12-21:NVDA']);
+        assert.equal(doc.line.en, line.en);
+        assert.deepEqual(JSON.parse(doc.writer.raw), line);
+        assert.deepEqual(JSON.parse(doc.review.raw), review);
+        assert.equal(doc.cited[0].publishedAt, news.publishedAt);
+        assert.equal(doc.cited[0].source, news.source);
+        assert.equal(doc.facts.ticker, 'NVDA');
+        const no = await decideMove(make([article('Nvidia hosts investor meeting')]), at, store, claim, async system => {
+            assert.equal(system, MOVE_SYSTEM);
+            return { raw: JSON.stringify({ cause: 'none', evidence: [], ko: '', ja: '', en: '' }) };
+        });
+        assert.ok(no.status === 'none' && no.reason === 'writer-none' && no.review === null && !('line' in no));
+    } finally { Date.now = orig; }
+});
