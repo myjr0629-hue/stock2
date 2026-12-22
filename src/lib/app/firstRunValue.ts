@@ -48,6 +48,11 @@ export function togglePick(picks: readonly string[], raw: string, max = ONB_PICK
   return { picks: [...picks, t], change: 'added' };
 }
 
+/** 붙박이 버튼 뒤로 내려간 첫 결과(없으면 검색칸)만큼만 올린다. 검색칸 위 4px는 포커스 테두리와 패널 경계다. */
+export function valueSearchScroll(panelTop: number, fieldTop: number, targetBottom: number, barTop: number): number {
+  return Math.max(0, Math.ceil(Math.min(targetBottom - barTop, fieldTop - panelTop - 4)));
+}
+
 /** 고른 수 → 계측 출처(0 은 담지 않으므로 null) */
 export function pickSrc(n: number): FunnelSrc | null {
   return n === 1 ? 'onb_n1' : n === 2 ? 'onb_n2' : n >= 3 ? 'onb_n3' : null;

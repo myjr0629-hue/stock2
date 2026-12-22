@@ -35,7 +35,7 @@ require.cache[rcPath] = {
 import {
   ONB2_OFF_KEY, ONB_EARNINGS_WINDOW_DAYS, ONB_NUMBERED_STEPS, ONB_PICK_MAX, ONB_POPULAR, buildValueCard, commitPicks, defaultEarningsPicks, defaultPickSrc, earningsText, firstNotifStock, imminentEarnings, nextWeekEndEt,
   impliedBasisLine, impliedPctLabel, onb2Enabled, onbStepNo, parseOnbConfig, permSrc, pickSrc, stepAfterLegal, stepAfterValue,
-  stepSrc, togglePick, isNativeShell,
+  stepSrc, togglePick, valueSearchScroll, isNativeShell,
 } from '../src/lib/app/firstRunValue';
 import {
   claimOnbShow, ONB_SHOWN_SESSION_KEY, ONB_DRAFT_SESSION_KEY, ONB_LOCALE_WAIT_MS, onbLocalePending,
@@ -164,6 +164,17 @@ class MemStorage implements StorageLike {
     assert.equal(togglePick(p, '').change, 'invalid');
     assert.equal(togglePick(p, '$$$').change, 'invalid');
     assert.equal(ONB_PICK_MAX, 3);
+  });
+  t('안드 검색 중 버튼에 가린 부분만 올린다 · 첫 결과 도착 뒤에도 검색칸이 남는다', () => {
+    // 360×640, 키보드로 높이 300 감소, 위 36·아래 48. 첫 결과가 나중에 와도 같은 위치다.
+    const field = valueSearchScroll(44, 227, 271, 203);
+    assert.equal(field, 68);
+    const hit = valueSearchScroll(44, 227 - field, 317 - field, 203);
+    assert.equal(field + hit, 114);
+    assert.equal(valueSearchScroll(44, 113, 203, 203), 0, '이미 올렸으면 다시 움직이지 않는다');
+    assert.equal(valueSearchScroll(44, 227, 317, 343), 0, '높이 780은 그대로');
+    assert.equal(valueSearchScroll(44, 60, 300, 180), 12, '공간이 부족하면 검색칸 위쪽을 보존');
+    assert.equal(valueSearchScroll(44, 40, 300, 180), 0, '이미 지나간 검색칸으로 되감지 않는다');
   });
   t('pickSrc: 1·2·3 → onb_n1·n2·n3, 0 은 null', () => {
     assert.deepEqual([0, 1, 2, 3, 4].map(pickSrc), [null, 'onb_n1', 'onb_n2', 'onb_n3', 'onb_n3']);
@@ -407,7 +418,13 @@ class MemStorage implements StorageLike {
   });
   t('모든 앱 화면에 실리는 오버레이는 무거운 가치 단계를 «필요할 때만» 불러온다 — 이미 마친 기기(대부분)의 번들·요청이 늘지 않는다', () => {
     assert.ok(!/from '\.\/FirstRunValueStep'/.test(onbSrc) && !/from '\.\/firstRunValueData'/.test(onbSrc) && !/from '@\/lib\/app\/firstRunValue'/.test(onbSrc), '정적 import 금지');
-    assert.equal((onbSrc.match(/import\('\.\/FirstRunValueStep'\)/g) || []).length, 3);
+    assert.equal((onbSrc.match(/import\('\.\/FirstRunValueStep'\)/g) || []).length, 1);
+    assert.match(onbSrc, /createChunkLoader\(\(\) => import\('\.\/FirstRunValueStep'\)\)/);
+    assert.match(onbSrc, /valueChunk\.get\(\)\.catch\(\(\) => valueChunk\.get\(\)\)/);
+    assert.match(onbSrc, /valueChunk\.get\(\)\.then\(m => m\.ValuePrefetch, \(\) => \(\) => null\)/);
+    for (const step of ['FirstRunValueStep', 'FirstRunNotifStep']) {
+      assert.ok(onbSrc.includes(`loadValueSteps().then(m => m.${step}), { ssr: false, loading: ValueLoading }`));
+    }
     for (const heavy of ['useLiveQuotes', 'useWatchlistAiLines', 'PositionMap', 'watchlistInsights', 'useWatchlistData']) assert.ok(!onbSrc.includes(heavy), `오버레이가 ${heavy} 를 직접 가져온다`);
     // 이미 마친 기기: 설정도 읽지 않는다(보이는 동안만 · useOnbMode(mounted && visible …))
     assert.ok(/useOnbMode\(mounted && visible && !isDocumentRoute\)/.test(onbSrc));

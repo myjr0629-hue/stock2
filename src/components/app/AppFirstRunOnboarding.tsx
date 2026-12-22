@@ -46,9 +46,13 @@ import { ONB_BACK_EVENT } from '@/lib/app/onbBack';
 import { legalAgreeLabel, legalOneTapOn, shellPlatform } from '@/lib/app/legalOneTap';
 // 가치·알림 단계(카드·시세·레벨·AI 줄)는 이 오버레이를 «이미 마친 기기»(대부분의 사용자)에는 한 바이트도 싣지 않도록 필요할 때만 불러온다 —
 // 법적 고지의 동의 체크를 누르면 ValuePrefetch 가 같은 조각을 미리 불러오고 데이터도 미리 받는다.
-const FirstRunValueStep = dynamic(() => import('./FirstRunValueStep').then((m) => m.FirstRunValueStep), { ssr: false, loading: () => null });
-const FirstRunNotifStep = dynamic(() => import('./FirstRunValueStep').then((m) => m.FirstRunNotifStep), { ssr: false, loading: () => null });
-const ValuePrefetch = dynamic(() => import('./FirstRunValueStep').then((m) => m.ValuePrefetch), { ssr: false, loading: () => null });
+// 미리받기 실패가 고지까지 내리지 않도록 한다. 실제 진입 때는 진행 중인 요청을 공유하고 실패한 요청만 한 번 다시 받는다.
+const valueChunk = createChunkLoader(() => import('./FirstRunValueStep'));
+const loadValueSteps = () => valueChunk.get().catch(() => valueChunk.get());
+const ValuePrefetch = dynamic(() => valueChunk.get().then(m => m.ValuePrefetch, () => () => null), { ssr: false, loading: () => null });
+const ValueLoading = () => <div className={styles.localeWait} aria-busy="true" />;
+const FirstRunValueStep = dynamic(() => loadValueSteps().then(m => m.FirstRunValueStep), { ssr: false, loading: ValueLoading });
+const FirstRunNotifStep = dynamic(() => loadValueSteps().then(m => m.FirstRunNotifStep), { ssr: false, loading: ValueLoading });
 // ★11/16 첫 실행이 끝난 직후 1회 «7일 무료 체험» 페이월 — 마친 순간에만 불러온다(lib/app/firstRunPaywall · 조건 아니면 아무것도 안 그림)
 const ReofferPaywall = dynamic(() => import('./ReofferPaywall').then(m => m.ReofferPaywall), { ssr: false, loading: () => null });
 const Day0TrialPaywall = dynamic(() => import('./Day0TrialPaywall').then(m => m.Day0TrialPaywall), { ssr: false, loading: () => null });

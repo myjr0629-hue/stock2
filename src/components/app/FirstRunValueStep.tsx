@@ -18,7 +18,7 @@ import { cancelAiFollowUps, usePushPreview, useTickerSearch, useValueData } from
 import { FREE_LIMIT, getWatchlistStore } from '@/lib/app/watchlist';
 import { firstRunCopy, type NotifStock } from '@/lib/app/firstRunCopy';
 import {
-  ONB_PICK_MAX, ONB_POPULAR, commitPicks, defaultPickSrc, earningsText, firstNotifStock, impliedBasisLine, impliedPctLabel, pickSrc, togglePick,
+  ONB_PICK_MAX, ONB_POPULAR, commitPicks, defaultPickSrc, earningsText, firstNotifStock, impliedBasisLine, impliedPctLabel, pickSrc, togglePick, valueSearchScroll,
   type ValueCard, type OnbEarnings,
 } from '@/lib/app/firstRunValue';
 import { fmtMD, fmtPrice, fmtSignedPct, type WlLocale } from '@/lib/app/watchlistInsights';
@@ -182,6 +182,34 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
   const q = query.trim();
   const cur = search && search.q === q ? search : null;
 
+  // 안드 키보드가 패널 높이를 줄여도 WebView는 붙박이 버튼 줄을 모른다.
+  // 입력 중 검색칸·첫 결과가 그 뒤에 가려진 만큼만 패널 안에서 올린다.
+  const searchRef = useRef<HTMLFormElement>(null);
+  const hitsRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const form = searchRef.current;
+    const bar = barRef.current;
+    const panel = bar?.parentElement;
+    if (!form || !bar || !panel || !document.documentElement.classList.contains('native-android')) return;
+    const reveal = () => {
+      if (!form.contains(document.activeElement)) return;
+      const target = hitsRef.current?.firstElementChild ?? form;
+      const delta = valueSearchScroll(
+        panel.getBoundingClientRect().top, form.getBoundingClientRect().top,
+        target.getBoundingClientRect().bottom, bar.getBoundingClientRect().top,
+      );
+      if (delta) panel.scrollTop += delta;
+    };
+    reveal();
+    form.addEventListener('focusin', reveal);
+    window.addEventListener('resize', reveal);
+    return () => {
+      form.removeEventListener('focusin', reveal);
+      window.removeEventListener('resize', reveal);
+    };
+  }, [q, cur]);
+
   const toggle = (raw: string, name?: string) => {
     touched.current = true;
     const r = togglePick(picks, raw);
@@ -234,7 +262,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
       <div className={st.bodyV}>
         <p className={st.lead}>{stepLabel}</p>
 
-        <form className={st.search} role="search" onSubmit={(e) => {
+        <form ref={searchRef} className={st.search} role="search" onSubmit={(e) => {
           e.preventDefault();
           const top = cur?.hits[0];
           if (top) toggle(top.symbol, top.name);
@@ -257,7 +285,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
         </form>
 
         {q ? (
-          <div className={st.hits} aria-busy={!cur}>
+          <div ref={hitsRef} className={st.hits} aria-busy={!cur}>
             {!cur ? <p className={st.note} role="status">{t.searchBusy}</p>
               : cur.failed ? <p className={st.note} role="status">{t.searchFail}</p>
               : cur.hits.length === 0 ? <p className={st.note} role="status">{t.searchNone}</p>
@@ -327,7 +355,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
         )}
       </div>
 
-      <div className={st.bar}>
+      <div ref={barRef} className={st.bar}>
         <button type="button" className={base.ghostButton} onClick={finishSkip}>{t.skip}</button>
         <button type="button" className={base.primaryButton} disabled={picks.length === 0} onClick={finishDone}>
           {picks.length === 0 ? t.ctaNone : t.cta(picks.length)}
