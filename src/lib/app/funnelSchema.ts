@@ -162,6 +162,7 @@ export const FUNNEL_SRCS = [
   'os_target', 'os_switch_off', 'os_switch_fail', 'os_tier', 'os_session', 'os_fallback', 'os_skip', 'os_adpass', 'os_pub', 'os_nocard', 'os_card_seen', 'os_card_tap', // onestock_why 전용
   'follow_save', 'follow_card_shown', 'follow_card_tap', 'follow_card_close',
   'hard_gate_onestock', 'card', 'self', 'hard_gate', 'hard_gate_all', 'hg_entitled', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error', 'hg_ready', 'hg_stale',
+  'hg_st_restart', 'hg_st_late', 'hg_st_leave_lt1', 'hg_st_leave_1to3', 'hg_st_leave_3p', // ★12/23 hg_stale 을 까닭별로(기존 관문 hg_all_skip 전용)
   'hg_nr_existing', 'hg_nr_onb', 'hg_nr_switch', 'hg_nr_tier', 'hg_nr_adpass', 'hg_nr_granted', 'hg_nr_stale',
   'hg_nr_stock', 'hg_nr_doc', 'hg_nr_hidden', 'hg_nr_unmount', 'hg_nr_held', 'hg_nr_closed', 'hg_nr_beacon', 'hg_nr_other',
   'hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached',

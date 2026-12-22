@@ -36,8 +36,11 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
     if (documentRoute) return;
     let generation = 0;
     let running = false;
+    let leftAt = 0;
+    let restarted = false;   // 등급·광고 이용 판정이 바뀌어 이 판정이 새로 시작됨(사람이 떠난 것이 아니다)
     const check = async () => {
       if (document.visibilityState !== 'visible') {
+        if (running) leftAt = performance.now();
         generation++;
         running = false;
         return;
@@ -104,7 +107,11 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         settled = true;
       } finally {
         // 판정 중 앱이 뒤로 갔거나 새 판정이 시작돼 결론 없이 끝남 · 마감 안에 준비 못 함(result null)
-        if (counted && !settled) trackFunnel('hg_all_skip', { src: 'hg_stale' });
+        if (counted && !settled) {
+          const ms = leftAt - started;   // 결론은 앱이 돌아온 뒤에야 날 수 있어 떠난 시각으로 잰다
+          trackFunnel('hg_all_skip', { src: restarted ? 'hg_st_restart' : turn === generation ? 'hg_st_late'
+            : ms < 1000 ? 'hg_st_leave_lt1' : ms < 3000 ? 'hg_st_leave_1to3' : 'hg_st_leave_3p' });
+        }
         if (turn === generation) running = false;
       }
     };
@@ -112,6 +119,7 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
     document.addEventListener('visibilitychange', check);
     document.addEventListener('app:resume', check);
     return () => {
+      restarted = true;
       generation++;
       document.removeEventListener('visibilitychange', check);
       document.removeEventListener('app:resume', check);

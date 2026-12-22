@@ -334,6 +334,35 @@ test('지난 실행에서 켜져 있던 기기만 스위치 응답 전에 준비
   assert.equal(storage.has('sig-hg-all-on'), false);
 });
 
+test('판정이 끝나지 못한 까닭 — 등급 확인으로 다시 시작한 것과 사람이 떠난 것을 나눈다', async t => {
+  const { root } = mountAppDom(t);
+  let clock = 900_000;   // 스위치 읽기는 10초 기억한다 — 앞 시험과 다른 시각
+  t.mock.method(performance, 'now', () => clock);
+  t.mock.method(globalThis, 'fetch', (url: string) => url === '/api/app/hard-gate-all'
+    ? Promise.resolve(Response.json({ on: true })) : Promise.reject(new Error('카드 없음')));
+  let finish = () => {};
+  mockModule('../src/components/app/HardGatePaywall', { HardGatePaywall: () => null,
+    prepareHardGate: () => new Promise(resolve => { finish = () => resolve({ decision: 'gate', offers: [], annualOn: false }); }) });
+  const { ExistingHardGate } = require('../src/components/app/ExistingHardGate');
+  const onSwitch = () => {};
+  const show = (tierDecision: string) => act(async () => { root.render(h(ExistingHardGate, { locale: 'ko', documentRoute: false, onSwitch, tierDecision }, null)); });
+  const taken = () => events.splice(0).filter(e => e.startsWith('hg_all_'));
+  taken();
+  await show('loading');
+  const first = finish;
+  await show('entitled');
+  await act(async () => { first(); });
+  assert.deepEqual(taken(), ['hg_all_check/hard_gate_all', 'hg_all_check/hard_gate_all', 'hg_all_skip/hg_entitled', 'hg_all_skip/hg_st_restart']);
+
+  await show('revenuecat');
+  clock += 1500;
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  clock += 600_000;   // 뒤로 간 채 오래 지나 결론이 나도 떠난 시각으로 센다
+  await act(async () => { finish(); });
+  assert.deepEqual(taken(), ['hg_all_check/hard_gate_all', 'hg_all_skip/hg_st_leave_1to3']);
+});
+
 for (const cohort of ['신규', '기존'] as const) {
   test(cohort + ' 관문 · Stripe pro/elite → entitled · tier 읽기 실패/로그아웃 → 기존 RC 판정', async t => {
     const { root, container, storage } = mountAppDom(t);
