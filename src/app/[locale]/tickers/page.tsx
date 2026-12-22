@@ -86,7 +86,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return {
     title: `${l.title} | SIGNUM HQ`,
     description: l.desc,
-    // 스마트앱배너 — 이 허브는 Undercurrent 콘텐츠다. 루트 layout 의 SIGNUM 기본값을 덮는다.
     // OG — 없으면 브랜드 기본 이미지가 떠서 «전체 티커 목록»임을 공유 카드가 못 알린다.
     openGraph: {
       images: [`${base}/og-brand.png`],
@@ -159,7 +158,7 @@ export default async function TickersIndex({ params }: { params: Promise<{ local
     <main style={S.wrap}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
-      <div style={S.kicker}>SIGNUM HQ · Undercurrent</div>
+      <div style={S.kicker}>SIGNUM HQ</div>
       <h1 style={S.h1}>{l.h1}</h1>
       <p style={S.lead}>{l.lead}</p>
       <p style={S.count}>{l.count(FLOW_TICKERS.length)}</p>

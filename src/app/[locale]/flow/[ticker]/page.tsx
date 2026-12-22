@@ -442,9 +442,8 @@ export async function generateMetadata(
     },
     openGraph: { title, description: social, url, images: [ogUrl], type: 'article' },
     twitter: { card: 'summary_large_image', title, description: social, images: [ogUrl] },
-    // 스마트앱배너(Undercurrent — 본문 1순위 CTA 도 UC, 2026-08-22)는 루트 layout 의 <head> 가 경로로 고른다
+    // 스마트앱배너는 루트 layout 의 <head> 가 경로로 고른다
     // (smartBannerAppId — metadata 로 두면 사람에게는 본문으로 스트리밍돼 head 에 없다, 2026-09-30).
-    // ★11/5 7일 안 회사 확정 실적 종목(실적 의도 페이지)만 SIGNUM 배너(같은 upcoming 판정) — 그 밖은 Undercurrent 그대로.
   };
 }
 
@@ -573,7 +572,7 @@ export default async function FlowTickerPage(
     {
       '@context': 'https://schema.org', '@type': 'BreadcrumbList',
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Undercurrent', item: `${base}/${locale}/undercurrent` },
+        { '@type': 'ListItem', position: 1, name: 'SIGNUM HQ', item: `${base}/${locale}` },
         { '@type': 'ListItem', position: 2, name: ticker, item: url },
       ],
     },
@@ -646,11 +645,13 @@ export default async function FlowTickerPage(
       {shareVia && <ShareLanding app="signum" surface="ticker" locale={locale} via={shareVia} variant="card" giftToken={gift} />}
       {jsonLd.length > 0 && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />}
 
-      <div style={S.kicker}>Undercurrent · {l.kicker}</div>
+      <div style={S.kicker}>SIGNUM HQ · {l.kicker}</div>
       <h1 style={S.h1}>{l.h1(ticker)}</h1>
       {answer && <p data-seo-answer="" style={S.answer}>{answer}</p>}
       <p style={S.sub}>{l.sub(ticker)}</p>
       {why}
+      {/* 설치 버튼이 본문 세 화면 아래에만 있었다 — 답을 읽은 자리에서 바로 한 번. 공유 유입은 맨 위 카드가 이미 있다 */}
+      {!shareVia && <a href={withGift('https://www.signumhq.com/app?from=seo_sg_top', gift)} style={S.cta} rel="noopener">{l.ctaSg.replace('{t}', ticker)} →</a>}
 
       {metrics.length > 0 && (
         <section>
@@ -718,9 +719,9 @@ export default async function FlowTickerPage(
 
       <section style={{ margin: '28px 0', padding: '16px 18px', background: '#FAF8F3', border: '1px solid #E7E3DA', borderRadius: 14 }}>
         <div style={{ fontSize: 16, fontWeight: 900, textAlign: 'center', marginBottom: 10 }}>{l.ctaT}</div>
-        <a href={`https://www.signumhq.com/app-uc?from=${ctaTag('seo_uc')}`} style={S.cta} rel="noopener">{l.ctaUc} →</a>
-        <a href={withGift(`https://www.signumhq.com/app?from=${ctaTag('seo_sg')}`, gift)} style={S.cta2} rel="noopener">{l.ctaSg.replace('{t}', ticker)} →</a>
+        <a href={withGift(`https://www.signumhq.com/app?from=${ctaTag('seo_sg')}`, gift)} style={S.cta} rel="noopener">{l.ctaSg.replace('{t}', ticker)} →</a>
         {!shareVia && !gift && <SeoStoreLinks locale={locale === 'ko' || locale === 'ja' ? locale : 'en'} />}
+        <a href={`https://www.signumhq.com/app-uc?from=${ctaTag('seo_uc')}`} style={S.cta2} rel="noopener">{l.ctaUc} →</a>
         {/* WIM — 2026-08-18 실측: /app-wim 링크가 사이트 «전체»에 0회였다. 즉 WIM 은
             웹에서 설치될 경로가 아예 없었다. 티커 페이지는 「왜 움직였나」가 주제라
             Why'd It Move? 와 정확히 겹치므로 여기가 가장 자연스러운 자리다. */}

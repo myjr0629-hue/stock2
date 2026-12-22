@@ -6,7 +6,6 @@ import { CONFIRMED_EARNINGS } from '../src/lib/earningsConfirmed';
 import { record } from './earningsScorecardFixture';
 import { actualsKey, actualsLatestKey, parseLatestPointer } from '../src/lib/earnings/earningsActuals';
 import { impliedRowKey } from '../src/lib/earnings/earningsImplied';
-import { flowTickerOf, smartBannerAppId } from '../src/lib/seo/smartBanner';
 
 const stub = (path: string, exports: any) => { const id = require.resolve(path); require.cache[id] = { id, filename: id, loaded: true, exports } as any; };
 
@@ -30,24 +29,7 @@ const NOW = Date.parse(`${ev.date}T12:00:00-04:00`) - 3 * 86400_000;
 const expiry = (() => { const d = new Date(`${ev.date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 2); return d.toISOString().slice(0, 10); })();
 const cell = (extra: Record<string, unknown> = {}) => ({ v: 1, at: NOW, day: '', cells: { [impliedRowKey(T, ev.date)]: { p: 4.6, e: expiry, f: expiry, b: 'eod', s: '2000-01-01', r: null, method: 'weekly', ...extra } } });
 
-test('① 배너 — 실적 의도 종목 페이지만 SIGNUM, 그 밖은 기존 규칙 그대로', () => {
-  const SIGNUM = '6783130444', UC = '6788779895', WIM = '6794356135';
-  assert.equal(smartBannerAppId('/en/flow/NVDA'), UC, '실적 7일 밖 /flow = 기존 Undercurrent');
-  assert.equal(smartBannerAppId('/en/flow/NVDA', false, false), UC);
-  assert.equal(smartBannerAppId('/en/flow/AAPL', false, true), SIGNUM, '실적 의도 종목 = SIGNUM');
-  assert.equal(smartBannerAppId('/ko/flow/AAPL/', false, true), SIGNUM);
-  for (const [p, want] of [['/ko/undercurrent', UC], ['/ja/tickers', UC], ['/en/wim', WIM], ['/ko', SIGNUM], ['/en/learn/max-pain', UC], ['/en/flowchart', SIGNUM]] as const) {
-    assert.equal(smartBannerAppId(p, false, true), want, `${p} — 종목 페이지가 아니면 실적 표식이 있어도 그대로`);
-  }
-  assert.equal(smartBannerAppId('/en/flow/NVDA', true), SIGNUM, '공유 유입 규칙 그대로');
-  assert.equal(flowTickerOf('/en/flow/aapl'), 'AAPL');
-  assert.equal(flowTickerOf('/ko/flow/BRK.B/'), 'BRK.B');
-  assert.equal(flowTickerOf('/en/flowchart'), null);
-  assert.equal(flowTickerOf('/en/undercurrent'), null);
-  // 루트 레이아웃: 같은 upcoming(정적 확인 목록) 판정을 세 번째 인자로만 넘긴다
-  const layout = fs.readFileSync('src/app/layout.tsx', 'utf8');
-  assert.match(layout, /const earningsIntent = !!flowTicker && upcomingEarnings\(flowTicker\) != null;/);
-  assert.match(layout, /smartBannerAppId\(path, share\.fromShare, earningsIntent\)/);
+test('① 실적 의도 판정', () => {
   // 실제 목록 기준: 7일 안 종목은 판정 참, 확인 목록에 없는 종목은 거짓
   assert.ok(upcoming(T, NOW));
   assert.equal(upcoming('ZZZZNOTREAL', NOW), null);

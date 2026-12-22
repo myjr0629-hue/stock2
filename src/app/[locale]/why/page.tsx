@@ -36,5 +36,6 @@ export default async function WhyHub(props: Props) {
       <small>{WHY_COPY[l][m.session]} · {timeET(at, l)}</small>
       <p>{m.text[l]}</p>
     </li>)}</ul>
+    <a className="cta" href={'/app?from=why_hub_' + l} rel="nofollow">{WHY_COPY[l].app} →<small>{WHY_COPY[l].appSub}</small></a>
   </WhyPage>;
 }
