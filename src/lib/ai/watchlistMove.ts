@@ -39,7 +39,7 @@ export const MOVE_SYSTEM = [
     'Choose one event. The first citation must support the whole sentence, including every party, term and number. One second citation may confirm that same event, two at most in total. Combining details can assign a contract to the wrong party.',
     'Use a trusted source or two different publishers. Earnings require the supplied release time. Attribute unconfirmed reports.',
     'Write one natural sentence per language with identical facts. Name the event and say how the stock moved. Below 5% absolute change use plain rose or fell in every language because stronger words exaggerate small moves.',
-    'The screen shows the percentage. Omit it. Describe facts without advice, predictions or options jargon. English 60–130 characters (short enough for two phone lines), Korean 습니다 and Japanese です・ます, each at most 130 characters.',
+    'The screen shows the live percentage beside this sentence. Never write how many percent the stock or group moved, not even approximately or when a headline gives it, because it goes stale in minutes. Leave out the time of day too. Describe facts without advice, predictions or options jargon. English 60–130 characters (short enough for two phone lines), Korean 습니다 and Japanese です・ます, each at most 130 characters.',
     'Return only JSON {"cause":"company"|"sector"|"none","evidence":[1],"en":"...","ko":"...","ja":"..."}. For none use [] and three empty strings.',
 ].join('\n');
 

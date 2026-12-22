@@ -114,6 +114,30 @@ test('12/22 second round: shared verbs, group-first lists, mislabeled cause and 
     assert.equal(r.line.cause, 'company');
 });
 
+test('a form failure gets exactly one rewrite; missing evidence gets none', async () => {
+    const f = make(), at = Date.parse(day + 'T16:00:00Z'), ok = JSON.stringify(line);
+    const bad = JSON.stringify({ ...line, en: line.en.replace(/\.$/, ', down about 9%.') });
+    assert.equal((checkMove(bad, f) as { reason?: string }).reason, 'number');
+    const go = async (answers: string[]) => {
+        cache.clear();
+        const inputs: any[] = [];
+        const r = await decideMove(f, at, memoryStore(), async () => true, async (system, input) => {
+            if (system !== MOVE_SYSTEM) return { raw: JSON.stringify({ supported: true, one_event: true, direction_ok: true, same_meaning: true, ko_natural: true, ja_natural: true, reason: '일치' }) };
+            inputs.push(input);
+            return { raw: answers[inputs.length - 1], cost: 0.001 };
+        });
+        return { r, inputs };
+    };
+    const fixed = await go([bad, ok]);
+    assert.equal(fixed.r.status, 'ai'); assert.equal(fixed.inputs.length, 2);
+    assert.equal(fixed.inputs[1].rejected, bad); assert.match(fixed.inputs[1].fix, /percentage/);
+    assert.equal(fixed.r.writer?.cost, 0.002);
+    const twice = await go([bad, bad]);
+    assert.equal(twice.r.status, 'none'); assert.equal(twice.inputs.length, 2);
+    const empty = await go([JSON.stringify({ cause: 'none', evidence: [], en: '', ko: '', ja: '' })]);
+    assert.equal(empty.r.status, 'none'); assert.equal(empty.inputs.length, 1);
+});
+
 test('a verified reason survives an empty retry in the same session, not a reversal or a new session', async () => {
     const orig = Date.now, now = Date.parse(day + 'T16:00:00Z');
     Date.now = () => now;

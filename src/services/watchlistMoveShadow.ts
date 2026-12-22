@@ -28,6 +28,13 @@ export async function callMoveModel(system: string, input: object, dryRun = fals
     return { raw: res.text, cost: res.costUsd, usage: res.usage, model: res.model };
 }
 
+// Form failures a second attempt can repair. Missing or conflicting evidence is never retried.
+const REWRITE: Record<string, string> = {
+    number: 'Remove every percentage and every number that the first cited headline does not state. Keep the same event and citations.',
+    style: 'Rewrite in plain natural words: one sentence per language, in that language only, within the length limits. Keep the same event and citations.',
+    magnitude: 'Use plain rose or fell. Keep the same event and citations.',
+    'language-policy': 'Remove advice, predictions and options terms. Keep the same event and citations.',
+};
 type Answer = { raw: string } & Partial<Awaited<ReturnType<typeof callMoveModel>>>;
 type Audit = { writer: Answer | null; review: Answer | null; cited: MoveArticle[] };
 type Decision = Audit & ({ status: 'none'; reason: string } | { status: 'ai'; line: MoveLine });
@@ -73,9 +80,19 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
         const { articles, start, end, releaseAt, ...prices } = facts;
         const headlines = articles.map(({ title, source, publishedAt }, i) =>
             ({ id: i + 1, title, source, publishedAt, trusted: publisher(articles[i]).trusted }));
-        try { audit.writer = await model(MOVE_SYSTEM, { ...prices, moved: `${facts.ticker} ${facts.change > 0 ? 'ROSE' : 'FELL'}`, start: new Date(start), end: new Date(end), releaseAt: releaseAt && new Date(releaseAt), headlines }); }
+        const input = { ...prices, moved: `${facts.ticker} ${facts.change > 0 ? 'ROSE' : 'FELL'}`, start: new Date(start), end: new Date(end), releaseAt: releaseAt && new Date(releaseAt), headlines };
+        try { audit.writer = await model(MOVE_SYSTEM, input); }
         catch { return none('writer-unavailable'); }
-        const checked = checkMove(audit.writer.raw, facts);
+        let checked = checkMove(audit.writer.raw, facts);
+        // The event was found but the wording broke a form rule: one rewrite with that rule named.
+        if (!checked.ok && Object.hasOwn(REWRITE, checked.reason) && !await reserve()) {
+            const first = audit.writer;
+            try {
+                const again = await model(MOVE_SYSTEM, { ...input, rejected: first.raw, fix: REWRITE[checked.reason] });
+                audit.writer = { ...again, cost: (first.cost ?? 0) + (again.cost ?? 0) };
+                checked = checkMove(again.raw, facts);
+            } catch { /* keep the first verdict */ }
+        }
         audit.cited = checked.cited;
         if (!checked.ok) return none(checked.reason, audit);
         const limit = await reserve();
