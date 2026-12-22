@@ -15,7 +15,8 @@ import { fetchMassive, CACHE_POLICY } from '@/services/massiveClient';
 import { reconstructLastSession, type LastSessionData } from '@/services/lastSession';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { tryBackgroundLock, releaseBackgroundLock, ageSec } from '@/lib/cache/staleLock';
-import { etPhase, intelFastKey, intelFastWindow, usableEnvelope, INTEL_FAST_STORE_TTL_SEC, type IntelFastEnvelope } from '@/lib/cache/intelFastCache';
+import { dailyRsiWindow } from '@/lib/dailyRsi';
+import { carryRsi, etPhase, intelFastKey, intelFastWindow, usableEnvelope, INTEL_FAST_STORE_TTL_SEC, type IntelFastEnvelope } from '@/lib/cache/intelFastCache';
 import { CentralDataHub } from '@/services/centralDataHub';
 import { getAnalysisCacheForTickers } from '@/services/analysisCache';
 import { readIntelTickerCache, readIntelImpliedMoves } from '@/services/intelFastFallback';
@@ -124,11 +125,13 @@ export async function GET(request: Request) {
         try {
             body = await res.clone().json();
             if (res.ok && body?.success && Array.isArray(body.data) && body.data.length > 0) {
+                const before = body.data.some((q: any) => q?.rsi == null) ? await getFromCache<IntelFastEnvelope>(key).catch(() => null) : null;
+                const rsiDates = carryRsi(body, before, dailyRsiWindow().to);
                 if (opts.bg && ctx.saw429 > 0 && opts.prevUsable) {
                     // 한도에 막힌 갱신은 마지막 정상값으로 메운 값이다 — 정상본의 나이를 «방금»으로 새로 찍어 낡은 값을 신선한 척 만들지 않는다.
                     noteEvent('gov', 'no-overwrite');
                 } else {
-                    await setInCache(key, { at: Date.now(), phase: ph.key, body } as IntelFastEnvelope, INTEL_FAST_STORE_TTL_SEC);
+                    await setInCache(key, { at: Date.now(), phase: ph.key, body, rsiDates } as IntelFastEnvelope, INTEL_FAST_STORE_TTL_SEC);
                 }
             }
         } catch { /* 저장 실패는 응답에 영향 없다 */ }

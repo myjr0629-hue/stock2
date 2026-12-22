@@ -3,6 +3,7 @@
 // «같은 규칙»으로 읽고 쓰도록 키·세션 칸·신선도를 한곳에 둔다. 서버 전용이지만 import 는 없다(순수 함수) —
 // 가벼운 라우트의 콜드스타트가 무거운 모듈(벤더·AWS·티커 라우트)을 끌어오지 않게 하려는 분리다.
 // ============================================================================
+import { isCurrentDailyRsiDate } from '@/lib/dailyRsi';
 import { GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
 
@@ -45,7 +46,22 @@ export function intelFastWindow(open: boolean, app = false): { fresh: number; ma
     return open ? { fresh: 20_000, maxStale: 10 * 60_000 } : { fresh: 5 * 60_000, maxStale: 12 * 3600_000 };
 }
 
-export interface IntelFastEnvelope { at: number; phase: string; body: any }
+export interface IntelFastEnvelope { at: number; phase: string; body: any; /** 종목별 RSI 가 어느 거래일까지의 일봉으로 계산됐나 */ rsiDates?: Record<string, string> }
+
+/**
+ * RSI 는 완료된 거래일의 일봉으로만 바뀐다. 일봉 조회가 한 번 실패해 이번 계산이 비면, 직전 봉투의 값을 그 계산일이 아직 유효할 때만 잇는다
+ * (계산일은 새로 찍지 않고 그대로 옮긴다). body 를 고치고 종목별 계산일을 돌려준다.
+ */
+export function carryRsi(body: any, prev: IntelFastEnvelope | null | undefined, sessionDate: string): Record<string, string> {
+    const dates: Record<string, string> = {};
+    const before = new Map<string, any>((Array.isArray(prev?.body?.data) ? prev!.body.data : []).map((q: any) => [q?.ticker, q?.rsi]));
+    for (const q of Array.isArray(body?.data) ? body.data : []) {
+        if (q?.rsi != null) { dates[q.ticker] = sessionDate; continue; }
+        const date = prev?.rsiDates?.[q?.ticker], rsi = before.get(q?.ticker);
+        if (typeof rsi === 'number' && isCurrentDailyRsiDate(date, sessionDate)) { q.rsi = rsi; dates[q.ticker] = date!; }
+    }
+    return dates;
+}
 
 /** 저장본이 «지금 쓸 수 있는가» — 같은 칸 · 성공 본문 · 종목 있음 · 나이가 허용 안 */
 export function usableEnvelope(env: IntelFastEnvelope | null | undefined, phaseKey: string, now: number, maxStale: number): { age: number } | null {
