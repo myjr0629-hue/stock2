@@ -27,8 +27,15 @@ export function Footer() {
                 {/* ── 탐색 링크 ──
                     /tickers 는 595개 /flow/{티커} 페이지의 허브다. 사이트 전역 푸터에
                     걸어야 홈에서 한 홉으로 닿고 내부 링크 가중치가 흐른다.
-                    (2026-08-22 실측: 홈 → 티커 링크가 «0개»였다) */}
-                <div className="text-[12px] text-slate-400 text-center mb-3">
+                    (2026-08-22 실측: 홈 → 티커 링크가 «0개»였다)
+                    12/22: «왜 움직였나»·실적 허브도 같은 이유로 — 홈에서 가는 링크가 없었다 */}
+                <div className="text-[12px] text-slate-400 text-center mb-3 flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-4">
+                    <Link href={`/${locale}/why`} className="underline hover:text-white transition-colors">
+                        {isKorean ? '오늘 미국 주식, 왜 움직였나' : locale === 'ja' ? '今日の米国株、動いた理由' : 'Why U.S. stocks moved today'}
+                    </Link>
+                    <Link href={`/${locale}/earnings`} className="underline hover:text-white transition-colors">
+                        {isKorean ? '미국 주식 실적 발표 일정' : locale === 'ja' ? '米国株の決算カレンダー' : 'U.S. earnings calendar'}
+                    </Link>
                     <Link href={`/${locale}/tickers`} className="underline hover:text-white transition-colors">
                         {isKorean ? '전체 종목 — 주가와 고급 지표(다크풀·맥스페인)'
                           : locale === 'ja' ? '全ティッカー — 株価と上級データ（ダークプール・マックスペイン）'
