@@ -511,10 +511,10 @@ export default async function FlowTickerPage(
         ? `${m.darkPoolShortPct.toFixed(1)}%  (${l.lbl.norm} ${m.darkPoolShortAvg.toFixed(0)}%)`
         : `${m.darkPoolShortPct.toFixed(1)}%`, null, true]);
   }
-  // 현재가는 낡은 사본이면 아예 싣지 않는다 — «현재가»라는 이름 자체가 지금을 주장한다.
-  // 나머지 레벨은 신선하거나, 낡았어도 «언제 것»인지 밝힐 수 있을 때만 싣는다.
+  // 레벨은 신선하거나, 낡았어도 «언제 것»인지 밝힐 수 있을 때만 싣는다.
   const lv = levelsFresh || !!asOf;
-  if (m.price != null && levelsFresh) metrics.push([l.lbl.price, px(m.price)!, priceIsClose ? { ko: '직전 종가', ja: '直近終値' }[locale] ?? 'Last close' : null, true]);
+  // 가격은 해설 사본의 나이와 무관하게 스스로 날짜를 검사한 값이다(저장된 체결값·최신 세션 종가)
+  if (m.price != null) metrics.push([l.lbl.price, px(m.price)!, priceIsClose ? { ko: '직전 종가', ja: '直近終値' }[locale] ?? 'Last close' : null, true]);
   // 레벨(맥스페인·벽)은 구조 판본 한 벌 — 현재값이면 «만기» 꼬리표, 뒤처진 판본이면 기준일
   const lvShow = !!lvl && (lvl.live || !!lvl.asOf);
   const lvNote = !lvl ? null : lvl.live
@@ -529,7 +529,7 @@ export default async function FlowTickerPage(
   }
   if (lv && pcr != null) metrics.push([l.lbl.pcr, pcr.toFixed(2), asOf, !asOf]);
   if (lv && m.squeezeScore != null) metrics.push([l.lbl.squeeze, String(Math.round(m.squeezeScore)), asOf, !asOf]);
-  const answer = answerLine(locale, ticker, lvl, levelsFresh ? m.price : null, priceIsClose);
+  const answer = answerLine(locale, ticker, lvl, m.price, priceIsClose);
 
   // JSON-LD FAQ from the real data — rich results + LLM extraction
   const faq: { q: string; a: string }[] = [];
