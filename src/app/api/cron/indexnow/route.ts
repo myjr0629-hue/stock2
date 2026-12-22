@@ -14,13 +14,11 @@
 // ============================================================================
 
 import { NextResponse } from 'next/server';
+import { INDEXNOW_HOST as HOST, INDEXNOW_KEY as KEY, submitIndexNow } from '@/lib/seo/indexNow';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const HOST = 'www.signumhq.com';
-const KEY = process.env.INDEXNOW_KEY || 'a23324ff2f2e147eb4364b1661650b47';
-const ENDPOINT = 'https://api.indexnow.org/IndexNow';
 
 /** sitemap.xml 에서 현재 URL 전량을 읽는다 — 사이트맵이 곧 단일 출처다. */
 async function collectUrls(): Promise<string[]> {
@@ -58,11 +56,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const res = await fetch(ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ host: HOST, key: KEY, keyLocation: `https://${HOST}/${KEY}.txt`, urlList }),
-    });
+    const res = await submitIndexNow(urlList);
 
     return NextResponse.json({
       ok: res.ok,

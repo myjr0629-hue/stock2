@@ -5,12 +5,30 @@ import { PREWARM_TICKERS } from '@/lib/ai/creditPacing';
 import { etDateOf, isNonTradingDay } from '@/lib/marketCalendar';
 import { generateLines } from '@/services/watchlistAiLineService';
 import { loadMovers } from '@/services/todayPicksService';
+import { moveDay } from '@/services/watchlistMovePublic';
+import { readWhyFeed } from '@/services/whyPageService';
+import { getFromCache, setInCache } from '@/services/redisClient';
+import { INDEXNOW_HOST, submitIndexNow } from '@/lib/seo/indexNow';
 
 // 많이 담지만 인기 목록에 없는 종목 — 빠지면 장전 글에 머문다
 const ALSO_HELD = ['MRVL', 'SNDK', 'RKLB', 'ASTS', 'IONQ', 'RGTI', 'OKLO', 'VST', 'NVO'];
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
+
+// «오늘 왜» 글은 몇 시간 안에만 검색된다 — 이 날 처음 이유가 나온 종목의 공개 페이지를 바로 알린다(종목·세션마다 한 번)
+async function tellSearchEngines(now: number): Promise<number> {
+    const today = moveDay(now), key = 'why:indexnow:' + today;
+    const [done, moves] = await Promise.all([getFromCache<string[]>(key), readWhyFeed(now)]);
+    const sent = new Set(Array.isArray(done) ? done : []);
+    const fresh = moves.filter(m => m.date === today && !sent.has(m.ticker + ':' + m.session));
+    if (!fresh.length) return 0;
+    const paths = ['/why', ...new Set(fresh.map(m => '/why/' + m.ticker))];
+    const res = await submitIndexNow(paths.flatMap(p => ['en', 'ja', 'ko'].map(l => `https://${INDEXNOW_HOST}/${l}${p}`)));
+    if (!res.ok) return 0;
+    await setInCache(key, [...sent, ...fresh.map(m => m.ticker + ':' + m.session)], 3 * 86400);
+    return fresh.length;
+}
 
 export async function GET(req: NextRequest) {
     const secret = process.env.CRON_SECRET;
@@ -21,6 +39,7 @@ export async function GET(req: NextRequest) {
     // 크게 움직인 종목부터 — 시간이 모자라면 뒤쪽 인기 종목이 다음 회차로 밀린다.
     const targets = [...new Set([...movers.slice(0, 25), ...ALSO_HELD, ...PREWARM_TICKERS])];
     const r = await generateLines([], { whyTickers: targets, loc: 'en', deadline: t0 + 270_000 });
-    console.log(`[Cron/MoveWhy] ${targets.length}종목 ${r.ms}ms`);
+    const told = await tellSearchEngines(t0).catch(() => 0);
+    console.log(`[Cron/MoveWhy] ${targets.length}종목 ${r.ms}ms 검색 통보 ${told}`);
     return NextResponse.json({ success: true, tickers: targets.length, movers: movers.length, ms: Date.now() - t0 });
 }
