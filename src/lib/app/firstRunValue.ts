@@ -129,6 +129,17 @@ export function buildValueCard(t: string, rt: CardRealtime | undefined, ai: AiLi
   };
 }
 
+/** 아직 아무것도 안 골랐을 때 보여 줄 예시 — 확인된 이유가 있는 종목 중 가장 크게 움직인 것. 보이던 종목은 이유가 남아 있는 한 바꾸지 않는다. */
+export function sampleWhyCard(cards: Iterable<ValueCard>, shown?: string | null): ValueCard | null {
+  let best: ValueCard | null = null;
+  for (const c of cards) {
+    if (!c.whyText || c.price == null || c.changePct == null) continue;
+    if (c.t === shown) return c;
+    if (!best || Math.abs(c.changePct) > Math.abs(best.changePct!)) best = c;
+  }
+  return best;
+}
+
 // ── 실적 임박 ─────────────────────────────────────────────────────────────
 /** 이 안(일)에 실적이 있으면 «임박» — 실적 캘린더가 37일 창이라 14일이면 앱 실적 화면의 «옵션 반영 변동폭» 값이 거의 다 채워진 구간이다 */
 export const ONB_EARNINGS_WINDOW_DAYS = 14;

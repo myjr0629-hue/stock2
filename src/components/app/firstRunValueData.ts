@@ -15,13 +15,13 @@
 // 어떤 요청이 실패해도 칩과 담기는 동작한다(카드는 «—»·지도 사유 한마디로 그려진다).
 // ============================================================================
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuotes } from '@/hooks/useLiveQuotes';
 import { fetchLevels, mergeRow, useWlNow, type LevelFields } from '@/components/app/watchlist/useWatchlistData';
 import type { AiLineEntry, WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
 import type { WlLocale } from '@/lib/app/watchlistInsights';
 import {
-  ONB_POPULAR, buildValueCard, defaultEarningsPicks, imminentEarnings, firstStockWithImplied, type OnbEarnings, type ValueCard,
+  ONB_POPULAR, buildValueCard, defaultEarningsPicks, imminentEarnings, firstStockWithImplied, sampleWhyCard, type OnbEarnings, type ValueCard,
 } from '@/lib/app/firstRunValue';
 
 // ── 실적 캘린더 ───────────────────────────────────────────────────────────
@@ -187,6 +187,8 @@ export interface ValueData {
   earningsDone: boolean;
   /** 기본 선택(실적 임박 인기 종목 ≤3, 2026-11-13) — null = 실적 캘린더를 아직 받는 중 · [] = 없음/못 읽음(예전처럼 빈 채 시작) */
   defaultPicks: string[] | null;
+  /** 빈 선택 자리의 예시(오늘 가장 크게 움직인 인기 종목 · 확인된 이유) — 없으면 null */
+  sample: ValueCard | null;
 }
 
 export function useValueData(picks: readonly string[], loc: WlLocale, active: boolean): ValueData {
@@ -263,7 +265,11 @@ export function useValueData(picks: readonly string[], loc: WlLocale, active: bo
   // 기본 선택 — 캘린더 행이 정해지는 순간 한 번 계산(못 읽었거나 옛 행뿐이면 [] → 예전 동작)
   const defaultPicks = useMemo(() => (earnRows && !earnStale && !earnServerStale(earnMem) ? defaultEarningsPicks(earnRows, Date.now()) : earnDone ? [] : null), [earnRows, earnDone, earnStale]);
 
-  return { cards, priceReady, levelsReady, earnings, earningsDone: earnDone, defaultPicks };
+  const sampleT = useRef<string | null>(null);
+  const sample = useMemo(() => sampleWhyCard(ONB_POPULAR.flatMap((t) => all.get(t) ?? []), sampleT.current), [all]);
+  useEffect(() => { sampleT.current = sample?.t ?? null; }, [sample]);
+
+  return { cards, priceReady, levelsReady, earnings, earningsDone: earnDone, defaultPicks, sample };
 }
 
 // ── 종목 검색 ─────────────────────────────────────────────────────────────

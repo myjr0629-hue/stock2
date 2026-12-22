@@ -1,5 +1,6 @@
 .line { margin: 0; display: flex; align-items: flex-start; gap: 6px; font: 500 12.5px/1.5 var(--f-sans, system-ui); color: #bae6fd; text-align: left; }
 .text { min-width: 0; overflow-wrap: anywhere; }
+.text:lang(ja) { word-break: normal; line-break: strict; overflow-wrap: break-word; }
 .ticker { font-weight: 800; color: #f1f5f9; margin-right: 5px; }
 .tag {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; margin-top: 2px; padding: 0 5px 0 4px; border-radius: 4px;

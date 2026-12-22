@@ -33,6 +33,7 @@ require.cache[rcPath] = {
 } as unknown as Module;
 
 import {
+  sampleWhyCard, type ValueCard,
   ONB2_OFF_KEY, ONB_EARNINGS_WINDOW_DAYS, ONB_NUMBERED_STEPS, ONB_PICK_MAX, ONB_POPULAR, buildValueCard, commitPicks, defaultEarningsPicks, defaultPickSrc, earningsText, firstNotifStock, imminentEarnings, nextWeekEndEt,
   impliedBasisLine, impliedPctLabel, onb2Enabled, onbStepNo, parseOnbConfig, permSrc, pickSrc, stepAfterLegal, stepAfterValue,
   stepSrc, togglePick, valueSearchScroll, isNativeShell,
@@ -720,6 +721,17 @@ class MemStorage implements StorageLike {
     for (const s of r.ONB_SRCS) assert.ok(FUNNEL_SRCS.includes(s), s);
     assert.deepEqual(r.STAGES, [...FUNNEL_STAGES]);
     assert.deepEqual(r.SRCS, [...FUNNEL_SRCS]);
+  });
+
+  // ── 고르기 전 예시(2026-12-22) ──
+  t('예시 카드: 이유·가격이 있는 종목 중 가장 크게 움직인 것, 보이던 종목은 이유가 남아 있으면 유지', () => {
+    const c = (t: string, changePct: number | null, whyText: string | null, price: number | null = 10) => ({ t, changePct, whyText, price }) as ValueCard;
+    const cards = [c('NVDA', -5.3, 'a'), c('AMD', -5.6, 'b'), c('TSLA', -9, null), c('MU', null, 'c'), c('SPY', 8, 'd', null)];
+    assert.equal(sampleWhyCard(cards)?.t, 'AMD');
+    assert.equal(sampleWhyCard(cards, 'NVDA')?.t, 'NVDA');
+    assert.equal(sampleWhyCard(cards, 'TSLA')?.t, 'AMD');
+    assert.equal(sampleWhyCard([c('TSLA', -9, null)]), null);
+    for (const s of ['onb_smp', 'onb_smptap']) assert.ok(isFunnelSrc(s));
   });
 
   console.log(`\n✅ firstRunValue: ${n}건 통과`);

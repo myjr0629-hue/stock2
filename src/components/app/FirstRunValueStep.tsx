@@ -182,6 +182,16 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
     }
   };
 
+  // 고르기 전에도 값어치가 보이게 — 실적 임박 기본 선택이 없는 날의 빈 자리
+  const sample = data.defaultPicks?.length === 0 || touched.current ? data.sample : null;
+  const sampleSeen = useRef(false);
+  const sampleOn = active && !!sample && picks.length === 0;
+  useEffect(() => {
+    if (!sampleOn || sampleSeen.current) return;
+    sampleSeen.current = true;
+    trackFunnel('onb_pick', { src: 'onb_smp' });
+  }, [sampleOn]);
+
   const q = query.trim();
   const cur = search && search.q === q ? search : null;
 
@@ -325,7 +335,20 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
         )}
 
         {picks.length === 0 ? (
-          <p className={st.empty}>{t.empty}</p>
+          sample ? (
+            <button type="button" className={st.sample} onClick={() => { trackFunnel('onb_pick', { src: 'onb_smptap' }); toggle(sample.t); }}>
+              <span className={st.sampleTop}>
+                <AppTickerLogo symbol={sample.t} size={24} />
+                <b>{sample.t}</b>
+                <span className={sample.changePct! > 0 ? st.up : st.dn}><i className={st.tri} />{fmtSignedPct(sample.changePct!, 2)}</span>
+                <em>{sample.basisShort}</em>
+              </span>
+              <span className={st.ai}>
+                <span className={st.aiTag} role="img" aria-label={t.aiAria}><i aria-hidden="true">✦</i>AI</span>
+                <span className={st.aiTx}>{sample.whyText}</span>
+              </span>
+            </button>
+          ) : <p className={st.empty}>{t.empty}</p>
         ) : (
           <>
             <div className={st.cards}>
