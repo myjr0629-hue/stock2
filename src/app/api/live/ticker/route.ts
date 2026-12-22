@@ -215,6 +215,15 @@ function targetVwapFromBars(rows: unknown, date: string): SessVwap | null {
     return sessionVwapFromBars(Array.isArray(rows) ? rows.filter((r: any) => r?.etDate === date) : null);
 }
 
+/**
+ * 응답 뒤 보조 작업(저장·VWAP 재조회) 예약. 크론·뒤 갱신이 이 핸들러를 직접 부르면 요청 범위가 없어 after() 가 던지고,
+ * 이미 구한 시세까지 통째로 버려졌다(12/22 운영 기록: callInternalGet failed). 예약할 수 없으면 건너뛴다 —
+ * 대신 바로 실행하지 않는다(공급사 호출이 늘지 않게).
+ */
+function afterResponse(task: () => Promise<unknown>): void {
+    try { after(task); } catch { /* 요청 범위 밖 */ }
+}
+
 /** 차트 화면의 PRE 초기화와 별개로, 같은 원천·산식의 날짜별 자료를 확인한다. */
 async function readTargetSessionVwap(ticker: string, date: string): Promise<{ value: SessVwap; builtAt: number } | null> {
     const [chart, minutes] = await Promise.all([
@@ -227,7 +236,7 @@ async function readTargetSessionVwap(ticker: string, date: string): Promise<{ va
     const r = useMinutes ? mv : cv;
     if (r) {
         const builtAt = Number((useMinutes ? minutes : chart)?._builtAt || 0);
-        if (builtAt > 0) after(async () => { await saveSessionArchive('vwap', ticker, date, r, { observedAt: builtAt }).catch(() => 'error'); });
+        if (builtAt > 0) afterResponse(async () => { await saveSessionArchive('vwap', ticker, date, r, { observedAt: builtAt }).catch(() => 'error'); });
         return { value: r, builtAt };
     }
     const a = await readSessionArchive<SessVwap>('vwap', ticker, { fromDate: date, lookback: 0 }).catch(() => null);
@@ -280,14 +289,14 @@ async function resolveTargetSessionVwap(ticker: string, nowMs: number = Date.now
     if (found) {
         const phase = cashSessionPhaseAt(nowMs);
         if ((phase === 'regular' || phase === 'after-close') && nowMs - found.builtAt > 120_000) {
-            after(async () => { await fetchTargetSessionVwap(ticker, date); });
+            afterResponse(async () => { await fetchTargetSessionVwap(ticker, date); });
         }
         return found.value;
     }
     // 캐시 적중·정규장은 저장본만 읽는다. 진행 중 공급사 조회·잠금·타이머를 기다리지 않는다.
     if (cacheHit || cashSessionPhaseAt(nowMs) === 'regular') {
         const realtime = await readRealtimeSessionVwap(ticker, date, nowMs);
-        after(async () => { await fetchTargetSessionVwap(ticker, date); });
+        afterResponse(async () => { await fetchTargetSessionVwap(ticker, date); });
         if (!realtime && cashSessionPhaseAt(nowMs) === 'regular') {
             // 기존 날짜별 차트·분봉 캐시·세션 보관본만 읽는다. 직전장 공급사 조회는 추가하지 않는다.
             return (await readTargetSessionVwap(ticker, etLastClosedSessionDate(nowMs)))?.value ?? null;
@@ -1632,7 +1641,7 @@ export async function GET(req: NextRequest) {
     finalPayload = { ...finalPayload, display: { ...finalPayload.display, rsi14, rsi14Date } };
 
     // 시간외 종가를 뒤에서 계산 중이면(예산 초과) 응답 캐시를 짧게 — 다음 요청이 저장된 값을 읽게 한다
-    if (extPending.length) after(() => Promise.allSettled(extPending));
+    if (extPending.length) afterResponse(() => Promise.allSettled(extPending));
     const responseTtl = finalPayload.vwap == null ? 5 : (extPending.length ? 10 : TICKER_CACHE_TTL);
 
     const finalVerdict = isUsableTickerCache(finalPayload);

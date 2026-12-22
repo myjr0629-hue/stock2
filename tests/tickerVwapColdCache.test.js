@@ -67,7 +67,7 @@ function harness(source, snapshot, mode = 'miss', skipAlpha = false, opts = {}) 
     const levels = new Map([[snapshot.ticker, flow]]);
     const mocks = {
         '@/lib/app/intelOptionsBasis': { latestCollectorGexRow: async () => null },
-        'next/server': { after: fn => deferred.push(fn) },
+        'next/server': { after: fn => { if (opts.noRequestScope) throw Error('`after` was called outside a request scope.'); deferred.push(fn); } },
         '@/services/optionMetricsService': { editionLevels: (_, lv) => lv, completeOptionBasis: (map, t) => map.get(t), readOptionMetrics: async () => new Map([[snapshot.ticker, metrics]]) },
         '@/services/oiNear35Fallback': { readOi35Fallback: async () => null },
         '@/services/optionAlphaService': { readOptionAlpha: async () => new Map([[snapshot.ticker, snapshot.alpha]]) },
@@ -161,6 +161,16 @@ function harness(source, snapshot, mode = 'miss', skipAlpha = false, opts = {}) 
         return { text, body: JSON.parse(text), cache: response.headers.get('X-Cache') };
     } };
 }
+
+test('요청 범위 밖(크론·뒤 갱신의 직접 호출) — 예약은 건너뛰고 시세는 돌려준다·공급사 호출 0', async () => {
+    NOW = RealDate.parse('2026-10-21T13:31:10Z');
+    const h = harness(current, fixture('IBM', '2026-10-21'), 'miss', false, { session: 'regular', noRequestScope: true });
+    const r = await h.get('&chain=0');
+    assert.equal(r.body.ticker, 'IBM');
+    assert.equal(r.body.price, 242);
+    assert.equal(h.deferred.length, 0);
+    assert.equal(h.io.minutes, 0, '예약할 수 없다고 그 자리에서 조회하지 않는다');
+});
 
 test('개장 직후 Intrinio 봉 0: 첫 요청 null·배경 보충 뒤 다음 요청 값·Intrinio 도착 즉시 우선', async () => {
     NOW = RealDate.parse('2026-10-21T13:31:10Z');
