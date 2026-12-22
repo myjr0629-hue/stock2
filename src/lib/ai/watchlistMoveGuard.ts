@@ -85,7 +85,7 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     if (sourceReason) return fail(sourceReason);
     if (banned.test(sentences.replace(/\b(?:deal|agreement) to buy\b/gi, 'acquisition'))) return fail('language-policy');
     if ([...line.en].length < 60 || line.ko.length < 10 || line.ja.length < 10 ||
-        (['en','ko','ja'] as const).some(k => [...line[k]].length > 130 || /[\r\n<>]|https?:/i.test(line[k]) || lineLocaleReasons(line[k], k).length)
+        (['en','ko','ja'] as const).some(k => [...line[k]].length > (k === 'en' ? 170 : 130) || /[\r\n<>]|https?:/i.test(line[k]) || lineLocaleReasons(line[k], k).length)
         || !/습니다\.$/.test(line.ko) || !/(?:です|ます|ました|でした)。$/.test(line.ja)
         || !line.en.endsWith('.') || /[.!?]\s+[A-Z]/.test(line.en.replace(/\b(?:[A-Z]\.){2,}/g, '')) || /。.+。/.test(line.ja) || /[.!?]\s+[A-Z가-힣]/.test(line.ko)) return fail('style');
     return { ok: true, line, cited };

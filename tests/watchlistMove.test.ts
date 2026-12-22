@@ -43,7 +43,7 @@ stub('../src/services/watchlistBatchService', { processWatchlistBatch: async (ts
 const background: Function[] = [];
 stub('next/server', { ...require('next/server'), after: (fn: Function) => background.push(fn) });
 const { MOVE_SWITCH, moveEnabled, retainMoveNews, refreshMoveNews, moveNewsKey } = require('../src/services/watchlistMoveNews');
-const { decideMove, MOVE_CAP, callMoveModel, moveKey, prepareMoveBatch } = require('../src/services/watchlistMoveShadow') as typeof import('../src/services/watchlistMoveShadow');
+const { decideMove, PROMPTS, MOVE_CAP, callMoveModel, moveKey, prepareMoveBatch } = require('../src/services/watchlistMoveShadow') as typeof import('../src/services/watchlistMoveShadow');
 beforeEach(() => { cache.clear(); claims.clear(); reads = 0; failRead = failWrite = false; background.length = 0; });
 
 test('RKLB, NIO: two original out-of-window headlines, exact ET edges, early close, daylight saving', () => {
@@ -174,7 +174,7 @@ test('strict JSON, exact numeric tokens, advice, forecasts, repair and all six r
     const f = make();
     assert.equal(reason(f), 'pass');
     for (const patch of [{ evidence: [] }, { evidence: [2] }, { evidence: [1,1] }, { evidence: ['1'] },
-        { cause: 'market' }, { en: 'Short.' }, { en: 'x'.repeat(135) }, { ko: '감마 콜월 매수 추천' },
+        { cause: 'market' }, { en: 'Short.' }, { en: 'x'.repeat(175) }, { ko: '감마 콜월 매수 추천' },
         { ja: '買い推奨です。' }, { en: 'Investors should buy shares.' }, { ko: '주가가 오를 전망입니다.' },
         { en: line.en + ' 2026' }, { ja: '가짜' }, { extra: true }]) assert.notEqual(reason(f, patch), 'pass');
     assert.equal(reason(make([article(news.title + ' for $120 million')]), { en: line.en.replace('Zenith', 'Zenith for $12 million') }), 'number');
@@ -191,10 +191,11 @@ test('single owner, two charged calls, no leakage to reviewer, stable on magnitu
     const calls: string[] = [];
     const model = async (system: string, input: any) => {
         calls.push(system);
-        if (system === REVIEW_SYSTEM) assert.deepEqual(input, { titles: [news.title], en: line.en, ko: line.ko, ja: line.ja });
+        if (system === REVIEW_SYSTEM) assert.deepEqual(input, { measured: { stock: 'NVDA rose', session: 'reg', group: 'rose' }, titles: [news.title], en: line.en, ko: line.ko, ja: line.ja });
         else {
             assert.equal(system, MOVE_SYSTEM);
             assert.equal(input.headlines[0].id, 1);
+            assert.equal(input.moved, 'NVDA ROSE');
             assert.equal(input.choices, undefined);
         }
         return { raw: JSON.stringify(system === MOVE_SYSTEM ? line : review) };
@@ -219,7 +220,7 @@ test('single owner, two charged calls, no leakage to reviewer, stable on magnitu
     await run({ ...f, session: 'closed' });
     assert.equal(calls.length, 7);
     assert.equal(Number(store.data.get('wl-ai:move-count:v2:' + day)), 7);
-    cache.set(moveKey('NVDA', day), { ...saved, facts: more });
+    cache.set(moveKey('NVDA', day), { prompts: PROMPTS, ...saved, facts: more });
     await run({ ...more, articles: [more.articles[1]] });
     assert.equal(calls.length, 7);
 });

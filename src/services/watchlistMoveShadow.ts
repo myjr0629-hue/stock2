@@ -33,8 +33,10 @@ type Decision = Audit & ({ status: 'none'; reason: string } | { status: 'ai'; li
 const none = (reason: string, audit: Audit = { writer: null, review: null, cited: [] }): Decision =>
     ({ ...audit, status: 'none', reason });
 
+// A reworded instruction is a new question even when the headlines are the same.
+export const PROMPTS = createHash('sha256').update(MOVE_SYSTEM + REVIEW_SYSTEM).digest('hex').slice(0, 12);
 function identity(f: MoveFacts) {
-    return [f.date, f.ticker, Math.sign(f.change), f.session === 'closed', f.releaseAt];
+    return [PROMPTS, f.date, f.ticker, Math.sign(f.change), f.session === 'closed', f.releaseAt];
 }
 const evidenceId = (a: MoveArticle) => JSON.stringify([a.title, publisher(a), a.publishedAt]);
 function inputKey(f: MoveFacts) {
@@ -70,7 +72,7 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
         const { articles, start, end, releaseAt, ...prices } = facts;
         const headlines = articles.map(({ title, source, publishedAt }, i) =>
             ({ id: i + 1, title, source, publishedAt, trusted: publisher(articles[i]).trusted }));
-        try { audit.writer = await model(MOVE_SYSTEM, { ...prices, start: new Date(start), end: new Date(end), releaseAt: releaseAt && new Date(releaseAt), headlines }); }
+        try { audit.writer = await model(MOVE_SYSTEM, { ...prices, moved: `${facts.ticker} ${facts.change > 0 ? 'ROSE' : 'FELL'}`, start: new Date(start), end: new Date(end), releaseAt: releaseAt && new Date(releaseAt), headlines }); }
         catch { return none('writer-unavailable'); }
         const checked = checkMove(audit.writer.raw, facts);
         audit.cited = checked.cited;
@@ -78,16 +80,16 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
         const limit = await reserve();
         if (limit) return none(limit, audit);
         const { en, ko, ja } = checked.line;
-        try { audit.review = await model(REVIEW_SYSTEM, { titles: checked.cited.map(a => a.title), en, ko, ja }); }
+        try { audit.review = await model(REVIEW_SYSTEM, { measured: { stock: `${facts.ticker} ${facts.change > 0 ? 'rose' : 'fell'}`, session: facts.session, group: facts.sector && (facts.sector.change > 0 ? 'rose' : 'fell') }, titles: checked.cited.map(a => a.title), en, ko, ja }); }
         catch { return none('review-unavailable', audit); }
         const reason = reviewFailure(audit.review.raw);
         return reason ? none(reason, audit) : { ...audit, status: 'ai', line: checked.line };
     }
     try {
-        const [saved, prev] = await mgetFromCacheStrict<Decision & { facts: MoveFacts }>([key, moveKey(facts.ticker, facts.date)]);
+        const [saved, prev] = await mgetFromCacheStrict<Decision & { facts: MoveFacts; prompts?: string }>([key, moveKey(facts.ticker, facts.date)]);
         if (saved) return reuse(saved, facts);
         // Losing a headline alone never authorizes a new call.
-        if (prev?.facts?.articles.length && JSON.stringify(identity(prev.facts)) === JSON.stringify(identity(facts))
+        if (prev?.facts?.articles.length && prev.prompts === PROMPTS && JSON.stringify(identity(prev.facts)) === JSON.stringify(identity(facts))
             && facts.articles.every(a => prev.facts.articles.some(x => evidenceId(a) === evidenceId(x)))) return reuse(prev, facts);
         if (!await claim(key + ':claim', { at }, TTL)) {
             // A failed NX can mean contention or a storage fault. Do not
@@ -175,7 +177,7 @@ export async function prepareMoveBatch(ts: string[], rows: Record<string, any>, 
             const [existing] = await mgetFromCacheStrict<{ at: number }>([moveKey(ticker, day)]);
             if (existing && existing.at >= at) return;
         }
-        if (!await setInCache(moveKey(ticker, day), { at, until, facts, ...result }, TTL)) throw new Error('move-write');
+        if (!await setInCache(moveKey(ticker, day), { at, until, facts, prompts: PROMPTS, ...result }, TTL)) throw new Error('move-write');
         await setInCache(moveDueKey(ticker, day), until, 900);
     };
 }
