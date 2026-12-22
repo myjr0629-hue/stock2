@@ -11,6 +11,7 @@
 // Does NOT touch the mobile apps or the app-view UI — a separate discovery surface.
 // ============================================================================
 import { whyLink } from '@/components/seo/WhyLink';
+import { readSessionQuote } from '@/services/whyPageService';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { cache } from 'react';
 import { headers, cookies } from 'next/headers';
@@ -119,6 +120,8 @@ type View = {
   proseFresh: boolean;
   /** 옵션 레벨 한 벌(맥스페인·콜월·풋플로어) — 구조 판본이 있으면 그것(만기·체인 날짜 포함), 없으면 페이로드 */
   lvl: Lvl | null;
+  /** 정규장 중인데 지금 체결값이 없어 직전 종가를 보여 주는가 — 문구도 «직전 종가»로 */
+  priceIsClose: boolean;
 };
 
 /**
@@ -191,7 +194,12 @@ const getView = cache(async (locale: string, ticker: string, gen: boolean): Prom
   // «최근가» = 마지막으로 끝난 정규장의 종가 — 레벨(체인 날짜)과 같은 세션. 사본의 가격은 만든 순간의 값이라 12시간 뒤에도 «최근가»로 남았다(10/13 NVDA $229.28 · 실제 종가 $226.32).
   const eodRow = await peekEodCloseRow(ticker).catch(() => null);
   const nowMs = Date.now();
-  const price = seoPrice({ payloadPrice: pm.price, generatedAt: data?.generatedAt, lastClosed: etLastClosedSessionDate(nowMs), eod: eodRow ? { date: eodRow.date, close: eodRow.close } : null, now: nowMs, regularNow: cashSessionPhaseAt(nowMs) === 'regular' });
+  // 정규장 중에는 저장된 체결값이 «최근가»다. 없으면 직전 종가를 쓰되 화면도 «직전 종가»라고 말한다.
+  const regularNow = cashSessionPhaseAt(nowMs) === 'regular';
+  const live = regularNow ? await readSessionQuote(ticker, nowMs) : null;
+  const saved = seoPrice({ payloadPrice: pm.price, generatedAt: data?.generatedAt, lastClosed: etLastClosedSessionDate(nowMs), eod: eodRow ? { date: eodRow.date, close: eodRow.close } : null, now: nowMs, regularNow });
+  const price = live?.price ?? saved;
+  const priceIsClose = regularNow && !live && saved != null && saved === eodRow?.close;
 
   const m: Money = {
     ...useDp,
@@ -232,7 +240,7 @@ const getView = cache(async (locale: string, ticker: string, gen: boolean): Prom
   }
   // 화면·제목·구조화 데이터가 한 벌만 보도록 m 의 레벨도 같은 값으로 맞춘다
   m.maxPain = lvl?.maxPain ?? null; m.callWall = lvl?.callWall ?? null; m.putFloor = lvl?.putFloor ?? null;
-  return { data, m, levelsFresh, levelsAsOf: data ? f.levelsAsOf : null, proseFresh, lvl };
+  return { data, m, levelsFresh, levelsAsOf: data ? f.levelsAsOf : null, proseFresh, lvl, priceIsClose };
 });
 
 /**
@@ -361,7 +369,7 @@ function gapOf(price: number | null | undefined, mp: number | null | undefined):
 }
 
 /** 본문 첫 문단 — 질의 의도(맥스페인이 얼마인가)에 바로 답한다. 낡은 판본이면 «as of» 로 과거형. */
-function answerLine(locale: string, t: string, lvl: Lvl | null, price: number | null): string | null {
+function answerLine(locale: string, t: string, lvl: Lvl | null, price: number | null, isClose = false): string | null {
   if (!lvl || lvl.maxPain == null || !(lvl.live || lvl.asOf)) return null;
   const mp = px(lvl.maxPain)!;
   const exp = dayLbl(locale, lvl.exp, true);
@@ -373,7 +381,7 @@ function answerLine(locale: string, t: string, lvl: Lvl | null, price: number | 
     out.push(lvl.live
       ? `${t} 맥스페인은 ${exp ? `${exp} 만기 기준 ` : ''}${mp}입니다${ch ? ` (${ch} 옵션 체인)` : ''}.`
       : `${t} 맥스페인은 ${exp ? `${exp} 만기 기준 ` : ''}${mp}였습니다 (${ch ? `${ch} 옵션 체인 기준` : `${lvl.asOf} 기준`}).`);
-    if (g) out.push(g.side === 'at' ? `최근가는 ${px(price)}로 맥스페인과 같은 자리입니다.` : `최근가는 ${px(price)}로 맥스페인보다 ${g.pct}% ${g.side === 'above' ? '위' : '아래'}입니다.`);
+    if (g) out.push(g.side === 'at' ? `${isClose ? '직전 종가' : '최근가'}는 ${px(price)}로 맥스페인과 같은 자리입니다.` : `${isClose ? '직전 종가' : '최근가'}는 ${px(price)}로 맥스페인보다 ${g.pct}% ${g.side === 'above' ? '위' : '아래'}입니다.`);
     if (cw || pf) out.push(`${[cw ? `콜월 ${cw}` : '', pf ? `풋플로어 ${pf}` : ''].filter(Boolean).join(' · ')}.`);
     return out.join(' ');
   }
@@ -381,14 +389,14 @@ function answerLine(locale: string, t: string, lvl: Lvl | null, price: number | 
     out.push(lvl.live
       ? `${t}のマックスペインは${exp ? `${exp}満期で` : ''}${mp}です${ch ? `（${ch}のオプションチェーン）` : ''}。`
       : `${t}のマックスペインは${exp ? `${exp}満期で` : ''}${mp}でした（${ch ? `${ch}のオプションチェーン時点` : `${lvl.asOf}時点`}）。`);
-    if (g) out.push(g.side === 'at' ? `直近値${px(price)}はマックスペインと同水準です。` : `直近値${px(price)}はマックスペインより${g.pct}%${g.side === 'above' ? '上' : '下'}です。`);
+    if (g) out.push(g.side === 'at' ? `${isClose ? '直近終値' : '直近値'}${px(price)}はマックスペインと同水準です。` : `${isClose ? '直近終値' : '直近値'}${px(price)}はマックスペインより${g.pct}%${g.side === 'above' ? '上' : '下'}です。`);
     if (cw || pf) out.push(`${[cw ? `コールウォール${cw}` : '', pf ? `プットフロア${pf}` : ''].filter(Boolean).join('・')}。`);
     return out.join('');
   }
   out.push(lvl.live
     ? `${t} max pain${exp ? ` for the ${exp} expiry` : ''} is ${mp}${ch ? `, from the ${ch} options chain` : ''}.`
     : `${t} max pain${exp ? ` for the ${exp} expiry` : ''} was ${mp} as of ${ch ? `the ${ch} options chain` : lvl.asOf}.`);
-  if (g) out.push(g.side === 'at' ? `The last price, ${px(price)}, sits at max pain.` : `The last price, ${px(price)}, is ${g.pct}% ${g.side} it.`);
+  if (g) out.push(g.side === 'at' ? `The last ${isClose ? 'close' : 'price'}, ${px(price)}, sits at max pain.` : `The last ${isClose ? 'close' : 'price'}, ${px(price)}, is ${g.pct}% ${g.side} it.`);
   if (cw || pf) out.push(`${cap([cw ? `call wall ${cw}` : '', pf ? `put floor ${pf}` : ''].filter(Boolean).join(' · '))}.`);
   return out.join(' ');
 }
@@ -457,7 +465,7 @@ export default async function FlowTickerPage(
   const view = await getView(locale, ticker, await ucGenAllowed(await searchParams));
   if (!view) notFound();
   await markPageView('ticker', locale); // 사람 페이지뷰 — 응답 뒤 집계(lib/marketing/pageViewHuman)
-  const { data, m, levelsFresh, levelsAsOf, proseFresh, lvl } = view;
+  const { data, m, levelsFresh, levelsAsOf, proseFresh, lvl, priceIsClose } = view;
   const [intent, why] = await Promise.all([getEarn(ticker), whyLink(ticker, locale)]);
   const earnings = intent ? intentCopy(intent, locale) : null;
   const l = L[locale] ?? L.en;
@@ -506,7 +514,7 @@ export default async function FlowTickerPage(
   // 현재가는 낡은 사본이면 아예 싣지 않는다 — «현재가»라는 이름 자체가 지금을 주장한다.
   // 나머지 레벨은 신선하거나, 낡았어도 «언제 것»인지 밝힐 수 있을 때만 싣는다.
   const lv = levelsFresh || !!asOf;
-  if (m.price != null && levelsFresh) metrics.push([l.lbl.price, px(m.price)!, null, true]);
+  if (m.price != null && levelsFresh) metrics.push([l.lbl.price, px(m.price)!, priceIsClose ? { ko: '직전 종가', ja: '直近終値' }[locale] ?? 'Last close' : null, true]);
   // 레벨(맥스페인·벽)은 구조 판본 한 벌 — 현재값이면 «만기» 꼬리표, 뒤처진 판본이면 기준일
   const lvShow = !!lvl && (lvl.live || !!lvl.asOf);
   const lvNote = !lvl ? null : lvl.live
@@ -521,7 +529,7 @@ export default async function FlowTickerPage(
   }
   if (lv && pcr != null) metrics.push([l.lbl.pcr, pcr.toFixed(2), asOf, !asOf]);
   if (lv && m.squeezeScore != null) metrics.push([l.lbl.squeeze, String(Math.round(m.squeezeScore)), asOf, !asOf]);
-  const answer = answerLine(locale, ticker, lvl, levelsFresh ? m.price : null);
+  const answer = answerLine(locale, ticker, lvl, levelsFresh ? m.price : null, priceIsClose);
 
   // JSON-LD FAQ from the real data — rich results + LLM extraction
   const faq: { q: string; a: string }[] = [];
