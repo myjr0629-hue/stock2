@@ -6,6 +6,9 @@ import { etDateOf, isNonTradingDay } from '@/lib/marketCalendar';
 import { generateLines } from '@/services/watchlistAiLineService';
 import { loadMovers } from '@/services/todayPicksService';
 
+// 많이 담지만 인기 목록에 없는 종목 — 빠지면 장전 글에 머문다
+const ALSO_HELD = ['MRVL', 'SNDK', 'RKLB', 'ASTS', 'IONQ', 'RGTI', 'OKLO', 'VST', 'NVO'];
+
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
@@ -16,7 +19,7 @@ export async function GET(req: NextRequest) {
     if (isNonTradingDay(etDateOf(t0))) return NextResponse.json({ success: true, skipped: 'non-trading-day' });
     const movers = await loadMovers(t0).then(m => m.rows.map(r => r.ticker)).catch(() => [] as string[]);
     // 크게 움직인 종목부터 — 시간이 모자라면 뒤쪽 인기 종목이 다음 회차로 밀린다.
-    const targets = [...new Set([...movers.slice(0, 25), ...PREWARM_TICKERS])];
+    const targets = [...new Set([...movers.slice(0, 25), ...ALSO_HELD, ...PREWARM_TICKERS])];
     const r = await generateLines([], { whyTickers: targets, loc: 'en', deadline: t0 + 270_000 });
     console.log(`[Cron/MoveWhy] ${targets.length}종목 ${r.ms}ms`);
     return NextResponse.json({ success: true, tickers: targets.length, movers: movers.length, ms: Date.now() - t0 });
