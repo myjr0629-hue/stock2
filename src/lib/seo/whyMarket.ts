@@ -83,9 +83,9 @@ export function reasonContext(reason: MarketReason, l: Loc) {
     ja: '取引終了後のレポートが取り上げた材料です。相場との直接の因果関係は確認されていません。',
   }[l];
   return {
-    en: 'Reports linked moves in at least five stocks in the sector to the same event.',
-    ko: '같은 업종에서 5개 이상 종목이 이 소식에 움직인 것으로 보도됐습니다.',
-    ja: '同じ業種で少なくとも5銘柄の値動きにこの材料が影響したと報じられました。',
+    en: 'Reports linked moves in at least three stocks in the sector to the same event.',
+    ko: '같은 업종에서 3개 이상 종목이 이 소식에 움직인 것으로 보도됐습니다.',
+    ja: '同じ業種で少なくとも3銘柄の値動きにこの材料が影響したと報じられました。',
   }[l];
 }
 
@@ -114,7 +114,16 @@ function eventKeys(m: WhyMove) {
   return keys;
 }
 
-export function sectorReason(stocks: MarketStock[], direction: ReturnType<typeof marketDirection>): MarketReason | null {
+// 그 업종이 오늘 지수와 같은 방향으로 11개 업종 가운데 가장 크게 움직였는가
+function leads(symbol: string | undefined, sectors: Fund[], direction: ReturnType<typeof marketDirection>) {
+  if (direction !== 'up' && direction !== 'down') return false;
+  const sign = direction === 'up' ? 1 : -1, etf = symbol === 'SMH' ? 'XLK' : symbol;
+  const quoted = sectors.filter(f => f.quote);
+  const top = quoted.sort((a, b) => sign * (b.quote!.change - a.quote!.change))[0];
+  return quoted.length >= 8 && top.ticker === etf && sign * top.quote!.change >= 1;
+}
+
+export function sectorReason(stocks: MarketStock[], direction: ReturnType<typeof marketDirection>, sectors: Fund[] = []): MarketReason | null {
   const groups = new Map<string, Map<string, WhyMove>>();
   for (const { move: m, change } of stocks) {
     if (m.cause !== 'sector' || (direction !== 'mixed' && direction !== (change > 0 ? 'up' : 'down'))) continue;
@@ -126,8 +135,10 @@ export function sectorReason(stocks: MarketStock[], direction: ReturnType<typeof
     }
   }
   const largest = [...groups.values()].sort((a, b) => b.size - a.size)[0];
-  if (!largest || largest.size < 5) return null;
+  if (!largest || largest.size < 3) return null;
   const moves = [...largest.values()];
+  // 종목이 적을 때는 그 업종이 지수를 이끈 날에만 시장 이야기로 쓴다
+  if (moves.length < 5 && !leads(moves[0].sector?.symbol, sectors, direction)) return null;
   const sources = new Map(moves.flatMap(m => m.sources.map(a => [a.title, a] as const)));
   return { kind: 'sector', text: moves[0].text, at: Math.max(...moves.map(m => m.at)), sources: [...sources.values()] };
 }

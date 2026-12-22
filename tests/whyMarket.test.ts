@@ -330,3 +330,16 @@ test('다른 매체에서도 원인 절 전체가 같아야 합산하고 업종�
   }
   assert.equal(http, 0);
 });
+
+test('3종목만 같은 사건이면 그 업종이 지수를 같은 방향으로 이끈 날에만 채택', async () => {
+  reset(day, 690);
+  chips.forEach(t => stock(t, -3));
+  const rows = structuredClone((await readWhyMarket()).stocks).slice(0, 3);
+  const funds = (tech: number) => ['XLK', 'XLC', 'XLY', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLP', 'XLRE', 'XLU']
+    .map((ticker, i) => ({ ticker, quote: { price: 1, at: now, session: 'reg', change: i ? 0.5 - i * 0.1 : tech } }));
+  assert.equal(sectorReason(rows, 'down', funds(-2.5)).kind, 'sector');
+  assert.equal(sectorReason(rows, 'down', funds(-0.1)), null);      // 다른 업종이 더 내림
+  assert.equal(sectorReason(rows, 'mixed', funds(-2.5)), null);
+  assert.equal(sectorReason(rows, 'down', funds(-2.5).slice(0, 5)), null); // 업종 자료 부족
+  assert.equal(sectorReason(rows.slice(0, 2), 'down', funds(-2.5)), null);
+});

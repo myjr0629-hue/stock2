@@ -80,7 +80,7 @@ async function build(now: number): Promise<MarketView> {
     // 상위 근거의 읽기 실패를 정상적인 근거 없음으로 해석하지 않는다.
     return v;
   }
-  v.reason ??= sectorReason(v.stocks, direction);
+  v.reason ??= sectorReason(v.stocks, direction, v.sectors);
   if (v.reason) v.modified = Math.max(v.reason.at, ...[...v.indices, ...v.sectors].map(f => f.quote?.at ?? 0),
     ...v.stocks.map(s => Math.max(s.at, s.move.at)));
   return v;
