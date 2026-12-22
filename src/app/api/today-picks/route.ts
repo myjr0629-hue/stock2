@@ -48,7 +48,7 @@ export async function GET(request: Request) {
                 let insights: Awaited<ReturnType<typeof readMyInsights>> = null;
                 if (mine.length) void readMyInsights(mine).then(read => { insights = read; }).catch(() => undefined);
                 let moves: Awaited<ReturnType<typeof readMoves>> = {};
-                void readMoves([...mine, ...PREWARM_TICKERS]).then(read => { moves = read; }).catch(() => undefined);
+                void readMoves([...mine, ...PREWARM_TICKERS.slice(0, 20)]).then(read => { moves = read; }).catch(() => undefined);
                 const picksRead = withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS).catch(() => null);
                 // 영수증은 기존 읽기와 병렬로 시작한다. 완료된 경우에만 선택 함수가 준비된다.
                 let selectReceipt: SelectGateReceipt | undefined;

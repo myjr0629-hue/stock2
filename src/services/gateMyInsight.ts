@@ -65,11 +65,19 @@ export function selectMyInsightCard(lines: Record<string, StoredLine | null>, ti
   return null;
 }
 
+/** 이유 글을 카드 두 줄에 맞춘다. 일본어는 앞 절만 남기면 «下落し»처럼 말이 끊긴다 — 끝맺을 수 있는 말만 끝맺고 아니면 쓰지 않는다. */
+export function fitMoveLine(text: string, loc: Loc): string | null {
+  const why = fitTwoLines(text, loc);
+  if (loc !== 'ja' || !why || why.endsWith('。')) return why;
+  const m = /(下落|上昇|急落|急騰|続落|続伸|反落|反発)し$/.exec(why);
+  return m ? why + 'ました。' : null;
+}
+
 /** 본인 종목이 오늘 움직인 이유 — 확인된 글이 있으면 레벨 해석보다 먼저. 카드 글은 두 줄에 맞는 만큼만(넘치면 첫 절). */
 export function selectMyMoveCard(moves: Record<string, PublicMove>, tickers: readonly string[], loc: Loc, now = Date.now()): GateValue | null {
   for (const ticker of tickers) {
     const m = moves[ticker];
-    const why = m && m.until > now ? fitTwoLines(withoutTicker(m.text[loc], ticker), loc) : null;
+    const why = m && m.until > now ? fitMoveLine(withoutTicker(m.text[loc], ticker), loc) : null;
     if (why) return { locale: loc, ticker, why, kind: 'mineai', expiresAt: Math.min(m.until, now + FRESH_MS) };
   }
   return null;

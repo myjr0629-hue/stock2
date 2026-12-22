@@ -9,7 +9,7 @@ const file = require.resolve('../src/services/redisClient');
 const mget = async (keys: string[]) => { if (fail) throw Error(); return keys.map(k => cache.get(k) ?? null); };
 require.cache[file] = { id: file, filename: file, loaded: true, exports: { getFromCache: async (k: string) => cache.get(k) ?? null, mgetFromCache: mget, mgetFromCacheStrict: mget, setInCache: async () => true, claimAiRegenSlot: async () => true } } as never;
 const { readMoves, readClosedMoves, whyLineOf, moveDay, moveUntil, MOVE_PUBLIC_SWITCH } = require('../src/services/watchlistMovePublic') as typeof import('../src/services/watchlistMovePublic');
-const { selectMyMoveCard, selectPopularMoveCard } = require('../src/services/gateMyInsight') as typeof import('../src/services/gateMyInsight');
+const { selectMyMoveCard, selectPopularMoveCard, fitMoveLine } = require('../src/services/gateMyInsight') as typeof import('../src/services/gateMyInsight');
 const { moveKey } = require('../src/services/watchlistMoveShadow') as typeof import('../src/services/watchlistMoveShadow');
 
 const at = Date.parse('2026-12-22T10:00:00Z');           // 05:00 ET
@@ -72,6 +72,11 @@ test('big-mover row and paywall card reuse the same line', async () => {
   const two = { AMD: moves.AMD, MU: { ...moves.AMD, ticker: 'MU', change: -6 } };
   assert.deepEqual([selectPopularMoveCard(two, 'ko', at)?.ticker, selectPopularMoveCard(two, 'ko', at)?.kind], ['MU', 'whypop']);
   assert.equal(selectPopularMoveCard({}, 'ko', at), null);
+  // 일본어는 끊긴 말로 끝나지 않는다
+  const ja = '下院がAI輸出規制を強化する法案を可決したため半導体株が下落し、ラムリサーチも業種全体とともに大きく値を下げました。';
+  assert.equal(fitMoveLine(ja, 'ja'), '下院がAI輸出規制を強化する法案を可決したため半導体株が下落しました。');
+  assert.equal(fitMoveLine('下院がAI輸出規制を強化する法案を可決したことを受け、半導体株とともにエヌビディアの株価も下落しました。', 'ja'), null);
+  assert.equal(fitMoveLine('AMDは下げました。', 'ja'), 'AMDは下げました。');
   assert.equal(selectPopularMoveCard(two, 'ko', moves.AMD.until), null);
   assert.deepEqual(gateFunnelDetail('cta', 'hard_gate_all', 'ko', 'whypop'), { locale: 'ko', variant: 'whypop' });
   assert.deepEqual(whyLineOf(moves.AMD, 'ja'), { why: line.ja, next: null, until: moves.AMD.until, session: 'pre', change: -4.7 });
