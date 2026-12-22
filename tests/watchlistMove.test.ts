@@ -114,7 +114,7 @@ test('12/22 second round: shared verbs, group-first lists, mislabeled cause and 
     assert.equal(r.line.cause, 'company');
 });
 
-test('a form failure gets exactly one rewrite; missing evidence gets none', async () => {
+test('a form failure gets exactly one rewrite; an empty answer is asked once more only when a headline states a cause', async () => {
     const f = make(), at = Date.parse(day + 'T16:00:00Z'), ok = JSON.stringify(line);
     const bad = JSON.stringify({ ...line, en: line.en.replace(/\.$/, ', down about 9%.') });
     assert.equal((checkMove(bad, f) as { reason?: string }).reason, 'number');
@@ -130,12 +130,13 @@ test('a form failure gets exactly one rewrite; missing evidence gets none', asyn
     };
     const fixed = await go([bad, ok]);
     assert.equal(fixed.r.status, 'ai'); assert.equal(fixed.inputs.length, 2);
-    assert.equal(fixed.inputs[1].rejected, bad); assert.match(fixed.inputs[1].fix, /percentage/);
+    assert.equal(fixed.inputs[1].rejected, bad); assert.match(fixed.inputs[1].fix, /digits/);
     assert.equal(fixed.r.writer?.cost, 0.002);
     const twice = await go([bad, bad]);
     assert.equal(twice.r.status, 'none'); assert.equal(twice.inputs.length, 2);
-    const empty = await go([JSON.stringify({ cause: 'none', evidence: [], en: '', ko: '', ja: '' })]);
-    assert.equal(empty.r.status, 'none'); assert.equal(empty.inputs.length, 1);
+    const nothing = JSON.stringify({ cause: 'none', evidence: [], en: '', ko: '', ja: '' });
+    const empty = await go([nothing, nothing]);
+    assert.equal(empty.r.status, 'none'); assert.equal(empty.inputs.length, 2);
 });
 
 test('a verified reason survives an empty retry in the same session, not a reversal or a new session', async () => {
@@ -323,6 +324,36 @@ test('daily slots including review, fail closed on storage, rejection and both m
     assert.equal((await run(0)).status, 'none');
     assert.equal((await decideMove(f, at, memoryStore(), claim, async () => assert.fail())).status, 'none');
     assert.equal((await decideMove(f, at, memoryStore(), async () => { throw Error(); }, async () => assert.fail())).status, 'none');
+});
+
+test('이유가 적힌 기사가 있는데 «없음»이면 그 번호를 짚어 한 번 더 묻고, 검토가 지적하면 한 번 고쳐 다시 검토한다', async () => {
+    const store = { incrByFloat: async () => 1 };
+    const f = make();
+    const empty = JSON.stringify({ cause: 'none', evidence: [], en: '', ko: '', ja: '' });
+    const run = async (answers: string[], facts = f) => {
+        cache.clear(); claims.clear();
+        const asked: any[] = [];
+        const d = await decideMove(facts, at, store, claim, async (system: string, input: any) => {
+            asked.push({ kind: system === MOVE_SYSTEM ? 'w' : 'r', ...input });
+            return { raw: answers.shift()! };
+        });
+        return { d, asked, left: answers.length };
+    };
+    const good = JSON.stringify(line), pass = JSON.stringify(review), bad = JSON.stringify({ ...review, one_event: false, reason: '두 사건을 섞음' });
+    let r = await run([empty, good, pass]);
+    assert.equal(r.d.status, 'ai');
+    assert.deepEqual(r.asked[1].stated, [1]);
+    r = await run([empty, empty]);
+    assert.deepEqual([r.d.status, r.d.reason, r.asked.length], ['none', 'writer-none', 2]);
+    r = await run([empty], make([article('Nvidia opens new factory')]));   // 등락과 원인을 말한 기사가 없으면 다시 묻지 않는다
+    assert.deepEqual([r.d.status, r.asked.length], ['none', 1]);
+    r = await run([good, bad, good, pass]);
+    assert.deepEqual([r.d.status, r.asked.map((x: any) => x.kind).join('')], ['ai', 'wrwr']);
+    assert.match(r.asked[2].fix, /두 사건을 섞음/);
+    for (const again of [[good, bad, good, bad], [good, bad, empty]]) {
+        r = await run([...again]);
+        assert.deepEqual([r.d.status, r.left, 'line' in r.d], ['none', 0, false]);   // 두 번째 지적이면 끝 — 더 묻지 않는다
+    }
 });
 
 test('한도에 걸려 못 물은 것은 답이 아니다 — 마감 몫은 따로 있고 다음 회차에 다시 묻는다', async () => {

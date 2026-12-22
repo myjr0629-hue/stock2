@@ -4,7 +4,7 @@ import { etDateOf, prevTradingDate } from '@/lib/marketCalendar';
 import { FreshTierSkipped, withFreshTier } from '@/lib/ai/freshTier';
 import { LADDER_PURPOSES, runLadder, type LadderDeps } from '@/lib/ai/llmLadder';
 import { upstashStore, type LlmStore } from '@/lib/ai/llmStore';
-import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle } from '@/lib/ai/watchlistMove';
+import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle, inWindow, moveDirection } from '@/lib/ai/watchlistMove';
 import { checkMove, publisher, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
 import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
 import { claimAiRegenSlot, mgetFromCacheStrict, setInCache } from './redisClient';
@@ -35,11 +35,18 @@ export async function callMoveModel(system: string, input: object, dryRun = fals
 
 // Form failures a second attempt can repair. Missing or conflicting evidence is never retried.
 const REWRITE: Record<string, string> = {
-    number: 'Remove every percentage and every number that the first cited headline does not state. Keep the same event and citations.',
-    style: 'Rewrite in plain natural words: one sentence per language, in that language only, within the length limits. Keep the same event and citations.',
+    number: 'Write no digits at all in any language. Keep the same event and citations.',
+    style: 'Rewrite in plain natural words: exactly one sentence per language with one final period, in that language only, within the length limits. Keep the same event and citations.',
     magnitude: 'Use plain rose or fell. Keep the same event and citations.',
-    'language-policy': 'Remove advice, predictions and options terms. Keep the same event and citations.',
+    'language-policy': 'Say only rose or fell. Never use words for buying or selling (sell-off, sold, bought, 매수, 매도, 売り, 買い), advice, predictions or options terms. Keep the same event and citations.',
 };
+// Headlines that state this stock's or its group's measured move together with a cause word. The writer sometimes
+// answers none while one of these is in the list; it is asked once more with their ids. Every check still applies.
+const CAUSE_WORD = /\b(?:as|after|on|amid|following|due to|because)\b/i;
+function statedCauses(f: MoveFacts) {
+    return f.articles.flatMap((a, i) => inWindow(a, f) && CAUSE_WORD.test(a.title) && (['company', 'sector'] as const).some(c =>
+        (c === 'sector' || isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, c)) ? [i + 1] : []).slice(0, 8);
+}
 type Answer = { raw: string } & Partial<Awaited<ReturnType<typeof callMoveModel>>>;
 type Audit = { writer: Answer | null; review: Answer | null; cited: MoveArticle[] };
 type Decision = Audit & ({ status: 'none'; reason: string } | { status: 'ai'; line: MoveLine });
@@ -47,7 +54,7 @@ const none = (reason: string, audit: Audit = { writer: null, review: null, cited
     ({ ...audit, status: 'none', reason });
 
 // A reworded instruction is a new question even when the headlines are the same.
-export const PROMPTS = createHash('sha256').update(MOVE_SYSTEM + REVIEW_SYSTEM).digest('hex').slice(0, 12);
+export const PROMPTS = createHash('sha256').update(MOVE_SYSTEM + REVIEW_SYSTEM + JSON.stringify(REWRITE)).digest('hex').slice(0, 12);
 function identity(f: MoveFacts) {
     return [PROMPTS, f.date, f.ticker, Math.sign(f.change), f.session === 'closed', f.releaseAt];
 }
@@ -89,24 +96,39 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
         try { audit.writer = await model(MOVE_SYSTEM, input); }
         catch { return none('writer-unavailable'); }
         let checked = checkMove(audit.writer.raw, facts);
-        // The event was found but the wording broke a form rule: one rewrite with that rule named.
-        if (!checked.ok && Object.hasOwn(REWRITE, checked.reason) && !await reserve()) {
-            const first = audit.writer;
+        const rewrite = async (fix: string, extra: object = {}) => {
+            if (await reserve()) return false;
+            const first = audit.writer!;
             try {
-                const again = await model(MOVE_SYSTEM, { ...input, rejected: first.raw, fix: REWRITE[checked.reason] });
+                const again = await model(MOVE_SYSTEM, { ...input, ...extra, rejected: first.raw, fix });
                 audit.writer = { ...again, cost: (first.cost ?? 0) + (again.cost ?? 0) };
                 checked = checkMove(again.raw, facts);
-            } catch { /* keep the first verdict */ }
-        }
-        audit.cited = checked.cited;
-        if (!checked.ok) return none(checked.reason, audit);
-        const limit = await reserve();
-        if (limit) return none(limit, audit);
-        const { en, ko, ja } = checked.line;
-        try { audit.review = await model(REVIEW_SYSTEM, { measured: { stock: `${facts.ticker} ${facts.change > 0 ? 'rose' : 'fell'}`, session: facts.session, group: facts.sector && (facts.sector.change > 0 ? 'rose' : 'fell') }, titles: checked.cited.map(a => a.title), en, ko, ja }); }
-        catch { return none('review-unavailable', audit); }
-        const reason = reviewFailure(audit.review.raw);
-        return reason ? none(reason, audit) : { ...audit, status: 'ai', line: checked.line };
+                return true;
+            } catch { return false; /* keep the first verdict */ }
+        };
+        const stated = !checked.ok && checked.reason === 'writer-none' ? statedCauses(facts) : [];
+        if (stated.length) await rewrite('These numbered headlines state the measured move together with a cause word. If one of them names a specific cause, explain the move with it. If all are vague, answer none again.', { stated });
+        // The event was found but the wording broke a form rule: one rewrite with that rule named.
+        if (!checked.ok && Object.hasOwn(REWRITE, checked.reason)) await rewrite(REWRITE[checked.reason]);
+        const audited = async (): Promise<Decision> => {
+            const draft = checked;
+            audit.cited = draft.cited;
+            if (!draft.ok) return none(draft.reason, audit);
+            const limit = await reserve();
+            if (limit) return none(limit, audit);
+            const { en, ko, ja } = draft.line;
+            const cost = audit.review?.cost ?? 0;
+            try { const r = await model(REVIEW_SYSTEM, { measured: { stock: `${facts.ticker} ${facts.change > 0 ? 'rose' : 'fell'}`, session: facts.session, group: facts.sector && (facts.sector.change > 0 ? 'rose' : 'fell') }, titles: draft.cited.map(a => a.title), en, ko, ja }); audit.review = { ...r, cost: cost + (r.cost ?? 0) }; }
+            catch { return none('review-unavailable', audit); }
+            const reason = reviewFailure(audit.review.raw);
+            return reason ? none(reason, audit) : { ...audit, status: 'ai', line: draft.line };
+        };
+        const verdict = await audited();
+        // The auditor names what is wrong. One correction, then the same audit again.
+        const note = verdict.status === 'none' && /^review-(?!json|schema|unavailable)/.test(verdict.reason) && String(JSON.parse(audit.review!.raw).reason).slice(0, 400);
+        if (!note) return verdict;
+        if (!await rewrite('An auditor rejected this: ' + note + ' Correct it, or cite only the one headline that supports the whole sentence. If that is impossible, answer none.')) return verdict;
+        return checked.ok ? audited() : verdict;
     }
     try {
         const [saved, prev] = await mgetFromCacheStrict<Decision & { facts: MoveFacts; prompts?: string }>([key, moveKey(facts.ticker, facts.date)]);
