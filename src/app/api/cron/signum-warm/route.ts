@@ -21,7 +21,8 @@ import { NextResponse } from 'next/server';
 import { setInCache, getFromCache } from '@/services/redisClient';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+// 60초면 느린 회차에 뒤쪽(차트·종목 화면)을 데우기 전에 끊긴다 — 크론 간격(5분) 안에서 여유를 둔다
+export const maxDuration = 180;
 
 // 칩에 먼저 뜨는 순서와 같다(cmd/flow 의 POPULAR_TICKERS 상위).
 // 전부 데우면 크론이 길어진다 — 실제로 가장 많이 눌리는 앞쪽만.
