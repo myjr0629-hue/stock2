@@ -343,3 +343,18 @@ test('3종목만 같은 사건이면 그 업종이 지수를 같은 방향으로
   assert.equal(sectorReason(rows, 'down', funds(-2.5).slice(0, 5)), null); // 업종 자료 부족
   assert.equal(sectorReason(rows.slice(0, 2), 'down', funds(-2.5)), null);
 });
+
+test('마감 직후 공식 종가가 없으면 마감 2분 안의 마지막 정규장 체결로 지수·원인을 보인다', async () => {
+  reset(day, 1000);
+  chips.forEach(t => stock(t, -3));
+  for (const k of [...data.keys()]) if (k.startsWith('close:')) data.delete(k);
+  const close = etWallTimeToMs(day, 960);
+  const last = (t: string, pct: number, at: number) => data.set('quote:' + t, { rt: { eod_close_price: 100, eod_close_date: prevTradingDate(day),
+    normal_market_hours_last_price: 100 + pct, normal_market_hours_last_time: new Date(at).toISOString() } });
+  [['SPY', -0.4], ['QQQ', -1.3], ['XLK', -2.2], ...chips.map(t => [t, -3])].forEach(([t, p]) => last(t as string, p as number, close - 1000));
+  assert.equal((await meta()).title, 'Why Is the Stock Market Down Today? Dec 22');
+  assert.equal((await meta()).description, line.en);
+  now += 300000;
+  last('QQQ', -1.3, close - 200000);   // 마감 전 값은 종가로 쓰지 않는다
+  assert.equal((await meta()).robots.index, false);
+});

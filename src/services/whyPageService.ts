@@ -170,6 +170,11 @@ async function load(tickers: string[], day: string, now: number, mode: Mode, dea
       const close = closing(t, day);
       quotes.set(t, await (mode === 'feed' || mode === 'market' ? close : close.catch(() => null)));
     }));
+    // 공식 종가는 몇 시간 뒤에 적재된다 — 그동안은 마감 2분 안의 마지막 정규장 체결로 본다
+    await batches(candidates.filter(t => !quotes.get(t)), async part => {
+      const values = await mgetFromCacheStrict<SavedQuote>(part.map(t => SNAP_LAST_GOOD_PREFIX + t));
+      part.forEach((t, i) => quotes.set(t, lastRegular(values[i], day)));
+    });
   } else {
     await batches(candidates, async part => {
       const values = await mgetFromCacheStrict<SavedQuote>(part.map(t => SNAP_LAST_GOOD_PREFIX + t));
