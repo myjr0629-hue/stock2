@@ -1,3 +1,4 @@
+import { isUsMarketHoliday } from '@/lib/marketCalendar';
 import { createClient } from '@supabase/supabase-js';
 import { fetchMassive } from '@/services/massiveClient';
 import { AlphaInput } from '../alphaEngine';
@@ -264,14 +265,6 @@ export async function verifyPendingTrackRecords(): Promise<{ success: boolean; p
 // ============================================================================
 
 async function calculateTPlus3(startDate: Date): Promise<Date> {
-    const { getMarketHolidays, isMarketHoliday } = await import('../holidayCache');
-    let holidays: Awaited<ReturnType<typeof getMarketHolidays>> = [];
-    try {
-        holidays = await getMarketHolidays();
-    } catch (e) {
-        console.warn('[TrackRecord] Holiday fetch failed, skipping holiday check');
-    }
-
     let daysAdded = 0;
     let currentDate = new Date(startDate);
 
@@ -281,7 +274,7 @@ async function calculateTPlus3(startDate: Date): Promise<Date> {
         const dateStr = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-${String(currentDate.getDate()).padStart(2, '0')}`;
 
         // Skip Weekends (0 = Sunday, 6 = Saturday) and Market Holidays
-        if (dayOfWeek !== 0 && dayOfWeek !== 6 && !isMarketHoliday(dateStr, holidays)) {
+        if (dayOfWeek !== 0 && dayOfWeek !== 6 && !isUsMarketHoliday(dateStr)) {
             daysAdded++;
         }
     }

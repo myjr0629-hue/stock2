@@ -219,14 +219,13 @@ function offlineHub(overrides: Record<string, any> = {}) {
             ...overrides.massive,
         },
         './marketStatusProvider': { getMarketStatusSSOT: async () => ({ session: 'REG' }) },
-        './holidayCache': { findWeeklyExpirationSync: (expirations: string[]) => expirations[0] || '' },
         './redisClient': {
             getFromCache: async () => null,
             setInCache: async () => assert.fail('Unexpected cache write'),
             ...overrides.cache,
         },
         './extendedSessionClose': { peekExtendedSessionCloses: async () => ({}), isTradeInExtSession: () => false },
-        '@/lib/marketCalendar': { etDateOf: () => '2026-10-19', shownRegularSessionDate: () => '2026-10-19' },
+        '@/lib/marketCalendar': { pickWeeklyOptionExpiry: (expirations: string[]) => expirations[0] || '', rebaseOptionProbe: (p: unknown) => p, etDateOf: () => '2026-10-19', shownRegularSessionDate: () => '2026-10-19' },
     };
     run(fs.readFileSync('src/services/centralDataHub.ts', 'utf8'), {
         exports,

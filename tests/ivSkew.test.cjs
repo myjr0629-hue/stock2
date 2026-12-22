@@ -40,7 +40,6 @@ function apiHarness() {
         'next/server': { NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
         '@/services/timezoneUtils': { getETNow: () => ({ hour: 12, minute: 0, isWeekend: false, dateString: state.date, displayString: state.date }) },
         '@/lib/marketCalendar': calendar,
-        '@/services/holidayCache': { findWeeklyExpiration: async exps => exps[0] || '' },
         '@/lib/cache/redisSWR': { swrFetch: async (key, fn) => {
             assert.match(key, /^options-atm:source-v4:/);
             if (state.mode === 'swrThrow') throw new Error('cache failure');

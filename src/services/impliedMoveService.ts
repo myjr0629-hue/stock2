@@ -13,7 +13,7 @@ import { structureV3Key, structureLastGoodKey } from '@/services/structureServic
 import { atmStraddleImpliedMove, eodQuoteRows, etDateString, IMPLIED_MOVE_DEF, impliedMoveFields, readImpliedMoveFields as impliedMoveFieldsOfRow, type ImpliedMove, type ImpliedMoveBasis, type ImpliedMoveFields } from '@/lib/impliedMove';
 import { readEodCloses } from '@/services/eodSnapshot';
 import { etDateOf, etMinutesOf, isNonTradingDay, sessionCloseMinutes, shownRegularSessionDate } from '@/lib/marketCalendar';
-import { optionExpirationFloor, weeklyOptionExpiryAt, isOptionExpiredAt } from '@/lib/marketCalendar';
+import { optionExpirationFloor, pickWeeklyOptionExpiry, weeklyOptionExpiryAt, isOptionExpiredAt } from '@/lib/marketCalendar';
 import { regularReferencePrice } from '@/lib/quoteBasis';
 
 import { ImpliedDeadlineError, withinImpliedDeadline, IMPLIED_REFRESH_BUDGET_MS, IMPLIED_SAVE_RESERVE_MS } from '@/lib/earnings/impliedDeadline';
@@ -43,7 +43,7 @@ export async function weeklyImpliedMoveFromProbe(ticker: string, spot: number, e
     try {
         const pc: any = await getFromCache<any>(`polygon:snapshot:probe:${T}`);
         const chain = [...(Array.isArray(pc?.exactResults) ? pc.exactResults : []), ...(Array.isArray(pc?.probeResults) ? pc.probeResults : [])];
-        const exp = expiry || (pc?.weeklyExpiry && !isOptionExpiredAt(pc.weeklyExpiry) ? pc.weeklyExpiry : weeklyOptionExpiryAt(Date.now()));
+        const exp = expiry || pickWeeklyOptionExpiry(pc?.expirations) || weeklyOptionExpiryAt(Date.now());
         if (chain.length) {
             value = atmStraddleImpliedMove(chain, spot, {
                 expiry: exp,

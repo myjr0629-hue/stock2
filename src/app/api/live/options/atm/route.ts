@@ -1,8 +1,7 @@
-import { optionExpirationFloor, isRecentOptionSession } from '@/lib/marketCalendar';
+import { optionExpirationFloor, isRecentOptionSession, pickWeeklyOptionExpiry } from '@/lib/marketCalendar';
 import { NextRequest, NextResponse } from 'next/server';
 import { getETNow } from '@/services/timezoneUtils';
 import { fetchMassive, CACHE_POLICY } from "@/services/massiveClient";
-import { findWeeklyExpiration } from "@/services/holidayCache";
 import { swrFetch } from '@/lib/cache/redisSWR';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { sourceNumber, sourceDate, observationTime, dominantDate, currentIVSnapshot, isNormalIVSnapshot, selectIVSnapshot, type AtmSnapshot } from '@/lib/ivSkew';
@@ -119,7 +118,7 @@ export async function GET(req: NextRequest) {
             const requested: unknown[] = Array.isArray(chain.data.expirationsRequested) ? chain.data.expirationsRequested : [];
             const expirations = Array.from(new Set([...allContracts.map(expiryOf), ...requested.map(sourceDate)]
                 .filter((e): e is string => e !== null && e >= floor))).sort();
-            const nearestExpiry = await findWeeklyExpiration(expirations);
+            const nearestExpiry = pickWeeklyOptionExpiry(expirations);
 
             if (!nearestExpiry) {
                 return {

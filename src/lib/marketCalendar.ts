@@ -223,6 +223,28 @@ export function weeklyOptionExpiryAt(ms: number): string {
     return exp;
 }
 
+/**
+ * 레벨의 기준 만기 — 목록에서 그 주의 주간 만기(금요일, 휴장이면 직전 거래일). 없으면(월물만 있는 종목) 그 뒤 첫 금요일 만기, 그것도 없으면 그 뒤 첫 만기.
+ * «목록의 첫 금요일»로 고르면 금요일이 휴장인 주(2026-12-25·2027-01-01)에 두 주 뒤 만기로 건너뛴다.
+ */
+export function pickWeeklyOptionExpiry(expirations: readonly unknown[] | null | undefined, ms: number = Date.now()): string {
+    const floor = optionExpirationFloor(ms), want = weeklyOptionExpiryAt(ms);
+    const live = [...new Set((expirations ?? []).filter((e): e is string => typeof e === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e) && e >= floor))].sort();
+    if (live.includes(want)) return want;
+    const later = live.filter((e) => e > want);
+    return later.find((e) => new Date(e + "T12:00:00Z").getUTCDay() === 5) ?? later[0] ?? live[live.length - 1] ?? "";
+}
+
+/** 수집기 원본(polygon:snapshot:probe)을 위 기준 만기로 맞춘다 — 원본에는 모든 만기의 계약이 들어 있다. 그 만기의 계약이 없으면 그대로 둔다. */
+export function rebaseOptionProbe<T extends { weeklyExpiry?: string; expirations?: string[]; probeResults?: any[]; exactResults?: any[]; chainDate?: string | null; chainDates?: Record<string, string> }>(
+    probe: T | null | undefined, ms: number = Date.now(),
+): T | null | undefined {
+    const base = probe && pickWeeklyOptionExpiry(probe.expirations, ms);
+    if (!probe || !base || base === probe.weeklyExpiry) return probe;
+    const exactResults = (probe.probeResults ?? []).filter((c: any) => c?.details?.expiration_date === base);
+    return exactResults.length ? { ...probe, weeklyExpiry: base, exactResults, chainDate: probe.chainDates?.[base] ?? probe.chainDate ?? null } : probe;
+}
+
 /** UC 종목 응답 생성(maxDuration 60초)이 레벨을 읽은 뒤 generatedAt 을 찍기까지의 상한 — 5분이면 충분히 넉넉하다. */
 const COPY_LEVELS_READ_LAG_MS = 5 * 60 * 1000;
 

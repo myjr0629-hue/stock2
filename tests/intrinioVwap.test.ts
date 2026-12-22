@@ -203,7 +203,6 @@ inject('../src/services/massiveClient', {
     },
 });
 inject('../src/services/marketStatusProvider', { getMarketStatusSSOT: async () => ({ session: 'regular' }) });
-inject('../src/services/holidayCache', { findWeeklyExpirationSync: () => '2026-10-16' });
 inject('../src/services/extendedSessionClose', {
     isTradeInExtSession: () => false, peekExtendedSessionCloses: async () => [],
     getExtendedSessionClose: async () => null,

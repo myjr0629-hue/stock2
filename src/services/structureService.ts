@@ -5,10 +5,9 @@ import { isFreshIvObservation } from '@/lib/ivRank';
 import { sessionCloseMinutes, etMinutesOf } from '@/lib/marketCalendar';
 import { fetchMassive, CACHE_POLICY } from "@/services/massiveClient";
 import { isTradeInExtSession } from './extendedSessionClose';
-import { etDateOf, isNonTradingDay, shownRegularSessionDate, optionExpirationFloor } from '@/lib/marketCalendar';
+import { etDateOf, isNonTradingDay, pickWeeklyOptionExpiry, rebaseOptionProbe, shownRegularSessionDate, optionExpirationFloor } from '@/lib/marketCalendar';
 import { canonicalShareClass } from "@/lib/tickerSymbol";
 import { getETComponents } from "@/services/marketDaySSOT";
-import { findWeeklyExpiration } from "@/services/holidayCache";
 import { getFromCache, setInCache, mgetFromCache } from "@/services/redisClient";
 import {
     STRUCTURE_PRODUCER, LEVEL_BANDS, levelsFromStructure, displayLevels, applyLevelsToRealtime, levelsAt, gammaCrossings, flipDirectionOf, setLevelEventSink, conformStructure,
@@ -366,6 +365,9 @@ function versionState(r: { v: StoredVersion | null; meta: ProbeMeta | null; lega
     if (v.data.options_status === 'NO_MARKET') return { state: now - v.timestamp > refreshMinMs(v) ? 'stale' : 'fresh', reason: 'no-market' };
     if (r!.legacy || !Array.isArray(v.data.structure?.gexCum)) return { state: 'stale', reason: 'legacy' };
     if (chainBehindProbe(v.data, r!.meta)) return { state: 'stale', reason: 'chain-behind' };
+    // 목록에 기준 만기가 있는데 다른 만기로 계산된 판본 — 장외에도 다시 계산한다
+    const base = pickWeeklyOptionExpiry(v.data.availableExpirations, now);
+    if (base && base !== v.data.expiration && now - v.timestamp > CHAIN_OLD_REFRESH_MS) return { state: 'stale', reason: 'base-expiry', minMs: CHAIN_OLD_REFRESH_MS };
     if (getStructureCacheTtl() === CACHE_TTL_MARKET_MS && now - v.timestamp > refreshMinMs(v)) return { state: 'stale', reason: 'age' };
     if (isTooStaleLevels(v.data.chainDate, now) && now - v.timestamp > CHAIN_OLD_REFRESH_MS) return { state: 'stale', reason: 'chain-old', minMs: CHAIN_OLD_REFRESH_MS };
     return { state: 'fresh', reason: 'fresh' };
@@ -809,7 +811,9 @@ async function getStructureDataImpl(
 
     // [PERF] Check Lambda-warmed raw snapshot cache FIRST — skip ALL Polygon calls if hit
     try {
-        const lambdaCache = await getFromCache<any>(`polygon:snapshot:probe:${ticker}`);
+        const rawProbe = await getFromCache<any>(`polygon:snapshot:probe:${ticker}`);
+        // 요청한 만기가 수집기의 주간 만기 그대로면 그 사본을 쓰고, 아니면 기준 만기로 맞춘다
+        const lambdaCache = requestedExp && rawProbe?.weeklyExpiry === requestedExp ? rawProbe : rebaseOptionProbe(rawProbe);
         if (lambdaCache && lambdaCache._ts && (Date.now() - lambdaCache._ts) < 259200000 // 72h max (weekend preservation)
             && lambdaCache.exactResults && lambdaCache.exactResults.length > 0
             && lambdaCache.weeklyExpiry) {
@@ -916,7 +920,7 @@ async function getStructureDataImpl(
                             targetExpiry = requestedExp;
                         } else {
                             if (requestedExp) expirationFallbackFrom = requestedExp;
-                            targetExpiry = await findWeeklyExpiration(exps);
+                            targetExpiry = pickWeeklyOptionExpiry(exps);
                         }
                     }
                 }

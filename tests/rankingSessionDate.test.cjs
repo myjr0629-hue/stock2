@@ -363,7 +363,6 @@ function structureService(input, probe = null) {
         './extendedSessionClose': { isTradeInExtSession: () => false },
         '@/lib/tickerSymbol': { canonicalShareClass: () => null },
         '@/services/marketDaySSOT': { getETComponents: () => ({ dayOfWeek: 4, hour: 5, minute: 0 }) },
-        '@/services/holidayCache': { findWeeklyExpiration: async exps => exps[0] },
         '@/services/redisClient': {
             getFromCache: async k => memory.get(k) ?? null,
             mgetFromCache: async ks => ks.map(k => memory.get(k) ?? null),

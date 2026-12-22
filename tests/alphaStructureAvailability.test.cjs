@@ -243,7 +243,6 @@ async function structureResponse({ missingOi = 6, price = 100, putOi = 600 } = {
             return { ticker: {} };
         } },
         './extendedSessionClose': { isTradeInExtSession: () => false },
-        '@/services/holidayCache': { findWeeklyExpiration: forbidden },
         '@/lib/sessionArchive': { saveSessionArchive: async () => {}, readSessionArchiveMany: forbidden,
             isTradingDay: () => true },
     };

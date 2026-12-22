@@ -1,10 +1,9 @@
 
 import { fetchMassive, fetchMassiveAll, CACHE_POLICY } from './massiveClient';
 import { getMarketStatusSSOT } from './marketStatusProvider';
-import { findWeeklyExpirationSync } from './holidayCache';
 import { getFromCache, setInCache } from './redisClient';
 import { peekExtendedSessionCloses, isTradeInExtSession } from './extendedSessionClose';
-import { etDateOf, shownRegularSessionDate } from '@/lib/marketCalendar';
+import { etDateOf, pickWeeklyOptionExpiry, rebaseOptionProbe, shownRegularSessionDate } from '@/lib/marketCalendar';
 
 // [Phase 24.1] Central Data Hub Structure
 export interface UnifiedQuote {
@@ -446,7 +445,7 @@ export const CentralDataHub = {
             let usedLambdaCache = false;
 
             try {
-                const lambdaCache = await getFromCache<any>(`polygon:snapshot:probe:${ticker}`);
+                const lambdaCache = rebaseOptionProbe(await getFromCache<any>(`polygon:snapshot:probe:${ticker}`));
                 // ★ 배열의 «존재»가 아니라 «내용»을 본다.
                 //
                 //   JS 에서 빈 배열 `[]` 은 truthy 다. 예전 게이트는
@@ -516,7 +515,7 @@ export const CentralDataHub = {
                 // [DEBUG] Log all available expirations
                 console.log(`[CentralDataHub] ${ticker} available expirations (${expirations.length}):`, JSON.stringify(expirations.slice(0, 10)));
 
-                weeklyExpiry = findWeeklyExpirationSync(expirations);
+                weeklyExpiry = pickWeeklyOptionExpiry(expirations);
 
                 if (!weeklyExpiry) {
                     console.warn(`[CentralDataHub] No weekly expiration found for ${ticker}`);
