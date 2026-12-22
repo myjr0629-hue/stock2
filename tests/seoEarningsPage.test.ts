@@ -414,14 +414,21 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
       assert.ok(pre.en.m.description.startsWith(`${NV.en} reports earnings on Tue, Nov 17, 2026 at 4:20 PM ET (company-confirmed). Options imply a ±6.9% move (Nov 17 live quotes).`), pre.en.m.description);
       assert.ok(pre.ja.h.includes('の決算発表は日本時間11月18日(水)午前6時20分'), 'ja lead line');
       assert.ok(pre.ko.h.includes('data-next="2026-11-17"') && pre.ko.h.includes('>다음 실적 발표</h2>'));
+      // 12/22 시각 미정 예정일 — ja 는 «いつ？» + 미국 날짜, 일본 시간은 단정하지 않는다
+      const saved = calendar;
+      calendar = { ...calendar, rows: [{ ticker: 'NVDA', date: '2027-02-24', hour: '', epsEstimate: 1, revenueEstimate: 1, quarter: 4, year: 2027 }] };
+      const est = (await render('2026-12-22T07:00:00Z')).ja.m;
+      assert.equal(est.title, `${NV.ja}決算発表はいつ？米国2月24日(予定)・予想変動幅と実際 | SIGNUM HQ`);
+      assert.ok(est.description.startsWith(`${NV.ja}の決算発表日は米国2月24日(予定)・時刻未定。`), est.description);
+      calendar = saved;
       // 16:30 ET — 공지 시각(16:20) 뒤 · 18:00 전
       const post = await render('2026-11-17T21:30:00Z');
       const nextNames = { ko: /다음 실적 발표일은 2026년 11월 17일/, ja: /次回の決算発表日は2026年11月17日/, en: /next report on Tue, Nov 17, 2026/ };
       for (const l of ['ko', 'ja', 'en'] as const) {
         const { h, m, faq } = post[l];
-        assert.doesNotMatch(m.title, /실적 발표일 11월 17일|決算発表日 11月17日|Earnings Date Nov 17|발표일·시간|日本時間いつ|Date & Time/, `${l} title`);
+        assert.doesNotMatch(m.title, /실적 발표일 11월 17일|決算発表はいつ？米国11月17日|Earnings Date Nov 17|발표일·시간|日本時間いつ|Date & Time/, `${l} title`);
         assert.doesNotMatch(m.description, /실적 발표 시간은 한국시간|の決算発表は日本時間|reports earnings on/, `${l} desc (no upcoming slot)`);
-        assert.doesNotMatch(m.description, /실적 발표일은 11월 17일|決算発表日は11月17日|reports earnings next on Nov 17/, `${l} desc`);
+        assert.doesNotMatch(m.description, /실적 발표일은 11월 17일|決算発表日は米国11月17日|reports earnings next on Nov 17/, `${l} desc`);
         assert.ok(faq.every((q: any) => !nextNames[l].test(q.acceptedAnswer.text)), `${l} FAQ JSON-LD`);
         assert.ok(!nextNames[l].test(h), `${l} FAQ body`);
         assert.ok(!/발표 시간은 한국 시간으로|日本時間で何時/.test(h), `${l} time FAQ removed`);

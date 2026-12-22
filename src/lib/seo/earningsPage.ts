@@ -697,12 +697,13 @@ const JA: EpCopy = {
   asOf: ({ at }) => `保存データの読み込み時刻 ${at}(UTC)`,
   disc: '情報提供・教育目的です。投資助言や売買の推奨ではなく、正確性や結果を保証するものではありません。',
   metaTitle: ({ name, pct, date, graded, reported }) => (reported ? `${name} ${reported}決算発表済み・結果集計中${pct ? `・発表前の予想変動幅${pct}` : ''} | SIGNUM HQ`
-    : pct && date ? `${name} 決算発表日 ${date}・予想変動幅${pct} | SIGNUM HQ`
-    : date ? `${name} 決算発表日 ${date}・予想変動幅と実際 | SIGNUM HQ`
+    // 12/22: 일본 검색어는 «決算 いつ»가 대부분 — 시각 미정(slotTitle 을 못 쓰는) 종목도 질문형으로. 날짜는 미국 기준임을 밝힌다(일본 시간은 시각을 알 때만).
+    : pct && date ? `${name}決算発表はいつ？米国${date}・予想変動幅${pct} | SIGNUM HQ`
+    : date ? `${name}決算発表はいつ？米国${date}・予想変動幅と実際 | SIGNUM HQ`
     : graded ? `${name} 決算 予想変動幅と実際・${graded}採点 | SIGNUM HQ`
     : `${name} 決算発表日・予想変動幅と実際 | SIGNUM HQ`),
   metaDesc: ({ name, pct, date, local, last, reported }) => [
-    reported ? `${name}の決算は${reported}${local ? `(${local})` : ''}に発表され、結果集計中です。` : date ? `${name}の決算発表日は${date}${local ? `、${local}` : ''}。` : '',
+    reported ? `${name}の決算は${reported}${local ? `(${local})` : ''}に発表され、結果集計中です。` : date ? `${name}の決算発表日は米国${date}${local ? `、${local}` : '・時刻未定'}。` : '',
     pct ? `${reported ? '発表前の' : ''}オプション価格基準の予想変動幅は${pct}。` : '',
     last ? `前回(${md(last.date, 'ja')})は予想${expectedText(last.expectedPct)} → 実際${actualText(last.actualPct, last.expectedPct)}で${last.beyond ? '範囲外' : '範囲内'}。` : '',
     '発表前のオプション予想と発表後の実際の終値変動を並べて記録します。',

@@ -361,7 +361,7 @@ async function run() {
   snapshots._resetEarningsPageMemo();
   await checkExistingPages();
   const all = await sitemap();
-  assert.equal(all.filter((x: any) => x.url.includes('/earnings/')).length, (162 + extra.length) * 3);
+  assert.equal(all.filter((x: any) => x.url.includes('/earnings/') && !x.url.endsWith('/earnings/scorecard')).length, (162 + extra.length) * 3);
   const dated = all.filter((x: any) => ep.isDatePage(new URL(x.url).pathname.split('/earnings/')[1]));
   assert.equal(dated.length, extra.length * 3);
   assert.equal(new Set(dated.map((x: any) => x.url)).size, dated.length);
