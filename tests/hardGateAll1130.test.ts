@@ -290,6 +290,50 @@ test('실제 마운트·복귀 · off HTML/판정 보존 · 같은 날 PRO 만�
   assert.equal(html(), legacy);
 });
 
+test('다시 읽는 판정 — PRO 확인과 가격을 함께 시작하고 PRO 면 가격을 버린다', async t => {
+  mountAppDom(t);
+  const order: string[] = [];
+  const { Purchases } = require('@revenuecat/purchases-capacitor');
+  const read = Purchases.getCustomerInfo;
+  Purchases.getCustomerInfo = async () => { order.push('pro 시작'); await new Promise(r => setTimeout(r, 20)); order.push('pro 끝'); return read(); };
+  afterOffers = () => { order.push('가격 시작'); };
+  try {
+    active = {};
+    const gate = await prepareHardGate(performance.now(), true);
+    assert.equal(gate.decision, 'gate');
+    assert.equal(gate.offers.length, 1);
+    assert.ok(order.indexOf('가격 시작') < order.indexOf('pro 끝'), order.join(' → '));
+    active = { pro: {} };
+    const pro = await prepareHardGate(performance.now(), true);
+    assert.equal(pro.decision, 'entitled');
+    assert.equal(pro.offers.length, 0);
+  } finally { Purchases.getCustomerInfo = read; afterOffers = () => {}; active = {}; }
+});
+
+test('지난 실행에서 켜져 있던 기기만 스위치 응답 전에 준비 · 꺼졌으면 띄우지 않고 기억도 지운다', async t => {
+  const { root, container, storage } = mountAppDom(t);
+  Object.assign(window.localStorage, { setItem: (k: string, v: string) => { storage.set(k, v); }, removeItem: (k: string) => { storage.delete(k); } });
+  t.mock.method(performance, 'now', () => 150_000);
+  let answer!: (on: boolean) => void;
+  t.mock.method(globalThis, 'fetch', (url: string) => url === '/api/app/hard-gate-all'
+    ? new Promise(resolve => { answer = on => resolve(Response.json({ on })); }) : Promise.reject(new Error('카드 없음')));
+  let prepared = 0;
+  mockModule('../src/components/app/HardGatePaywall', {
+    prepareHardGate: (...args: Parameters<typeof prepareHardGate>) => { prepared++; return prepareHardGate(...args); },
+    HardGatePaywall: ({ src }: { src: string }) => h('aside', null, src),
+  });
+  const { ExistingHardGate } = require('../src/components/app/ExistingHardGate');
+  storage.set('sig-hg-all-on', '1');
+  active = {};
+  await act(async () => { root.render(h(ExistingHardGate, { locale: 'ko', documentRoute: false, onSwitch() {}, tierDecision: 'revenuecat' }, h('div', null, 'existing'))); });
+  assert.equal(prepared, 1, '스위치 응답 전에 이미 시작');
+  assert.doesNotMatch(container.toString(), /<aside/, '스위치 확인 전에는 띄우지 않는다');
+  await act(async () => { answer(false); });
+  assert.doesNotMatch(container.toString(), /<aside/);
+  assert.match(container.toString(), /existing/);
+  assert.equal(storage.has('sig-hg-all-on'), false);
+});
+
 for (const cohort of ['신규', '기존'] as const) {
   test(cohort + ' 관문 · Stripe pro/elite → entitled · tier 읽기 실패/로그아웃 → 기존 RC 판정', async t => {
     const { root, container, storage } = mountAppDom(t);

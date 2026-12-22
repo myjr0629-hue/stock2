@@ -47,10 +47,13 @@ export async function prepareHardGate(started: number, refresh = false, timing: 
   // ★12/11 timing(신규 관문 안드 회차)이면 단계별 소요만 잰다 — 값·순서·기다림은 그대로.
   const t = platform === 'android' ? timing : null;
   const iapAvailable = platform !== 'web' && await timeGatePhase(t, 'rc', initRevenueCat());
+  // ★12/22 다시 읽는 판정(refresh)은 PRO 확인과 가격·체험 자격을 함께 시작한다 — PRO 면 받은 가격은 버린다.
+  const early = refresh && iapAvailable && !sharedProNow() && !purchasePending()
+    ? [getProOffers().catch(() => []), readAnnualTrialSwitch()] as const : null;
   const freshPro = refresh && iapAvailable && !purchasePending() ? await currentPro(true).catch(() => null) : null;
   const eligible = iapAvailable && !sharedProNow() && !purchasePending() && (!refresh || freshPro === false);
   const [pro, plans, annualOn] = eligible ? await Promise.all([
-    refresh ? freshPro : timeGatePhase(t, 'elig', currentPro()).catch(() => null), timeGatePhase(t, 'offer', getProOffers()).catch(() => []), readAnnualTrialSwitch(),
+    refresh ? freshPro : timeGatePhase(t, 'elig', currentPro()).catch(() => null), early?.[0] ?? timeGatePhase(t, 'offer', getProOffers()).catch(() => []), early?.[1] ?? readAnnualTrialSwitch(),
   ]) : [freshPro, [], false] as const;
   const offers = plans.filter(p => p.priceString.trim() && p.pkg?.product?.identifier);
   const pending = purchasePending();

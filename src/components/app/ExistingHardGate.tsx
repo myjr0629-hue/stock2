@@ -10,6 +10,11 @@ import type { HardGatePaywall, prepareHardGate } from './HardGatePaywall';
 import { useHardGateAdPass } from './useHardGateAdPass';
 import type { useHardGateTier } from './useHardGateTier';
 
+// 스위치가 꺼져 있으면 스토어를 읽지 않는다 — 지난 실행에서 켜져 있던 기기만 스위치 응답 전에 준비를 시작한다.
+const ON_SEEN_KEY = 'sig-hg-all-on';
+const wasOnLastTime = () => { try { return window.localStorage.getItem(ON_SEEN_KEY) === '1'; } catch { return false; } };
+const rememberOn = (on: boolean) => { try { if (on) window.localStorage.setItem(ON_SEEN_KEY, '1'); else window.localStorage.removeItem(ON_SEEN_KEY); } catch { /* 저장 불가 — 다음에도 차례로 */ } };
+
 type Sheet = Awaited<ReturnType<typeof prepareHardGate>> & { Paywall: typeof HardGatePaywall; gateValue: GateValue | null };
 
 export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision, children }: {
@@ -44,9 +49,20 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
       const wasOpen = opened.current;
       // ★12/20 판정 시작 − 열림 − 이유 «기타» iOS 190/30일 원인 계측: 센 판정은 결론(시트 준비·이유) 하나를 반드시 남긴다.
       let counted = false, settled = false;
+      // ★12/22 비PRO 판정의 iOS 62%·안드 41%가 화면까지 못 갔다(21일) — 준비 중 앱을 떠남. 서로 기다릴 이유가 없는 읽기는
+      //   스위치와 «동시에» 시작한다. 결과는 스위치·자격을 확인한 뒤에만 쓴다(누구에게 띄우는지는 그대로).
+      const prepare = () => withinDeadline(async () => {
+        const { HardGatePaywall: Paywall, prepareHardGate } = await import('./HardGatePaywall');
+        if (turn !== generation) return null;
+        return { Paywall, ...await prepareHardGate(started, true) };
+      }, Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started)));
+      const readValue = () => wasOpen ? null : readGateValue(locale, false, myGateTickers());
+      const early = !adPass.passed && !webEntitled && wasOnLastTime() ? { ready: prepare(), value: readValue() } : null;
+      early?.ready.catch(() => {});
       try {
         const enabled = await hardGateAllSwitch();
         if (turn !== generation) return;
+        rememberOn(enabled);
         setOn(enabled);
         onSwitch(enabled);
         if (!enabled) { close(); return; }
@@ -61,12 +77,8 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
           settled = true;
           return;
         }
-        const value = wasOpen ? null : readGateValue(locale, false, myGateTickers());
-        const result = await withinDeadline(async () => {
-          const { HardGatePaywall: Paywall, prepareHardGate } = await import('./HardGatePaywall');
-          if (turn !== generation) return null;
-          return { Paywall, ...await prepareHardGate(started, true) };
-        }, Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started)));
+        const value = early ? early.value : readValue();
+        const result = await (early?.ready ?? prepare());
         if (turn !== generation || !result) return;
         if (result.decision === 'gate') {
           if (!wasOpen || opened.current) {
