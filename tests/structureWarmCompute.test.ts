@@ -238,6 +238,13 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
     assert.notEqual(run.stored, true);
   });
 
+  await t('[12/23] 지금 판본보다 이른 날짜의 프로브는 쓰지 않고 벤더에서 직접 받아 저장한다', async () => {
+    mem.clear(); missingExp = null; putProbe('2026-10-07');
+    const run: any = { prevStatus: 'OK', prevChainDate: '2026-10-08' };
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+    assert.equal(d.chainDate, VENDOR_DATE);
+    assert.equal(run.stored, true);
+  });
   // 12/23 운영: 주가 급락 다음 날 새 행사가(NVDA 46/216·COIN 58/124)를 결측으로 세어 종목 전체가 하루 전 판본에 머물렀다
   const LISTED = [101, 102, 103, 104, 106];
   const withPrev = (over: any = {}) => ({ prevStatus: 'OK', prevChainDate: '2026-10-08', prevStrikes: { expiration: E1, withOi: STRIKES }, ...over });

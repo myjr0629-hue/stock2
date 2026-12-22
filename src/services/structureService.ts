@@ -832,8 +832,10 @@ async function getStructureDataImpl(
             const lcChain = lambdaCache.chainDate ?? lambdaCache.chainDates?.[lambdaCache.weeklyExpiry] ?? null;
             const lcNow = Date.now();
             // 사전 갱신(expectChainDate 를 싣는 호출만): 공급사가 이미 내보낸 날짜보다 이르거나 날짜 없는 프로브는 «한 레코드 뒤»일 수 있다 — 쓰지 않고 벤더에서 직접 받는다.
-            const lcBehindExpected = !!computeOpts.expectChainDate
-                && (!lcChain || String(lcChain).slice(0, 10) < String(computeOpts.expectChainDate).slice(0, 10));
+            // 지금 판본보다 이른 프로브도 같다 — 계산해도 «판본은 뒤로 가지 않는다»에 막혀 프로브가 사라질 때까지(72시간) 갱신이 헛돈다(12/23 TQQQ).
+            const lcBehindExpected = (!!computeOpts.expectChainDate
+                && (!lcChain || String(lcChain).slice(0, 10) < String(computeOpts.expectChainDate).slice(0, 10)))
+                || (!!lcChain && !!computeOpts.prevChainDate && String(lcChain).slice(0, 10) < String(computeOpts.prevChainDate).slice(0, 10));
             const lcChainOld = lcBehindExpected || (lcChain
                 ? isTooStaleLevels(lcChain, lcNow) && !!vendorEodMemo.date && vendorEodMemo.date > String(lcChain).slice(0, 10)
                 : !!computeOpts.prevChainDate && isTooStaleLevels(computeOpts.prevChainDate, lcNow));
