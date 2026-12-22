@@ -211,7 +211,7 @@ const flow = require('../src/app/[locale]/flow/[ticker]/page');
     const result: any = {};
     vm.runInNewContext(ts.transpileModule(source.slice(source.indexOf('export const config')), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports: result });
     for (const path of ['/ko/flow/BRK.B', '/ja/flow/BF.B', '/flow/BRK.B', '/en/flow/NVDA', '/ko/why/BRK.B', '/why/BF.B']) assert.ok(unstable_doesMiddlewareMatch({ config: result.config, url: BASE + path }), path);
-    for (const path of ['/sitemap.xml', '/sitemap-ko.xml', '/logo.png', '/api/test', '/_next/static/main.js']) assert.ok(!unstable_doesMiddlewareMatch({ config: result.config, url: BASE + path }), path);
+    for (const path of ['/sitemap.xml', '/sitemap-ko.xml', '/en/why/feed.xml', '/ja/why/feed.xml', '/ko/why/feed.xml', '/logo.png', '/api/test', '/_next/static/main.js']) assert.ok(!unstable_doesMiddlewareMatch({ config: result.config, url: BASE + path }), path);
   });
   console.log(`총 ${checks}개 묶음 통과 (오프라인)`);
 })().catch((error) => { console.error(error); process.exitCode = 1; });

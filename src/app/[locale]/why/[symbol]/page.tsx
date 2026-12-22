@@ -9,7 +9,10 @@ import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import { isWhyTicker, readWhyPage, type WhyMove } from '@/services/whyPageService';
 
 export const dynamic = 'force-dynamic';
-type Props = { params: Promise<{ locale: string; symbol: string }> };
+type Props = {
+  params: Promise<{ locale: string; symbol: string }>;
+  searchParams: Promise<{ from?: string | string[] }>;
+};
 
 async function load({ params }: Props) {
   const { locale, symbol } = await params;
@@ -45,6 +48,9 @@ export default async function WhyTickerPage(props: Props) {
   const { current: m, history, quote, ticker, now } = view;
   await markPageView('why_ticker', l);
   const c = WHY_COPY[l], t = earningsSymbol(ticker);
+  const { from } = await props.searchParams;
+  const appFrom = from === 'rss_' + l || (l !== 'ko' && from === 'smartnews_' + l)
+    ? from : 'why_' + ticker.toLowerCase().replace('.', '_') + '_' + l;
   const next = await nextEarnings(t, l, now);
   const comparison = m && [
     m.sector && c.sector + ' ' + m.sector.symbol + ' ' + percent(m.sector.change),
@@ -68,7 +74,7 @@ export default async function WhyTickerPage(props: Props) {
       {comparison && <p>{comparison}</p>}
       {m && <small>{c.asOf} · {timeET(m.at, l)}</small>}
     </section>}
-    <a className="cta" href={'/app?from=why_' + ticker.toLowerCase().replace('.', '_') + '_' + l} rel="nofollow">{c.app} →<small>{c.appSub}</small></a>
+    <a className="cta" href={'/app?from=' + appFrom} rel="nofollow">{c.app} →<small>{c.appSub}</small></a>
     {m && <section><h2>{c.sources}</h2><ul>{sources(m, l)}</ul></section>}
     {history.length > 0 && <section>
       <h2>{c.history}</h2>

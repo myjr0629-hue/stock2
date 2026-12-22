@@ -37,6 +37,8 @@ function stub(path: string, exports: unknown) {
   require.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
 }
 stub('../src/lib/net/publicBase', { publicBase: () => base });
+stub('../src/services/intrinioClient', {});
+stub('../src/services/whyPageService', { readWhyFeed: async () => [] });
 stub('../src/services/earningsPageService', { readEarningsPageSnapshot: async () => data });
 const routes = {
   en: require('../src/app/feeds/smartnews/en.xml/route'),
@@ -58,7 +60,7 @@ async function feed(l: keyof typeof routes, snap: EarningsPageSnapshot, at = now
     const response: Response = await routes[l].GET();
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('content-type'), 'application/rss+xml; charset=utf-8');
-    assert.match(response.headers.get('cache-control')!, /\bs-maxage=3600\b/);
+    assert.match(response.headers.get('cache-control')!, /\bs-maxage=600\b/);
     const xml = await response.text();
     assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
     assert.ok(Buffer.byteLength(xml) < 1_000_000);
@@ -75,7 +77,7 @@ async function feed(l: keyof typeof routes, snap: EarningsPageSnapshot, at = now
     assert.equal(first(channel, 'link').textContent, `${base}/${l}`);
     assert.ok(first(channel, 'description').textContent);
     assert.equal(first(channel, 'pubDate').textContent, new Date(at).toUTCString());
-    assert.equal(first(channel, 'ttl').textContent, '60');
+    assert.equal(first(channel, 'ttl').textContent, '10');
     assert.equal(first(first(channel, 'snf:logo'), 'url').textContent, base + '/feeds/smartnews/logo.png');
     return channel;
   } finally { Date.now = saved; }

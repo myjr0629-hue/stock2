@@ -39,6 +39,7 @@ export const WHY_COPY = {
 };
 
 export const whyPath = (l: Loc, ticker?: string) => '/' + l + '/why' + (ticker ? '/' + ticker : '');
+export const whyFeedPath = (l: Loc) => whyPath(l) + '/feed.xml';
 export const percent = (n: number) => (n > 0 ? '+' : '') + n.toFixed(2) + '%';
 export const earningsSymbol = (ticker: string) => ticker.replace('.', '-');
 
@@ -47,7 +48,7 @@ export function timeET(ms: number, l: Loc) {
   return mdName(date, l) + ' ' + [Math.floor(minutes / 60), minutes % 60].map(x => String(x).padStart(2, '0')).join(':') + ' ET';
 }
 
-export function whyHeading(v: WhyView, l: Loc) {
+export function whyHeading(v: Pick<WhyView, 'ticker' | 'current' | 'day' | 'now'>, l: Loc) {
   const m = v.current, date = mdName(v.day, l), today = etClock(v.now).date === v.day;
   const name = nameWithTicker(earningsSymbol(v.ticker), l);
   if (!m) return {
@@ -74,7 +75,10 @@ export function whyMetadata(l: Loc, heading: Heading, index: boolean, ticker?: s
   const url = (x: Loc) => publicBase() + whyPath(x, ticker);
   return {
     ...heading, robots: { index, follow: true },
-    alternates: { canonical: url(l), languages: { ...Object.fromEntries(EP_LOCALES.map(x => [x, url(x)])), 'x-default': url('en') } },
+    alternates: {
+      canonical: url(l), languages: { ...Object.fromEntries(EP_LOCALES.map(x => [x, url(x)])), 'x-default': url('en') },
+      types: { 'application/rss+xml': publicBase() + whyFeedPath(l) },
+    },
     openGraph: { ...heading, type: 'website', siteName: 'SIGNUM HQ', url: url(l) },
     twitter: { ...heading, card: ticker ? 'summary_large_image' : 'summary' },
   };

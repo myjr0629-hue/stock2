@@ -76,7 +76,7 @@ function intraday(saved: SavedQuote | null, day: string, now: number): Quote | n
 }
 
 async function closing(ticker: string, day: string): Promise<Quote | null> {
-  const row = await peekOfficialSessionClose(ticker, day, prevTradingDate(day)).catch(() => null);
+  const row = await peekOfficialSessionClose(ticker, day, prevTradingDate(day));
   if (!row) return null;
   return { price: row.close, change: (row.close / row.prevClose - 1) * 100,
     at: etWallTimeToMs(day, sessionCloseMinutes(day)), session: 'closed' };
@@ -97,7 +97,7 @@ async function batches<T>(items: T[], read: (part: T[]) => Promise<void>) {
   await Promise.all(Array.from({ length: Math.min(4, Math.ceil(items.length / 120)) }, worker));
 }
 
-type Mode = 'detail' | 'link' | 'hub' | 'sitemap';
+type Mode = 'detail' | 'link' | 'hub' | 'sitemap' | 'feed';
 async function read(tickers: string[], day: string, now: number, mode: Mode): Promise<WhyView[]> {
   // 기존 실적·flow의 본문은 링크 조회 지연에 오래 묶이지 않게 한다.
   const budget = mode === 'link' ? 800 : 4000;
@@ -120,7 +120,8 @@ async function load(tickers: string[], day: string, now: number, mode: Mode, dea
   if (snapshot.stamp !== stamp) snapshot = { stamp, memo: new Map() };
   const { memo } = snapshot;
   const dates = [day];
-  if (mode !== 'hub') while (dates.length < 5) dates.push(prevTradingDate(dates[dates.length - 1]));
+  const days = mode === 'hub' ? 1 : mode === 'feed' ? 3 : 5;
+  while (dates.length < days) dates.push(prevTradingDate(dates[dates.length - 1]));
   const missing = dates.flatMap(date => tickers.map(ticker => ({ ticker, date, key: moveKey(ticker, date) })))
     .filter(r => !memo.has(r.key));
   await batches(missing, async part => {
@@ -135,7 +136,10 @@ async function load(tickers: string[], day: string, now: number, mode: Mode, dea
   const candidates = tickers.filter(t => mode === 'detail' || memo.get(moveKey(t, day)));
   const quotes = new Map<string, Quote | null>();
   if (phase === 'closed') {
-    await Promise.all(candidates.map(async t => quotes.set(t, await closing(t, day))));
+    await Promise.all(candidates.map(async t => {
+      const close = closing(t, day);
+      quotes.set(t, await (mode === 'feed' ? close : close.catch(() => null)));
+    }));
   } else {
     await batches(candidates, async part => {
       const values = await mgetFromCacheStrict<SavedQuote>(part.map(t => SNAP_LAST_GOOD_PREFIX + t));
@@ -155,13 +159,17 @@ async function load(tickers: string[], day: string, now: number, mode: Mode, dea
 
 // 동시에 들어온 목록 요청은 하나로 합친다. 읽기 실패 시 빈 목록을 반환한다.
 const pending = new Map<Mode, Promise<WhyView[]>>();
-async function list(mode: 'hub' | 'sitemap') {
-  const now = Date.now();
+async function list(mode: 'hub' | 'sitemap' | 'feed', now = Date.now()) {
   const active = pending.get(mode);
   if (active) return active;
   const request = read([...symbols], moveDay(now), now, mode).finally(() => pending.delete(mode));
   pending.set(mode, request);
   return request;
+}
+
+export async function readWhyFeed(now: number): Promise<WhyMove[]> {
+  const rows = await list('feed', now);
+  return rows.flatMap(v => v.current ? [v.current, ...v.history] : v.history);
 }
 
 export const readWhyHub = cache(async () => {

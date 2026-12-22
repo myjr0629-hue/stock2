@@ -137,6 +137,20 @@ async function check(label: string, run: () => Promise<void>) { await run(); con
         '<!doctype html><html lang="' + l + '"><head><meta charset="utf-8"><meta name="viewport" content="width=375"><style>body{margin:0;width:375px}</style></head><body>' + h + '</body></html>');
     }
   });
+  await check('두 페이지 RSS 자동 발견과 피드별 앱 버튼 유입', async () => {
+    for (const l of ['en', 'ja', 'ko']) {
+      for (const page of [hub, detail]) {
+        const { alternates } = await page.generateMetadata(props(l));
+        assert.equal(alternates.types['application/rss+xml'], base + '/' + l + '/why/feed.xml');
+      }
+      for (const from of ['rss_' + l, 'smartnews_' + l, 'smartnews_fr', 'other', ['rss_' + l]]) {
+        const result = renderToStaticMarkup(await detail.default({ ...props(l), searchParams: Promise.resolve({ from }) }));
+        const expected = from === 'rss_' + l || (l !== 'ko' && from === 'smartnews_' + l) ? from : 'why_nvda_' + l;
+        assert.ok(result.includes('href="/app?from=' + expected + '"'));
+        assert.equal(normalizeFrom(expected), expected);
+      }
+    }
+  });
   await check('이유 없음·미검증·기사 없음·낡은 시세·5거래일 경계', async () => {
     for (const t of ['MSFT', 'AMD', 'MU', 'ORCL']) {
       const m = await meta(t);

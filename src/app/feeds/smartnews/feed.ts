@@ -4,12 +4,9 @@ import {
   mdName, nameWithTicker, weekWindows, type EarningsPageSnapshot,
 } from '@/lib/seo/earningsPage';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
+import { escapeXml, feedMinutes, rssResponse, whyItems } from '../whyFeed';
 
 type Locale = 'en' | 'ja';
-
-const escapeXml = (s: string) => s.replace(/[<>&"']/g, (c) => ({
-  '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;',
-}[c]!));
 
 function weeklyItem(l: Locale, base: string, snap: EarningsPageSnapshot, now: number): string {
   const { thisWeek, nextWeek } = weekWindows(now);
@@ -83,22 +80,20 @@ function weeklyItem(l: Locale, base: string, snap: EarningsPageSnapshot, now: nu
 export async function smartNewsResponse(l: Locale): Promise<Response> {
   const base = publicBase();
   const now = Date.now();
-  const snap = await readEarningsPageSnapshot(now);
+  const [snap, moves] = await Promise.all([readEarningsPageSnapshot(now), whyItems(l, base, now, 'smartnews')]);
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/" xmlns:snf="http://www.smartnews.be/snf">
 <channel>
 <title>SIGNUM HQ</title>
 <link>${escapeXml(`${base}/${l}`)}</link>
-<description>${l === 'ja' ? '米国株の決算と予想変動幅' : 'Weekly U.S. earnings'}</description>
+<description>${l === 'ja' ? '米国株の値動きと決算' : 'U.S. stock moves and earnings'}</description>
 <pubDate>${new Date(now).toUTCString()}</pubDate>
 <language>${l}</language>
-<ttl>60</ttl>
+<ttl>${feedMinutes}</ttl>
 <snf:logo><url>${escapeXml(`${base}/feeds/smartnews/logo.png`)}</url></snf:logo>
 ${weeklyItem(l, base, snap, now)}
+${moves}
 </channel>
 </rss>`;
-  return new Response(xml, { headers: {
-    'Content-Type': 'application/rss+xml; charset=utf-8',
-    'Cache-Control': 'public, max-age=0, s-maxage=3600',
-  } });
+  return rssResponse(xml);
 }
