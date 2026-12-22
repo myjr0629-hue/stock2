@@ -77,6 +77,10 @@ test('big-mover row and paywall card reuse the same line', async () => {
   assert.equal(fitMoveLine(ja, 'ja'), '下院がAI輸出規制を強化する法案を可決したため半導体株が下落しました。');
   assert.equal(fitMoveLine('下院がAI輸出規制を強化する法案を可決したことを受け、半導体株とともにエヌビディアの株価も下落しました。', 'ja'), null);
   assert.equal(fitMoveLine('AMDは下げました。', 'ja'), 'AMDは下げました。');
+  assert.equal(fitMoveLine('하원이 AI 수출 통제를 강화하는 법안을 통과시키면서 반도체주가 하락했고, 마이크론도 업종과 함께 떨어졌습니다.', 'ko'),
+    '하원이 AI 수출 통제를 강화하는 법안을 통과시키면서 반도체주가 하락했습니다.');
+  assert.equal(fitMoveLine('마이크론이 실적 발표 뒤 내렸습니다.', 'ko'), '마이크론이 실적 발표 뒤 내렸습니다.');
+  assert.equal(fitMoveLine('하원이 AI 수출 통제를 강화하는 법안을 통과시킨 뒤 반도체 업종과 함께 엔비디아 주가가 장전 거래에서 떨어졌습니다.', 'ko'), null);
   assert.equal(selectPopularMoveCard(two, 'ko', moves.AMD.until), null);
   assert.deepEqual(gateFunnelDetail('cta', 'hard_gate_all', 'ko', 'whypop'), { locale: 'ko', variant: 'whypop' });
   assert.deepEqual(whyLineOf(moves.AMD, 'ja'), { why: line.ja, next: null, until: moves.AMD.until, session: 'pre', change: -4.7 });

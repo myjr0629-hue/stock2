@@ -65,12 +65,22 @@ export function selectMyInsightCard(lines: Record<string, StoredLine | null>, ti
   return null;
 }
 
-/** 이유 글을 카드 두 줄에 맞춘다. 일본어는 앞 절만 남기면 «下落し»처럼 말이 끊긴다 — 끝맺을 수 있는 말만 끝맺고 아니면 쓰지 않는다. */
+// 12/22 실측(270px·12.5px·낱말 단위 줄바꿈): 종목 이름 몫과 줄 끝 빈칸을 빼면 한국어는 이 폭까지 두 줄
+const KO_TWO_LINES_EM = 40.6;
+const FINISH: Record<'ko' | 'ja', [RegExp, string]> = {
+  ko: [/(하락했|상승했|급락했|급등했|반등했|내렸|올랐|떨어졌)(?:고|으며)$/, '습니다.'],
+  ja: [/((?:下落|上昇|急落|急騰|続落|続伸|反落|反発)し)$/, 'ました。'],
+};
+
+/** 이유 글을 카드 두 줄에 맞춘다. 앞 절만 남기면 «하락했고»·«下落し»처럼 말이 끊긴다 — 끝맺을 수 있는 말만 끝맺고 아니면 쓰지 않는다. */
 export function fitMoveLine(text: string, loc: Loc): string | null {
-  const why = fitTwoLines(text, loc);
-  if (loc !== 'ja' || !why || why.endsWith('。')) return why;
-  const m = /(下落|上昇|急落|急騰|続落|続伸|反落|反発)し$/.exec(why);
-  return m ? why + 'ました。' : null;
+  if (loc === 'en') return fitTwoLines(text, loc);
+  const max = loc === 'ko' ? KO_TWO_LINES_EM : JA_TWO_LINES_EM;
+  if (lineWidthEm(text) <= max) return text;
+  const head = text.slice(0, Math.max(text.lastIndexOf(loc === 'ko' ? ', ' : '、'), 0));
+  const [end, tail] = FINISH[loc];
+  const why = end.test(head) ? head.replace(end, '$1') + tail : null;
+  return why && lineWidthEm(why) <= max ? why : null;
 }
 
 /** 본인 종목이 오늘 움직인 이유 — 확인된 글이 있으면 레벨 해석보다 먼저. 카드 글은 두 줄에 맞는 만큼만(넘치면 첫 절). */
