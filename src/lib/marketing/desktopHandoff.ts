@@ -100,7 +100,7 @@ export async function desktopHandoffHtml(opts: {
 main{max-width:980px;margin:0 auto;padding:48px 24px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:40px;align-items:center}
 h1{font-size:30px;line-height:1.2;margin:0 0 10px;letter-spacing:-.01em}
 .sub{color:var(--sub);margin:0 0 22px}
-.shot{width:100%;border-radius:14px;border:1px solid var(--line);display:block}
+.shot{width:100%;height:auto;border-radius:14px;border:1px solid var(--line);display:block}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:26px}
 .lead{margin:0;font-weight:600;text-align:center}
 .sec{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
