@@ -25,7 +25,7 @@ async function tellSearchEngines(now: number): Promise<number> {
     if (!fresh.length) return 0;
     const paths = ['/why', ...new Set(fresh.map(m => '/why/' + m.ticker))];
     const res = await submitIndexNow(paths.flatMap(p => ['en', 'ja', 'ko'].map(l => `https://${INDEXNOW_HOST}/${l}${p}`)));
-    if (!res.ok) return 0;
+    if (!res.ok) throw new Error('indexnow ' + res.status);
     await setInCache(key, [...sent, ...fresh.map(m => m.ticker + ':' + m.session)], 3 * 86400);
     return fresh.length;
 }
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
     // 크게 움직인 종목부터 — 시간이 모자라면 뒤쪽 인기 종목이 다음 회차로 밀린다.
     const targets = [...new Set([...movers.slice(0, 25), ...ALSO_HELD, ...PREWARM_TICKERS])];
     const r = await generateLines([], { whyTickers: targets, loc: 'en', deadline: t0 + 270_000 });
-    const told = await tellSearchEngines(t0).catch(() => 0);
+    const told = await tellSearchEngines(Date.now()).catch((e: Error) => { console.warn('[Cron/MoveWhy] 검색 통보 실패:', e?.message); return 0; });
     console.log(`[Cron/MoveWhy] ${targets.length}종목 ${r.ms}ms 검색 통보 ${told}`);
     return NextResponse.json({ success: true, tickers: targets.length, movers: movers.length, ms: Date.now() - t0 });
 }
