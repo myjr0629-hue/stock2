@@ -242,6 +242,10 @@
       "path": "/api/cron/watchlist-ai-line"
     },
     {
+      "path": "/api/cron/ai-compare",
+      "schedule": "*/2 * * * *"
+    },
+    {
       "schedule": "12,42 9-20 * * 1-5",
       "path": "/api/cron/move-why"
     },

@@ -24,6 +24,7 @@ export interface ShapeOptions {
      * 'disabled' 이면 사고를 끈다(low/medium/high 에서만 허용). 기본은 생략(적응형).
      *  · Haiku 5.5 : thinking:{type:'disabled'}
      *  · Sonnet 5.5: {type:'disabled'} 는 400 — 끄려면 {type:'between_tools'}(effort high 이하에서만, 다른 필드 금지) — 공식 문서 2026-10-11
+     *  · Sonnet 5.6: 사고를 끌 수 없다(disabled·between_tools 둘 다 400) — 아무것도 보내지 않고 effort 로만 줄인다. 공식 문서 2026-12-22
      */
     thinking?: 'disabled' | 'adaptive';
 }
@@ -57,7 +58,7 @@ export function shapeH55Body(model: string, o: ShapeOptions): Record<string, unk
         messages: [{ role: 'user', content: o.userPrompt }],
         output_config: { effort: o.effort ?? 'low' },
     };
-    if (o.thinking === 'disabled') body.thinking = /^claude-sonnet/.test(model) ? { type: 'between_tools' } : { type: 'disabled' };
+    if (o.thinking === 'disabled' && !/^claude-sonnet-5-6/.test(model)) body.thinking = /^claude-sonnet/.test(model) ? { type: 'between_tools' } : { type: 'disabled' };
     // temperature·top_p·top_k 는 «키 자체를 만들지 않는다»(400 방지)
     return body;
 }

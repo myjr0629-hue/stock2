@@ -123,7 +123,7 @@ async function experimentShed(): Promise<string | null> {
 }
 
 /** 비교 전용 모델 허용 목록 — adhoc 비교에서만 Sonnet 5.5 를 허용한다(2026-10-11 «해석의 깊이» 시험: 딥 분석 후보와 판정자). raw 통과는 여전히 haiku-5-5 고정. */
-const ADHOC_MODELS: Record<string, PriceModel> = { 'claude-haiku-5-5': 'haiku-5.5', 'claude-sonnet-5-5': 'sonnet-5.5' };
+const ADHOC_MODELS: Record<string, PriceModel> = { 'claude-haiku-5-5': 'haiku-5.5', 'claude-sonnet-5-5': 'sonnet-5.5', 'claude-sonnet-5-6': 'sonnet-5.5' };   // 5.6 단가 = 5.5 와 같다(공식 가격표 2026-12-22)
 
 async function runH55(c: Captured, effort: Effort, expectJson: boolean | 'array', thinking?: 'disabled', opt: { timeoutMs?: number; cacheSystem?: boolean; model?: string; tag?: unknown } = {}) {
     const t0 = Date.now();
@@ -261,6 +261,8 @@ export async function POST(req: NextRequest) {
     const thinking = body.thinking === 'disabled' ? 'disabled' as const : undefined;
     const mtOverride = Math.min(16_000, Math.max(0, Number(body.maxTokens) || 0));
     const skipLegacy = body.skipLegacy === true;
+    // models: 같은 캡처 입력을 고른 모델들로 나란히(현행·Haiku 고정 비교 대신) — 가드는 같은 잣대
+    const models = Array.isArray(body.models) ? body.models.filter((m: unknown): m is string => typeof m === 'string' && !!ADHOC_MODELS[m]).slice(0, 3) : [];
     const suffix = typeof body.h55SystemSuffix === 'string' ? body.h55SystemSuffix.slice(0, 4000) : '';
     const userReplace: Array<[string, string]> = body.h55UserReplace && typeof body.h55UserReplace === 'object'
         ? Object.entries(body.h55UserReplace as Record<string, unknown>).filter(([k, v]) => k && typeof v === 'string').slice(0, 50) as Array<[string, string]> : [];
@@ -269,10 +271,19 @@ export async function POST(req: NextRequest) {
     const results: any[] = [];
     let i = from;
     for (; i < Math.min(inputs.length, from + count); i++) {
-        if (Date.now() - started > 38_000) break;
+        if (Date.now() - started > (models.length ? 200_000 : 38_000)) break;
         const c = mtOverride ? { ...inputs[i], maxTokens: mtOverride } : inputs[i];
         // JSON 기대 여부 — 캡처에 표지가 없으면 프리필·프롬프트로 추정
         const expectJson: boolean | 'array' = c.expectJson ?? (purpose === 'NewsDigest' ? 'array' : (c.jsonPrefill || /\bJSON\b/.test(c.userPrompt + c.system)));
+        if (models.length) {
+            const runs = await Promise.all(models.map((model: string) => runH55({ ...c, system: suffix ? c.system + '\n\n' + suffix : c.system }, effort, expectJson, thinking, { model, tag: body.tag, timeoutMs: 58_000 })));
+            results.push({ i, locale: c.locale, capturedAt: new Date(c.t).toISOString(), promptChars: c.system.length + c.userPrompt.length, userPrompt: c.userPrompt,
+                runs: Object.fromEntries(models.map((model: string, k: number) => {
+                    const r = runs[k];
+                    return [model, { ...r, gate: r.ok ? evaluateOutput({ purpose, locale: c.locale, text: r.text, source: c.userPrompt, expectJson, truncated: r.stop === 'max_tokens', refusal: !!r.refusal }) : null }];
+                })) });
+            continue;
+        }
         const [lg, hn] = await Promise.all([
             skipLegacy ? Promise.resolve({ ok: false as const, ms: 0, error: 'skipped' }) : purpose === 'TickerNews' ? runNova(c) : runLegacy(c),
             runH55({ ...c, system: suffix ? c.system + '\n\n' + suffix : c.system, userPrompt: userReplace.length ? applyReplace(c.userPrompt) : c.userPrompt }, effort, expectJson, thinking, { tag: body.tag }),

@@ -661,6 +661,8 @@ const records = (s: Spy): CallRecord[] => {
         assert.equal('temperature' in so, false);
         const ha = shapeH55Body('claude-haiku-5-5', { system: 'S', userPrompt: 'U', maxTokens: 1000, effort: 'low', thinking: 'disabled' }) as any;
         assert.deepEqual(ha.thinking, { type: 'disabled' });
+        // Sonnet 5.6 은 사고 끄기를 모두 400 으로 거절한다 — 키를 보내지 않는다
+        assert.ok(!('thinking' in shapeH55Body('claude-sonnet-5-6', { system: 'S', userPrompt: 'U', maxTokens: 1000, effort: 'low', thinking: 'disabled' })));
         const ad = shapeH55Body('claude-sonnet-5-5', { system: 'S', userPrompt: 'U', maxTokens: 1000, effort: 'low' }) as any;
         assert.equal('thinking' in ad, false);
         assert.ok(Math.abs(costOf({ input: 1_000_000, output: 1_000_000, cacheWrite: 0, cacheRead: 0 }, 'sonnet-5.5') - 12) < 1e-9);
