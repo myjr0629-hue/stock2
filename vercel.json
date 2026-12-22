@@ -286,6 +286,22 @@
       "schedule": "5 23 * * 1-5"
     },
     {
+      "path": "/api/cron/signal-alerts?phase=why",
+      "schedule": "20 9-11,14-20 * * 1-5"
+    },
+    {
+      "path": "/api/cron/signal-alerts?phase=why",
+      "schedule": "50 9-10,13-20 * * 1-5"
+    },
+    {
+      "path": "/api/cron/signal-alerts?phase=why",
+      "schedule": "27 21 * * 1-5"
+    },
+    {
+      "path": "/api/cron/signal-alerts?phase=why",
+      "schedule": "20 23 * * 1-5"
+    },
+    {
       "path": "/api/cron/signal-alerts",
       "schedule": "40 14 * * 1-5"
     },

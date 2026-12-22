@@ -9,7 +9,7 @@
 import { asOfText, distStr, md, priceStr, whatText } from '@/lib/todayPicks/copy';
 import { weekdayOfDate } from '@/lib/marketSession';
 import { etDateOf, etMinutesOf } from '@/lib/marketCalendar';
-import type { DetectedSignal, EarnD1Facts, Loc, LocText, MaxPainFacts, WallFacts } from './types';
+import type { DetectedSignal, EarnD1Facts, Loc, LocText, MaxPainFacts, MoveWhyFacts, WallFacts } from './types';
 import { SIG_LOCALES } from './types';
 
 export const SIG_ICON = '⚡';
@@ -98,11 +98,25 @@ function earnBody(f: EarnD1Facts, loc: Loc): string {
     return `${when} · ${im}`;
 }
 
+function moveTitle(ticker: string, f: MoveWhyFacts, loc: Loc): string {
+    const label = {
+        pre: { ko: '장전', en: 'premarket', ja: 'プレ' },
+        reg: { ko: '장중', en: 'intraday', ja: '取引中' },
+        closed: f.overnight
+            ? { ko: '간밤 마감', en: 'at the U.S. close', ja: '昨夜の米国終値' }
+            : { ko: '마감', en: 'at close', ja: '終値' },
+    }[f.session][loc];
+    const n = f.others?.length ?? 0;
+    const more = !n ? '' : loc === 'ko' ? ` 외 ${n}종목` : loc === 'ja' ? ` ほか${n}銘柄` : ` & ${n} more`;
+    return `${SIG_ICON} ${ticker} ${signed(f.change)}%${loc === 'en' ? ' ' : ' · '}${label}${more}`;
+}
+
 /** 제목 — 신호 한 줄(⚡ 머리 + 종목 · 무엇이) */
 export function titleOf(s: DetectedSignal, loc: Loc): string {
     const f = s.facts;
     const t = s.ticker;
     switch (f.kind) {
+        case 'move_why': return moveTitle(t, f, loc);
         case 'wall': return `${SIG_ICON} ${wallTitle(t, f, loc)}`;
         case 'maxpain': return `${SIG_ICON} ${maxPainTitle(t, f, loc)}`;
         case 'darkpool': return `${SIG_ICON} ${t} · ${loc === 'ko' ? '다크풀 급증' : loc === 'ja' ? 'ダークプール急増' : 'dark pool surge'}`;
@@ -115,6 +129,7 @@ export function titleOf(s: DetectedSignal, loc: Loc): string {
 export function ruleBodyOf(s: DetectedSignal, loc: Loc): string {
     const f = s.facts;
     switch (f.kind) {
+        case 'move_why': return f.text[loc] ? `${AI_MARK} ${f.text[loc]}` : '';
         case 'wall': return wallBody(f, loc, f.asOfMs);
         case 'maxpain': return maxPainBody(f, loc, f.asOfMs);
         case 'darkpool': return `${whatText(f, loc)} · ${asOfText(f, s.asOfDate, loc)}`;
@@ -128,7 +143,7 @@ export interface SignalPushCopy { title: string; body: string }
 /** 푸시 한 통의 제목·본문. aiLine(해당 언어)이 있으면 «✦ 한 줄»을 줄바꿈 뒤에 붙인다 */
 export function pushCopyOf(s: DetectedSignal, loc: Loc, aiLine?: string | null): SignalPushCopy {
     const rule = ruleBodyOf(s, loc);
-    const ai = typeof aiLine === 'string' && aiLine.trim() ? `\n${AI_MARK} ${aiLine.trim()}` : '';
+    const ai = s.event !== 'move_why' && typeof aiLine === 'string' && aiLine.trim() ? `\n${AI_MARK} ${aiLine.trim()}` : '';
     return { title: titleOf(s, loc), body: `${rule}${ai}` };
 }
 

@@ -50,6 +50,12 @@ function grounded(line: string, title: string) {
     return !hasMalformedGrouping(line) && numbers(line).every(n => allowed.has(n));
 }
 
+// 글을 쓴 뒤 등락 폭이 작아질 수 있어 알림에서도 현재 수치로 다시 검사한다.
+export function moveLanguageFits(text: string, change: number): boolean {
+    const s = text.normalize('NFKC');
+    return !(Math.abs(change) < 5 && strong.test(s)) && !banned.test(s.replace(/\b(?:deal|agreement) to buy\b/gi, 'acquisition'));
+}
+
 export interface MoveLine { cause: 'company' | 'sector'; evidence: number[]; en: string; ko: string; ja: string }
 export type MoveCheck = { cited: MoveArticle[] } & ({ ok: false; reason: string } | { ok: true; line: MoveLine });
 

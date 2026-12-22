@@ -1,16 +1,24 @@
 // 크론 — 모델 비교 과제 하나를 대신 돌린다. 사용자 화면·서빙 경로와 무관하고, 과제가 없으면 읽기 한 번으로 끝난다.
 // 과제는 저장소에만 넣을 수 있다: ai-compare:job = { id, state: true 또는 조회 조건('hours=3&purpose=Guardian&raw=1') } 또는 { id, capture: 시간 } 또는 { id, ab: 비교 요청 본문 }
+//   또는 { id, signals: '조회 조건' } = 내 종목 알림 드라이런(항상 dry=1 — 보내지도 쓰지도 않는다)
 // 모델 호출·크레딧 정지선·시험 지출 표식은 전부 admin/ai-ab 의 것을 그대로 쓴다. 결과는 ai-compare:result:<id> (2일).
 import { NextRequest, NextResponse } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { POST as runCompare } from '@/app/api/admin/ai-ab/route';
+import { GET as signalAlerts } from '@/app/api/cron/signal-alerts/route';
 import { GET as ladderState, POST as ladderAction } from '@/app/api/admin/ai-ladder/route';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
 const JOB = 'ai-compare:job';
-interface Job { id: string; state?: boolean | string; capture?: number; ab?: Record<string, unknown> }
+function signalsRequest(query: string, authorization: string) {
+    const q = new URLSearchParams(query);
+    for (const k of ['mode', 'probe', 'status']) q.delete(k);
+    q.set('dry', '1');
+    return new Request('https://internal.local/?' + q, { headers: { authorization } });
+}
+interface Job { id: string; state?: boolean | string; capture?: number; ab?: Record<string, unknown>; signals?: string }
 
 export async function GET(req: NextRequest) {
     const secret = process.env.CRON_SECRET;
@@ -25,7 +33,8 @@ export async function GET(req: NextRequest) {
     });
     const res = job.state ? await ladderState(call())
         : job.capture ? await ladderAction(call({ action: 'capture', on: true, hours: Math.min(24, Number(job.capture) || 1) }))
-        : job.ab ? await runCompare(call(job.ab)) : null;
+        : job.ab ? await runCompare(call(job.ab))
+        : typeof job.signals === 'string' ? await signalAlerts(signalsRequest(job.signals, authorization)) : null;
     const result = res ? await res.json().catch(() => null) : { error: 'empty-job' };
     await setInCache(`ai-compare:result:${job.id}`, { at: Date.now(), status: res?.status ?? 0, result }, 2 * 86400);
     return NextResponse.json({ ok: true, id: job.id, status: res?.status ?? 0 });

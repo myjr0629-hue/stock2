@@ -4,9 +4,9 @@
 //
 //   (기본)            예약 실행 — 모드가 live 일 때만 보낸다. dry(기본값)면 탐지·종목별 상태 기록만 하고 보내지 않는다.
 //   ?dry=1            드라이런 — 아무것도 쓰지 않고 «누가 무엇을 받을지»만 출력(기기는 짧은 해시). 보내지 않는다(test=1 이 와도).
-//       &phase=structure|data|earn|daily|all|auto   (기본 auto = 지금 ET 시각으로 — data = 다크풀·OI 아침 창 08:30~12:00 · earn = 실적 D-1 마감 뒤 16:30~ · daily = data+earn)
+//       &phase=structure|data|earn|daily|why|all|auto   (기본 auto = 지금 ET 시각으로 — data = 다크풀·OI 아침 창 08:30~12:00 · earn = 실적 D-1 마감 뒤 16:30~ · daily = data+earn)
 //       &tickers=NVDA,AMD,...             가짜 기기 하나를 더한다(실제 기기에 아직 내 종목이 올라오지 않았을 때 표본용) · &only=1 이면 실제 기기는 보지 않는다
-//       &locale=ko|en|ja &platform=ios|android &ai=1(AI 한 줄까지 만든다 — 크레딧 약 $0.0003/신호)
+//       &locale=ko|en|ja &tz=Asia/Seoul &platform=ios|android &ai=1(저장된 AI 한 줄 포함)
 //   ?mode=off|dry|live  모드를 바꾼다(Redis push:sig:mode 한 키 — 재배포 없이). off = 즉시 전부 멈춤. dry = 키 삭제(기본값).
 //   ?status=1         현재 모드·마지막 실행 요약·오늘 통계.
 //   ?probe=1          발송 경로 점검 — 존재하지 않는 가짜 토큰 둘(iOS·Android)로 APNs·FCM 인증과 응답 해석만 확인한다(어느 기기에도 도달하지 않는다 · 정상 = 둘 다 dead).
@@ -15,7 +15,7 @@
 import { NextResponse } from 'next/server';
 import { getFromCache } from '@/services/redisClient';
 import { readSignalMode, runSignalAlerts, setSignalMode } from '@/services/signalAlertsService';
-import { SIG_KV } from '@/lib/signals/plan';
+import { sanitizeTz, SIG_KV } from '@/lib/signals/plan';
 import { sendSignalPushes } from '@/lib/push/sendSignal';
 import { etDateOf } from '@/lib/marketCalendar';
 import type { SigMode, SigPhase } from '@/lib/signals/run';
@@ -24,7 +24,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const PHASES: SigPhase[] = ['structure', 'data', 'earn', 'daily', 'all', 'auto'];
+const PHASES: SigPhase[] = ['structure', 'data', 'earn', 'daily', 'why', 'all', 'auto'];
 
 function authorized(request: Request, secretParam: string | null): boolean {
     const cronSecret = process.env.CRON_SECRET;
@@ -42,6 +42,9 @@ export async function GET(request: Request) {
 
     // 모드 바꾸기
     const wantMode = searchParams.get('mode');
+    if (searchParams.get('dry') === '1' && (wantMode || searchParams.get('probe') === '1')) {
+        return NextResponse.json({ error: 'dry conflicts with mode/probe' }, { status: 400 });
+    }
     if (wantMode) {
         if (wantMode !== 'off' && wantMode !== 'dry' && wantMode !== 'live') return NextResponse.json({ error: 'mode must be off|dry|live' }, { status: 400 });
         await setSignalMode(wantMode as SigMode);
@@ -80,7 +83,7 @@ export async function GET(request: Request) {
         const asMs = asParam ? Date.parse(asParam) : NaN;
         const report = await runSignalAlerts({
             kind: 'preview', phase, ai: searchParams.get('ai') === '1',
-            sim: tk.length ? { tickers: tk, locale: loc === 'en' || loc === 'ja' ? loc : 'ko', platform: plat === 'android' ? 'android' : 'ios', only: searchParams.get('only') === '1' } : null,
+            sim: tk.length ? { tickers: tk, tz: sanitizeTz(searchParams.get('tz')), locale: loc === 'en' || loc === 'ja' ? loc : 'ko', platform: plat === 'android' ? 'android' : 'ios', only: searchParams.get('only') === '1' } : null,
             ...(Number.isFinite(asMs) ? { now: asMs } : {}),
         });
         // 출력 크기 — 후보가 있는 기기만

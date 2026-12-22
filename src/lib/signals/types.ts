@@ -3,7 +3,7 @@
  *
  * 설계 요약 (대표 10/12·10/13 승인 — IMPL-5b-watchlist-alerts.md)
  *   · 기기(푸시 토큰) 레코드에 «내 종목 목록»만 붙인다(`push:tokens:{token}.watchlist`). 로그인·계정 없음, 식별자는 푸시 토큰 하나.
- *   · 서버는 저장소에 «이미 있는 값»만 읽어 이상 신호를 찾는다(공급사 호출 0 — Intrinio 429 재발 방지).
+ *   · 서버는 저장본에서 신호를 찾는다. 등락 이유는 가격 허브의 묶음 시세로 다시 확인한다.
  *   · 무료 전원(PRO 차등 없음). 매수·매도 권유·예측 없음 — 숫자·기준 시각·AI 한 줄 해설(숫자는 규칙, AI 는 설명만).
  *   · 이전 브랜치 feat/watchlist-alerts(DynamoDB·RevenueCat PRO 확인)의 탐지 규칙을 이어받되 저장소·권한 모델은 새로 만들었다.
  */
@@ -12,13 +12,14 @@ export type Loc = 'ko' | 'en' | 'ja';
 export const SIG_LOCALES: readonly Loc[] = ['ko', 'en', 'ja'];
 export type LocText = Record<Loc, string>;
 
-/** 신호 종류 — 앞의 다섯은 대표 승인 목록(다크풀 급증·맥스페인 이탈·실적 D-1·콜월 돌파·OI 급변), 뒤 둘은 같은 탐지 기계의 짝(기본 꺼짐) */
+/** 신호 종류 — 등락 이유는 별도 스위치로 켠다 */
 export const SIGNAL_EVENTS = [
     'call_wall_break',
     'maxpain_divergence',
     'darkpool_spike',
     'oi_surge',
     'earnings_d1',
+    'move_why',
     'put_floor_break',
     'gamma_flip_cross',
 ] as const;
@@ -28,7 +29,7 @@ export type SignalEvent = (typeof SIGNAL_EVENTS)[number];
 export const ENABLED_EVENTS: readonly SignalEvent[] = ['call_wall_break', 'maxpain_divergence', 'darkpool_spike', 'oi_surge', 'earnings_d1'];
 
 /** 같은 기기에 한 번에 몰릴 때의 순서(앞이 먼저) — 날짜가 지나면 의미가 없어지는 것(실적 D-1)이 맨 앞 */
-export const EVENT_PRIORITY: readonly SignalEvent[] = ['earnings_d1', 'call_wall_break', 'put_floor_break', 'gamma_flip_cross', 'oi_surge', 'darkpool_spike', 'maxpain_divergence'];
+export const EVENT_PRIORITY: readonly SignalEvent[] = ['earnings_d1', 'move_why', 'call_wall_break', 'put_floor_break', 'gamma_flip_cross', 'oi_surge', 'darkpool_spike', 'maxpain_divergence'];
 
 /** 푸시를 눌렀을 때의 계측 출처(퍼널 닫힌 목록 funnelSchema.FUNNEL_SRCS 와 같아야 한다 — 시험이 대조) */
 export const EVENT_FUNNEL_SRC: Record<SignalEvent, string> = {
@@ -39,6 +40,7 @@ export const EVENT_FUNNEL_SRC: Record<SignalEvent, string> = {
     darkpool_spike: 'push_sig_dark',
     oi_surge: 'push_sig_oi',
     earnings_d1: 'push_sig_earn',
+    move_why: 'push_sig_why',
 };
 
 // ── 설정(문턱·한도) ─────────────────────────────────────────────────────────────
@@ -67,6 +69,7 @@ export const SIG_CFG = {
     oiMinNotional: 50e6,
     oiMinAdded: 1500,
     oiMinJump: 3,
+    whyMinPct: 4,
     // 한도
     deviceDailyCap: 3,
     perRunPerDevice: 2,
@@ -86,6 +89,7 @@ export const EVENT_COOLDOWN_SEC: Record<SignalEvent, number> = {
     darkpool_spike: 3 * 24 * 3600,
     oi_surge: 3 * 24 * 3600,
     earnings_d1: 5 * 24 * 3600,
+    move_why: 0, // 거래일·방향과 기기별 하루 한도로 제어
 };
 
 // ── 사실(facts) — 규칙 문장과 AI 입력의 유일한 숫자 출처 ──────────────────────────────────
@@ -150,7 +154,17 @@ export interface EarnD1Facts {
     tomorrow: boolean;
 }
 
-export type SignalFacts = WallFacts | MaxPainFacts | DarkSigFacts | OiFacts | EarnD1Facts;
+export interface MoveWhyFacts {
+    kind: 'move_why';
+    session: 'pre' | 'reg' | 'closed';
+    change: number;
+    text: Partial<LocText>;
+    sectorHeadline: string | null;
+    others?: string[];
+    overnight?: boolean;
+}
+
+export type SignalFacts = MoveWhyFacts | WallFacts | MaxPainFacts | DarkSigFacts | OiFacts | EarnD1Facts;
 
 export interface DetectedSignal {
     ticker: string;

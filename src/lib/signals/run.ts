@@ -10,6 +10,8 @@
  *   7) 통계 push:stats:signal:{ET날짜} · 마지막 실행 요약 wlsig:last
  * 드라이런(preview)은 아무것도 쓰지 않는다 — 읽고 계산해 «누가 무엇을 받을지»만 돌려준다.
  */
+import type { PublicMove } from '@/services/watchlistMovePublic';
+import { detectMoveWhy, eligibleMove, moveSession, nearMorningPush, type MoveQuote, type MoveSession } from './why';
 import { etLastClosedSessionDate } from '@/lib/marketCalendar';
 import {
     copyAllLocales, pushCopyOf, tapPathOf, type SignalPushCopy,
@@ -20,7 +22,7 @@ import {
 } from './detect';
 import { etDateOf, etMinutesOf, isTradingDate, nextTradingDate, tradingSessionsInclusive } from './calendar';
 import {
-    byPriority, candidatesFor, chooseForDevice, cooldownSec, deviceFromRecord, inPushBlackout, inQuietHours, signalId, SIG_KEYS, SIG_KV,
+    byPriority, candidatesFor, chooseForDevice, cooldownSec, deviceFromRecord, inPushBlackout, inQuietHours, localMinutes, whyDayKeys, signalId, SIG_KEYS, SIG_KV,
 } from './plan';
 import {
     ENABLED_EVENTS, EVENT_FUNNEL_SRC, SIG_CFG,
@@ -53,9 +55,11 @@ export interface SigKv {
 export interface OptionsBundle { date?: string; prevDate?: string; tickers?: Record<string, OptionsEodTicker> }
 
 export interface SigReaders {
+    moves?(tickers: string[], now: number): Promise<Record<string, PublicMove>>;
+    moveQuotes?(tickers: string[], session: MoveSession, now: number): Promise<Map<string, MoveQuote>>;
     /** structure:v3:{T} 와 lastgood 중 더 최근 것 */
     structure(tickers: string[]): Promise<Map<string, { data?: any; timestamp?: number } | null>>;
-    maxPainStats(ticker: string, today: string): Promise<{ p90: number; n: number } | null>;
+    maxPainStats(ticker: string, today: string, readOnly?: boolean): Promise<{ p90: number; n: number } | null>;
     darkRows(tickers: string[]): Promise<{ ok: boolean; rows: Map<string, DarkRow> }>;
     optionsBundle(): Promise<OptionsBundle | null>;
     /** 회사가 공지한 발표일이 date 인 항목 중 tickers 에 있는 것 */
@@ -65,7 +69,7 @@ export interface SigReaders {
 }
 
 export interface AiLineResult { text: LocText | null; reason: string; cached: boolean; ms: number }
-export interface SigAi { line(sig: DetectedSignal, todayEt: string): Promise<AiLineResult> }
+export interface SigAi { line(sig: DetectedSignal, todayEt: string, readOnly?: boolean): Promise<AiLineResult> }
 
 export interface SendItem {
     id: string; token: string; platform: Platform; title: string; body: string; data: Record<string, string>; quiet: boolean; thread: string;
@@ -78,8 +82,8 @@ export interface SigDeps { store: SigStore; kv: SigKv; readers: SigReaders; ai: 
 // ── 옵션·결과 ─────────────────────────────────────────────────────────────────
 
 export type SigMode = 'off' | 'dry' | 'live';
-/** structure = 레벨 교차·맥스페인(장중) · data = 다크풀·OI(전 세션 자료가 도착한 아침) · earn = 실적 D-1(마감 뒤) · daily = data+earn · auto = 지금 ET 시각으로 */
-export type SigPhase = 'structure' | 'data' | 'earn' | 'daily' | 'auto' | 'all';
+/** structure = 레벨 교차·맥스페인(장중) · data = 다크풀·OI(전 세션 자료가 도착한 아침) · earn = 실적 D-1(마감 뒤) · why = 저장된 등락 이유 · daily = data+earn · auto = 지금 ET 시각으로 */
+export type SigPhase = 'structure' | 'data' | 'earn' | 'daily' | 'why' | 'auto' | 'all';
 
 export interface RunOpts {
     now: number;
@@ -101,7 +105,7 @@ export interface SignalReport {
     status: 'off' | 'locked' | 'ok' | 'no-devices' | 'blackout';
     mode: SigMode;
     kind: RunOpts['kind'];
-    phases: { structure: boolean; data: boolean; earn: boolean };
+    phases: { structure: boolean; data: boolean; earn: boolean; why?: true };
     etDate: string;
     at: string;
     devices: { eligible: number; tickers: number; sim: boolean };
@@ -156,9 +160,18 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
     // 실제로 보내는가: cron 이고 모드가 live
     const live = !preview && mode === 'live';
 
+    const whyPhase = o.phase === 'why' || o.phase === 'all';
+    const whySession = whyPhase ? moveSession(now) : null;
+    const whySwitch = whyPhase ? await store.get(SIG_KEYS.whyOn).catch(() => null) : null;
+    const whyOn = whySwitch === 1 || whySwitch === '1';
+    const doWhy = !!whySession && (whyOn || !live);
+    if (whyPhase) report.notes.push(`why: switch=${whyOn ? 'on' : 'off'} session=${whySession ?? 'outside'}`);
+    if (o.phase === 'why' && !doWhy) return report;
+    const readOnly = preview || (o.phase === 'why' && !live);
+
     // ── 겹침 잠금(드라이런 API 는 잠그지 않는다 — 아무것도 쓰지 않으므로) ──
     let locked = false;
-    if (!preview) {
+    if (!readOnly) {
         locked = await store.setNx(SIG_KEYS.lock, String(now), 150).catch(() => false);
         if (!locked) return { ...report, status: 'locked' };
     }
@@ -173,7 +186,7 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
         const doStructure = phase === 'structure' || phase === 'all' || (phase === 'auto' && tradingDay && !afterClose && minutes >= 9 * 60);
         const doData = phase === 'data' || phase === 'daily' || phase === 'all' || (phase === 'auto' && dataWindow);
         const doEarn = phase === 'earn' || phase === 'daily' || phase === 'all' || (phase === 'auto' && afterClose);
-        report.phases = { structure: doStructure, data: doData, earn: doEarn };
+        report.phases = { structure: doStructure, data: doData, earn: doEarn, ...(doWhy ? { why: true } : {}) };
         if (!tradingDay && phase === 'auto') report.notes.push('non_trading_day');
 
         // ── 기기 ──
@@ -191,7 +204,7 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
         report.devices = { eligible: devices.length, tickers: tickers.length, sim: !!o.sim };
         if (!devices.length || !tickers.length) {
             report.status = 'no-devices';
-            if (!preview) await kv.set(SIG_KV.last, summaryOf(report), 3 * 86400).catch(() => {});
+            if (!readOnly) await kv.set(SIG_KV.last, summaryOf(report), 3 * 86400).catch(() => {});
             return report;
         }
 
@@ -231,7 +244,7 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
             await Promise.all(writes);   // 서버리스는 응답 뒤 쓰기를 보장하지 않는다 — 기다린다
             report.notes.push(`structure: obs=${obsMap.size}/${tickers.length} fresh=${cross.fresh} stale=${cross.skippedStale} crossEvents=${cross.events} maxPainCandidates=${mpCands.length}`);
             for (const ob of mpCands.slice(0, 30)) {
-                const stats = await readers.maxPainStats(ob.ticker, etDate).catch(() => null);
+                const stats = await readers.maxPainStats(ob.ticker, etDate, preview).catch(() => null);
                 const r = detectMaxPain(ob, stats, ctx);
                 if (r.event) signals.push(r.event);
             }
@@ -281,20 +294,49 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
             report.notes.push(`earn: d1=${earnN}`);
         }
 
+        let briefing = false;
+        if (doWhy && whySession && readers.moves && readers.moveQuotes) {
+            const [sentAt, closingAt] = await kv.mget<string>([`push:sent:morning:${etDate}`, `push:sent:closing:${etDate}`]).catch(() => []);
+            briefing = nearMorningPush(now, sentAt, closingAt);
+            if (briefing) report.notes.push('why: morning_blackout');
+            // 저장소의 묶음 읽기는 URL 길이를 제한한다. 시세는 통과 종목을 모아 한 번만 읽는다.
+            const moves: Record<string, PublicMove> = {};
+            for (const part of chunked(tickers, 100)) {
+                Object.assign(moves, await readers.moves(part, now).catch(() => ({})));
+            }
+            const targets = tickers.filter(t => eligibleMove(moves[t], t, now));
+            const quotes = targets.length ? await readers.moveQuotes(targets, whySession, now).catch(() => new Map<string, MoveQuote>()) : new Map<string, MoveQuote>();
+            let verified = 0;
+            for (const t of targets) {
+                const sig = detectMoveWhy(moves[t], quotes.get(t), now);
+                if (sig) { signals.push(sig); verified++; }
+            }
+            report.notes.push(`why: saved=${Object.keys(moves).length} eligible=${targets.length} quotes=${quotes.size} verified=${verified}`);
+        }
+
         // 같은 id 는 하나만
         const uniq = new Map<string, DetectedSignal>();
         for (const s of signals) if (!uniq.has(signalId(s))) uniq.set(signalId(s), s);
         const all = Array.from(uniq.values()).sort(byPriority);
 
         // ── 기기별 선택 ──
+        const enabled: readonly SignalEvent[] = doWhy ? [...ENABLED_EVENTS, 'move_why'] : ENABLED_EVENTS;
+        const dayKeys = new Map<string, string[]>();
         const cands = new Map<string, DetectedSignal[]>();
         const sentKeys: string[] = [], coolKeys: string[] = [];
         for (const d of devices) {
-            const c = candidatesFor(d, all, ENABLED_EVENTS);
+            const c = candidatesFor(d, all, enabled);
             cands.set(d.dev, c);
-            for (const s of c) { sentKeys.push(SIG_KEYS.sent(d.dev, s.ticker, s.event, s.key)); coolKeys.push(SIG_KEYS.cool(d.dev, s.ticker, s.event)); }
+            if (c.some(s => s.event === 'move_why')) {
+                const keys = whyDayKeys(d, etDate, now);
+                dayKeys.set(d.dev, keys);
+                sentKeys.push(...keys);
+            }
+            for (const s of c) {
+                sentKeys.push(SIG_KEYS.sent(d.dev, s.ticker, s.event, s.key));
+                if (cooldownSec(s.event)) coolKeys.push(SIG_KEYS.cool(d.dev, s.ticker, s.event));
+            }
         }
-        const ledger = new Set<string>();
         const readMany = async (keys: string[]) => {
             const found = new Set<string>();
             for (const part of chunked(keys, 200)) {
@@ -303,14 +345,15 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
             }
             return found;
         };
-        const sentFound = sentKeys.length ? await readMany(sentKeys) : ledger;
-        const coolFound = coolKeys.length ? await readMany(coolKeys) : ledger;
+        const sentFound = await readMany(sentKeys);
+        const coolFound = await readMany(coolKeys);
         const capVals = await store.mget(devices.map((d) => SIG_KEYS.cap(etDate, d.dev))).catch(() => devices.map(() => null));
         const blackout = inPushBlackout(now);
         if (blackout) report.notes.push('push_blackout');
 
         interface Pick { device: SignalDevice; sig: DetectedSignal; quiet: boolean }
         const picks: Pick[] = [];
+        const chosenByDevice = new Map<string, DetectedSignal[]>();
         const recipients = new Map<string, number>();
         devices.forEach((d, idx) => {
             const c = cands.get(d.dev) ?? [];
@@ -320,17 +363,23 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
                 if (coolFound.has(SIG_KEYS.cool(d.dev, s.ticker, s.event))) cooled.add(`${s.ticker}:${s.event}`);
             }
             const used = Number(capVals[idx]) || 0;
-            const ch = chooseForDevice(c, { sent, cooled, used }, { dailyCap: cfg.deviceDailyCap, perRun: cfg.perRunPerDevice });
             const quiet = inQuietHours(d.tz, now);
+            const local = d.tz && dayKeys.has(d.dev) ? localMinutes(d.tz, now) : null;
+            const ch = chooseForDevice(c, { sent, cooled, used, why: {
+                locale: d.locale, overnight: local != null && local >= 420 && local < 720,
+                block: quiet ? 'quiet' : briefing || blackout ? 'briefing' :
+                    dayKeys.get(d.dev)?.some(k => sentFound.has(k)) ? 'why-cap' : undefined,
+            } }, { dailyCap: cfg.deviceDailyCap, perRun: cfg.perRunPerDevice });
+            if (!live) chosenByDevice.set(d.dev, ch.chosen);
             for (const s of ch.chosen) { picks.push({ device: d, sig: s, quiet }); recipients.set(signalId(s), (recipients.get(signalId(s)) ?? 0) + 1); }
             report.plan.push({ dev: d.dev, platform: d.platform, locale: d.locale, tickers: d.tickers.length, quiet, chosen: ch.chosen.map(signalId), skipped: ch.skipped });
         });
 
         // ── AI 한 줄(실제로 나갈 신호만, 신호당 한 번) ──
-        const wantAi = !!deps.ai && (live || o.ai === true);
+        const wantAi = phase !== 'why' && !!deps.ai && (live || o.ai === true);
         const aiBy = new Map<string, AiLineResult>();
         if (wantAi) {
-            const need = Array.from(new Map(picks.map((p) => [signalId(p.sig), p.sig])).values());
+            const need = Array.from(new Map(picks.filter(p => p.sig.event !== 'move_why').map((p) => [signalId(p.sig), p.sig])).values());
             // 함수 한도(60초) 안에서 끝나게 — 읽기에 쓴 시간을 빼고 발송에 12초를 남긴다. 모자라면 AI 줄 없이 보낸다(규칙 줄은 늘 나간다)
             const aiBudget = Math.max(0, Math.min(o.aiBudgetMs ?? 22_000, 52_000 - (Date.now() - t0) - 12_000));
             const deadline = Date.now() + aiBudget;
@@ -339,7 +388,7 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
                 while (next < need.length) {
                     const s = need[next++];
                     if (Date.now() + 1500 > deadline) { aiBy.set(signalId(s), { text: null, reason: 'budget', cached: false, ms: 0 }); continue; }
-                    try { aiBy.set(signalId(s), await withTimeout(deps.ai!.line(s, etDate), Math.max(1000, deadline - Date.now()), { text: null, reason: 'timeout', cached: false, ms: 0 })); }
+                    try { aiBy.set(signalId(s), await withTimeout(deps.ai!.line(s, etDate, preview), Math.max(1000, deadline - Date.now()), { text: null, reason: 'timeout', cached: false, ms: 0 })); }
                     catch { aiBy.set(signalId(s), { text: null, reason: 'error', cached: false, ms: 0 }); }
                 }
             };
@@ -350,7 +399,7 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
             const id = signalId(s);
             const a = aiBy.get(id);
             report.signals.push({
-                id, ticker: s.ticker, event: s.event, key: s.key, enabled: ENABLED_EVENTS.includes(s.event), asOf: new Date(s.asOfMs).toISOString(), score: Math.round(s.score * 100) / 100,
+                id, ticker: s.ticker, event: s.event, key: s.key, enabled: s.event === 'move_why' ? whyOn : ENABLED_EVENTS.includes(s.event), asOf: new Date(s.asOfMs).toISOString(), score: Math.round(s.score * 100) / 100,
                 recipients: recipients.get(id) ?? 0, ...(a ? { ai: { ok: !!a.text, reason: a.reason, cached: a.cached } } : {}),
             });
             report.samples.push({ id, ...copyAllLocales(s, a?.text ?? null) });
@@ -358,8 +407,7 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
         // 미리보기: 각 기기가 받을 본문(그 기기 언어)
         if (!live) {
             for (const p of report.plan) {
-                const dv = devices.find((d) => d.dev === p.dev)!;
-                p.copy = p.chosen.map((id) => pushCopyOf(uniq.get(id)!, dv.locale, aiBy.get(id)?.text?.[dv.locale] ?? null));
+                p.copy = chosenByDevice.get(p.dev)?.map(s => pushCopyOf(s, p.locale, aiBy.get(signalId(s))?.text?.[p.locale] ?? null));
             }
         }
 
@@ -368,24 +416,44 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
             if (blackout) { report.status = 'blackout'; }
             else if (!deps.sender) { report.notes.push('no_sender'); }
             else {
-                const claimed: Array<{ p: Pick; id: string; keys: string[] }> = [];
-                let claimLost = 0;
-                for (const p of picks) {
-                    const sk = SIG_KEYS.sent(p.device.dev, p.sig.ticker, p.sig.event, p.sig.key);
-                    const ck = SIG_KEYS.cool(p.device.dev, p.sig.ticker, p.sig.event);
-                    const capKey = SIG_KEYS.cap(etDate, p.device.dev);
-                    const got = await store.setNx(sk, '1', cfg.dedupeTtlSec).catch(() => false);
-                    if (!got) { claimLost++; continue; }
-                    const n = await store.incr(capKey, 36 * 3600).catch(() => 999);
-                    if (n > cfg.deviceDailyCap) {
-                        await store.decr(capKey).catch(() => 0);
-                        await store.del([sk]).catch(() => {});
-                        claimLost++;
-                        continue;
+                type Claim = { p: Pick; id: string; keys: string[] };
+                const claim = async (p: Pick): Promise<Claim | null> => {
+                    const { dev } = p.device;
+                    const { ticker, event, key, facts } = p.sig;
+                    const required = [SIG_KEYS.sent(dev, ticker, event, key)];
+                    if (facts.kind === 'move_why') {
+                        required.push(...dayKeys.get(dev)!, ...(facts.others ?? []).map(t => SIG_KEYS.sent(dev, t, event, key)));
                     }
-                    await store.set(ck, '1', cooldownSec(p.sig.event)).catch(() => {});
-                    claimed.push({ p, id: `${p.device.dev}|${signalId(p.sig)}`, keys: [sk, ck] });
+                    const keys: string[] = [];
+                    for (const k of required) {
+                        if (!(await store.setNx(k, '1', cfg.dedupeTtlSec).catch(() => false))) break;
+                        keys.push(k);
+                    }
+                    if (keys.length !== required.length) {
+                        if (keys.length) await store.del(keys).catch(() => {});
+                        return null;
+                    }
+                    const capKey = SIG_KEYS.cap(etDate, dev);
+                    const n = await store.incr(capKey, 36 * 3600).catch(() => null);
+                    if (n == null || n > cfg.deviceDailyCap) {
+                        if (n != null) await store.decr(capKey).catch(() => 0);
+                        await store.del(keys).catch(() => {});
+                        return null;
+                    }
+                    if (cooldownSec(event)) {
+                        const ck = SIG_KEYS.cool(dev, ticker, event);
+                        await store.set(ck, '1', cooldownSec(event)).catch(() => {});
+                        keys.push(ck);
+                    }
+                    return { p, id: `${dev}|${signalId(p.sig)}`, keys };
+                };
+                // why 단독 회차는 기기당 한 통이다. 서로 다른 기기만 함께 처리하고 혼합 회차의 선점 순서는 유지한다.
+                const claimed: Claim[] = [];
+                for (const part of chunked(picks, phase === 'why' ? 8 : 1)) {
+                    const batch = await Promise.all(part.map(claim));
+                    for (const c of batch) if (c) claimed.push(c);
                 }
+                const claimLost = picks.length - claimed.length;
                 const items: SendItem[] = claimed.map((c) => {
                     const ai = aiBy.get(signalId(c.p.sig));
                     const copy = pushCopyOf(c.p.sig, c.p.device.locale, ai?.text?.[c.p.device.locale] ?? null);
@@ -416,7 +484,7 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
             }
         }
 
-        if (!preview) await kv.set(SIG_KV.last, summaryOf(report), 3 * 86400).catch(() => {});
+        if (!readOnly) await kv.set(SIG_KV.last, summaryOf(report), 3 * 86400).catch(() => {});
         return report;
     } finally {
         if (locked) await store.del([SIG_KEYS.lock]).catch(() => {});
@@ -475,7 +543,8 @@ async function writeStats(
     }
     for (const [id, row] of per) {
         const a = aiBy.get(id);
-        doc.ai.lines += 1; if (a?.text) doc.ai.withAi += 1;
+        if (row.sig.event !== 'move_why') doc.ai.lines += 1;
+        if (a?.text) doc.ai.withAi += 1;
         doc.log.push({ at: doc.lastRunAt, ticker: row.sig.ticker, event: row.sig.event, key: row.sig.key, devices: row.devices, sent: row.sent, ai: !!a?.text });
     }
     doc.log = doc.log.slice(-80);

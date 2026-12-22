@@ -1,7 +1,7 @@
 /**
  * «내 종목 이상 신호» — 운영 배선(저장소·읽기·AI·발송을 lib/signals/run 의 실행기에 꽂는다).
  *
- * 재료는 전부 저장소에 «이미 있는 값»(공급사 호출 0 — 소스에 벤더 클라이언트 import 가 없다는 것을 시험이 고정):
+ * 재료는 저장본이며 등락 이유만 발송 전 묶음 시세로 대조한다.
  *   · 기기·내 종목 사본   Upstash push:tokens:{token}.watchlist (푸시 토큰 레코드)
  *   · 레벨 교차·맥스페인  EC2 structure:v3:{T}(+ lastgood) — 구조 굽기가 하루 5번 구워 두는 판본
  *   · 맥스페인 이력       DynamoDB signum-flow-history (structure-build 행 · 종목당 하루 1번만 읽어 캐시)
@@ -17,6 +17,8 @@ import { Redis } from '@upstash/redis';
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { getFromCache, mgetFromCache, setInCache } from '@/services/redisClient';
 import { getDarkPoolBatchChecked } from '@/services/darkPool';
+import { readMoves } from './watchlistMovePublic';
+import { readMoveQuotes } from './signalMoveQuotes';
 import { loadBundle } from '@/services/todayPicksService';
 import { readImpliedMoveRows } from '@/services/impliedMoveService';
 import { callBedrock } from '@/services/bedrockClient';
@@ -83,7 +85,7 @@ async function readStructure(tickers: string[]): Promise<Map<string, { data?: an
 }
 
 /** 이 종목의 최근 20거래일 맥스페인 괴리 분포 — 종목당 하루 1번만 DynamoDB 를 읽고 EC2 에 캐시한다(없음도 캐시) */
-async function readMaxPainStats(ticker: string, today: string): Promise<{ p90: number; n: number } | null> {
+async function readMaxPainStats(ticker: string, today: string, readOnly = false): Promise<{ p90: number; n: number } | null> {
     const ck = SIG_KV.mps(ticker, today);
     const cached = await getFromCache<{ p90?: number; n?: number; none?: boolean }>(ck).catch(() => null);
     if (cached) return cached.none || !(cached.p90 && cached.n) ? null : { p90: cached.p90, n: cached.n };
@@ -116,11 +118,13 @@ async function readMaxPainStats(ticker: string, today: string): Promise<{ p90: n
         return null;     // 읽기 실패는 캐시하지 않는다(다음 실행이 다시)
     }
     const st = maxPainDivergenceP90(rows, today);
-    await setInCache(ck, st ? { p90: st.p90, n: st.n } : { none: true }, 36 * 3600).catch(() => false);
+    if (!readOnly) await setInCache(ck, st ? { p90: st.p90, n: st.n } : { none: true }, 36 * 3600).catch(() => false);
     return st;
 }
 
 export const prodReaders: SigReaders = {
+    moves: readMoves,
+    moveQuotes: readMoveQuotes,
     structure: readStructure,
     maxPainStats: readMaxPainStats,
     async darkRows(tickers) {
@@ -172,13 +176,15 @@ function reserveCall(etDate: string): Promise<boolean> {
 interface CachedAi { text?: LocText; reason?: string }
 
 export const prodAi: SigAi = {
-    async line(sig: DetectedSignal, etDate: string): Promise<AiLineResult> {
+    async line(sig: DetectedSignal, etDate: string, readOnly = false): Promise<AiLineResult> {
         const t0 = Date.now();
+        if (sig.facts.kind === 'move_why') return { text: null, reason: 'stored', cached: true, ms: 0 };
         // 옵션이 반영한 변동폭이 저장본에 없는 실적 D-1 은 풀어 쓸 숫자가 없다 — 빈 말이 되므로 AI 를 부르지 않는다(규칙 줄만 나간다)
         if (sig.facts.kind === 'earnings_d1' && sig.facts.impliedPct == null) return { text: null, reason: 'no-implied', cached: false, ms: 0 };
         const ck = SIG_KV.ai(sig.event, sig.ticker, sig.key);
         const hit = await getFromCache<CachedAi>(ck).catch(() => null);
         if (hit) return { text: hit.text ?? null, reason: hit.text ? 'cache' : `cache-none:${hit.reason ?? ''}`, cached: true, ms: Date.now() - t0 };
+        if (readOnly) return { text: null, reason: 'cache-miss', cached: false, ms: Date.now() - t0 };
         if (!(await reserveCall(etDate))) return { text: null, reason: 'capped', cached: false, ms: 0 };
         const year = Number(etDate.slice(0, 4));
         let lastReasons: string[] = [];

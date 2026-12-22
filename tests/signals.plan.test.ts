@@ -125,7 +125,7 @@ t('후보 — 기기 종목에 있는 것만 · 켜진 종류만(풋플로어·�
   const c = candidatesFor({ tickers: ['NVDA'] }, all);
   assert.deepEqual(c.map((s) => s.event), ['earnings_d1', 'call_wall_break', 'oi_surge', 'darkpool_spike']);
   assert.ok(!ENABLED_EVENTS.includes('put_floor_break') && !ENABLED_EVENTS.includes('gamma_flip_cross'));
-  assert.equal(EVENT_PRIORITY.length, 7);
+  assert.deepEqual(EVENT_PRIORITY, ['earnings_d1', 'move_why', 'call_wall_break', 'put_floor_break', 'gamma_flip_cross', 'oi_surge', 'darkpool_spike', 'maxpain_divergence']);
   assert.equal(byPriority(sig('A', 'oi_surge', 'k', 5), sig('B', 'oi_surge', 'k', 9)) > 0, true, '같은 종류면 점수 큰 순');
 });
 t('이미 보낸 것 · 재발송 금지 창 안의 같은 종목·같은 신호는 건너뛴다', () => {

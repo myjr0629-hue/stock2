@@ -16,6 +16,9 @@ export const SIG_KEYS = {
     /** 'off' | 'dry' | 'live' — 없으면 dry. 끄는 스위치(키 하나) */
     mode: 'push:sig:mode',
     lock: 'push:sig:lock',
+    whyOn: 'push:sig:why:on',
+    whyDay: (date: string, dev: string) => `push:sig:why:day:${date}:${dev}`,
+    whyLocal: (date: string, dev: string) => `push:sig:why:local:${date}:${dev}`,
     sent: (dev: string, ticker: string, event: SignalEvent, key: string) => `push:sig:s:${dev}:${ticker}:${event}:${key}`,
     cool: (dev: string, ticker: string, event: SignalEvent) => `push:sig:c:${dev}:${ticker}:${event}`,
     cap: (etDate: string, dev: string) => `push:sig:cap:${etDate}:${dev}`,
@@ -121,9 +124,19 @@ export function candidatesFor(device: Pick<SignalDevice, 'tickers'>, signals: re
     return signals.filter((s) => mine.has(s.ticker) && enabled.includes(s.event)).sort(byPriority);
 }
 
+// 아시아의 아침 마감본과 같은 날 저녁의 다음 거래일 장전 알림도 하루 한 통이다.
+export function whyDayKeys(d: SignalDevice, etDate: string, now: number): string[] {
+    const keys = [SIG_KEYS.whyDay(etDate, d.dev)];
+    if (d.tz) {
+        const local = new Intl.DateTimeFormat('sv-SE', { timeZone: d.tz }).format(new Date(now));
+        keys.push(SIG_KEYS.whyLocal(local, d.dev));
+    }
+    return keys;
+}
+
 export interface ChoiceResult {
     chosen: DetectedSignal[];
-    skipped: Array<{ id: string; why: 'sent' | 'cooldown' | 'cap' | 'run-limit' }>;
+    skipped: Array<{ id: string; why: 'sent' | 'cooldown' | 'cap' | 'run-limit' | 'why-cap' | 'quiet' | 'briefing' | 'copy' | 'grouped' }>;
 }
 
 /**
@@ -132,20 +145,37 @@ export interface ChoiceResult {
  */
 export function chooseForDevice(
     cands: readonly DetectedSignal[],
-    state: { sent: ReadonlySet<string>; cooled: ReadonlySet<string>; used: number },
+    state: { sent: ReadonlySet<string>; cooled: ReadonlySet<string>; used: number;
+        why?: { block?: 'why-cap' | 'quiet' | 'briefing'; locale: Loc; overnight: boolean } },
     limits: { dailyCap?: number; perRun?: number } = {},
 ): ChoiceResult {
     const dailyCap = limits.dailyCap ?? SIG_CFG.deviceDailyCap;
     const perRun = limits.perRun ?? SIG_CFG.perRunPerDevice;
     const chosen: DetectedSignal[] = [];
     const skipped: ChoiceResult['skipped'] = [];
+    let why: DetectedSignal | undefined;
     for (const s of cands) {
         const id = signalId(s);
         if (state.sent.has(id)) { skipped.push({ id, why: 'sent' }); continue; }
         if (state.cooled.has(`${s.ticker}:${s.event}`)) { skipped.push({ id, why: 'cooldown' }); continue; }
+        const f = s.facts;
+        if (f.kind === 'move_why') {
+            if (state.why?.block) { skipped.push({ id, why: state.why.block }); continue; }
+            if (why?.facts.kind === 'move_why') {
+                if (f.sectorHeadline && f.sectorHeadline === why.facts.sectorHeadline && s.key === why.key && f.session === why.facts.session) {
+                    (why.facts.others ??= []).push(s.ticker);
+                    skipped.push({ id, why: 'grouped' });
+                } else skipped.push({ id, why: 'why-cap' });
+                continue;
+            }
+            if (state.why && !f.text[state.why.locale]) { skipped.push({ id, why: 'copy' }); continue; }
+        }
         if (state.used + chosen.length >= dailyCap) { skipped.push({ id, why: 'cap' }); continue; }
         if (chosen.length >= perRun) { skipped.push({ id, why: 'run-limit' }); continue; }
-        chosen.push(s);
+        if (f.kind === 'move_why') {
+            why = { ...s, facts: { ...f, overnight: state.why?.overnight } };
+            chosen.push(why);
+        } else chosen.push(s);
     }
     return { chosen, skipped };
 }
