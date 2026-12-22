@@ -12,7 +12,12 @@ import { articleRef, mergeMoveNews, moveNewsKey, refreshMoveNews } from './watch
 import type { EarningsRow } from './earningsCalendarService';
 
 const TTL = 5 * 86400;
-export const MOVE_CAP = 300;
+export const MOVE_CAP = 1200;
+// 장중에 다 쓰면 가장 많이 읽히는 마감 뒤 이유를 만들지 못한다 — 마감 몫을 남긴다
+export const MOVE_CAP_OPEN = 800;
+// 호출을 하지 못해 답이 없는 것 — 저장돼 있어도 «답»이 아니므로 다시 묻는다
+const UNASKED = new Set(['cap', 'budget-unavailable']);
+const unasked = (d: Decision | null | undefined) => d?.status === 'none' && UNASKED.has(d.reason);
 export const moveDueKey = (ticker: string, date: string) => 'wl-ai:move-due:v2:' + date + ':' + ticker;
 export { moveKey };
 const releaseKey = (day: string) => 'wl-ai:move-actuals:v2:' + day;
@@ -72,7 +77,7 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
     const reserve = async () => {
         const n = await store.incrByFloat('wl-ai:move-count:v2:' + etDateOf(at), 1, TTL);
         if (n == null || !Number.isInteger(n) || n < 1) return 'budget-unavailable';
-        return n > MOVE_CAP ? 'cap' : null;
+        return n > (facts.session === 'closed' ? MOVE_CAP : MOVE_CAP_OPEN) ? 'cap' : null;
     };
     async function run(): Promise<Decision> {
         const stop = await reserve();
@@ -105,11 +110,13 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
     }
     try {
         const [saved, prev] = await mgetFromCacheStrict<Decision & { facts: MoveFacts; prompts?: string }>([key, moveKey(facts.ticker, facts.date)]);
-        if (saved) return reuse(saved, facts);
+        if (saved && !unasked(saved)) return reuse(saved, facts);
         // Losing a headline alone never authorizes a new call.
-        if (prev?.facts?.articles.length && prev.prompts === PROMPTS && JSON.stringify(identity(prev.facts)) === JSON.stringify(identity(facts))
+        if (prev?.facts?.articles.length && !unasked(prev) && prev.prompts === PROMPTS && JSON.stringify(identity(prev.facts)) === JSON.stringify(identity(facts))
             && facts.articles.every(a => prev.facts.articles.some(x => evidenceId(a) === evidenceId(x)))) return reuse(prev, facts);
-        if (!await claim(key + ':claim', { at }, TTL)) {
+        // 못 물은 뒤의 재시도는 30분에 한 번(크론 간격) — 한도에 다시 걸려도 다음 회차에 또 시도한다
+        const slot = saved ? key + ':again:' + Math.floor(at / 1800_000) : key + ':claim';
+        if (!await claim(slot, { at }, TTL)) {
             // A failed NX can mean contention or a storage fault. Do not
             // replace the winner's result if it has already been published.
             const [winner] = await mgetFromCacheStrict<Decision>([key]);

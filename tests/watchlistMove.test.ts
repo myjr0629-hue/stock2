@@ -44,7 +44,7 @@ stub('../src/services/watchlistBatchService', { processWatchlistBatch: async (ts
 const background: Function[] = [];
 stub('next/server', { ...require('next/server'), after: (fn: Function) => background.push(fn) });
 const { MOVE_SWITCH, moveEnabled, retainMoveNews, refreshMoveNews, moveNewsKey } = require('../src/services/watchlistMoveNews');
-const { decideMove, PROMPTS, MOVE_CAP, callMoveModel, moveKey, prepareMoveBatch } = require('../src/services/watchlistMoveShadow') as typeof import('../src/services/watchlistMoveShadow');
+const { decideMove, PROMPTS, MOVE_CAP, MOVE_CAP_OPEN, callMoveModel, moveKey, prepareMoveBatch } = require('../src/services/watchlistMoveShadow') as typeof import('../src/services/watchlistMoveShadow');
 beforeEach(() => { cache.clear(); claims.clear(); reads.length = 0; failRead = failWrite = false; background.length = 0; });
 
 test('RKLB, NIO: two original out-of-window headlines, exact ET edges, early close, daylight saving', () => {
@@ -290,9 +290,10 @@ test('single owner, two charged calls, no leakage to reviewer, stable on magnitu
     assert.equal(calls.length, 7);
 });
 
-test('300 aggregate slots including review, fail closed on storage, rejection and both model faults', async () => {
-    assert.equal(MOVE_CAP, 300);
-    const f = make();
+test('daily slots including review, fail closed on storage, rejection and both model faults', async () => {
+    assert.ok(MOVE_CAP_OPEN < MOVE_CAP && MOVE_CAP <= 1200);
+    const C = MOVE_CAP_OPEN;
+    const f = { ...make(), session: 'reg' as const };
     let calls = 0;
     async function run(start: number | null, fault = '') {
         cache.clear(); claims.clear(); calls = 0;
@@ -303,7 +304,7 @@ test('300 aggregate slots including review, fail closed on storage, rejection an
             return { raw: JSON.stringify(system === MOVE_SYSTEM ? line : { ...review, supported: fault !== 'reject' }) };
         });
     }
-    for (const [start, n] of [[298,2], [299,1], [300,0], [null,0]] as const) {
+    for (const [start, n] of [[C - 2,2], [C - 1,1], [C,0], [null,0]] as const) {
         const r = await run(start);
         assert.equal(calls, n);
         assert.equal(r.status, n === 2 ? 'ai' : 'none');
@@ -322,6 +323,22 @@ test('300 aggregate slots including review, fail closed on storage, rejection an
     assert.equal((await run(0)).status, 'none');
     assert.equal((await decideMove(f, at, memoryStore(), claim, async () => assert.fail())).status, 'none');
     assert.equal((await decideMove(f, at, memoryStore(), async () => { throw Error(); }, async () => assert.fail())).status, 'none');
+});
+
+test('한도에 걸려 못 물은 것은 답이 아니다 — 마감 몫은 따로 있고 다음 회차에 다시 묻는다', async () => {
+    cache.clear(); claims.clear();
+    let used = MOVE_CAP_OPEN, calls = 0;
+    const store = { incrByFloat: async () => ++used };
+    const model = async (system: string) => { calls++; return { raw: JSON.stringify(system === MOVE_SYSTEM ? line : review) }; };
+    const open = { ...make(), session: 'reg' as const };
+    assert.equal((await decideMove(open, at, store, claim, model)).reason, 'cap');
+    assert.equal((await decideMove({ ...open, session: 'closed' }, at, store, claim, model)).status, 'ai');   // 마감 몫
+    assert.equal(calls, 2);
+    used = 0;
+    assert.equal((await decideMove(open, at, store, claim, model)).status, 'ai');   // 저장된 «cap» 은 다시 묻는다
+    assert.equal(calls, 4);
+    await decideMove(open, at + 3600_000, store, claim, model);
+    assert.equal(calls, 4);   // 답이 생기면 다시 묻지 않는다
 });
 
 test('dry ladder uses only one provider, including invalid JSON', async () => {
