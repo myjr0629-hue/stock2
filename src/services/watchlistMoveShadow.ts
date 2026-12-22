@@ -101,7 +101,7 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
     } catch { return none('storage', audit); }
 }
 
-interface Pulse { items?: { headline?: string; publishedAt: string; source: string }[] }
+interface Pulse { items?: { headline?: string; summaryEN?: string; publishedAt: string; source: string }[] }
 interface Brief { date: string; guard?: { ok: boolean }; reportEvidence?: { news?: MoveArticle[] } }
 interface Calendar { rows?: EarningsRow[]; generatedAt?: string }
 type Actuals = Record<string, number>;
@@ -133,7 +133,7 @@ export async function prepareMoveBatch(ts: string[], rows: Record<string, any>, 
     const report = docs?.[1] as Brief | null;
     const releases = await readReleases(docs ? calendar : null, at, day, prev, (docs?.[2] ?? {}) as Actuals, (docs?.[3] ?? {}) as Actuals);
     const common: MoveArticle[] = [archive, digest].flatMap(p => Array.isArray(p?.items) ? p.items : [])
-        .map(a => ({ title: a.headline || '', publishedAt: a.publishedAt, source: a.source, via: 'pulse' }));
+        .map(a => ({ title: a.headline || a.summaryEN || '', publishedAt: a.publishedAt, source: a.source, via: 'pulse' }));
     if (report?.date === day && report.guard?.ok === true) {
         for (const a of report.reportEvidence?.news ?? []) {
             common.push({ title: a.title, publishedAt: a.publishedAt, source: a.source, via: 'close' });

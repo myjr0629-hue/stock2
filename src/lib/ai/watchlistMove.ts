@@ -59,7 +59,10 @@ function companySubject(t: string, before: string) {
         .replace(/(?:['’]s)?\s+(?:stocks?|shares?|stock price|share price)$/i, '')
         .replace(/^(?:why\s+(?:is\s+)?|shares of )/i, '').trim();
     const names = [t, '$' + t, ...newsNamesFor(t).titleNames, ...(aliases[t] ?? [])];
-    return names.some(n => n.toLowerCase() === subject.toLowerCase());
+    const named = (s: string) => names.some(n => n.toLowerCase() === s.toLowerCase());
+    // "Nvidia and AMD fall" moves both names. Every part must be a bare name, not "a supplier of X".
+    const parts = subject.split(/\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+/).filter(Boolean);
+    return named(subject) || (parts.length > 1 && parts.every(p => /^[A-Z\d][\w.'’-]*(?:\s+[A-Z\d][\w.'’-]*){0,2}$/.test(p) && !/\b(?:for|to|of|with|from|at|by|sales|demand|suppliers?|rivals?)\b/i.test(p)) && parts.some(named));
 }
 
 // Restrict group-only headlines to a known peer category. A company name
@@ -127,7 +130,9 @@ export function buildMoveFacts(f: WhyFacts, at: number, articles: MoveArticle[],
         return p?.kind === 'peer' && Number.isFinite(p.change) ? { symbol: p.symbol, change: p.change } : null;
     };
     const { date, ticker, session, change } = f;
-    const start = etWallTimeToMs(date, 240);
+    // Overnight news moves the pre-market before trading reopens at 04:00. Evening recaps of the
+    // previous session stay out, so the pre-market window opens at midnight.
+    const start = etWallTimeToMs(date, session === 'pre' ? 0 : 240);
     const end = Math.min(at, etWallTimeToMs(date, session === 'pre' ? 570 : sessionCloseMinutes(date)));
     const prev = prevTradingDate(date);
     const prevClose = etWallTimeToMs(prev, sessionCloseMinutes(prev));

@@ -65,6 +65,35 @@ test('RKLB, NIO: two original out-of-window headlines, exact ET edges, early clo
     assert.equal(make([{ ...news, publishedAt: day + 'T11:00:00' }]).articles.length, 0);
 });
 
+test('12/22 pre-market: overnight report, coordinated subjects and the archived chip headline', async () => {
+    const date = '2026-12-22', now = Date.parse(date + 'T09:30:00Z');
+    const pre = (changePct: number) => ({ session: 'pre', price: 110, changePct: 1, extendedPrice: 106, extendedChangePct: changePct });
+    const joint = article('House Passes Chip Control Bill; Nvidia and AMD Fall 5%, TSMC and Broadcom Drop Over 3%', 'NewsBreak', date + 'T08:34:00Z');
+    const facts = (t: string, items: MoveArticle[]) => {
+        const f = buildWhyFacts(t, pre(-3.85), null, [], null, movePeer(t), { SPY: pre(-0.3), SMH: pre(-3.4) }, now)!;
+        assert.equal(f.session, 'pre');
+        return buildMoveFacts(f, now, items);
+    };
+    assert.equal(facts('NVDA', [joint]).articles.length, 1);
+    // The evening recap describes the previous session.
+    assert.equal(facts('NVDA', [{ ...joint, publishedAt: date + 'T02:00:00Z' }]).articles.length, 0);
+    for (const t of ['NVDA', 'AMD']) assert.equal(moveDirection(t, joint.title, -4, 'company'), true);
+    for (const title of ['A supplier to Nvidia and AMD falls 5%', 'Demand for Nvidia and AMD falls after export bill', 'Demand For Nvidia and AMD Falls After Export Bill', 'Nvidia and AMD sales fall after export bill'])
+        assert.equal(moveDirection('AMD', title, -4, 'company'), false, title);
+    const orig = Date.now;
+    Date.now = () => now;
+    try {
+        cache.set('newsarchive:v1:' + date, { items: [{ summaryEN: 'Chip stocks fall after House passes bill tightening AI export controls', source: 'CNBC', publishedAt: date + 'T09:26:00Z' }] });
+        // One company title is required before a group headline may explain the move.
+        cache.set(moveNewsKey('NVDA'), [{ ...joint, ref: 'r1', fetchedAt: now }]);
+        const run = await prepareMoveBatch(['NVDA'], { NVDA: pre(-3.85), SPY: pre(-0.3), SMH: pre(-3.4) }, now, null, null, new Map());
+        await run('NVDA');
+        const titles = cache.get(moveKey('NVDA', date)).facts.articles.map((a: MoveArticle) => a.title);
+        assert.ok(titles.includes('Chip stocks fall after House passes bill tightening AI export controls'));
+        assert.equal(titles.length, 2);
+    } finally { Date.now = orig; }
+});
+
 test('AMZN: neither numbers nor counterparties may be stitched across contracts', () => {
     const a = article('Amazon (NASDAQ: AMZN) Stock Climbs 1.5% on Vistra and X-energy Nuclear Deal', 'kalkine.com');
     const b = article('Amazon Stock Rises as It Locks In 1,872 MW of Nuclear Power', 'TradingView');
