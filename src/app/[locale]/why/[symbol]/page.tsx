@@ -1,0 +1,83 @@
+import { notFound, permanentRedirect } from 'next/navigation';
+import { WhyPage, type Questions } from '@/components/seo/WhyPage';
+import { toLoc, type Loc } from '@/lib/earningsWeek';
+import { markPageView } from '@/lib/marketing/pageViewMark';
+import { buildEarningsPageView, earningsPath, EP_COPY, isEarningsPageTicker, longDate } from '@/lib/seo/earningsPage';
+import { earningsSymbol, percent, timeET, WHY_COPY, whyHeading, whyMetadata, whyPath } from '@/lib/seo/whyPage';
+import { canonicalShareClass } from '@/lib/tickerSymbol';
+import { readEarningsPageSnapshot } from '@/services/earningsPageService';
+import { isWhyTicker, readWhyPage, type WhyMove } from '@/services/whyPageService';
+
+export const dynamic = 'force-dynamic';
+type Props = { params: Promise<{ locale: string; symbol: string }> };
+
+async function load({ params }: Props) {
+  const { locale, symbol } = await params;
+  const l = toLoc(locale), ticker = canonicalShareClass(symbol);
+  if (l !== locale || !/^[a-zA-Z]+(?:[.-][a-zA-Z])?$/.test(symbol) || !isWhyTicker(ticker)) notFound();
+  if (symbol !== ticker) permanentRedirect(whyPath(l, ticker));
+  const view = await readWhyPage(ticker);
+  return { l, view, heading: whyHeading(view, l) };
+}
+
+export async function generateMetadata(props: Props) {
+  const { l, view, heading } = await load(props);
+  return whyMetadata(l, heading, !!view.modified, view.ticker);
+}
+
+async function nextEarnings(t: string, l: Loc, now: number) {
+  if (!isEarningsPageTicker(t)) return null;
+  const snap = await readEarningsPageSnapshot(now);
+  const { next, following } = buildEarningsPageView(t, snap, now);
+  const event = next?.phase === 'done' ? following : next;
+  return event ? longDate(event.date, l) + ' ET' + (event.dateStatus === 'confirmed' ? '' : EP_COPY[l].estTag) : null;
+}
+
+function sources(m: WhyMove, l: Loc) {
+  return m.sources.map(({ title, source, publishedAt, url }, i) =>
+    <li key={i}>{url ? <a href={url} rel="noreferrer">{title}</a> : title}
+      <small>{source} · <time dateTime={publishedAt}>{timeET(Date.parse(publishedAt), l)}</time></small>
+    </li>);
+}
+
+export default async function WhyTickerPage(props: Props) {
+  const { l, view, heading } = await load(props);
+  const { current: m, history, quote, ticker, now } = view;
+  await markPageView('why_ticker', l);
+  const c = WHY_COPY[l], t = earningsSymbol(ticker);
+  const next = await nextEarnings(t, l, now);
+  const comparison = m && [
+    m.sector && c.sector + ' ' + m.sector.symbol + ' ' + percent(m.sector.change),
+    m.market != null && 'S&P 500 (SPY) ' + percent(m.market),
+  ].filter(Boolean).join(' · ');
+  const change = quote?.change ?? m?.change;
+  const at = quote?.at ?? m?.at;
+  const phase = quote?.session ?? m?.session;
+  const stamp = phase && at ? c[phase] + ' · ' + timeET(at, l) : '';
+  const price = quote ? '$' + quote.price.toFixed(2) + ' ' : '';
+  const questions: Questions = [];
+  if (change != null) questions.push([c.priceQ, stamp + ' · ' + price + percent(change) + ' (' + c.basis + ')']);
+  if (comparison && m) questions.push([c.peerQ, comparison + ' · ' + timeET(m.at, l)]);
+  if (next) questions.push([c.earningsQ, next]);
+
+  return <WhyPage l={l} ticker={ticker} heading={heading} modified={view.modified} faq={questions.length >= 2 ? questions : []}>
+    {change != null && <section className="quote">
+      <small>{stamp}</small>
+      <div className="number">{price}{percent(change)}</div>
+      <small>{c.basis}</small>
+      {comparison && <p>{comparison}</p>}
+      {m && <small>{c.asOf} · {timeET(m.at, l)}</small>}
+    </section>}
+    <a className="cta" href={'/app?from=why_' + ticker.toLowerCase().replace('.', '_') + '_' + l} rel="nofollow">{c.app} →<small>{c.appSub}</small></a>
+    {m && <section><h2>{c.sources}</h2><ul>{sources(m, l)}</ul></section>}
+    {history.length > 0 && <section>
+      <h2>{c.history}</h2>
+      <ul>{history.map(h => <li key={h.date}>
+        <strong>{timeET(h.at, l)} · {c[h.session]} · {percent(h.change)}</strong>
+        <p>{h.text[l]}</p>
+        <details><summary>{c.sources}</summary><ul>{sources(h, l)}</ul></details>
+      </li>)}</ul>
+    </section>}
+    {next && <section><h2>{c.next}</h2><a href={earningsPath(l, t)}>{next}</a></section>}
+  </WhyPage>;
+}

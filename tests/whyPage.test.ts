@@ -1,0 +1,237 @@
+// 오프라인 렌더. WHY_HTML_DIR 지정 시 375px 검사용 가상 사례를 저장한다.
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { normalizeFrom } from '../src/lib/marketing/storeRedirect';
+import { emptySnapshot } from '../src/lib/seo/earningsPage';
+
+const base = 'https://local.test';
+const stub = (name: string, exports: unknown) => {
+  const id = require.resolve(name);
+  require.cache[id] = { id, filename: id, loaded: true, exports } as any;
+};
+const day = '2026-12-22';
+const clock = (date: string, hour: string) => Date.parse(date + 'T' + hour + ':00Z');
+let now = clock(day, '16:00');
+Date.now = () => now;
+const values = new Map<string, any>();
+const calls: string[][] = [], pv: string[] = [];
+let down = false, http = 0, writes = 0;
+globalThis.fetch = async () => { http++; throw Error('unexpected HTTP'); };
+stub('../src/lib/net/publicBase', { publicBase: () => base });
+stub('../src/lib/marketing/pageViewMark', { markPageView: async (g: string, l: string) => pv.push(g + '/' + l) });
+stub('../src/services/redisClient', {
+  mgetFromCache: async (keys: string[]) => keys.map(k => values.get(k) ?? null),
+  mgetFromCacheStrict: async (keys: string[]) => {
+    if (down) throw Error('offline');
+    calls.push(keys);
+    return keys.map(k => values.get(k) ?? null);
+  },
+  setInCache: async () => { writes++; throw Error('unexpected write'); },
+});
+stub('../src/services/intrinioClient', {
+  SNAP_LAST_GOOD_PREFIX: 'quote:',
+  peekOfficialSessionClose: async (t: string, d: string) => values.get('close:' + d + t) ?? null,
+  peekEodCloseRow: async () => null,
+});
+stub('../src/services/earningsPageService', { readEarningsPageSnapshot: async () => ({
+  ...emptySnapshot(now), calendarOk: true,
+  next: { NVDA: [{ ticker: 'NVDA', date: '2027-02-24', hour: 'amc', dateStatus: 'confirmed' }] },
+}) });
+stub('../src/services/todayPicksService', { readPicks: async () => ({ doc: null, off: false }) });
+stub('../src/components/share/ShareLanding', { ShareLanding: () => null });
+stub('next/headers', { headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) });
+stub('../src/services/darkPool', { getDarkPoolCurrent: async (ticker: string) => ({
+  session: day, row: { ticker, date: day, pct: 45, volume: 100000, marketAvg: 50 },
+}) });
+stub('../src/services/structureService', { peekStructureLevelsDetailed: async () => ({ levels: new Map(), noSnapshot: [] }) });
+stub('../src/lib/seo/tickerEarningsIntent', { readIntent: async () => null });
+
+const { moveKey, MOVE_PUBLIC_SWITCH } = require('../src/services/watchlistMovePublic');
+const detail = require('../src/app/[locale]/why/[symbol]/page');
+const hub = require('../src/app/[locale]/why/page');
+const og = require('../src/app/[locale]/why/[symbol]/opengraph-image').default;
+const earnings = require('../src/app/[locale]/earnings/[symbol]/page');
+const flow = require('../src/app/[locale]/flow/[ticker]/page');
+const { buildSitemap } = require('../src/lib/seo/sitemap');
+const props = (locale = 'en', symbol = 'NVDA') => ({ params: Promise.resolve({ locale, symbol, ticker: symbol }), searchParams: Promise.resolve({}) });
+const html = async (l = 'en', t = 'NVDA', page = detail) => renderToStaticMarkup(await page.default(props(l, t)));
+const meta = async (t = 'NVDA', l = 'en') => detail.generateMetadata(props(l, t));
+const urls = async (ls?: string[]) => (await buildSitemap(ls)).filter((e: any) => e.url.includes('/why'));
+const ld = (h: string) => JSON.parse(h.match(/<script type="application\/ld\+json">(.+?)<\/script>/)![1])['@graph'];
+const line = {
+  ko: '반도체 수출 규제가 강화되면서 엔비디아 주가가 하락했습니다.',
+  ja: '半導体の輸出規制強化を受け、エヌビディアの株価は下落しました。',
+  en: 'Nvidia shares fell after the announcement of tighter chip export controls.',
+};
+const up = { ko: '신규 공급 계약 소식에 주가가 올랐습니다.', en: 'Shares rose on news of a new supply agreement.', ja: '新たな供給契約の発表を受けて株価が上がりました。' };
+function put(t: string, d: string, session = 'reg', change = -3, time = '15:56') {
+  const at = clock(d, time);
+  const doc = { status: 'ai', at, facts: { ticker: t, date: d, change, session, market: 0, sector: { symbol: 'SMH', change: -1.4 } },
+    line: { cause: 'company', ...(change > 0 ? up : line) },
+    cited: [{ title: change > 0 ? 'Shares rise on supply deal' : 'Nvidia shares fall as chip export controls tighten',
+      source: 'Example Markets', publishedAt: new Date(at - 600000).toISOString(), url: 'https://example.org/markets', body: 'BODY_HIDDEN' },
+      { title: 'Market update', source: 'Example Wire', publishedAt: new Date(at - 500000).toISOString(), url: 'javascript:alert(1)' }],
+    writer: { raw: 'RAW_HIDDEN' } };
+  values.set(moveKey(t, d), doc);
+  return doc;
+}
+function quote(t: string, price: number, at = now - 60000) {
+  values.set('quote:' + t, { rt: { eod_close_date: '2026-12-21', eod_close_price: 100,
+    normal_market_hours_last_time: new Date(at).toISOString(), normal_market_hours_last_price: price,
+    last_price: 101, last_time: new Date(at).toISOString() } });
+}
+const titles = { ko: '엔비디아(NVDA) 주가, 오늘 왜 떨어졌나 · 12월 22일',
+  en: 'Why Is Nvidia (NVDA) Stock Down Today? Dec 22', ja: 'エヌビディア(NVDA)の株価はなぜ下がった？ 12月22日' };
+let checks = 0;
+async function check(label: string, run: () => Promise<void>) { await run(); console.log('✓ ' + label); checks++; }
+
+(async () => {
+  assert.equal(moveKey('NVDA', day), 'wl-ai:move:v2:' + day + ':NVDA');
+  assert.equal(require.cache[require.resolve('../src/services/watchlistMoveShadow')], undefined);
+  values.set(MOVE_PUBLIC_SWITCH, 1);
+  const nv = put('NVDA', day);
+  quote('NVDA', 97);
+  put('NVDA', '2026-12-21', 'closed', 1.8, '21:06');
+  put('TSLA', day, 'reg', 6, '15:58');
+  quote('TSLA', 106);
+  put('AAPL', '2026-12-16', 'closed', 3, '21:10');
+  put('MSFT', '2026-12-15', 'closed', 2, '21:05');
+  put('AMD', day).status = 'none';
+  quote('AMD', 97);
+  put('MU', day).cited = [];
+  quote('MU', 97);
+  put('ORCL', day, 'reg', -3, '15:15');
+  quote('ORCL', 95, now - 310000);
+  await check('기존 알림·앱·오늘 볼 것과 공개 키 호환', async () => {
+    const { readMoves, readClosedMoves } = require('../src/services/watchlistMovePublic');
+    const stored = (await readMoves(['NVDA'], now)).NVDA;
+    assert.deepEqual(stored.text, line);
+    assert.deepEqual(Object.keys(stored.sources[0]).sort(), ['publishedAt', 'source', 'title']);
+    const prior = [{ ticker: 'NVDA', session: '2026-12-21', changePct: 1.8 }];
+    assert.deepEqual((await readClosedMoves(prior, now)).NVDA, up);
+    values.set(MOVE_PUBLIC_SWITCH, 0);
+    assert.deepEqual(await readClosedMoves(prior, now), {});
+    assert.deepEqual(await readMoves(['NVDA'], now), {});
+    values.set(MOVE_PUBLIC_SWITCH, 1);
+  });
+  await check('세 언어 제목·첫 문장·근거·가격·비교·실적·PV·앱 링크·구조화 데이터', async () => {
+    for (const l of ['en', 'ko', 'ja'] as const) {
+      const h = await html(l), m = await meta('NVDA', l);
+      assert.equal(m.title, titles[l]); assert.equal(m.description, line[l]);
+      assert.ok(h.includes('<h1>' + titles[l] + '</h1><p class="lead">' + line[l] + '</p>'));
+      assert.equal(m.robots.index, true);
+      assert.equal(m.alternates.canonical, base + '/' + l + '/why/NVDA');
+      for (const x of ['ko', 'en', 'ja', 'x-default']) assert.equal(m.alternates.languages[x], base + '/' + (x === 'x-default' ? 'en' : x) + '/why/NVDA');
+      for (const word of ['$97.00', '-3.00%', '10:59 ET', 'SMH -1.40%', 'SPY) 0.00%', 'Example Wire', '10:46 ET',
+        'href="https://example.org/markets"', '/' + l + '/earnings/NVDA', '2027', up[l], '/app?from=why_nvda_' + l]) assert.ok(h.includes(word), word);
+      assert.equal(normalizeFrom('why_nvda_' + l), 'why_nvda_' + l);
+      assert.doesNotMatch(h, /javascript:|RAW_HIDDEN|BODY_HIDDEN|NewsArticle/);
+      assert.ok(pv.includes('why_ticker/' + l));
+      const [page, faq] = ld(h);
+      assert.equal(page['@type'], 'WebPage'); assert.equal(page.url, m.alternates.canonical);
+      assert.equal(page.dateModified, new Date(nv.at).toISOString());
+      assert.equal(faq['@type'], 'FAQPage'); assert.equal(faq.mainEntity.length, 3);
+      for (const q of faq.mainEntity) assert.ok(h.includes('<dt>' + q.name + '</dt>'));
+      if (process.env.WHY_HTML_DIR) writeFileSync(process.env.WHY_HTML_DIR + '/why-' + l + '.html',
+        '<!doctype html><html lang="' + l + '"><head><meta charset="utf-8"><meta name="viewport" content="width=375"><style>body{margin:0;width:375px}</style></head><body>' + h + '</body></html>');
+    }
+  });
+  await check('이유 없음·미검증·기사 없음·낡은 시세·5거래일 경계', async () => {
+    for (const t of ['MSFT', 'AMD', 'MU', 'ORCL']) {
+      const m = await meta(t);
+      assert.equal(m.robots.index, false, t);
+      assert.doesNotMatch(m.title, /Up|Down|Rise|Fall/);
+      assert.equal(ld(await html('en', t)).length, 1);
+    }
+    assert.ok((await meta('AAPL')).robots.index);
+    assert.match(await html('ko', 'AAPL'), /오늘은.*확인된 기사를 찾지 못했습니다/);
+    assert.doesNotMatch((await meta('AAPL')).title, /Down|Up/);
+  });
+  await check('모음 절대 등락률·사이트맵 두 경로·시각·hreflang', async () => {
+    const h = await html('en', '', hub);
+    assert.ok(h.indexOf('/why/TSLA') >= 0 && h.indexOf('/why/TSLA') < h.indexOf('/why/NVDA'));
+    assert.doesNotMatch(h, /why\/AAPL/); assert.ok(pv.includes('why/en'));
+    assert.equal((await hub.generateMetadata(props())).alternates.canonical, base + '/en/why');
+    const all = await urls();
+    assert.equal(all.length, 12);
+    assert.equal((await urls(['ko'])).length, 4);
+    const xml = await (await require('../src/app/sitemap-ko.xml/route').GET()).text();
+    assert.ok(xml.includes('/ko/why/NVDA</loc><lastmod>' + new Date(nv.at).toISOString()));
+    assert.doesNotMatch(xml, /\/(en|ja)\/why/);
+    for (const e of all) {
+      const t = e.url.split('/').pop();
+      assert.ok(['why', 'NVDA', 'TSLA', 'AAPL'].includes(t));
+      assert.equal(+e.lastModified, t === 'NVDA' ? nv.at : t === 'AAPL' ? clock('2026-12-16', '21:10') : clock(day, '15:58'));
+      assert.ok(e.alternates.languages['x-default'].startsWith(base + '/en/why'));
+    }
+    assert.ok(calls.every(c => c.length <= 120));
+    assert.equal(calls.flat().filter(k => k === moveKey('NVDA', day)).length, 1);
+  });
+  await check('시세 반전 즉시 차단·과거 글 보존·공개 스위치와 장애 우선', async () => {
+    quote('TSLA', 93); quote('NVDA', 103);
+    assert.equal((await meta('TSLA')).robots.index, false);
+    assert.equal((await meta()).robots.index, true);
+    assert.doesNotMatch(await html(), /Nvidia shares fell/);
+    assert.equal((await hub.generateMetadata(props())).robots.index, false);
+    assert.equal((await urls()).length, 6);
+    values.set(MOVE_PUBLIC_SWITCH, 0);
+    assert.equal((await meta()).robots.index, false);
+    assert.equal((await urls()).length, 0);
+    assert.doesNotMatch(await html(), /supply agreement/);
+    assert.equal((await hub.generateMetadata(props())).robots.index, false);
+    assert.doesNotMatch(await html('ko', 'NVDA', earnings), /href="\/ko\/why\//);
+    values.set(MOVE_PUBLIC_SWITCH, '1');
+    down = true; assert.equal((await meta()).robots.index, false); down = false;
+    quote('TSLA', 106); quote('NVDA', 97);
+    assert.equal((await meta('TSLA')).title, 'Why Is Tesla (TSLA) Stock Up Today? Dec 22');
+  });
+  await check('잘못된 티커 404·소문자와 클래스 주식 308', async () => {
+    for (const t of ['FAKE', 'ZZZZ', 'A/B', 'NULL', '%', 'N VDA', 'BRK..B', '']) await assert.rejects(meta(t), /FALLBACK;404/);
+    for (const t of ['nvda', 'brk-b']) await assert.rejects(meta(t), (e: any) => e.digest.includes('308') && e.digest.includes(t === 'nvda' ? '/en/why/NVDA' : '/en/why/BRK.B'));
+  });
+  await check('OG 이미지 오프라인 PNG 렌더', async () => {
+    const response = await og(props());
+    const png = Buffer.from(await response.arrayBuffer());
+    assert.equal(png.toString('ascii', 1, 4), 'PNG'); assert.equal(png.readUInt32BE(16), 1200);
+  });
+  await check('실적·flow 실제 렌더에서 조건부 링크', async () => {
+    assert.equal(http, 0); assert.equal(writes, 0);
+    globalThis.fetch = async input => {
+      if (String(input).startsWith(base + '/api/undercurrent/ticker?')) return Response.json({ success: true, cards: [] });
+      http++; throw Error('unexpected HTTP');
+    };
+    for (const page of [earnings, flow]) {
+      assert.ok((await html('ko', 'NVDA', page)).includes('href="/ko/why/NVDA"'));
+      assert.doesNotMatch(await html('ko', 'AMD', page), /href="\/ko\/why\//);
+    }
+    assert.equal(http, 0); assert.equal(writes, 0);
+  });
+  await check('장전 시세와 세션 경계·2시간 만료', async () => {
+    now = clock(day, '13:55');
+    put('AMD', day, 'pre', 1, '13:45'); quote('AMD', 94);
+    assert.match((await meta('AMD')).title, /Up in Premarket/);
+    now = clock(day, '14:30'); quote('AMD', 101);
+    assert.equal((await meta('AMD')).robots.index, false);
+    now = clock(day, '18:00'); quote('TSLA', 106);
+    assert.equal((await meta('TSLA')).robots.index, false);
+  });
+  await check('주말·휴장·조기 마감·월요일 장전 전후·공식 종가 대조', async () => {
+    const d = '2026-12-24';
+    put('NVDA', d, 'closed', -3, '18:10');
+    values.set('close:' + d + 'NVDA', { close: 97, prevClose: 100 });
+    for (const date of ['2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28']) {
+      now = clock(date, '08:59');
+      assert.equal((await meta()).title, 'Why Did Nvidia (NVDA) Stock Fall on Dec 24?');
+      assert.match(await html(), /13:00 ET/);
+      assert.match(await html('en', '', hub), /Dec 24/);
+      assert.doesNotMatch((await meta('NVDA', 'ko')).title, /오늘/);
+    }
+    values.set('close:' + d + 'NVDA', { close: 102, prevClose: 100 });
+    assert.doesNotMatch((await meta()).title, /Fall/);
+    now = clock('2026-12-28', '09:00');
+    assert.equal((await hub.generateMetadata(props())).robots.index, false);
+    assert.equal(http, 0); assert.equal(writes, 0);
+  });
+  console.log(checks + ' checks passed');
+})().catch(e => { console.error(e); process.exitCode = 1; });

@@ -82,7 +82,13 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
     })
     .catch(() => ({ earningsTickers: [], hasHub: false, hasScorecard: false }));
 
+  const why = await import('@/services/whyPageService').then(m => m.whySitemapEntries()).catch(() => []);
+
   for (const loc of locales) {
+    for (const { path, at } of why) {
+      entries.push({ url: `${base}/${loc}${path}`, lastModified: new Date(at), changeFrequency: 'hourly',
+        priority: 0.7, alternates: langAlternates(base, path) });
+    }
     for (const p of STATIC_PATHS) {
       entries.push({
         url: `${base}/${loc}${p}`,

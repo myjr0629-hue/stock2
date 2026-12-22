@@ -10,6 +10,7 @@
 //   기존 `seo` 계열 누적(21일 142)은 분리 전 기준선으로 남는다.
 // Does NOT touch the mobile apps or the app-view UI — a separate discovery surface.
 // ============================================================================
+import { whyLink } from '@/components/seo/WhyLink';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { cache } from 'react';
 import { headers, cookies } from 'next/headers';
@@ -458,7 +459,7 @@ export default async function FlowTickerPage(
   if (!view) notFound();
   await markPageView('ticker', locale); // 사람 페이지뷰 — 응답 뒤 집계(lib/marketing/pageViewHuman)
   const { data, m, levelsFresh, levelsAsOf, proseFresh, lvl } = view;
-  const intent = await getEarn(ticker);
+  const [intent, why] = await Promise.all([getEarn(ticker), whyLink(ticker, locale)]);
   const earnings = intent ? intentCopy(intent, locale) : null;
   const l = L[locale] ?? L.en;
   const cards = (data?.cards || []).filter((c) => c.plainTitle);
@@ -649,6 +650,7 @@ export default async function FlowTickerPage(
       <h1 style={S.h1}>{l.h1(ticker)}</h1>
       {answer && <p data-seo-answer="" style={S.answer}>{answer}</p>}
       <p style={S.sub}>{l.sub(ticker)}</p>
+      {why}
 
       {metrics.length > 0 && (
         <section>

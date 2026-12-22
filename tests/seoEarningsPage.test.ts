@@ -61,6 +61,8 @@ stub('../src/services/redisClient', {
     return null;
   },
   mgetFromCacheStrict: async (keys: string[]) => {
+    // 실적 스냅샷과 별도로 등락 이유의 공개 여부만 확인한다. 꺼져 있으면 본문 조회가 없어야 한다.
+    if (keys.length === 1 && keys[0] === 'wl-ai:move-public:v1') return [0];
     reads.push(...keys);
     if (storeDown || recordsDown) throw new Error('down');
     // IONQ 11/5 는 회사 공지가 장후(amc) — 장전(bmo)으로 남은 옛 기록은 채점표처럼 빠져야 한다

@@ -3,6 +3,7 @@
 //   문구·판정은 lib/seo/earningsPage.ts, 읽기는 services/earningsPageService.ts(저장본만 · 공급사 호출 0).
 //   색인 기준을 충족하지 못하면 noindex,follow — 사이트맵도 같은 판정(indexableTickers)으로만 싣는다.
 // ============================================================================
+import { whyLink } from '@/components/seo/WhyLink';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -133,7 +134,7 @@ const CSS = `
 
 export default async function EarningsTickerPage(props: Props) {
   const { l, ticker, view, at, nowMs } = await load(props);
-  await markPageView('earnings_ticker', l);
+  const [why] = await Promise.all([whyLink(ticker, l), markPageView('earnings_ticker', l)]);
   const c = EP_COPY[l];
   const base = publicBase();
   const name = nameWithTicker(ticker, l);
@@ -197,6 +198,7 @@ export default async function EarningsTickerPage(props: Props) {
       <div className="ep-kicker">{c.kicker}</div>
       <h1 className="ep-h1">{c.h1(name)}</h1>
       <p className="ep-lead">{slotLine ? `${c.lead(name)}${l === 'ja' ? '' : ' '}${slotLine}` : c.lead(name)}</p>
+      {why}
       <nav className="ep-langs" aria-label="language">
         {EP_LOCALES.map((x) => (
           <a key={x} href={earningsPath(x, ticker)} hrefLang={x} aria-current={x === l ? 'page' : undefined}>{{ ko: '한국어', en: 'English', ja: '日本語' }[x]}</a>

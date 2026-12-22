@@ -1,3 +1,4 @@
+import { moveKey } from './watchlistMovePublic';
 import { createHash } from 'node:crypto';
 import { etDateOf, prevTradingDate } from '@/lib/marketCalendar';
 import { FreshTierSkipped, withFreshTier } from '@/lib/ai/freshTier';
@@ -13,7 +14,7 @@ import type { EarningsRow } from './earningsCalendarService';
 const TTL = 5 * 86400;
 export const MOVE_CAP = 300;
 export const moveDueKey = (ticker: string, date: string) => 'wl-ai:move-due:v2:' + date + ':' + ticker;
-export const moveKey = (ticker: string, date: string) => 'wl-ai:move:v2:' + date + ':' + ticker;
+export { moveKey };
 const releaseKey = (day: string) => 'wl-ai:move-actuals:v2:' + day;
 
 export async function callMoveModel(system: string, input: object, dryRun = false, deps: Partial<LadderDeps> = {}) {

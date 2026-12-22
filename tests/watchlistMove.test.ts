@@ -6,7 +6,8 @@ import { checkMove, reviewFailure, publisher } from '../src/lib/ai/watchlistMove
 import { buildWhyFacts } from '../src/lib/ai/watchlistWhy';
 
 const cache = new Map<string, any>(), claims = new Set<string>();
-let reads = 0, failRead = false, failWrite = false;
+const reads: string[][] = [];
+let failRead = false, failWrite = false;
 function stub(id: string, exports: unknown) {
     const filename = require.resolve(id);
     require.cache[filename] = { id: filename, filename, loaded: true, exports } as any;
@@ -30,7 +31,7 @@ function reason(f: ReturnType<typeof make>, patch: object = {}) {
     return r.ok ? 'pass' : r.reason;
 }
 const claim = async (k: string) => !claims.has(k) && !!claims.add(k);
-const mget = async (keys: string[]) => { reads++; if (failRead) throw Error(); return keys.map(k => cache.get(k) ?? null); };
+const mget = async (keys: string[]) => { reads.push(keys); if (failRead) throw Error(); return keys.map(k => cache.get(k) ?? null); };
 stub('../src/services/redisClient', {
     getFromCache: async (k: string) => cache.get(k) ?? null,
     mgetFromCache: mget, mgetFromCacheStrict: mget,
@@ -44,7 +45,7 @@ const background: Function[] = [];
 stub('next/server', { ...require('next/server'), after: (fn: Function) => background.push(fn) });
 const { MOVE_SWITCH, moveEnabled, retainMoveNews, refreshMoveNews, moveNewsKey } = require('../src/services/watchlistMoveNews');
 const { decideMove, PROMPTS, MOVE_CAP, callMoveModel, moveKey, prepareMoveBatch } = require('../src/services/watchlistMoveShadow') as typeof import('../src/services/watchlistMoveShadow');
-beforeEach(() => { cache.clear(); claims.clear(); reads = 0; failRead = failWrite = false; background.length = 0; });
+beforeEach(() => { cache.clear(); claims.clear(); reads.length = 0; failRead = failWrite = false; background.length = 0; });
 
 test('RKLB, NIO: two original out-of-window headlines, exact ET edges, early close, daylight saving', () => {
     for (const [t, time, title] of [
@@ -345,7 +346,7 @@ test('previous trading day actual retained when rolling calendar has dropped it'
     } finally { Date.now = orig; }
 });
 
-test('public response bytes and one cache round trip unchanged, including existing public why switch', async () => {
+test('shadow switch preserves public response bytes and separate line and public move reads', async () => {
     const orig = Date.now;
     Date.now = () => at;
     try {
@@ -357,9 +358,12 @@ test('public response bytes and one cache round trip unchanged, including existi
             cache.set(whyKey(loc,'NVDA',day), { ticker: 'NVDA', day, loc, at, retryAt: at + 20000, status: 'ai', line: { text: 'current', until: at + 20000 } });
             const read = async (enabled: number) => {
                 cache.set(MOVE_SWITCH, enabled);
-                reads = 0;
+                reads.length = 0;
                 const response = await GET(new Request('http://local/?t=NVDA,AMD&loc=' + loc));
-                assert.equal(reads, 2);   // 줄 읽기와 나란히 이유 읽기 한 번(12/22)
+                assert.equal(reads.length, 2);
+                assert.ok(reads.some(keys => keys.includes('wlai:off') && keys.includes(MOVE_SWITCH)));
+                assert.deepEqual(reads.find(keys => keys.includes('wl-ai:move-public:v1')),
+                    ['wl-ai:move-public:v1', moveKey('NVDA', day), moveKey('AMD', day)]);
                 assert.equal(response.status, 200);
                 return Buffer.from(await response.arrayBuffer());
             };

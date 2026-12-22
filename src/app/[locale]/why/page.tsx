@@ -1,0 +1,38 @@
+import { notFound } from 'next/navigation';
+import { WhyPage } from '@/components/seo/WhyPage';
+import { toLoc } from '@/lib/earningsWeek';
+import { markPageView } from '@/lib/marketing/pageViewMark';
+import { mdName, nameWithTicker } from '@/lib/seo/earningsPage';
+import { earningsSymbol, percent, timeET, WHY_COPY, whyMetadata, whyPath } from '@/lib/seo/whyPage';
+import { readWhyHub } from '@/services/whyPageService';
+import { moveDay } from '@/services/watchlistMovePublic';
+
+export const dynamic = 'force-dynamic';
+type Props = { params: Promise<{ locale: string }> };
+
+async function load({ params }: Props) {
+  const { locale } = await params;
+  const l = toLoc(locale);
+  if (l !== locale) notFound();
+  const rows = await readWhyHub();
+  const c = WHY_COPY[l], day = rows[0]?.move.date ?? moveDay(Date.now());
+  const heading = { title: c.hub + ' · ' + mdName(day, l), description: rows.length ? c.intro : c.empty };
+  return { l, rows, heading };
+}
+
+export async function generateMetadata(props: Props) {
+  const { l, rows, heading } = await load(props);
+  return whyMetadata(l, heading, rows.length > 0);
+}
+
+export default async function WhyHub(props: Props) {
+  const { l, rows, heading } = await load(props);
+  await markPageView('why', l);
+  return <WhyPage l={l} heading={heading} modified={Math.max(0, ...rows.map(r => r.move.at)) || null}>
+    <ul>{rows.map(({ move: m, change, at }) => <li key={m.ticker}>
+      <strong><a href={whyPath(l, m.ticker)}>{nameWithTicker(earningsSymbol(m.ticker), l)}</a> · {percent(change)}</strong>
+      <small>{WHY_COPY[l][m.session]} · {timeET(at, l)}</small>
+      <p>{m.text[l]}</p>
+    </li>)}</ul>
+  </WhyPage>;
+}
