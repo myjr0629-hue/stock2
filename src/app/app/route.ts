@@ -281,7 +281,8 @@ export async function GET(request: NextRequest) {
   //         이 브라우저가 이미 받았거나(배정 API 의 sg_cpn 쿠키) 이 IP 가 24시간 안에 받았을 때만(이미 받은 사람의 재열람).
   //   그 밖(소진·조회 실패·설정 없음·봇)은 아래 예전 동작 그대로(Play 302 · 앱 안 브라우저 안내 화면). 배정·하루 상한·IP 상한은 배정 API 그대로.
   //   살아 있는 애플 코드 링크(아이폰·안드)와 PC 는 조회하지 않고 예전 그대로.
-  const androidCouponPage = hitPlatform === 'android' && !(code && isLivePromoCode(code)) && androidCouponLive()
+  //   ★2026-12-22 «왜 움직였나» 페이지(from=why_*)는 예외 — «내 종목의 이유 보기»를 누른 사람에게 쿠폰 화면을 끼우지 않고 바로 스토어로 보낸다.
+  const androidCouponPage = hitPlatform === 'android' && !/^why_/.test(fromTag ?? '') && !(code && isLivePromoCode(code)) && androidCouponLive()
     && !UA_BOT_RE.test(ua) && !isPreviewBot(ua)
     && await playCouponScreenEligible({ claimed: request.cookies.get(COUPON_CLAIMED_COOKIE)?.value === '1', ip: clientIp(request.headers) });
 
