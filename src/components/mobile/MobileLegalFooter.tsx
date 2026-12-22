@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Link, usePathname } from '@/i18n/routing';
 
 /**
@@ -12,13 +12,27 @@ import { Link, usePathname } from '@/i18n/routing';
 export function MobileLegalFooter() {
     const pathname = usePathname();
     const t = useTranslations('footer');
-    const isKorean = pathname?.startsWith('/ko') || false;
-    const isJapanese = pathname?.startsWith('/ja') || false;
+    // 이 usePathname 은 언어 앞머리를 떼고 준다 — 주소가 아니라 언어 값으로 가른다
+    const locale = useLocale();
+    const isKorean = locale === 'ko';
+    const isJapanese = locale === 'ja';
 
     if (pathname.includes('/app-view')) return null;
 
     return (
         <footer className="border-t border-white/[0.04] bg-[#050a14] px-4 pt-4 pb-6">
+            {/* 탐색 링크 — 구글은 모바일 화면으로 색인한다. PC 하단(Footer)에만 있으면 홈에서 허브로 가는 길이 구글에 없다(12/22) */}
+            <div className="flex flex-col items-center gap-y-2 text-[12px] text-slate-400 mb-4">
+                <Link href="/why" className="underline hover:text-white transition-colors">
+                    {isKorean ? '오늘 미국 주식, 왜 움직였나' : isJapanese ? '今日の米国株、動いた理由' : 'Why U.S. stocks moved today'}
+                </Link>
+                <Link href="/earnings" className="underline hover:text-white transition-colors">
+                    {isKorean ? '미국 주식 실적 발표 일정' : isJapanese ? '米国株の決算カレンダー' : 'U.S. earnings calendar'}
+                </Link>
+                <Link href="/tickers" className="underline hover:text-white transition-colors">
+                    {isKorean ? '전체 종목 주가와 고급 지표' : isJapanese ? '全ティッカーの株価と上級データ' : 'All tickers: prices and advanced data'}
+                </Link>
+            </div>
             <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-slate-400 mb-3">
                 <span className="text-slate-500">© 2026 SIGNUM HQ, LLC</span>
                 <span className="text-slate-700">·</span>
