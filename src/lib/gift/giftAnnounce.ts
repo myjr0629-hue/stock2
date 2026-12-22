@@ -15,6 +15,7 @@
  *   ③ 이 기기에서 선물 링크를 «누른» 적이 없다(안내·설정 카드·대시보드 단추 어디서든 — 'stop')
  *   ④ 띄운 횟수 < 3('cap') · 마지막으로 띄운 지 48시간이 지났다('gap') — 옛 표식(첫 띄움 시각 숫자)은 «1회»로 읽는다
  *   ⑤ 첫 안내(AppFirstRunOnboarding)를 «이번 실행 전에» 이미 마쳤다 — 막 설치한 사람의 첫 실행엔 띄우지 않는다('new')
+ *      · 앱 실행 5회째부터(12/22) — 두 번째 방문에 종목을 보기도 전에 선물 창이 덮던 것을 늦췄다
  *   ⑥ 대시보드(홈) 화면이다('route') — 또는 «좋은 순간»(실적 캘린더·장마감 리포트 탭에서 GIFT_MOMENT_DWELL_MS 머문 뒤, useGiftMoment)
  *   ⑦ 이번 실행이 평점 요청 회차(앱 세션 3·10번째, lib/app/reviewMoments)가 아니고, 최근 60초 안에 OS 평점 시트를 요청하지 않았다
  *      (인텔 열람·담기·AI 한 줄 순간 — hooks/useReviewPrompt reviewRequestedAt) — OS 평점 시트와 겹치지 않게('review')
@@ -43,6 +44,8 @@ export interface StoreLike {
   setItem(k: string, v: string): void;
 }
 
+/** 이 회차부터 — 처음 몇 번은 앱의 값어치를 보는 때라 선물 창으로 막지 않는다(12/22) */
+export const GIFT_ANNOUNCE_MIN_SESSION = 5;
 /** 최대 띄움 횟수(탭·보냄 전까지) */
 export const GIFT_ANNOUNCE_MAX = 3;
 /** 띄움 사이 최소 간격 */
@@ -122,6 +125,7 @@ export function giftAnnounceBlock(i: AnnounceInput): AnnounceBlock | null {
   if (!i.moment && !isDashPath(i.path)) return 'route';
   try {
     const n = parseInt(i.store!.getItem(APP_SESSION_REVIEW.storageKey) || '0', 10) || 0;
+    if (n > 0 && n < GIFT_ANNOUNCE_MIN_SESSION) return 'new';
     if ((APP_SESSION_REVIEW.milestones ?? []).includes(n)) return 'review';
   } catch { /* 회차를 못 읽으면 겹침 검사만 건너뛴다 */ }
   if (i.reviewAt && i.now - i.reviewAt < GIFT_REVIEW_QUIET_MS) return 'review';

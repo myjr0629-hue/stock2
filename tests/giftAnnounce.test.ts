@@ -67,7 +67,7 @@ t('좋은 순간(실적 캘린더·장마감 리포트) 입구는 경로 검사�
   assert.equal(giftAnnounceBlock(base({ path: '/ko/app-view/earnings', moment: true })), null);
   assert.equal(giftAnnounceBlock(base({ path: '/ko/app-view/intel', moment: true, dialogOpen: true })), 'busy');
   assert.equal(giftAnnounceBlock(base({ path: '/ko/app-view/intel', moment: true, onboardedAtMount: false })), 'new');
-  assert.equal(giftAnnounceBlock(base({ path: '/ko/app-view/intel', moment: true, store: mem({ [APP_SESSION_REVIEW.storageKey]: '3' }) })), 'review');
+  assert.equal(giftAnnounceBlock(base({ path: '/ko/app-view/intel', moment: true, store: mem({ [APP_SESSION_REVIEW.storageKey]: '10' }) })), 'review');
   assert.equal(GIFT_MOMENT_DWELL_MS, 10_000);
 });
 t('대시보드에서만 — 다른 화면은 미룬다', () => {
@@ -78,8 +78,9 @@ t('대시보드에서만 — 다른 화면은 미룬다', () => {
 });
 t('평점 요청 회차(앱 세션 3·10)엔 띄우지 않는다', () => {
   assert.deepEqual(APP_SESSION_REVIEW.milestones, [3, 10]);
-  for (const k of ['3', '10']) assert.equal(giftAnnounceBlock(base({ store: mem({ [APP_SESSION_REVIEW.storageKey]: k }) })), 'review');
-  for (const k of ['1', '2', '4', '11']) assert.equal(giftAnnounceBlock(base({ store: mem({ [APP_SESSION_REVIEW.storageKey]: k }) })), null);
+  for (const k of ['1', '2', '3', '4']) assert.equal(giftAnnounceBlock(base({ store: mem({ [APP_SESSION_REVIEW.storageKey]: k }) })), 'new');   // 처음 네 번은 막지 않는다(12/22)
+  for (const k of ['10']) assert.equal(giftAnnounceBlock(base({ store: mem({ [APP_SESSION_REVIEW.storageKey]: k }) })), 'review');
+  for (const k of ['5', '9', '11']) assert.equal(giftAnnounceBlock(base({ store: mem({ [APP_SESSION_REVIEW.storageKey]: k }) })), null);
 });
 t('OS 평점 시트를 요청한 뒤 60초는 띄우지 않는다(인텔 열람 2·7회 등 어떤 순간이든)', () => {
   assert.equal(GIFT_REVIEW_QUIET_MS, 60_000);

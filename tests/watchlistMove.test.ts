@@ -95,6 +95,46 @@ test('12/22 pre-market: overnight report, coordinated subjects and the archived 
     } finally { Date.now = orig; }
 });
 
+test('12/22 second round: shared verbs, group-first lists, mislabeled cause and confirming report first', () => {
+    const joint = 'Nvidia fell 4.7% and AMD 4.8% premarket. The House voted 331–0 to tighten export controls on China.';
+    for (const [t, ok] of [['NVDA', true], ['AMD', true], ['AVGO', false]] as const) assert.equal(moveDirection(t, joint, -4.8, 'company'), ok, t);
+    assert.equal(moveDirection('AMD', 'Demand fell 4.7% and AMD 4.8% margin held', 4.8, 'company'), false);
+    const list = 'Chip Stocks Nvidia, AMD, and Broadcom Are Tumbling After House Vote on Exports';
+    assert.equal(moveDirection('AVGO', list, -3.7, 'sector'), true);
+    assert.equal(moveDirection('AVGO', 'Chip Stocks Buyers Are Tumbling Into Trouble After Vote', -3.7, 'sector'), false);
+    for (const t of ['NVDA', 'AMD', 'AVGO']) assert.equal(moveDirection(t, 'Nvidia, AMD and Broadcom fall after House vote', -3, 'company'), true, t);
+    assert.equal(moveDirection('NVDA', 'Suppliers of Nvidia, AMD and Broadcom fall after House vote', -3, 'company'), false);
+    const a = article('House passes bill tightening AI export controls', 'CNBC');
+    const b = article('Nvidia and ASML stock fall after Congress passes export controls bill', 'MarketWatch');
+    const patch = { cause: 'sector', evidence: [1, 2], en: 'Nvidia fell with other chip names after Congress passed an export controls bill.',
+        ko: '미국 의회가 수출 통제 법안을 통과시킨 뒤 엔비디아 주가가 내렸습니다.', ja: '米議会が輸出規制法案を可決したことを受け、エヌビディアの株価は下げました。' };
+    const f = make([a, b], -4.7), r = checkMove(JSON.stringify({ ...patch, evidence: [1 + f.articles.findIndex(x => x.title === a.title), 1 + f.articles.findIndex(x => x.title === b.title)] }), f);
+    assert.ok(r.ok, r.ok ? '' : r.reason);
+    assert.equal(r.cited[0].title, b.title);
+    assert.equal(r.line.cause, 'company');
+});
+
+test('a verified reason survives an empty retry in the same session, not a reversal or a new session', async () => {
+    const orig = Date.now, now = Date.parse(day + 'T16:00:00Z');
+    Date.now = () => now;
+    const rows = (c: number) => ({ NVDA: { session: 'reg', price: 110, changePct: c }, SPY: { session: 'reg', price: 1, changePct: 0.1 }, SMH: { session: 'reg', price: 1, changePct: 0.2 } });
+    try {
+        const own = { ...news, publishedAt: day + 'T15:00:00Z', ref: 'n1', fetchedAt: now };
+        const f = buildWhyFacts('NVDA', rows(2).NVDA, null, [], null, movePeer('NVDA'), rows(2), now)!;
+        const facts = buildMoveFacts(f, now, [own]);
+        const good = { at: now - 60_000, facts, status: 'ai', line, writer: { raw: '{}' }, review: { raw: '{}' }, cited: facts.articles };
+        const other = { ...article('Nvidia opens new office', 'Reuters', day + 'T15:30:00Z'), ref: 'n2', fetchedAt: now };
+        cache.set(moveNewsKey('NVDA'), [other]);
+        for (const [change, prev, kept] of [[2, good, true], [-2, good, false], [0.3, good, false], [2, { ...good, facts: { ...facts, session: 'pre' } }, false], [2, { ...good, facts: { ...facts, date: '2026-12-18' } }, false]] as const) {
+            cache.set(moveKey('NVDA', day), prev);
+            await (await prepareMoveBatch(['NVDA'], rows(change), now, null, null, new Map()))('NVDA');
+            const doc = cache.get(moveKey('NVDA', day));
+            assert.equal(doc.status, kept ? 'ai' : 'none', String(change));
+            if (kept) { assert.equal(doc.line.en, line.en); assert.equal(doc.at, now); assert.equal(doc.cited[0].title, news.title); }
+        }
+    } finally { Date.now = orig; }
+});
+
 test('AMZN: neither numbers nor counterparties may be stitched across contracts', () => {
     const a = article('Amazon (NASDAQ: AMZN) Stock Climbs 1.5% on Vistra and X-energy Nuclear Deal', 'kalkine.com');
     const b = article('Amazon Stock Rises as It Locks In 1,872 MW of Nuclear Power', 'TradingView');

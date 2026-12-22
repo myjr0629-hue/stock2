@@ -178,6 +178,18 @@ export async function prepareMoveBatch(ts: string[], rows: Record<string, any>, 
             const [existing] = await mgetFromCacheStrict<{ at: number }>([moveKey(ticker, day)]);
             if (existing && existing.at >= at) return;
         }
+        // A verified event stays true for the rest of its session. New headlines may add a better reason,
+        // but an empty or rejected retry must not erase one that still matches today's price.
+        if (result.status === 'none' && facts && f) {
+            const [prev] = await mgetFromCacheStrict<Decision & { facts: MoveFacts; prompts?: string }>([moveKey(ticker, day)]).catch(() => [null]);
+            if (prev?.status === 'ai' && prev.facts?.date === facts.date && prev.facts.session === facts.session
+                && Math.sign(prev.facts.change) === Math.sign(facts.change) && Math.abs(facts.change) >= 0.7) {
+                const cited = prev.cited.filter(a => !facts!.articles.some(x => evidenceId(a) === evidenceId(x)));
+                const merged = { ...facts, articles: [...cited, ...facts.articles] };
+                const kept = reuse(prev, merged);
+                if (kept.status === 'ai') { facts = merged; result = kept; }
+            }
+        }
         if (!await setInCache(moveKey(ticker, day), { at, until, facts, prompts: PROMPTS, ...result }, TTL)) throw new Error('move-write');
         await setInCache(moveDueKey(ticker, day), until, 900);
     };

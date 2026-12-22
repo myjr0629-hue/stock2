@@ -63,10 +63,17 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     if (v.cause === 'none') return fail(!v.evidence.length && !v.ko && !v.en && !v.ja ? 'writer-none' : 'writer-schema');
     if (!['company', 'sector'].includes(v.cause) || !v.evidence.length || new Set(v.evidence).size !== v.evidence.length) return fail('evidence');
     for (const n of v.evidence) {
-        if (!Number.isInteger(n) || n < 1 || n > 30 || !f.articles[n - 1]) return fail('evidence');
+        if (!Number.isInteger(n) || n < 1 || n > 40 || !f.articles[n - 1]) return fail('evidence');
         cited.push(f.articles[n - 1]);
     }
     if (!cited.every(a => inWindow(a, f))) return fail('time');
+    // The writer may list the confirming report first or call a group-wide event a company one.
+    // Anchor on the first citation that itself states the move, and label the cause by that sentence.
+    const causeOf = (a: MoveArticle) => ([v.cause, v.cause === 'company' ? 'sector' : 'company'] as const).find(c =>
+        (c !== 'company' || isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, c));
+    const lead = cited.findIndex(a => causeOf(a));
+    if (lead > 0) { cited.unshift(...cited.splice(lead, 1)); v.evidence.unshift(...v.evidence.splice(lead, 1)); }
+    if (lead >= 0) v.cause = causeOf(cited[0]);
     const anchor = cited[0];
     const { title } = anchor;
     const line: MoveLine = { cause: v.cause, evidence: v.evidence, en: v.en.trim(), ko: v.ko.trim(), ja: repairJaInsight(v.ja.trim()) };

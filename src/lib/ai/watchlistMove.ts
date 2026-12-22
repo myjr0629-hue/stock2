@@ -77,6 +77,9 @@ const peerNames: Record<string, RegExp> = {
     HACK: /\bcybersecurity\b/i,
 };
 function groupSubject(t: string, clause: string) {
+    // "Chip stocks Nvidia, AMD, and Broadcom are tumbling": the group leads and bare names follow.
+    const lead = /^((?:[A-Za-z]+ ){1,2}stocks) [A-Z][\w.'’-]*(?:,? (?:and |& )?[A-Z][\w.'’-]*)*$/.exec(clause.replace(/ (?:is|are|were|was)$/i, ''));
+    if (lead) clause = lead[1];
     if (!/\b(?:stocks|shares|peers|makers|chipmakers|banks|automakers|sector)$/i.test(clause)) return false;
     if (/^(?:RGTI|IONQ|QBTS|QUBT)$/.test(t) && /\bquantum\b/i.test(clause)) return true;
     return !!peerNames[movePeer(t) ?? '']?.test(clause);
@@ -90,15 +93,20 @@ export function moveDirection(t: string, title: string, change: number, cause: '
     for (const match of title.matchAll(new RegExp(motion.source, 'gi'))) {
         const before = title.slice(0, match.index).trim();
         const clause = before.split(/;|[?!]|,\s+|\s+(?:as|while|after|but)\s+/i).pop()!.trim();
+        // The whole list before the verb: "Nvidia, AMD and Broadcom", "Chip stocks Nvidia, AMD, and Broadcom are".
+        const list = before.split(/;|[?!]|\.\s+|\s+(?:as|while|after|but)\s+/i).pop()!.trim();
         const rest = title.slice(match.index! + match[0].length);
         if (cause === 'company') {
-            if (companySubject(t, clause) && !/^\s+(?:in|of)\s+(?:sales|revenue|profit|earnings)\b/i.test(rest)) return true;
+            if ((companySubject(t, clause) || companySubject(t, list)) && !/^\s+(?:in|of)\s+(?:sales|revenue|profit|earnings)\b/i.test(rest)) return true;
+            // "Nvidia fell 4.7% and AMD 4.8%": the second name shares the verb.
+            const shared = /^\s+-?\d+(?:\.\d+)?%\s*(?:,|and|&)\s*([A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)?)\s+-?\d+(?:\.\d+)?%/.exec(rest);
+            if (shared && companySubject(t, shared[1]) && /^[A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)?$/.test(clause)) return true;
             // A trailing "as stock rises" needs an unambiguous leading subject.
             if (/^(?:its )?(?:stock|shares)$/i.test(clause) && /^.+\bas (?:its )?(stock|shares)$/i.test(before)
                 && !/\b(?:supplier|rival|partner|customer|subsidiary|unit|competitor)\b/i.test(before)
                 && before.split(' ').slice(0, 5).some((_, i, words) => companySubject(t, words.slice(0, i + 1).join(' ')))) return true;
         } else {
-            if (groupSubject(t, clause) && !companySubject(t, clause)
+            if ((groupSubject(t, clause) || groupSubject(t, list)) && !companySubject(t, clause)
                 && /\b(?:as|after|amid|on|following|over|because|driven by)\s+\S+/i.test(rest)) return true;
         }
     }
