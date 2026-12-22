@@ -162,7 +162,7 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
 
     const whyPhase = o.phase === 'why' || o.phase === 'all';
     const whySession = whyPhase ? moveSession(now) : null;
-    const whySwitch = whyPhase ? await store.get(SIG_KEYS.whyOn).catch(() => null) : null;
+    const whySwitch = whyPhase ? (await kv.mget<unknown>([SIG_KEYS.whyOn]).catch(() => [null]))[0] : null;
     const whyOn = whySwitch === 1 || whySwitch === '1';
     const doWhy = !!whySession && (whyOn || !live);
     if (whyPhase) report.notes.push(`why: switch=${whyOn ? 'on' : 'off'} session=${whySession ?? 'outside'}`);

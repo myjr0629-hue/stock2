@@ -807,7 +807,7 @@ const records = (s: Spy): CallRecord[] => {
         const allow = { DeepAnalysis: { effort: 'low', thinking: 'disabled', depth: true, sonnet: { timeoutMs: 34000, effort: 'low', thinking: 'adaptive', dailyCapUsd: 3.5 } } } as any;
         const s = mk({ allow, a: () => ok('S') });
         const o = await withFreshTier(() => runLadder(req({ purpose: 'DeepAnalysis' }), legacyOk('OLD'), s.deps), { sonnet: true });
-        assert.equal(o.provider, 'a55s'); assert.equal(s.bodies[0].model, A55S_MODEL);
+        assert.equal(o.provider, 'a55s'); assert.equal(s.bodies[0].model, 'claude-sonnet-5-6'); assert.equal(o.model, 'claude-sonnet-5.6'); // 예열만 5.6
         // Sonnet·Haiku 둘 다 가드 실패 → AWS 로 넘기지 않고 건너뜀(옛 글 유지)
         const s2 = mk({ allow, a: () => ok('BAD') });
         let skipped = false;

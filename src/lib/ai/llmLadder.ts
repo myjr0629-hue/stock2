@@ -162,7 +162,7 @@ export const LADDER_PURPOSES: Record<string, LadderConfig> = {
     //   ★10/11 «해석의 깊이» (PRO): 첫 단 = Sonnet 5.5(적응형 사고 low) + 깊이 지시문 → 실패·시간 초과·가드 불통과·일일 상한이면 Haiku 5.5(깊이 지시문) → ②③.
     //   10종목 × 2회 짝 비교(금요일 실입력, 판정 2회): 깊이 종합 Haiku 현행 36.8 → Sonnet+깊이 60.1 (+23.0, CI [15.7, 31.2], 17/19) · Haiku+깊이 44.1 (+7.6 n.s. → Haiku 단에는 안 붙인다) · Sonnet 만 +2.1 n.s.
     //   숫자 불일치 런 1/20(현행도 1/20) · 호출당 $0.0025 → $0.054 · p50 14.2s → 23.9s. 일일 상한 $3.5(약 65건) — 넘으면 Haiku 5.5 가 예전 프롬프트로 이어받는다. Sonnet ① 32초(p95 26초) + Haiku 이어받기 23초 = 라우트 55초.
-    DeepAnalysis: { effort: 'low', thinking: 'disabled', timeoutMs: 24_000, depth: 'sonnet-only', sonnet: { timeoutMs: 32_000, effort: 'low', thinking: 'adaptive', dailyCapUsd: 3.5, warmDailyCapUsd: 0.7 }, openai: defaultOpenai },
+    DeepAnalysis: { effort: 'low', thinking: 'disabled', timeoutMs: 24_000, depth: 'sonnet-only', sonnet: { timeoutMs: 32_000, effort: 'low', thinking: 'adaptive', dailyCapUsd: 3.5, warmDailyCapUsd: 0.9 }, openai: defaultOpenai },
     //   «내 종목» AI 한 줄(2026-10-12 신설 — 예전 경로가 없는 새 용도): 종목당 3개 언어 한 호출(입력 ~1k·출력 ~0.2k 토큰). 늘 withFreshTier 로 불러
     //   ① 만 시도한다(AWS 로 넘기지 않음). 출구 가드(lib/ai/watchlistLine.checkLineOutput — 숫자 대조·금지어·자리표·언어·길이)를 못 넘으면 크레딧으로 한 번 더(retries 1).
     //   ★2026-11-07 OpenAI 단(① 재시도까지 실패 뒤 — 지금은 «건너뜀=옛 줄 유지», 7일 66%): gpt-6.1-terra — 실입력 6회 가드 6/6 vs Haiku 4/6 · luna 5/6 · mini 3/6 · p50 2.8s · $0.001. 근거 QUALITY.md(signum-work/2026-11-07/openai)
@@ -277,6 +277,10 @@ export type B55Variant = 'invoke' | 'mantle';
 
 export const A55_MODEL = 'claude-haiku-5-5';
 export const A55S_MODEL = 'claude-sonnet-5-5';
+/** ★12/22 미리 만드는 딥 분석만 5.6 — 글은 더 정확하지만 사고를 끌 수 없어 5초쯤 느리다. 사용자가 기다리는 요청은 5.5 그대로 */
+export const A55S_WARM_MODEL = 'claude-sonnet-5-6';
+const A55S_WARM_TIMEOUT_MS = 48_000;
+const sonnetWarm = (purpose: string) => purpose === 'DeepAnalysis' && freshTierAllowsSonnet();
 export const B55_INVOKE_MODEL = 'global.anthropic.claude-haiku-5-5';
 export const B55_MANTLE_MODEL = 'anthropic.claude-haiku-5-5';
 
@@ -689,8 +693,9 @@ async function tryRung(
     if (await breakerOpenUntil(id, d) > now) return { ok: false, why: 'breaker', skip: true };
 
     const remaining = Math.max(5_000, (req.timeoutMs ?? 55_000) - (now - started));
-    const timeoutMs = Math.min(sonnet?.timeoutMs ?? cfg.timeoutMs ?? (id === 'a55' ? A55_DEFAULT_TIMEOUT : B55_DEFAULT_TIMEOUT), remaining);
-    const body = shapeH55Body(sonnet ? A55S_MODEL : A55_MODEL, {
+    const warmBest = !!sonnet && sonnetWarm(req.purpose);
+    const timeoutMs = Math.min((warmBest ? A55S_WARM_TIMEOUT_MS : sonnet?.timeoutMs) ?? cfg.timeoutMs ?? (id === 'a55' ? A55_DEFAULT_TIMEOUT : B55_DEFAULT_TIMEOUT), remaining);
+    const body = shapeH55Body(sonnet ? (warmBest ? A55S_WARM_MODEL : A55S_MODEL) : A55_MODEL, {
         system: req.system, userPrompt: req.userPrompt, maxTokens: req.maxTokens, jsonPrefill: !!(req.jsonPrefill || req.expectJson), jsonArray: req.expectJson === 'array',
         effort: sonnet ? (sonnet.effort ?? 'low') : cfg.effort, thinking: sonnet ? sonnet.thinking : cfg.thinking,
     });
@@ -760,7 +765,7 @@ async function tryRung(
     }
     const gate = runGate(req, text, d);
     if (!gate.ok) return { ok: false, why: `guard:${gate.reason}`, cost };
-    const model = sonnet ? 'claude-sonnet-5.5' : r.modelUsed === A55_MODEL ? 'claude-haiku-5.5' : `claude-haiku-5.5@${id === 'b55i' ? 'bedrock' : 'mantle'}`;
+    const model = sonnet ? (sonnetWarm(req.purpose) ? 'claude-sonnet-5.6' : 'claude-sonnet-5.5') : r.modelUsed === A55_MODEL ? 'claude-haiku-5.5' : `claude-haiku-5.5@${id === 'b55i' ? 'bedrock' : 'mantle'}`;
     return { ok: true, text, model, usage, cost, ...(repaired ? { repaired: true } : {}) };
 }
 

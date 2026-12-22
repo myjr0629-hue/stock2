@@ -134,6 +134,12 @@ export function guardianTokenRules(loc: GLocale, nums: GNums): string {
     return `\n\n[Number placeholders — mandatory]\nWhen you mention any metric below, do not write its number; write the placeholder on the right exactly, braces included. It is replaced with the same live value the screen shows.\n${lines}\nPlaceholders already include the sign and % (e.g. "NASDAQ {NDX_CHG}", "RLSI at {RLSI}", "the 10-year at {US10Y}"). Do not add another %. Write every other number (sector figures, option levels, GEX) exactly as given in the data.`;
 }
 
+function band3(v: number, lo: number, hi: number): number { return v < lo ? 0 : v < hi ? 1 : 2; }
+/** 시장 건강도의 «건강·중립·취약» 경계(65·45)를 넘었나(자리표 글) — 숫자는 화면 값으로 채워지므로 경계 근처에서 44↔47 처럼 오가는 것만으로 글을 버리지 않는다(5점 이상 움직였을 때만) */
+function rlsiMoved(basis: number, now: number): boolean {
+    return band3(basis, 45, 65) !== band3(now, 45, 65) && Math.abs(now - basis) >= 5;
+}
+
 /** 생성 때 값과 지금 값 — 글의 서술(«상승»·«취약»)이 더는 맞지 않을 만큼 움직였는가 */
 function staleMove(key: GKey, basis: number, now: number): boolean {
     if (CHG_KEYS.has(key)) {
@@ -141,8 +147,7 @@ function staleMove(key: GKey, basis: number, now: number): boolean {
         return flip || Math.abs(now - basis) >= 0.75;
     }
     if (key === 'RLSI') {
-        const band = (s: number) => (s >= 65 ? 2 : s >= 45 ? 1 : 0); // 프롬프트의 «건강·중립·취약» 경계
-        return band(basis) !== band(now) || Math.abs(now - basis) >= 8;
+        return rlsiMoved(basis, now) || Math.abs(now - basis) >= 8;
     }
     if (key === 'VIX') {
         const band = (v: number) => (v >= 25 ? 2 : v >= 18 ? 1 : 0); // 프롬프트의 «공포·경계·안정» 경계
@@ -171,7 +176,6 @@ export interface GFill { ok: boolean; text: string; reasons: string[] }
  *   호출자(intelligenceNode.gateText)는 장중에만 쓴다 — 장외 화면은 «Last session analysis»(지난 세션 해석)라 밤사이 선물 움직임으로 지우지 않는다.
  *   (관문 10210942·10210950·10210956 — 낱말 추측 방식은 «A pause»·«gold decline»·자리표 공존에서 새고 오탈락했다)
  */
-function band3(v: number, lo: number, hi: number): number { return v < lo ? 0 : v < hi ? 1 : 2; }
 function indexStateStale(b: number, v: number): boolean {
     if (Math.abs(b) < 0.3) return Math.abs(v) >= 0.6;                         // «제자리» 라고 썼는데 0.6% 넘게 움직였다
     return Math.abs(v) < 0.1 || Math.sign(v) !== Math.sign(b);                // «올랐지만/내렸고» 라고 썼는데 보합 근처로 왔거나 방향이 뒤집혔다

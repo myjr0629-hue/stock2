@@ -72,7 +72,7 @@ export async function warmDeepOne(ticker: string, base = siteBase()): Promise<Wa
       headers: { 'Content-Type': 'application/json', ...bypassHeaders(), ...(process.env.CRON_SECRET ? { Authorization: `Bearer ${process.env.CRON_SECRET}` } : {}) },
       // ⚠️ PRICE_MOVE·GAMMA_FLIP·MANUAL_REFRESH 는 캐시를 무시한다 — 예열은 WARM(캐시가 살아 있으면 그대로 돌려받는다)
       body: JSON.stringify({ ticker: T, locale: 'ko', snapshot: m.snapshot, triggerReason: 'WARM', gexStats: m.gexStats }),
-      signal: AbortSignal.timeout(62_000),
+      signal: AbortSignal.timeout(102_000),
     });
     const j: any = await r.json().catch(() => null);
     const ms = Date.now() - t0;

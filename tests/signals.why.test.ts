@@ -51,7 +51,7 @@ function setup(now = reg, tz = 'America/New_York') {
     add('NVDA', -5);
     device(IOS_TOKEN, 'ko', tz, ['NVDA', 'AMD', 'MU', 'INTC', 'AAPL']);
     store.m.set(SIG_KEYS.mode, 'live');
-    store.m.set(SIG_KEYS.whyOn, 1);
+    kv.m.set(SIG_KEYS.whyOn, 1);
     const run = (time = now, preview = false) => runSignals(d, { now: time, kind: preview ? 'preview' : 'cron', phase: 'why', ai: true });
     return { store, kv, sender, calls, moves, quotes, add, device, d, run };
 }
@@ -74,7 +74,7 @@ test('4% before rounding on both observations, direction, session, date and fres
 
 test('switch is opt-in, dry still shows exact device copy without writes, AI or send', async () => {
     const x = setup();
-    x.store.m.delete(SIG_KEYS.whyOn);
+    x.kv.m.delete(SIG_KEYS.whyOn);
     await x.run();
     assert.deepEqual(x.calls, []);
     x.add('AMD', -4.3);
@@ -304,7 +304,7 @@ test('late closing push and missing localized sentence suppress delivery', async
     const x = setup(close, 'Asia/Tokyo');
     x.kv.m.set('push:sent:closing:' + day, new Date(close - 30 * 60_000).toISOString());
     assert.equal((await x.run()).plan[0].skipped[0].why, 'briefing');
-    x.kv.m.clear();
+    x.kv.m.delete('push:sent:closing:' + day);
     x.moves.NVDA.text = { ...sector, ko: '주가가 상승했고, ' + '가'.repeat(70) + '습니다.' };
     assert.equal((await x.run()).plan[0].skipped[0].why, 'copy');
     assert.equal(x.sender.calls, 0);

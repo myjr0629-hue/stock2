@@ -125,23 +125,23 @@ const TICKER = { ticker: 'NVDA', session: 'REG', price: 229.7, display: { price:
   });
   t('상한 — Sonnet 일일 상한 $3.5 의 50%($1.75) 안에서만 · 날아가는 생성까지 센다', () => {
     assert.equal(WP.warmBudgetAllows(0, 3.5), true);
-    assert.equal(WP.warmBudgetAllows(1.69, 3.5), true, '1.69 + 0.06 = 1.75');
+    assert.equal(WP.warmBudgetAllows(1.67, 3.5), true, '1.67 + 0.08 = 1.75');
     assert.equal(WP.warmBudgetAllows(1.70, 3.5), false);
-    assert.equal(WP.warmBudgetAllows(1.60, 3.5, 2), false, '1.60 + 3×0.06 > 1.75');
+    assert.equal(WP.warmBudgetAllows(1.60, 3.5, 2), false, '1.60 + 3×0.08 > 1.75');
     assert.equal(WP.warmBudgetAllows(0, 0), false, '상한 없음 = 안 돈다');
     assert.equal(WP.warmBudgetAllows(Number.POSITIVE_INFINITY, 3.5), false, '사용액을 못 읽으면 안 돈다');
     // 20종목 전부 생성해도 예상 $1.2 — 예열 몫 안
     assert.ok(WP.DEEP_WARM_TICKERS.length * WP.DEEP_WARM_EST_CALL_USD <= 3.5 * WP.DEEP_WARM_SHARE);
   });
-  t('분리 모드(2026-10-12 대표 결정) — 예열 자신의 몫 $0.7 안에서만 · 수요 상위 10 · 개장 직후 1회(open 만)', () => {
+  t('분리 모드(2026-10-12 대표 결정) — 예열 자신의 몫 $0.9(12/22 Sonnet 5.6 단가 반영, 옛 $0.7) 안에서만 · 수요 상위 10 · 개장 직후 1회(open 만)', () => {
     assert.equal(WP.DEEP_WARM_TOP_N, 10);
-    assert.equal(WP.warmOwnBudgetAllows(0, 0.7), true);
-    assert.equal(WP.warmOwnBudgetAllows(0.64, 0.7), true, '0.64 + 0.06 = 0.70');
-    assert.equal(WP.warmOwnBudgetAllows(0.65, 0.7), false);
-    assert.equal(WP.warmOwnBudgetAllows(0.55, 0.7, 2), false, '0.55 + 3×0.06 > 0.70');
+    assert.equal(WP.warmOwnBudgetAllows(0, 0.9), true);
+    assert.equal(WP.warmOwnBudgetAllows(0.82, 0.9), true, '0.82 + 0.08 = 0.90');
+    assert.equal(WP.warmOwnBudgetAllows(0.83, 0.9), false);
+    assert.equal(WP.warmOwnBudgetAllows(0.7, 0.9, 2), false, '0.70 + 3×0.08 > 0.90');
     assert.equal(WP.warmOwnBudgetAllows(0, 0), false, '몫 없음 = 안 돈다');
     assert.equal(WP.warmOwnBudgetAllows(Number.POSITIVE_INFINITY, 0.7), false, '사용액을 못 읽으면 안 돈다');
-    assert.ok(WP.DEEP_WARM_TOP_N * 0.054 < 0.7 && WP.DEEP_WARM_TOP_N * WP.DEEP_WARM_EST_CALL_USD <= 0.7 + 1e-9, '10종목 실측 $0.54 · 예상 $0.60 이 몫 안');
+    assert.ok(WP.DEEP_WARM_TOP_N * 0.076 < 0.9 && WP.DEEP_WARM_TOP_N * WP.DEEP_WARM_EST_CALL_USD <= 0.9 + 1e-9, '10종목 실측 $0.76 · 예상 $0.80 이 몫 안');
     const none = new Set<string>();
     assert.equal(WP.dueRound(ms('2026-10-12T14:40:00Z'), none, { openOnly: true }), null, '분리 모드는 10:35 라운드가 없다');
     assert.equal(WP.dueRound(ms('2026-10-12T13:40:00Z'), none, { openOnly: true })?.id, 'open');
@@ -155,7 +155,7 @@ const TICKER = { ticker: 'NVDA', session: 'REG', price: 229.7, display: { price:
     assert.match(w, /loadDemandTop\(recentEtDays\(t0, 7, etDateOf\), DEEP_WARM_TOP_N\)/); assert.match(w, /warmOwnBudgetAllows\(ws, sep\.warmCapUsd, inflight\)/);
     assert.match(w, /warmSeparationOn\(\)/); assert.match(w, /skipped: 'no-demand'/);
     const l = src('src/lib/ai/llmLadder.ts');
-    assert.match(l, /warmDailyCapUsd: 0\.7/); assert.match(l, /llm:warmsep:off/); assert.match(l, /sonnet-warmcap/);
+    assert.match(l, /warmDailyCapUsd: 0\.9/); assert.match(l, /llm:warmsep:off/); assert.match(l, /sonnet-warmcap/);
     assert.match(src('src/app/api/admin/ai-ladder/route.ts'), /action === 'warm-sep'/);
     assert.match(src('src/app/api/command/deep-analysis/route.ts'), /noteDeepView\(TICKER, etDay\)/);
   });

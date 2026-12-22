@@ -40,7 +40,7 @@ import {
     trustDeepSystem, trustDeepUserPrompt, gateDeepAnalysis, recheckStoredDeep, deepCorrective, flowTokensFromDeepSnapshot,
 } from '@/lib/ai/deepTrust';
 
-export const maxDuration = 60;
+export const maxDuration = 100;   // 예열(Sonnet 5.6)이 이어받는 단까지 쓸 시간. 사용자 요청은 예전 한도(55초) 그대로
 
 // --- Session-aware TTL ---
 function getSessionTTL(session: string): number {
@@ -606,6 +606,7 @@ All text fields use { "ko": "...", "en": "...", "ja": "..." } trilingual structu
             userPrompt,
             maxTokens: 6144,
             temperature: 0.4,
+            ...(warmReq ? { timeoutMs: 82_000 } : {}),
             label: 'DeepAnalysis',
             // ★2026-10-10 사다리 출구 가드 — 신뢰 경로는 진짜 출구 게이트(gateDeepAnalysis)를 ①② 응답에도 건다
             expectJson: true,

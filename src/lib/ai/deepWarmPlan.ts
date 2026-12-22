@@ -20,8 +20,8 @@ export const DEEP_WARM_TICKERS: readonly string[] = PREWARM_TICKERS.slice(0, 20)
 
 /** 예열이 쓸 수 있는 몫 — 일일 상한 대비 */
 export const DEEP_WARM_SHARE = 0.5;
-/** 생성 한 번의 예상 비용($) — Sonnet 5.5 딥 분석 실측 호출당 $0.054(llmLadder 주석) + 여유 */
-export const DEEP_WARM_EST_CALL_USD = 0.06;
+/** 생성 한 번의 예상 비용($) — Sonnet 5.6 실입력 5건 평균 $0.076 + 여유 */
+export const DEEP_WARM_EST_CALL_USD = 0.08;
 /** 동시에 만드는 수 — 라우트 하나가 23초 안팎이라 3개씩 */
 export const DEEP_WARM_CONCURRENCY = 3;
 
