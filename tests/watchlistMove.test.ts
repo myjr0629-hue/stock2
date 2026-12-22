@@ -104,7 +104,7 @@ test('12/22 second round: shared verbs, group-first lists, mislabeled cause and 
     assert.equal(moveDirection('AVGO', 'Chip Stocks Buyers Are Tumbling Into Trouble After Vote', -3.7, 'sector'), false);
     for (const t of ['NVDA', 'AMD', 'AVGO']) assert.equal(moveDirection(t, 'Nvidia, AMD and Broadcom fall after House vote', -3, 'company'), true, t);
     assert.equal(moveDirection('NVDA', 'Suppliers of Nvidia, AMD and Broadcom fall after House vote', -3, 'company'), false);
-    const a = article('House passes bill tightening AI export controls', 'CNBC');
+    const a = article('Nvidia faces new limits: House passes export controls bill', 'CNBC');
     const b = article('Nvidia and ASML stock fall after Congress passes export controls bill', 'MarketWatch');
     const patch = { cause: 'sector', evidence: [1, 2], en: 'Nvidia fell with other chip names after Congress passed an export controls bill.',
         ko: '미국 의회가 수출 통제 법안을 통과시킨 뒤 엔비디아 주가가 내렸습니다.', ja: '米議会が輸出規制法案を可決したことを受け、エヌビディアの株価は下げました。' };

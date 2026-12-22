@@ -78,7 +78,7 @@ const peerNames: Record<string, RegExp> = {
 };
 function groupSubject(t: string, clause: string) {
     // "Chip stocks Nvidia, AMD, and Broadcom are tumbling": the group leads and bare names follow.
-    const lead = /^((?:[A-Za-z]+ ){1,2}stocks) [A-Z][\w.'’-]*(?:,? (?:and |& )?[A-Z][\w.'’-]*)*$/.exec(clause.replace(/ (?:is|are|were|was)$/i, ''));
+    const lead = /^((?:[A-Za-z]+ ){1,2}[Ss]tocks) [A-Z][\w.'’-]*(?:,? (?:and |& )?[A-Z][\w.'’-]*)+$/.exec(clause.replace(/ (?:is|are|were|was)$/i, ''));
     if (lead) clause = lead[1];
     if (!/\b(?:stocks|shares|peers|makers|chipmakers|banks|automakers|sector)$/i.test(clause)) return false;
     if (/^(?:RGTI|IONQ|QBTS|QUBT)$/.test(t) && /\bquantum\b/i.test(clause)) return true;
