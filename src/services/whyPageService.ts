@@ -76,14 +76,16 @@ function intraday(saved: SavedQuote | null, day: string, now: number): Quote | n
   return { price, change: (price / prev - 1) * 100, at, session: phase };
 }
 
-/** 정규장 중 이미 저장된 5분 안 체결값 — 공급사 호출 없음. 없거나 늦으면 null */
+/** 정규장 중에는 저장된 5분 안 체결값, 마감 뒤에는 그날 공식 종가 — 공급사 호출 없음. 없거나 늦으면 null */
 export async function readSessionQuote(ticker: string, now = Date.now()): Promise<Quote | null> {
   const day = moveDay(now);
-  if (whySession(day, now) !== 'reg') return null;
+  const phase = whySession(day, now);
+  if (phase === 'pre') return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 800); });
   try {
-    const saved = mgetFromCacheStrict<SavedQuote>([SNAP_LAST_GOOD_PREFIX + ticker]).then(r => intraday(r[0], day, now));
+    const saved = phase === 'closed' ? closing(ticker, day)
+      : mgetFromCacheStrict<SavedQuote>([SNAP_LAST_GOOD_PREFIX + ticker]).then(r => intraday(r[0], day, now));
     return await Promise.race([saved, limit]);
   } catch {
     return null;

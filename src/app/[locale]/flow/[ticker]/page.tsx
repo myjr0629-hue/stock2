@@ -196,7 +196,7 @@ const getView = cache(async (locale: string, ticker: string, gen: boolean): Prom
   const nowMs = Date.now();
   // 정규장 중에는 저장된 체결값이 «최근가»다. 없으면 직전 종가를 쓰되 화면도 «직전 종가»라고 말한다.
   const regularNow = cashSessionPhaseAt(nowMs) === 'regular';
-  const live = regularNow ? await readSessionQuote(ticker, nowMs) : null;
+  const live = await readSessionQuote(ticker, nowMs);
   const saved = seoPrice({ payloadPrice: pm.price, generatedAt: data?.generatedAt, lastClosed: etLastClosedSessionDate(nowMs), eod: eodRow ? { date: eodRow.date, close: eodRow.close } : null, now: nowMs, regularNow });
   const price = live?.price ?? saved;
   const priceIsClose = regularNow && !live && saved != null && saved === eodRow?.close;
