@@ -134,6 +134,7 @@ export const FUNNEL_SRCS = [
   'onb_allow', 'onb_deny', 'onb_quiet',                    // 알림 권한 결과 · onb_quiet = iOS [나중에] 뒤 조용히 배달(provisional) 받음(12/19)
   'onb_ai', 'onb_noai', 'onb_earn',                        // 카드 상태
   'onb_lko', 'onb_len', 'onb_lja', 'onb_lrep',             // ★11/20 법적 고지 진단(lib/app/legalDiag): onb_show·onb_done 의 언어별 몫(ko·en·ja) · onb_show 중 이 기기가 전에도 본 노출(재실행)
+  'onb_lwhy',                                             // 안드 법적 고지 위 «오늘 이 종목이 움직인 이유» 보임(2026-12-22, onb_card 전용)
   'onb_smp', 'onb_smptap',                                 // 빈 선택 자리의 예시(2026-12-22, onb_pick 전용): 오늘 크게 움직인 인기 종목의 실제 이유가 보였다 · 눌러서 골랐다
   'onb_dflt', 'onb_dkeep', 'onb_dedit',                    // 기본 선택(2026-11-13, onb_pick 전용): 실적 임박 인기 종목을 골라 둔 채 단계가 시작됐다 · 담고 계속 = 기본 그대로 · 바꿔서
   'trial_notice',                   // 대시보드 체험 종료 안내 — 식별자·국가·가격·종료일 없음

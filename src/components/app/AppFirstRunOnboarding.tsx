@@ -57,6 +57,7 @@ const FirstRunNotifStep = dynamic(() => loadValueSteps().then(m => m.FirstRunNot
 const ReofferPaywall = dynamic(() => import('./ReofferPaywall').then(m => m.ReofferPaywall), { ssr: false, loading: () => null });
 const Day0TrialPaywall = dynamic(() => import('./Day0TrialPaywall').then(m => m.Day0TrialPaywall), { ssr: false, loading: () => null });
 const FirstRunTrialPaywall = dynamic(() => import('./FirstRunTrialPaywall').then((m) => m.FirstRunTrialPaywall), { ssr: false, loading: () => null });
+import { LegalWhyPeek } from './LegalWhyPeek';
 import styles from './AppFirstRunOnboarding.module.css';
 
 type OnboardingCopy = {
@@ -1331,6 +1332,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
             {legal ? (
               <>
+                {oneTap && <LegalWhyPeek loc={wl} />}
                 <div className={styles.notice}>
                   <p className={styles.noticeTitle}>{copy.legalTitle}</p>
                   <p className={styles.noticeText}>{copy.legalBody}</p>
