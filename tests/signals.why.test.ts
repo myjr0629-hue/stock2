@@ -58,7 +58,7 @@ function setup(now = reg, tz = 'America/New_York') {
 
 test('4% before rounding on both observations, direction, session, date and freshness', () => {
     for (const sign of [-1, 1]) {
-        const m = move('NVDA', reg, sign * 4, sign > 0 ? rise : loss);
+        const m = move('MU', reg, sign * 4, sign > 0 ? rise : loss);
         const q = quote(reg, sign * 4);
         assert.equal(detectMoveWhy(m, q, reg)?.score, 4);
         for (const change of [NaN, Infinity, -sign * 6, sign * 3.999, 0]) {
@@ -70,6 +70,11 @@ test('4% before rounding on both observations, direction, session, date and fres
         assert.equal(detectMoveWhy({ ...m, sources: [] }, q, reg), null);
         assert.equal(detectMoveWhy({ ...m, until: reg }, q, reg), null);
     }
+});
+
+test('mega caps alert from 3%, everything else from 4%', () => {
+    for (const [t, change, ok] of [['NVDA', -3.05, true], ['NVDA', -2.95, false], ['TSLA', -3.5, false], ['AMD', -3.9, false], ['AAPL', -3.2, true]] as const)
+        assert.equal(!!detectMoveWhy(move(t, reg, change, loss), quote(reg, change), reg), ok, t + change);
 });
 
 test('switch is opt-in, dry still shows exact device copy without writes, AI or send', async () => {

@@ -70,6 +70,7 @@ export const SIG_CFG = {
     oiMinAdded: 1500,
     oiMinJump: 3,
     whyMinPct: 4,
+    whyMegaPct: 3,
     // 한도
     deviceDailyCap: 3,
     perRunPerDevice: 2,

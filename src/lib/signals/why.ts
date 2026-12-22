@@ -5,6 +5,10 @@ import type { PublicMove } from '@/services/watchlistMovePublic';
 import { etDateOf, etMinutesOf, isTradingDate } from './calendar';
 import { SIG_CFG, SIG_LOCALES, type DetectedSignal, type Loc, type MoveWhyFacts } from './types';
 
+/** 시가총액이 가장 큰 종목은 하루 3% 도 드문 움직임이고 가장 많이 담겨 있다 — 이 종목만 문턱을 낮춘다(하루 1통 한도는 같다) */
+const MEGA = new Set(['NVDA', 'AAPL', 'MSFT', 'GOOGL', 'GOOG', 'AMZN', 'META', 'AVGO', 'TSM', 'BRK.B', 'LLY', 'JPM', 'WMT', 'V', 'MA']);
+export const whyMin = (ticker: string): number => MEGA.has(ticker) ? SIG_CFG.whyMegaPct : SIG_CFG.whyMinPct;
+
 export type MoveSession = PublicMove['session'];
 export interface MoveQuote {
     session: MoveSession;
@@ -51,13 +55,13 @@ export function fitWhyBody(raw: string, loc: Loc, change: number): string | null
 
 export function eligibleMove(m: PublicMove | undefined, ticker: string, now: number): m is PublicMove {
     return !!m && m.ticker === ticker && m.date === etDateOf(now) && m.session === moveSession(now)
-        && Number.isFinite(m.at) && m.at <= now && m.until > now && Number.isFinite(m.change) && Math.abs(m.change) >= SIG_CFG.whyMinPct
+        && Number.isFinite(m.at) && m.at <= now && m.until > now && Number.isFinite(m.change) && Math.abs(m.change) >= whyMin(ticker)
         && typeof m.sources[0]?.title === 'string' && !!m.sources[0].title.trim();
 }
 
 export function detectMoveWhy(m: PublicMove, q: MoveQuote | undefined, now: number): DetectedSignal | null {
     if (!eligibleMove(m, m.ticker, now) || !q || q.date !== m.date || q.session !== m.session
-        || !Number.isFinite(q.change) || Math.abs(q.change) < SIG_CFG.whyMinPct || Math.sign(q.change) !== Math.sign(m.change)
+        || !Number.isFinite(q.change) || Math.abs(q.change) < whyMin(m.ticker) || Math.sign(q.change) !== Math.sign(m.change)
         || !Number.isFinite(q.at) || q.at > now || etDateOf(q.at) !== m.date || moveSession(q.at) !== m.session) return null;
     if (q.session !== 'closed' && (q.at < m.at || now - q.at > 5 * 60_000)) return null;
     const text: MoveWhyFacts['text'] = {};
