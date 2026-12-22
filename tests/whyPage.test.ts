@@ -119,7 +119,7 @@ async function check(label: string, run: () => Promise<void>) { await run(); con
     for (const l of ['en', 'ko', 'ja'] as const) {
       const h = await html(l), m = await meta('NVDA', l);
       assert.equal(m.title, titles[l]); assert.equal(m.description, line[l]);
-      assert.ok(h.includes('<h1>' + titles[l] + '</h1><p class="lead">' + line[l] + '</p>'));
+      assert.ok(h.replace(/<h1>.*?<\/h1>/s, x => '<h1>' + x.replace(/<[^>]*>/g, '') + '</h1>').includes('<h1>' + titles[l] + '</h1><p class="lead">' + line[l] + '</p>'));
       assert.equal(m.robots.index, true);
       assert.equal(m.alternates.canonical, base + '/' + l + '/why/NVDA');
       for (const x of ['ko', 'en', 'ja', 'x-default']) assert.equal(m.alternates.languages[x], base + '/' + (x === 'x-default' ? 'en' : x) + '/why/NVDA');

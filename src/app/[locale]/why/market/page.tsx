@@ -32,7 +32,7 @@ export default async function WhyMarket(props: Props) {
       <strong>{m.indices}</strong>
       <small>{c[v.session]} · {c.basis}</small>
       <table style={{ width: '100%', fontSize: 14, marginTop: 8 }} aria-label={m.indices}>
-        <tbody>{v.indices.map(({ ticker, quote }) => <tr key={ticker}>
+        <tbody>{v.indices.filter(f => f.quote || !v.indices.some(i => i.quote)).map(({ ticker, quote }) => <tr key={ticker}>
           <th scope="row" style={{ textAlign: 'left', padding: '5px 6px 5px 0' }}>{fundName(ticker, l)}</th>
           <td style={{ textAlign: 'right' }}>{quote ? percent(quote.change) : m.unavailable}
             {quote && <small>{timeET(quote.at, l)}</small>}</td>

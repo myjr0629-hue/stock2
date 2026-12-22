@@ -54,7 +54,8 @@ export function WhyPage({ l, ticker, heading, modified, published, faq = [], chi
     <style dangerouslySetInnerHTML={{ __html: css }} />
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
     <a className="kicker" href={ticker ? whyPath(l) : '/' + l}>SIGNUM HQ{ticker && ' · ' + c.hub}</a>
-    <h1>{heading.title}</h1>
+    {/* 일본어는 낱말 가운데서 줄이 바뀌므로 «なぜ下がった？»를 한 덩어리로 둔다 */}
+    <h1>{heading.title.split(/(なぜ[^？]*？)/).map((s, i) => i % 2 ? <span key={i} style={{ display: 'inline-block' }}>{s}</span> : s)}</h1>
     <p className="lead">{heading.description}</p>
     {children}
     {faq.length > 0 && <section><h2>{c.faq}</h2><dl>{faq.map(([q, a]) =>
