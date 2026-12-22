@@ -34,7 +34,7 @@ import UNIVERSE_FILE from '@/../data/stock_universe_us800.json';
  */
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 180;   // 12/23: 60초에서 두 조각이 끊겨 그 종목들이 이전 회차 값에 머물렀다(호출 수는 그대로)
 
 const SHARDS = 8;
 // ⚠️ [2026-09-03 실측] 8조각 × 동시성 20 = 160 동시 호출로 첫 실행이 2,001 중
