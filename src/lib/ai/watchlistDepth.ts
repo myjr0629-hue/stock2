@@ -94,6 +94,10 @@ export function checkDepthLine(text: unknown, loc: AiLineLocale, source: string,
     if (STYLE_EXAMPLES.some(e => norm(e[loc]) === norm(text))) reasons.push('insight:style-copy');
     if ([...text].length > INSIGHT_MAX[loc] || /[\r\n{}]| · |…|\.\.\./.test(text)) reasons.push('insight:format');
     reasons.push(...positioningSideReasons(text, source), ...gammaMechanismReasons(text));
+    // 呼値(호가)는 정상 용어다. 감마 효과를 나타내는 명사로 잘못 쓴 경우만 막는다.
+    if (loc === 'ja' && (/解ヘッジ/.test(text) || /ガンマ[^、。！？,，;；]{0,24}(?:変動|値動き)を抑える呼値/.test(text))) {
+        reasons.push('insight:ja-term');
+    }
     if (adviceHit(text)) reasons.push('insight:advice');
     if (checkNumberGrounding(text, source).ungrounded.length > 0) reasons.push('insight:number');
     if (loc !== 'en' && !checkAmounts(source, text, loc).ok) reasons.push('insight:amount');

@@ -308,6 +308,12 @@ async function asyncTests() {
     await generateLines(['NVDA']);
     const saved: any = store.get(lineKey('NVDA'));
     assert.equal(entryOf(saved, 'ko')?.insight, JSON.parse(SERVICE_GOOD).insight.ko);
+    const badJa = { ...saved, insight: { ...saved.insight, ja: 'NVDA 寄り前の想定変動幅±3.2%、正ガンマ圏で変動を抑える呼値' } };
+    assert.equal(entryOf(badJa, 'ja')!.insight, undefined);
+    assert.equal(entryOf(badJa, 'ja')!.text, saved.text.ja);
+    assert.equal(entryOf(badJa, 'ko')!.insight, saved.insight.ko);
+    assert.equal(entryOf(badJa, 'en')!.insight, saved.insight.en);
+    assert.equal(insightExpired(badJa), true);
     assert.equal(entryOf({ ...saved, text: { ...saved.text, ko: saved.text.ko + '\uFFFD' } }, 'ko'), null);
     assert.equal(entryOf({ ...saved, text: { ...saved.text, ko: 'English prose mixed with one word 위' } }, 'ko'), null);
     assert.equal(entryOf({ ...saved, insight: { ...saved.insight, ko: saved.insight.ko + '\u0000' } }, 'ko')?.insight, undefined);
