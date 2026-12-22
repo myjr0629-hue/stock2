@@ -305,7 +305,10 @@ export async function runSignals(deps: SigDeps, o: RunOpts): Promise<SignalRepor
                 Object.assign(moves, await readers.moves(part, now).catch(() => ({})));
             }
             const targets = tickers.filter(t => eligibleMove(moves[t], t, now));
-            const quotes = targets.length ? await readers.moveQuotes(targets, whySession, now).catch(() => new Map<string, MoveQuote>()) : new Map<string, MoveQuote>();
+            const readQuotes = () => readers.moveQuotes!(targets, whySession, now).catch(() => new Map<string, MoveQuote>());
+            let quotes = targets.length ? await readQuotes() : new Map<string, MoveQuote>();
+            // 가격 허브가 한순간 비면 그 회차 알림이 통째로 빠진다 — 하나도 못 읽었을 때만 한 번 더
+            if (targets.length && !quotes.size) { await new Promise(r => setTimeout(r, 1500)); quotes = await readQuotes(); }
             let verified = 0;
             for (const t of targets) {
                 const sig = detectMoveWhy(moves[t], quotes.get(t), now);

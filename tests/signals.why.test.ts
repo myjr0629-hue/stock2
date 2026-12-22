@@ -276,14 +276,14 @@ test('readMoves and production quote reader with offline cache, hub and official
     assert.equal((await x.run(reg, true)).signals[0].score, 5);
     hub = { now: reg, live: true, ticks: { NVDA: { p: 95, trade: reg - 100_000 } } };
     assert.equal((await x.run(reg, true)).signals.length, 0);
-    assert.equal(calls, 4);
+    assert.equal(calls, 6);   // 못 읽은 두 경우는 한 번씩 더 읽는다
     saved.set(moveKey('NVDA', day), doc(close));
     assert.equal((await x.run(close, true)).signals.length, 0);
     saved.set('quote:NVDA', { at: close, rt: { eod_close_date: day, eod_close_price: 94, last_price: 107 } });
     const results = await readMoveQuotes(['NVDA', 'AMD'], 'closed', close);
     assert.deepEqual([results.get('NVDA')?.change, results.get('AMD')?.change], [-6, -4]);
     assert.equal((await x.run(close, true)).plan[0].copy![0].title, '⚡ NVDA −6.0% · 간밤 마감');
-    assert.equal(calls, 4);
+    assert.equal(calls, 6);   // 못 읽은 두 경우는 한 번씩 더 읽는다
     assert.deepEqual([x.store.writes, x.kv.writes, x.sender.calls], [[], [], 0]);
 });
 
