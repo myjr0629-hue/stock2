@@ -4,7 +4,8 @@ import { etDateOf, prevTradingDate } from '@/lib/marketCalendar';
 import { FreshTierSkipped, withFreshTier } from '@/lib/ai/freshTier';
 import { LADDER_PURPOSES, runLadder, type LadderDeps } from '@/lib/ai/llmLadder';
 import { upstashStore, type LlmStore } from '@/lib/ai/llmStore';
-import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle, inWindow, moveDirection } from '@/lib/ai/watchlistMove';
+import { tickerName } from '@/lib/app/tickerNames';
+import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, moveGroupLabel, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle, inWindow, moveDirection } from '@/lib/ai/watchlistMove';
 import { checkMove, publisher, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
 import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
 import { claimAiRegenSlot, mgetFromCacheStrict, setInCache } from './redisClient';
@@ -42,6 +43,12 @@ const REWRITE: Record<string, string> = {
     magnitude: 'Use plain rose or fell. Keep the same event and citations.',
     'language-policy': 'Say only rose or fell. Never use words for buying or selling (sell-off, sold, bought, 매수, 매도, 売り, 買い), advice, predictions or options terms. Keep the same event and citations.',
 };
+const FOCUS = {
+    number: 'Omit all numbers, including words for counts.',
+    style: 'Combine stock, direction and event in one short sentence per language.',
+    lead: 'Use only the headline identified by "focus" if it explicitly explains the measured move. Keep the same event. Drop all details from other titles and any inferred effects. If the title is insufficient, answer none.',
+};
+const RECHECK = 'Check the stated headline ids for a specific event linked to the measured move. A matching verb is not proof. If the link is vague, conflicting or unsupported, answer none again.';
 // Headlines that state this stock's or its group's measured move together with a cause word. The writer sometimes
 // answers none while one of these is in the list; it is asked once more with their ids. Every check still applies.
 const CAUSE_WORD = /\b(?:as|after|on|amid|following|due to|because)\b/i;
@@ -56,7 +63,7 @@ const none = (reason: string, audit: Audit = { writer: null, review: null, cited
     ({ ...audit, status: 'none', reason });
 
 // A reworded instruction is a new question even when the headlines are the same.
-export const PROMPTS = createHash('sha256').update(MOVE_SYSTEM + REVIEW_SYSTEM + JSON.stringify(REWRITE)).digest('hex').slice(0, 12);
+export const PROMPTS = createHash('sha256').update(MOVE_SYSTEM + REVIEW_SYSTEM + JSON.stringify({ REWRITE, FOCUS, RECHECK })).digest('hex').slice(0, 12);
 function identity(f: MoveFacts) {
     return [PROMPTS, f.date, f.ticker, Math.sign(f.change), f.session === 'closed', f.releaseAt];
 }
@@ -97,7 +104,8 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
         const { articles, start, end, releaseAt, ...prices } = facts;
         const headlines = articles.map(({ title, source, publishedAt }, i) =>
             ({ id: i + 1, title, source, publishedAt, trusted: publisher(articles[i]).trusted }));
-        const input = { ...prices, moved: `${facts.ticker} ${facts.change > 0 ? 'ROSE' : 'FELL'}`, start: new Date(start), end: new Date(end), releaseAt: releaseAt && new Date(releaseAt), headlines };
+        const names = Object.fromEntries((['en', 'ko', 'ja'] as const).map(l => [l, tickerName(facts.ticker, l) || undefined]));
+        const input = { ...prices, names, moved: `${facts.ticker} ${facts.change > 0 ? 'ROSE' : 'FELL'}`, start: new Date(start), end: new Date(end), releaseAt: releaseAt && new Date(releaseAt), headlines };
         try { audit.writer = await model(MOVE_SYSTEM, input); }
         catch { return none('writer-unavailable'); }
         let checked = checkMove(audit.writer.raw, facts);
@@ -112,9 +120,15 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
             } catch { return false; /* keep the first verdict */ }
         };
         const stated = !checked.ok && checked.reason === 'writer-none' ? statedCauses(facts) : [];
-        if (stated.length) await rewrite('These numbered headlines state the measured move together with a cause word. If one of them names a specific cause, explain the move with it. If all are vague, answer none again.', { stated });
+        if (stated.length) await rewrite(RECHECK, { stated });
         // The event was found but the wording broke a form rule: one rewrite with that rule named.
-        if (!checked.ok && Object.hasOwn(REWRITE, checked.reason)) await rewrite(REWRITE[checked.reason]);
+        if (!checked.ok && Object.hasOwn(REWRITE, checked.reason)) {
+            const lead = checked.cited[0];
+            // Keeping every citation can repeat a detail borrowed from a different title.
+            if (Math.abs(facts.change) >= 3 && (checked.reason === 'number' || checked.reason === 'style') && lead && publisher(lead).trusted) {
+                await rewrite(FOCUS[checked.reason] + ' ' + FOCUS.lead, { focus: facts.articles.indexOf(lead) + 1 });
+            } else await rewrite(REWRITE[checked.reason]);
+        }
         const audited = async (): Promise<Decision> => {
             const draft = checked;
             audit.cited = draft.cited;
@@ -123,7 +137,7 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
             if (limit) return none(limit, audit);
             const { en, ko, ja } = draft.line;
             const cost = audit.review?.cost ?? 0;
-            try { const r = await model(REVIEW_SYSTEM, { measured: { stock: `${facts.ticker} ${facts.change > 0 ? 'rose' : 'fell'}`, session: facts.session, group: facts.sector && (facts.sector.change > 0 ? 'rose' : 'fell') }, titles: draft.cited.map(a => a.title), en, ko, ja }); audit.review = { ...r, cost: cost + (r.cost ?? 0) }; }
+            try { const r = await model(REVIEW_SYSTEM, { measured: { stock: `${facts.ticker} ${facts.change > 0 ? 'rose' : 'fell'}`, session: facts.session, group: facts.sector && `${moveGroupLabel(facts.ticker) ?? 'its group'}, which ${facts.ticker} belongs to, ${facts.sector.change > 0 ? 'rose' : 'fell'}` }, cause: draft.line.cause, titles: draft.cited.map(a => a.title), en, ko, ja }); audit.review = { ...r, cost: cost + (r.cost ?? 0) }; }
             catch { return none('review-unavailable', audit); }
             const reason = reviewFailure(audit.review.raw);
             return reason ? none(reason, audit) : { ...audit, status: 'ai', line: draft.line };

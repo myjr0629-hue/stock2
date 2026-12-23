@@ -177,6 +177,95 @@ test('AMZN: neither numbers nor counterparties may be stitched across contracts'
     assert.equal(reviewFailure(JSON.stringify({ ...review, one_event: false })), 'review-one_event');
 });
 
+test('only an exact translation of the lead dollar amount or share count passes', () => {
+    const deal = make([article(news.title + ' for $1 Billion')]);
+    const priced = {
+        en: 'Nvidia shares rose after winning a $1 billion supply contract with Zenith.',
+        ko: '엔비디아는 제니스와 10억 달러 규모의 공급 계약을 맺은 뒤 주가가 올랐습니다.',
+        ja: 'エヌビディアはゼニスとの10億ドルの供給契約を受けて株価が上昇しました。',
+    };
+    assert.equal(reason(deal, priced), 'pass');
+    for (const patch of [
+        { ko: priced.ko.replace('10억', '11억') }, { ja: priced.ja.replace('10億', '9億') },
+        { ja: priced.ja.replace('ドル', '円') }, { ko: priced.ko.replace('달러', '주') },
+        { ko: line.ko }, { en: priced.en.replace('$1', '$11') }, { en: priced.en.replace('$1 billion', '1 billion shares') },
+        { ko: priced.ko.replace('공급', '3년 공급') },
+    ]) assert.equal(reason(deal, { ...priced, ...patch }), 'number');
+    const resale = article('IonQ sinks after registering 3.45 million shares for resale');
+    const shares = {
+        en: 'IonQ shares fell after the company registered 3.45 million shares for resale.',
+        ko: '아이온큐는 재매각을 위해 주식 345만 주를 등록한 뒤 주가가 하락했습니다.',
+        ja: 'アイオンキューは再売却のために345万株を登録した後、株価が下落しました。',
+    };
+    const f = make([resale], -4, 'IONQ');
+    assert.equal(reason(f, shares), 'pass');
+    assert.equal(reason(f, { ...shares, ja: shares.ja.replace('345万', '346万') }), 'number');
+    assert.equal(reason(make([article('IonQ falls after resale filing'), resale], -4, 'IONQ'), { ...shares, evidence: [1, 2] }), 'number');
+    assert.equal(reason(make([article(resale.title.replace('sinks', 'sinks 4%'))], -4, 'IONQ'),
+        { ...shares, en: shares.en.replace('fell', 'fell 4%') }), 'number');
+});
+
+test('a legal suffix can name the stock, but another technology company cannot name its sector', async () => {
+    const a = article('Strategy Inc Climbs As Bitcoin Rebounds', 'Independent');
+    const b = article('Strategy Stock Rises With Bitcoin', 'Benzinga');
+    const f = make([a, b], 4, 'MSTR');
+    assert.equal(moveDirection('MSTR', a.title, 4, 'company'), true);
+    assert.equal(moveDirection('MSTR', a.title, -4, 'company'), false);
+    assert.equal(moveDirection('MSTR', 'Strategy Inc sales climb as Bitcoin rebounds', 4, 'company'), false);
+    assert.equal(moveDirection('MSTR', 'Supplier to Strategy Inc climbs as Bitcoin rebounds', 4, 'company'), false);
+    const inputs: any[] = [];
+    const d = await decideMove(f, at, memoryStore(), claim, async (_, input) => {
+        inputs.push(input);
+        return { raw: JSON.stringify({ cause: 'none', evidence: [], en: '', ko: '', ja: '' }) };
+    });
+    assert.equal(d.status, 'none');
+    assert.deepEqual(inputs[1].stated, [1]);
+    assert.equal(inputs.length, 2);
+    for (const t of ['RGTI', 'DDOG']) {
+        assert.equal(moveDirection(t, 'Marvell Technology shares fell after a House vote', -5, 'sector'), false);
+        assert.equal(moveDirection(t, 'Technology shares fell after a House vote', -5, 'sector'), true);
+    }
+    assert.deepEqual(publisher(article('Title', '24/7 Wall Street')), publisher(article('Title', '247wallst.com')));
+    assert.equal(publisher({ ...article('Title', '24/7 Wall Street'), host: '247wallst.com.invalid' }).trusted, false);
+    assert.equal(publisher(article('Title', 'Quiver Quantitative')).trusted, false);
+});
+
+test('large moves focus the existing form retry on the trusted lead, still require review and daily slots', async () => {
+    const f = { ...make([news], 3), articles: [article('Nvidia wins a contract for $5 million'), news] };
+    const good = JSON.stringify({ ...line, evidence: [2] });
+    const number = JSON.stringify({ ...line, evidence: [1, 2], en: line.en.replace('a supply', 'a $5 million supply') });
+    const style = JSON.stringify({ ...line, evidence: [2], ja: line.ja + '株価が上昇しました。' });
+    const run = async (raw: string, facts = f, correction = good, slots = 3) => {
+        cache.clear(); claims.clear();
+        const inputs: any[] = [];
+        let used = MOVE_CAP - slots;
+        const r = await decideMove(facts, at, { incrByFloat: async (_, n) => used += n }, claim, async (system, input) => {
+            inputs.push({ system, ...input });
+            return { raw: system === REVIEW_SYSTEM ? JSON.stringify(review) : inputs.length === 1 ? raw : correction };
+        });
+        return { r, inputs };
+    };
+    for (const raw of [number, style]) {
+        const { r, inputs } = await run(raw);
+        assert.equal(r.status, 'ai');
+        assert.deepEqual(inputs.map(x => x.system), [MOVE_SYSTEM, MOVE_SYSTEM, REVIEW_SYSTEM]);
+        assert.equal(inputs[1].focus, 2);
+        assert.equal(inputs[1].rejected, raw);
+        assert.deepEqual(inputs[2].titles, [news.title]);
+        const failed = await run(raw, f, raw);
+        assert.equal(failed.inputs.length, 2);
+        assert.equal(failed.r.status, 'none');
+    }
+    assert.equal((await run(number, { ...f, change: 2.99 })).inputs[1].focus, undefined);
+    const capped = await run(number, f, good, 2);
+    assert.ok(capped.r.status === 'none' && capped.r.reason === 'cap');
+    const weak = { ...f, articles: [f.articles[0], { ...news, source: 'Quiver Quantitative' }] };
+    assert.equal((await run(number, weak)).inputs[1].focus, undefined);
+    const rejected = await run(good, weak);
+    assert.ok(rejected.r.status === 'none' && rejected.r.reason === 'publisher');
+    assert.equal(rejected.inputs.length, 1);
+});
+
 test('SMCI: each language independently blocked below five percent, even if title exaggerates', () => {
     const a = article('Super Micro Computer (NASDAQ:SMCI) Soars On A Dense Flash Server For AI Storage');
     const f = make([a], 1.5, 'SMCI');
@@ -263,7 +352,7 @@ test('single owner, two charged calls, no leakage to reviewer, stable on magnitu
     const calls: string[] = [];
     const model = async (system: string, input: any) => {
         calls.push(system);
-        if (system === REVIEW_SYSTEM) assert.deepEqual(input, { measured: { stock: 'NVDA rose', session: 'reg', group: 'rose' }, titles: [news.title], en: line.en, ko: line.ko, ja: line.ja });
+        if (system === REVIEW_SYSTEM) assert.deepEqual(input, { measured: { stock: 'NVDA rose', session: 'reg', group: 'chip and semiconductor stocks, which NVDA belongs to, rose' }, cause: 'company', titles: [news.title], en: line.en, ko: line.ko, ja: line.ja });
         else {
             assert.equal(system, MOVE_SYSTEM);
             assert.equal(input.headlines[0].id, 1);
@@ -350,7 +439,8 @@ test('이유가 적힌 기사가 있는데 «없음»이면 그 번호를 짚어
     assert.equal(r.d.status, 'ai');
     assert.deepEqual(r.asked[1].stated, [1]);
     r = await run([empty, empty]);
-    assert.deepEqual([r.d.status, r.d.reason, r.asked.length], ['none', 'writer-none', 2]);
+    assert.ok(r.d.status === 'none' && r.d.reason === 'writer-none');
+    assert.equal(r.asked.length, 2);
     r = await run([empty], make([article('Nvidia opens new factory')]));   // 등락과 원인을 말한 기사가 없으면 다시 묻지 않는다
     assert.deepEqual([r.d.status, r.asked.length], ['none', 1]);
     r = await run([good, bad, good, pass]);
@@ -368,7 +458,8 @@ test('한도에 걸려 못 물은 것은 답이 아니다 — 마감 몫은 따�
     const store = { incrByFloat: async (_: string, by: number) => used += by };
     const model = async (system: string) => { calls++; return { raw: JSON.stringify(system === MOVE_SYSTEM ? line : review) }; };
     const open = { ...make(), session: 'reg' as const };
-    assert.equal((await decideMove(open, at, store, claim, model)).reason, 'cap');
+    const capped = await decideMove(open, at, store, claim, model);
+    assert.ok(capped.status === 'none' && capped.reason === 'cap');
     assert.equal(used, MOVE_CAP_OPEN);   // 거절된 요청은 세지 않는다
     assert.equal((await decideMove({ ...open, session: 'closed' }, at, store, claim, model)).status, 'ai');   // 마감 몫
     assert.equal(calls, 2);
@@ -520,4 +611,49 @@ test('approved audit can be read by ticker via the common cache, and writer none
         });
         assert.ok(no.status === 'none' && no.reason === 'writer-none' && no.review === null && !('line' in no));
     } finally { Date.now = orig; }
+});
+
+test('a side detail in a second sentence is dropped, and the auditor learns the stock\'s group', async () => {
+    const f = { ...make(undefined, -4, 'TSM'), articles: [article('Chip stocks fell after the House passed the Export Controls Modernization Act')], sector: { symbol: 'SMH', change: -4.7 } };
+    const two = JSON.stringify({ cause: 'sector', evidence: [1],
+        en: 'TSMC fell with chip stocks after the U.S. House passed the Export Controls Modernization Act, which hit chipmakers hardest.',
+        ko: 'TSMC는 하원이 수출통제현대화법을 통과시킨 뒤 반도체주와 함께 하락했습니다. 반도체 제조사의 타격이 가장 컸습니다.',
+        ja: 'TSMCは、下院が輸出管理現代化法を可決したことを受け、半導体株とともに下落しました。半導体メーカーへの打撃が最も大きかったです。' });
+    const c = checkMove(two, f);
+    assert.ok(c.ok, JSON.stringify(c));
+    assert.equal(c.line.en, 'TSMC fell with chip stocks after the U.S. House passed the Export Controls Modernization Act.');
+    assert.equal(c.line.ko, 'TSMC는 하원이 수출통제현대화법을 통과시킨 뒤 반도체주와 함께 하락했습니다.');
+    const tail = JSON.parse(two);
+    tail.en = tail.en.replace('which hit chipmakers hardest', 'tightening chip exports to China');
+    tail.ko = tail.ko.replace('반도체 제조사의 타격이 가장 컸습니다', '중국 수출 규제가 강화된 데 따른 것입니다');
+    assert.deepEqual(checkMove(JSON.stringify(tail), f), c);
+    // 한 언어만 두 문장이면 뜻이 달라질 수 있어 그대로 떨어진다
+    const one = checkMove(JSON.stringify({ ...JSON.parse(two), ja: c.line.ja }), f);
+    assert.ok(!one.ok && one.reason === 'style');
+    cache.clear(); claims.clear();
+    let measured: any;
+    await decideMove(f, at, memoryStore(), claim, async (system, input: any) => {
+        if (system === REVIEW_SYSTEM) measured = input.measured;
+        return { raw: system === REVIEW_SYSTEM ? JSON.stringify(review) : two };
+    });
+    assert.match(measured.group, /^chip and semiconductor stocks, which TSM belongs to, fell$/);
+});
+
+test('an unrelated second citation is dropped only when the lead is trusted', () => {
+    const other = article('Applied Materials Stock Slides: What Is Happening Today?');
+    const both = JSON.stringify({ ...line, evidence: [1, 2] });
+    const c = checkMove(both, { ...make(), articles: [news, other] });
+    assert.ok(c.ok && c.cited.length === 1 && c.line.evidence.join() === '1', JSON.stringify(c));
+    const weak = checkMove(both, { ...make(), articles: [{ ...news, source: 'Quiver Quantitative' }, other] });
+    assert.ok(!weak.ok);
+});
+
+test('an event the stock moved against is not a cause, and Korean stays free of Chinese characters', async () => {
+    const f = make([article('Nvidia Stock Rises Despite Price Target Cut on AI Costs')]);
+    assert.equal(reason(f, { en: 'Nvidia rose despite a price target cut over higher AI costs.', ko: '엔비디아는 AI 비용 부담에 따른 목표주가 하향에도 올랐습니다.', ja: 'エヌビディアは目標株価の引き下げにもかかわらず上昇しました。' }), 'no-cause');
+    assert.equal(reason(make(), { ko: line.ko.replace('공급', '중국向 공급') }), 'style');
+    cache.clear(); claims.clear();
+    let names: any;
+    await decideMove(make(), at, memoryStore(), claim, async (_, input: any) => { names ??= input.names; return { raw: JSON.stringify(line) }; });
+    assert.equal(names.ko, '엔비디아');
 });
