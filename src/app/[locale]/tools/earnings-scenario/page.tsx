@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
+import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import { EW_LOCALES, toLoc } from '@/lib/earningsWeek';
 import { SCENARIO_COPY } from '@/lib/earningsScenario/copy';
 import { scenarioSnapshot } from '@/services/earningsScenarioService';
@@ -11,7 +12,7 @@ const path = (l: string) => `/${l}/tools/earnings-scenario`;
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const l = toLoc((await params).locale), c = SCENARIO_COPY[l], base = publicBase();
   const url = `${base}${path(l)}`, image = `${url}/og`;
-  return { title: c.title, description: c.description, robots: { index: true, follow: true },
+  return { title: c.title, description: c.description, robots: INDEX_ROBOTS,
     alternates: { canonical: url, languages: { ...Object.fromEntries(EW_LOCALES.map(loc => [loc, `${base}${path(loc)}`])), 'x-default': `${base}${path('en')}` } },
     openGraph: { title: c.title, description: c.description, url, type: 'website', siteName: 'SIGNUM HQ',
       images: [{ url: image, width: 1200, height: 630, alt: c.title }] },

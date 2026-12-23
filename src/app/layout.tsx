@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import "./globals.css";
 import { GuardianProvider } from "@/components/guardian/GuardianProvider";
 import { Inter, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
@@ -56,11 +57,7 @@ export const metadata: Metadata = {
     },
   },
   // Google Discover 노출 자격 요건. 없으면 큰 이미지 프리뷰가 아예 후보에서 빠진다.
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1, 'max-video-preview': -1 },
-  },
+  robots: INDEX_ROBOTS,
   // manifest·스마트 앱 배너(apple-itunes-app)는 metadata 로 두지 않는다 — 아래 RootLayout 의 <head> 에서 직접 그린다(lib/seo/smartBanner).
   appleWebApp: {
     capable: true,

@@ -217,7 +217,10 @@ const test = async (name: string, fn: () => unknown) => {
     const receiptPage = 'src/app/[locale]/receipts/earnings/page.tsx';
     const original = execFileSync('git', ['show', `0b736fd67:${receiptPage}`], { encoding: 'utf8' });
     const shared = original.replace(/\/\/ 경계 바로 밖[^\n]*\nconst actualPct = [^\n]*\n/, '')
-      .replace("import { receiptWeeks,", "import { receiptActualPctText as actualPct } from '@/lib/earnings/calendarScorecardDisplay';\nimport { receiptWeeks,");
+      .replace("import { receiptWeeks,", "import { receiptActualPctText as actualPct } from '@/lib/earnings/calendarScorecardDisplay';\nimport { receiptWeeks,")
+      // 12/24 검색 결과의 큰 이미지 미리보기 허용 — robots 한 칸과 그 import 만
+      .replace("robots: { index: true, follow: true },", 'robots: INDEX_ROBOTS,')
+      .replace("import { publicBase } from '@/lib/net/publicBase';\n", "import { publicBase } from '@/lib/net/publicBase';\nimport { INDEX_ROBOTS } from '@/lib/seo/robots';\n");
     assert.equal(readFileSync(receiptPage, 'utf8'), shared, receiptPage);
     for (const p of [
       'src/lib/earnings/earningsReceiptsCopy.ts',

@@ -93,5 +93,20 @@ const test = async (name: string, run: () => unknown) => { await run(); checks++
     for (const [ticker, date] of [['ORCL', '2026-12-14'], ['MU', '2026-12-17']])
       assert.ok(past.some((r: any) => r.ticker === ticker && r.date === date && r.hour === 'amc'));
   });
+  await test('큰 이미지 미리보기 — 색인하는 일곱 페이지에만, noindex 는 그대로', async () => {
+    const { whyMetadata } = require('../src/lib/seo/whyPage');
+    const { INDEX_ROBOTS } = require('../src/lib/seo/robots');
+    assert.equal(INDEX_ROBOTS.googleBot['max-image-preview'], 'large');
+    const detail = require('../src/app/[locale]/earnings/[symbol]/page');
+    const pages = ['receipts/earnings', 'tools/read-check', 'tools/earnings-scenario', 'earnings/scorecard'].map(p => require('../src/app/[locale]/' + p + '/page'));
+    for (const l of ['ko', 'en', 'ja']) {
+      for (const p of [hub, ...pages]) assert.deepEqual((await p.generateMetadata(at(l))).robots, INDEX_ROBOTS);
+      assert.deepEqual((await detail.generateMetadata(at(l, 'MSFT'))).robots, INDEX_ROBOTS);
+      assert.deepEqual((await detail.generateMetadata(at(l, 'VKTX'))).robots, { index: false, follow: true });
+      const h = { title: 't', description: 'd' };
+      assert.deepEqual(whyMetadata(l, h, true, 'NVDA').robots, INDEX_ROBOTS);
+      assert.deepEqual(whyMetadata(l, h, false, 'NVDA').robots, { index: false, follow: true });
+    }
+  });
   console.log(`${checks} checks passed`);
 })().catch(e => { console.error(e); process.exitCode = 1; });

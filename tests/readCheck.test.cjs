@@ -286,7 +286,7 @@ test('3언어 SSR: 세 사례·보기 3개·판정 3항목·출처·정밀도·�
 test('메타데이터: 색인 허용·canonical·hreflang·기존 OG 경로 방식', async () => {
   for (const l of ['ko','en','ja']) {
     const m = await page.generateMetadata(props(l));
-    assert.deepEqual(m.robots, { index: true, follow: true });
+    assert.deepEqual(m.robots, { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1, 'max-video-preview': -1 } });
     assert.equal(m.alternates.canonical, `https://www.signumhq.com/${l}/tools/read-check`);
     assert.equal(Object.keys(m.alternates.languages).length, 4);
     assert.equal(m.openGraph.images[0].url, `https://www.signumhq.com/${l}/tools/read-check/og`);
@@ -305,6 +305,9 @@ test('OG: 실제 PNG 1200×630, 3언어 및 글꼴 장애시 영문 대체, 운�
   assert.equal(reads, before);
   assert.equal(blockedFetches, 2, '외부 글꼴 시도만 차단됨');
 });
+// 12/24 검색 결과의 큰 이미지 미리보기 허용 — robots 한 칸과 그 import 만 바뀌었다. 되돌리면 나머지는 바이트 동일해야 한다.
+const plainRobots = source => String(source).replace("import { INDEX_ROBOTS } from '@/lib/seo/robots';\n", '')
+  .replace('robots: INDEX_ROBOTS,', 'robots: { index: true, follow: true },');
 test('기존 보호 대상 페이지·호출자·API·robots·사이트맵: 로컬 origin/main과 소스 바이트 동일', () => {
   // 과거 기능 추가 때의 저장소 전체 diff는 이후 정상 병합도 실패시킨다.
   // 아래 보호 대상의 작업 브랜치 변경을 검사하고, 과거 구현과의 HTML 동등성은 다음 시험에서 유지한다.
@@ -317,7 +320,7 @@ test('기존 보호 대상 페이지·호출자·API·robots·사이트맵: 로�
     // watchlistBatchService 는 뺐다(2026-10-24 감사 M8 매크로 입력 키 수리 — 의도된 변경, tests/alphaCrossScreen 이 그 입력을 지킨다).
     'src/services/todayPicksService.ts', 'src/services/signalAlertsService.ts',
     'src/lib/guruLens/service.ts']) {
-    assert.deepEqual(fs.readFileSync(path.join(root, f)), execFileSync('git', ['show', `${base}:${f}`], { cwd: root }));
+    assert.equal(plainRobots(fs.readFileSync(path.join(root, f))), plainRobots(execFileSync('git', ['show', `${base}:${f}`], { cwd: root })), f);
   }
 });
 // The locale shell now splits its client code. Compare the actual web layout branches and

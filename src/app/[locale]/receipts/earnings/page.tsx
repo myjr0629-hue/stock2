@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
+import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import { EW_LOCALES, toLoc } from '@/lib/earningsWeek';
 import { expectedPctText } from '@/lib/earnings/earningsActuals';
 import { receiptActualPctText as actualPct } from '@/lib/earnings/calendarScorecardDisplay';
@@ -24,7 +25,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const image = `${base}/${l}/receipts/earnings/og?week=${week}`;
   const title = `${c.title} · ${week}`;
   return {
-    title, description: c.description, robots: { index: true, follow: true },
+    title, description: c.description, robots: INDEX_ROBOTS,
     alternates: { canonical: url, languages: {
       ...Object.fromEntries(EW_LOCALES.map((loc) => [loc, `${base}${path(loc, week)}`])),
       'x-default': `${base}${path('en', week)}`,

@@ -144,7 +144,7 @@ test('3언어 메타데이터: title·description·canonical·OG·hreflang 모�
     assert.equal(metadata.description, READ_COPY[l].description);
     assert.equal(metadata.alternates.canonical, url);
     assert.deepEqual(metadata.alternates.languages, expectedLanguages);
-    assert.deepEqual(metadata.robots, { index: true, follow: true });
+    assert.deepEqual(metadata.robots, { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1, 'max-video-preview': -1 } });
     assert.equal(metadata.openGraph.title, metadata.title);
     assert.equal(metadata.openGraph.description, metadata.description);
     assert.equal(metadata.openGraph.url, url);

@@ -277,6 +277,9 @@ test('문구 수정: 3언어 렌더 스냅샷의 내부 용어 0, 네 가지 산
   } finally { pageSnapshot = saved; }
   console.log(`문구 검수용 합성 렌더 스냅샷 15개: ${out}`);
 });
+// 12/24 검색 결과의 큰 이미지 미리보기 허용 — robots 한 칸과 그 import 만 바뀌었다. 되돌리면 나머지는 바이트 동일해야 한다.
+const plainRobots = source => String(source).replace("import { INDEX_ROBOTS } from '@/lib/seo/robots';\n", '')
+  .replace('robots: INDEX_ROBOTS,', 'robots: { index: true, follow: true },');
 test('문구 수정: 운영 반영 기준 대비 600조합 계산 입력·출력·표시 금액 바이트 동일, 경과일만 한 자리', () => {
   const sourceAtBase = file => execFileSync('git', ['show', `${COPY_BASE_COMMIT}:${file}`], { cwd: root, encoding: 'utf8' });
   const clientFile = 'src/app/[locale]/tools/earnings-scenario/ScenarioClient.tsx';
@@ -289,7 +292,9 @@ test('문구 수정: 운영 반영 기준 대비 600조합 계산 입력·출력
   // 시나리오 기능 전체는 계속 검사하고, 계산·렌더 동등성은 아래 600조합으로 확인한다.
   const modified = execFileSync('git', ['diff', COPY_BASE_COMMIT, '--name-only', '--',
     ':(literal)src/app/[locale]/tools/earnings-scenario', 'src/lib/earningsScenario', serviceFile], { cwd: root, encoding: 'utf8' }).trim().split('\n').sort();
-  assert.deepEqual(modified, [clientFile, copyFile].sort());
+  const pageFile = 'src/app/[locale]/tools/earnings-scenario/page.tsx';
+  assert.deepEqual(modified, [clientFile, copyFile, pageFile].sort());
+  assert.equal(plainRobots(fs.readFileSync(path.join(root, pageFile))), sourceAtBase(pageFile));
   const harness = (source, copy, implementation) => {
     let cursor, values, trace;
     const client = load(clientFile, source, {
@@ -395,7 +400,8 @@ test('보호 대상 영수증·read-check 소스 바이트 동일, 기존 페이
   const modified = execFileSync('git', ['diff', protectedBase, '--name-only', '--diff-filter=MDR', '--',
     'src/lib/seo/sitemap.ts', ':(literal)src/app/[locale]/tools/read-check',
     ':(literal)src/app/[locale]/receipts/earnings'], { cwd: root, encoding: 'utf8' }).trim();
-  assert.equal(modified, 'src/lib/seo/sitemap.ts');
+  assert.deepEqual(modified.split('\n').sort(), ['src/app/[locale]/receipts/earnings/page.tsx',
+    'src/app/[locale]/tools/read-check/page.tsx', 'src/lib/seo/sitemap.ts']); // 앞의 둘은 robots 한 칸 — 아래에서 대조
   stub('../src/services/readCheckService', { readCheckSnapshot: async () => ({ readAt: new Date(NOW).toISOString(),
     rows: ['NVDA','AAPL','MSFT','TSLA','AMZN','META','GOOGL','AMD'].map(ticker => ({ ticker, options: null, darkPool: null, insider: null })) }) });
   let receipt = { week: '2026-10-12', weekEnd: '2026-10-18', asOf: new Date(NOW).toISOString(), rows: [], emptyReason: 'no_schedule',
@@ -404,7 +410,7 @@ test('보호 대상 영수증·read-check 소스 바이트 동일, 기존 페이
   stub('../src/components/share/ShareLanding', { ShareLanding: () => null });
   for (const file of ['src/app/[locale]/tools/read-check/page.tsx', 'src/app/[locale]/receipts/earnings/page.tsx']) {
     const source = fs.readFileSync(path.join(root, file));
-    assert.deepEqual(source, execFileSync('git', ['show', `${protectedBase}:${file}`], { cwd: root }));
+    assert.equal(plainRobots(source), String(execFileSync('git', ['show', `${protectedBase}:${file}`], { cwd: root })), file);
     const oldSource = execFileSync('git', ['show', `${BASE_COMMIT}:${file}`], { cwd: root });
     const before = load(file, oldSource.toString()), after = require(path.join(root, file));
     for (const l of ['ko','en','ja']) {

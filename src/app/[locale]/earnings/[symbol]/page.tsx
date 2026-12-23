@@ -8,6 +8,7 @@ import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { publicBase } from '@/lib/net/publicBase';
+import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { isFlowTicker } from '@/lib/seo/flowTicker';
 import { FLOW_TICKERS } from '@/lib/seo/flowTickers';
@@ -74,7 +75,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const { title, description } = metaParts(view, l, nowMs);
   return {
     title, description,
-    robots: view.indexable ? { index: true, follow: true } : { index: false, follow: true },
+    robots: view.indexable ? INDEX_ROBOTS : { index: false, follow: true },
     alternates: {
       canonical: url,
       languages: { ...Object.fromEntries(EP_LOCALES.map((x) => [x, `${base}${earningsPath(x, ticker)}`])), 'x-default': `${base}${earningsPath('en', ticker)}` },

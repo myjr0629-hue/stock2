@@ -197,7 +197,9 @@ async function checkExistingPages() {
       const before = await mainPage.default(input);
       assert.equal(renderToStaticMarkup(actual), renderToStaticMarkup(before), ticker + ' ' + locale);
       assert.equal(sticky(actual), sticky(before));
-      assert.deepEqual(await page.generateMetadata(input), await mainPage.generateMetadata(input));
+      const { robots, ...meta } = await page.generateMetadata(input), { robots: old, ...mainMeta } = await mainPage.generateMetadata(input);
+      assert.deepEqual(meta, mainMeta);
+      assert.equal(robots.index, old.index);
     }
   }
 }
@@ -349,7 +351,7 @@ async function run() {
     const urls = (await sitemap()).filter((x: any) => x.url.endsWith('/earnings/DAL'));
     assert.equal(urls.length, index ? 3 : 0);
     for (const locale of ['ko', 'ja', 'en']) {
-      assert.deepEqual((await page.generateMetadata(props(locale, 'DAL'))).robots, { index, follow: true });
+      assert.equal((await page.generateMetadata(props(locale, 'DAL'))).robots.index, index);
     }
   }
   calendar = { ...normal, rows: [], pageRows: [] };

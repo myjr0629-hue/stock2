@@ -3,6 +3,7 @@ import { cache, type ReactNode } from 'react';
 import EarningsAppBar from '@/components/seo/EarningsAppBar';
 import { COPY as WEEK, hourText, type Loc } from '@/lib/earningsWeek';
 import { publicBase } from '@/lib/net/publicBase';
+import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import {
   EP_COPY, EP_LOCALES, actualText, earningsPath, expectedText, impliedAsOf, localWhenText, md, toLoc,
 } from '@/lib/seo/earningsPage';
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const base = publicBase();
   const url = `${base}${path(l)}`;
   return {
-    title, description, robots: { index: indexable, follow: true },
+    title, description, robots: indexable ? INDEX_ROBOTS : { index: false, follow: true },
     alternates: {
       canonical: url,
       languages: { ...Object.fromEntries(EP_LOCALES.map(x => [x, base + path(x)])), 'x-default': base + path('en') },

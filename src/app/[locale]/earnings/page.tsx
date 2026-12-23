@@ -6,6 +6,7 @@
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
+import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import {
   EARNINGS_PAGE_TICKERS, EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, companyNames, earningsPath, earningsStickyHref, expectedText, hubIndexable,
   confirmedLocalWhen, localWhenText, md, monthsJa, nameWithTicker, recentConfirmedThisWeek, toLoc, weekWindows, type EpCalendarRow,
@@ -62,7 +63,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const description = soon.length ? `${c.hubSoonDesc(soon)} ${c.hubMetaDesc}` : c.hubMetaDesc;
   return {
     title, description,
-    robots: any ? { index: true, follow: true } : { index: false, follow: true },
+    robots: any ? INDEX_ROBOTS : { index: false, follow: true },
     alternates: {
       canonical: url,
       languages: { ...Object.fromEntries(EP_LOCALES.map((x) => [x, `${base}${earningsPath(x)}`])), 'x-default': `${base}${earningsPath('en')}` },

@@ -4,6 +4,7 @@ import { prevTradingDate } from '@/lib/marketCalendar';
 import { etClock } from '@/lib/marketSession';
 import { publicBase } from '@/lib/net/publicBase';
 import { EP_LOCALES, mdName, nameWithTicker } from './earningsPage';
+import { INDEX_ROBOTS } from './robots';
 import type { WhyMove, WhyView } from '@/services/whyPageService';
 
 export const WHY_COPY = {
@@ -103,7 +104,7 @@ export type Heading = { title: string; description: string };
 export function whyMetadata(l: Loc, heading: Heading, index: boolean, ticker?: string): Metadata {
   const url = (x: Loc) => publicBase() + whyPath(x, ticker);
   return {
-    ...heading, robots: { index, follow: true },
+    ...heading, robots: index ? INDEX_ROBOTS : { index: false, follow: true },
     alternates: {
       canonical: url(l), languages: { ...Object.fromEntries(EP_LOCALES.map(x => [x, url(x)])), 'x-default': url('en') },
       types: { 'application/rss+xml': publicBase() + whyFeedPath(l) },
