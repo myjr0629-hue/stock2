@@ -62,6 +62,7 @@ test('사람 클릭 → Play 귀속 첫 실행·체험 → 보고, iOS·웹 국�
   await click('seo_mu', 'ios', true);
   await click('fresh_topic', 'ios');
   await click('fresh_topic', 'web');
+  await click('pc_only', 'web');
   const hit = async (st: string, p = 'android', s = 'app', extra = '', country = 'KR') => {
     const res = await POST(new NextRequest(`https://www.signumhq.com/api/funnel-hit?st=${st}&p=${p}&s=${s}&v=1.4${extra}`,
       { method: 'POST', headers: { 'user-agent': ua[p as keyof typeof ua], 'x-vercel-ip-country': country } }));
@@ -103,8 +104,14 @@ test('사람 클릭 → Play 귀속 첫 실행·체험 → 보고, iOS·웹 국�
   const rows = await installRows('fxp', [first, second], ['seo_mu'], read, { n: 0 });
   assert.ok(rows.includes('seo_mu | 1 → 2 → 1 | 1 | 0'));
   assert.ok(rows.includes('fresh_topic | 0 → 0 → 0 | 1 | 1'));
+  // PC 클릭만 있는 태그는 채널 줄·합계에서 빠지고 따로 적힌다.
+  assert.ok(rows.includes('합계(PC 뺌) | 1 → 2 → 1 | 2'));
+  assert.ok(rows.includes('PC(수집기 섞임·판정 제외) 전체 2 · PC 클릭만 있는 태그 1개: pc_only 1'));
+  assert.ok(!rows.some((r: string) => r.startsWith('pc_only |')));
+  assert.ok(rows.indexOf(second + ' KR ios | — | 1 | 0') < rows.indexOf('아래부터 PC(수집기 섞임·판정 제외)'), 'iOS 줄이 PC 줄보다 먼저');
+  assert.ok(rows.indexOf('아래부터 PC(수집기 섞임·판정 제외)') < rows.findIndex((r: string) => r.startsWith(first + ' KR web')));
   assert.ok(rows.includes(first + ' KR ios | fresh_topic=1, seo_mu=1 | 1 | 1'));
-  assert.ok(rows.includes(first + ' KR web | fresh_topic=1 | 1 | —'));
+  assert.ok(rows.includes(first + ' KR web | fresh_topic=1, pc_only=1 | 1 | —'));
   assert.ok(rows.includes(first + ' JP ios | — | 1 | 0'));
   assert.ok(rows.includes(second + ' KR ios | — | 1 | 0'));
   assert.ok(!(await installRows('fx', [first, second], [], read, { n: 0 })).join('').includes('seo_mu'));

@@ -336,6 +336,45 @@ async function playNoticeRows(ns, dates, readKeys, miss) {
   return [detailRow, armTitle + '  ' + (miss.n > beforeArm ? '미조회' : armValues.every(v => v == null) ? '기록 없음' : groups.join(' · '))];
 }
 
+// 안드 결제창 결과를 나라 대신 스토어 통화로 가른다(광고·판매 대상 나라의 통화). USD·EUR 는 대상 밖 나라에도 쓰인다.
+const PAY_CURRENCIES = ['USD', 'KRW', 'JPY', 'CAD', 'AUD', 'GBP', 'EUR'];
+// useProStatus.purchaseOffer 로 결제하는 출처 — 표시 기록에는 정가와 같은 trial=0 으로 쌓인다(codeuser_week 는 7일 무료라 1).
+// trial_off 의 buy_* 에는 그 안내가 연 정가 결제도 섞여, 할인 전용 단계(price_offer_*)로 센다.
+const DISCOUNT_STAGE = { buy_ok: 'price_offer_success', buy_cancel: 'price_offer_cancel', buy_err: 'price_offer_error' };
+const DISCOUNT_SRCS = ['trial_off', 'trial_expired_offer', 'gate_exit_offer', 'bf_and_y', 'bf_and_m', 'warm_bf_and_y', 'warm_bf_and_m'];
+async function payMarketRows(ns, dates, readKeys, miss) {
+  const marketTitle = '안드 결제창 결과 · 결제 시장(' + PAY_CURRENCIES.join('·') + ')/그 외/통화 미상 (성공/취소/오류)';
+  const offerTitle = '안드 결제창 결과 · 화면에 보인 조건 (성공/취소/오류)';
+  const before = miss.n;
+  const plans = ['monthly', 'annual', 'lifetime'];
+  const detailKeys = BUY_STAGES.flatMap(st => plans.flatMap(plan => dates.map(day => `${ns}:${st}:android:${day}:purchase:${plan}`)));
+  const discountKeys = BUY_STAGES.flatMap(st => DISCOUNT_SRCS.flatMap(src => dates.map(day => `${ns}:${src === 'trial_off' ? DISCOUNT_STAGE[st] : st}:${src}:android:${day}`)));
+  const values = await readKeys([...detailKeys, ...discountKeys], miss);
+  if (miss.n > before) return [marketTitle + '  미조회', offerTitle + '  미조회'];
+  const market = { pay: [0, 0, 0], other: [0, 0, 0], xx: [0, 0, 0] }, trial = [0, 0, 0], full = [0, 0, 0], discount = [0, 0, 0];
+  detailKeys.forEach((_, i) => {
+    const st = Math.floor(i / (plans.length * dates.length));
+    for (const [field, value] of Object.entries(values[i] || {})) {
+      const [free, currency] = field.split('|'), n = Number(value) || 0;
+      market[currency === 'xx' ? 'xx' : PAY_CURRENCIES.includes(currency) ? 'pay' : 'other'][st] += n;
+      (free === '1' ? trial : full)[st] += n;
+    }
+  });
+  discountKeys.forEach((_, i) => {
+    discount[Math.floor(i / (DISCOUNT_SRCS.length * dates.length))] += Number(values[detailKeys.length + i]) || 0;
+  });
+  const tries = counts => counts.reduce((sum, n) => sum + n, 0);
+  if (!tries([...market.pay, ...market.other, ...market.xx])) return [marketTitle + '  기록 없음', offerTitle + '  기록 없음'];
+  const cell = (label, counts) => `${label} ${counts.join('/')} (${tries(counts)}번 중 ${counts[0]})`;
+  const regular = full.map((n, i) => n - discount[i]);
+  return [
+    marketTitle + '  ' + [cell('결제 시장', market.pay), cell('그 외', market.other), cell('미상', market.xx)].join(' · '),
+    // 두 기록은 따로 쌓여 어긋날 수 있다 — 음수를 0 으로 감추지 않는다.
+    offerTitle + '  ' + [cell('7일 체험', trial), cell('할인', discount),
+      regular.some(n => n < 0) ? `정가 구분 불가(체험 아님 ${full.join('/')} < 할인)` : cell('정가', regular)].join(' · '),
+  ];
+}
+
 // 기존 법적 고지 비콘의 ET 날짜와 출처를 그대로 쓴다. 떠남·마침은 각각 첫 발생 시점이다.
 async function androidFirstOpenRow(ns, dates, readKeys, miss) {
   const keys = dates.flatMap(day => [
@@ -392,6 +431,12 @@ async function androidLegalRows(ns, dates, readKeys, miss) {
     await pairs('안드 법적 고지 국가 노출→첫 만짐(12/18~)', CANCEL_COUNTRIES, 'country', ['onb_show', 'onb_tap'], '→', dates.filter(day => day >= '2026-12-18')),
     await pairs('안드 법적 고지 떠남/마침 시간', ['lt3', '3to10', '10to30', 'gt30'], 'elapsed', ['onb_hide', 'onb_done'], '/'),
   ];
+}
+
+// 노출은 앱을 다시 켠 같은 기기도 센다 — 재노출을 빼야 «몇 대가 통과했나»에 가깝다.
+function legalFirstShowRow(shown, repeat, done) {
+  const first = Math.max(0, shown - repeat);
+  return `    └ 재노출 제외 통과율  ${first}→${done} (${pct(done, first)})  · 노출 ${shown} 중 재노출 ${repeat} 뺌`;
 }
 
 async function return2Row(ns, dates, key, miss, now = Date.now()) {
@@ -551,6 +596,7 @@ async function day0Row(ns, dates, platform, read) {
     .reduce((n, v) => n + (Number(v) || 0), 0)).join(' · ');
 }
 
+const PC_CLICK = 'PC(수집기 섞임·판정 제외)';
 // 사람 클릭은 기존 clk:sg를 사용한다. 고정 목록에 없는 당일 게시 태그도 색인에서 찾는다.
 // Android의 from은 Play가 전달한 값이다. iOS·웹은 한 국가의 합계를 채널에 배분하지 않는다.
 async function installRows(ns, dates, knownTags, read, miss) {
@@ -600,19 +646,31 @@ async function installRows(ns, dates, knownTags, read, miss) {
     }
   });
   const rows = ['── ④ SIGNUM 설치 귀속 · 사람 클릭 · 기간 내 발생 합계(설치 코호트 아님) ──',
-    'from | 안드 클릭 → Play 리퍼러 첫 실행 → 체험 시작 | iOS 클릭 | PC 웹 클릭'];
+    `from | 안드 클릭 → Play 리퍼러 첫 실행 → 체험 시작 | iOS 클릭 | ${PC_CLICK}`];
   if (miss.n > before) rows.push('⚠ 일부 미조회 · 누락된 태그나 건수가 있을 수 있음');
-  for (const [tag, r] of [...channels].sort((a, b) => b[1].trial - a[1].trial || b[1].open - a[1].open ||
+  // 브라우저를 흉내 낸 분산 수집기가 사람 판정을 통과한다 — PC 클릭은 합계에도 채널 판정에도 넣지 않는다.
+  const app = r => r.android + r.open + r.trial + r.ios > 0;
+  const total = key => [...channels.values()].reduce((sum, r) => sum + r[key], 0);
+  for (const [tag, r] of [...channels].filter(([, r]) => app(r)).sort((a, b) => b[1].trial - a[1].trial || b[1].open - a[1].open ||
     b[1].android - a[1].android || a[0].localeCompare(b[0]))) {
     rows.push(`${tag} | ${r.android} → ${r.open} → ${r.trial} | ${r.ios} | ${r.desktop}`);
   }
   if (!channels.size) rows.push('기록 없음');
+  else {
+    rows.push(`합계(PC 뺌) | ${total('android')} → ${total('open')} → ${total('trial')} | ${total('ios')}`);
+    const pcOnly = [...channels].filter(([, r]) => !app(r)).sort((a, b) => b[1].desktop - a[1].desktop || a[0].localeCompare(b[0]));
+    rows.push(`${PC_CLICK} 전체 ${total('desktop')} · PC 클릭만 있는 태그 ${pcOnly.length}개` +
+      (pcOnly.length ? ': ' + pcOnly.map(([tag, r]) => `${tag} ${r.desktop}`).join(' · ') : ''));
+  }
   rows.push('Play는 지원 버전 신규 설치부터 집계. PC 원격 설치·직접 스토어 링크로 안드 클릭 없이도 기록될 수 있음.',
     'iOS·웹 근사 비교 · 같은 ET일·국가·플랫폼 전체 합계, 채널별 정확 매칭 불가. 국가 미상 제외.',
     'ET일 국가 플랫폼 | from별 사람 클릭 | 신규 표식 | 체험 시작',
     'iOS는 hg_mark, 웹은 PC 클릭과 웹 법적 고지 노출−재노출 비교(설치·스토어 체험 확인 불가).');
-  for (const [key, g] of [...groups].sort(([a], [b]) => b.localeCompare(a))) {
-    const web = key.endsWith(' web');
+  const isWeb = key => key.endsWith(' web');
+  let pcHead = false;
+  for (const [key, g] of [...groups].sort(([a], [b]) => isWeb(a) - isWeb(b) || b.localeCompare(a))) {
+    const web = isWeb(key);
+    if (web && !pcHead) { pcHead = true; rows.push(`아래부터 ${PC_CLICK}`); }
     rows.push(`${key} | ${g.clicks.sort().join(', ') || '—'} | ${Math.max(0, g.open - g.repeat)} | ${web ? '—' : g.trial}`);
   }
   if (!groups.size) rows.push('국가별 기록 없음');
@@ -727,6 +785,7 @@ async function main() {
   console.log(await trialDropRow(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss));
   console.log(await playRetryRow(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss));
   for (const line of await playNoticeRows(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss)) console.log(line);
+  for (const line of await payMarketRows(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss)) console.log(line);
   for (const line of await androidCancelRows(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss)) console.log(line);
 
   for (const [source, label] of [['push_weekly', '주간 미리보기 푸시 탭'], ['push_night', '야간 기능 푸시 탭'], ['push_sig_why', SRC_KO.push_sig_why + ' 탭']]) {
@@ -870,6 +929,7 @@ async function main() {
       const diag = ['onb_lko', 'onb_len', 'onb_lja'].reduce((a, s) => a + g('onb_show', s) + g('onb_done', s), 0) + g('onb_show', 'onb_lrep') + g('onb_tap', 'onb_legal') + g('onb_check', 'onb_legal') + g('onb_hide', 'onb_legal') + g('onb_back', 'onb_legal');   // 마침만 있는 날도 줄을 낸다(관문 11200637)
       if (diag) {
         console.log('    └ 언어별 노출→마침  ' + lk.join(' · ') + ' · 재실행 노출(이 기기가 전에도 봄) ' + g('onb_show', 'onb_lrep') + '  (ET 날짜별 합계끼리의 비 — 자정 앞뒤로 갈린 몇 건은 오차, 위 «노출 → 마침»과 같은 방식)');
+        if (p === 'android') console.log(legalFirstShowRow(g('onb_show', 'onb_legal'), g('onb_show', 'onb_lrep'), g('onb_done', 'onb_legal')));
         console.log('    └ 마치기 전 행동    화면 만짐 ' + g('onb_tap', 'onb_legal') + ' · 동의 체크 ' + g('onb_check', 'onb_legal') + ' · 앱 떠남(홈·전환) ' + g('onb_hide', 'onb_legal') + '  (실행당 1회 · 노출 대비 만짐 ' + pct(g('onb_tap', 'onb_legal'), g('onb_show', 'onb_legal')) + ' · 체크 ' + pct(g('onb_check', 'onb_legal'), g('onb_show', 'onb_legal')) + ')');
         // ★11/22 안드 뒤로 가기 — 예전엔 곧바로 앱이 닫혔다(«앱 떠남»에 섞임). 이제 첫 번째는 막고 체크 줄 강조, 2초 안 두 번째면 앱 내림(lib/app/onbBack)
         const bk = g('onb_back', 'onb_legal') + g('onb_back', 'onb_value') + g('onb_back', 'onb_notif');
@@ -1268,5 +1328,5 @@ async function paidRenewalRow(ns, dates, read) {
   return `유료 월간 갱신 꺼짐 · 표시 ${show} · 관리 탭 ${manage} · 복귀 후 갱신 켜짐 ${on}`;
 }
 
-module.exports = { installRows, gateOfferRows, trialRouteRow, trialDropRow, s1Row, earnPushRow, restoreTrialRow, playRetryRow, PLAY_RETRY_MORE_SRCS, reverse24Row, day0Row, gatePurchaseRows, funnelTotalRows, paidRenewalRow, gateReceiptRow, androidFirstOpenRow, return2Row, playNoticeRows, newbiePushRow, newbieD2PushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
+module.exports = { installRows, gateOfferRows, trialRouteRow, trialDropRow, s1Row, earnPushRow, restoreTrialRow, playRetryRow, PLAY_RETRY_MORE_SRCS, reverse24Row, day0Row, gatePurchaseRows, funnelTotalRows, paidRenewalRow, gateReceiptRow, androidFirstOpenRow, return2Row, playNoticeRows, payMarketRows, legalFirstShowRow, newbiePushRow, newbieD2PushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
