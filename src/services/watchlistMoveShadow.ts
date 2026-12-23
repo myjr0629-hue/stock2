@@ -144,10 +144,18 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
             const limit = await reserve();
             if (limit) return none(limit, audit);
             const { en, ko, ja } = draft.line;
-            const cost = audit.review?.cost ?? 0;
-            try { const r = await model(REVIEW_SYSTEM, { measured: { stock: `${facts.ticker} ${facts.change > 0 ? 'rose' : 'fell'}`, session: facts.session, group: facts.sector && `${moveGroupLabel(facts.ticker) ?? 'its group'}, which ${facts.ticker} belongs to, ${facts.sector.change > 0 ? 'rose' : 'fell'}` }, cause: draft.line.cause, session_date: facts.date, previous_close: new Date(previousClose(facts.date)), titles: draft.cited.map(a => a.title), earlier: relatedEarlier(draft.cited[0], earlier, facts.ticker).map(({ title, publishedAt }) => ({ title, publishedAt })), en, ko, ja }); audit.review = { ...r, cost: cost + (r.cost ?? 0) }; }
-            catch { return none('review-unavailable', audit); }
-            const reason = reviewFailure(audit.review.raw);
+            const question = { measured: { stock: `${facts.ticker} ${facts.change > 0 ? 'rose' : 'fell'}`, session: facts.session, group: facts.sector && `${moveGroupLabel(facts.ticker) ?? 'its group'}, which ${facts.ticker} belongs to, ${facts.sector.change > 0 ? 'rose' : 'fell'}` }, cause: draft.line.cause, session_date: facts.date, previous_close: new Date(previousClose(facts.date)), titles: draft.cited.map(a => a.title), earlier: relatedEarlier(draft.cited[0], earlier, facts.ticker).map(({ title, publishedAt }) => ({ title, publishedAt })), en, ko, ja };
+            const ask = async () => {
+                const r = await model(REVIEW_SYSTEM, question);
+                audit.review = { ...r, cost: (audit.review?.cost ?? 0) + (r.cost ?? 0) };
+                return reviewFailure(r.raw);
+            };
+            let reason: string | null;
+            try {
+                reason = await ask();
+                // An answer that left out a field is not a verdict. Ask the same question once more.
+                if ((reason === 'review-schema' || reason === 'review-json') && !await reserve()) reason = await ask();
+            } catch { return none('review-unavailable', audit); }
             return reason ? none(reason, audit) : { ...audit, status: 'ai', line: draft.line };
         };
         const verdict = await audited();

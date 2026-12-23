@@ -454,6 +454,15 @@ test('이유가 적힌 기사가 있는데 «없음»이면 그 번호를 짚어
     assert.ok(r.d.status === 'none' && r.d.reason === 'subject-direction' && r.asked.length === 2);
     r = await run([cite(1)], make([wrong[0]]));
     assert.deepEqual([r.d.status, r.asked.length], ['none', 1]);
+    // 심사 답에 칸이 빠지면 판정이 아니다 — 같은 질문을 한 번만 더 하고, 또 빠지면 싣지 않는다
+    const { one_event: _, ...missing } = review, partial = JSON.stringify(missing);
+    r = await run([good, partial, pass]);
+    assert.deepEqual([r.d.status, r.asked.map(x => x.kind).join('')], ['ai', 'wrr']);
+    assert.deepEqual(r.asked[2], r.asked[1]);
+    r = await run([good, partial, partial]);
+    assert.ok(r.d.status === 'none' && r.d.reason === 'review-schema' && r.asked.length === 3);
+    r = await run([good, partial, bad, empty]);
+    assert.deepEqual([r.d.status, r.left], ['none', 0]);
     r = await run([good, bad, good, pass]);
     assert.deepEqual([r.d.status, r.asked.map((x: any) => x.kind).join('')], ['ai', 'wrwr']);
     assert.match(r.asked[2].fix, /두 사건을 섞음/);
