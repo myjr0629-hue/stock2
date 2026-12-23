@@ -10,7 +10,7 @@ import { NextResponse, after } from 'next/server';
 import { getAuthoritativeCache } from '@/services/redisClient';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import { selectGateValue, type GateValue } from '@/lib/app/gateValue';
-import { parseMyTickers, selectMyStockCard } from '@/lib/app/gateMyStock';
+import { parseMyTickers, selectMyStockCard, selectMyStockFarCard } from '@/lib/app/gateMyStock';
 import { readCachedMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { readImpliedPack } from '@/services/earningsImpliedService';
 import { readGateReceipts, type SelectGateReceipt } from '@/services/gateReceipt';
@@ -98,6 +98,8 @@ export async function GET(request: Request) {
                         const free = selectMyStockCard(cal.rows || [], pack, sample, loc);
                         if (free) card = { ...free, kind: undefined };
                     }
+                    // 내 종목이 있는 사람에게 남의 종목을 보이기 전에 내 종목의 다음 실적일을 쓴다
+                    if (!card && cal) card = selectMyStockFarCard(cal.rows || [], mine, loc);
                     if (!card) card = selectPopularMoveCard(moves, loc) ?? selectLastCloseCard(last as LastClose | null, null, loc);
                     if (!card && view) card = selectGateValue(view, loc);
                     if (card && selectReceipt) {

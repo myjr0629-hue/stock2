@@ -19,6 +19,8 @@ export const MY_STOCK_MAX = 10;
 const WINDOW_DAYS = 45;
 const DATE_ONLY_DAYS = 7;            // 상태 모름(표식 없음)은 옛 규칙 그대로 7일
 const CONFIRMED_DATE_ONLY_DAYS = 45; // 회사 확정(confirmed) 표식이 있을 때만 45일
+const FAR_DAYS = 120;                // 먼 실적 카드 — 캘린더가 싣는 끝까지
+const BASIS_AFTER_DAYS = 14;         // 만기가 이보다 멀면 «언제까지의 변동폭»인지 함께 적는다
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 
 /** 형식뿐 아니라 실제 달력 날짜인지(12/32 같은 값이 만료 계산에서 자동 보정돼 새지 않게) */
@@ -60,11 +62,18 @@ function hourText(hour: string | null | undefined, loc: Loc): string {
   return '';
 }
 
-export function myStockWhy(row: { date: string; hour?: string | null; dateStatus?: string }, pct: number | null, loc: Loc): string {
+export function myStockWhy(row: { date: string; hour?: string | null; dateStatus?: string }, pct: number | null, loc: Loc, through?: string | null): string {
   // 미확정 일정(dateStatus est)은 «예정»으로 구분한다 — 웹 실적 화면과 같은 구분
   const est = row.dateStatus === 'est' ? (loc === 'ko' ? '(예정)' : loc === 'ja' ? '（予定）' : ' (est.)') : '';
   const when = `${dayText(row.date, loc)}${est}${hourText(row.hour, loc)}`;
   const move = pct != null ? `±${pct.toFixed(1)}%` : null;
+  // 스트래들은 «지금부터 만기까지»의 변동폭이다. 발표가 멀면 발표 하루의 변동폭으로 읽히지 않게 만기를 적는다
+  if (move && through) {
+    const [, m, d] = through.split('-').map(Number);
+    if (loc === 'ko') return `실적 ${when} · ${m}/${d}까지 옵션 예상 변동 ${move}`;
+    if (loc === 'ja') return `決算 ${when} · ${m}/${d}までのオプション想定変動 ${move}`;
+    return `Earnings ${when} · options price a ${move} move through ${MON[m - 1]} ${d}`;
+  }
   if (loc === 'ko') return move ? `실적 ${when} · 옵션 시장 예상 변동 ${move}` : `실적 발표 ${when}`;
   if (loc === 'ja') return move ? `決算 ${when} · オプション市場の想定変動 ${move}` : `決算発表 ${when}`;
   return move ? `Earnings ${when} · options price a ${move} move` : `Earnings ${when}`;
@@ -93,7 +102,8 @@ export function selectMyStockCard(
     .map(r => {
       const im = impliedForRow(r, pack, nowMs);
       const pct = im && Number.isFinite(im.pct) && im.pct > 0 ? im.pct : null;
-      return { r, pct };
+      const through = pct != null && im && im.expiry > addDaysYmd(today, BASIS_AFTER_DAYS) ? im.expiry : null;
+      return { r, pct, through };
     })
     .filter(c => c.pct != null
       || (c.r.dateStatus === 'confirmed' && c.r.date <= confirmedLast)
@@ -105,5 +115,31 @@ export function selectMyStockCard(
   if (!top) return null;
   // 미리 받은 카드가 고정 시각(기준 세션 마감) 뒤에 보이지 않게 만료를 싣는다 — 시각 미정은 장전 기준
   const expiresAt = freezeMsOf(top.r.date, top.r.hour || 'bmo');
-  return { locale: loc, ticker: String(top.r.ticker).toUpperCase(), why: myStockWhy(top.r, top.pct, loc), kind: 'mine', ...(expiresAt != null && Number.isFinite(expiresAt) ? { expiresAt } : {}) };
+  return { locale: loc, ticker: String(top.r.ticker).toUpperCase(), why: myStockWhy(top.r, top.pct, loc, top.through), kind: 'mine', ...(expiresAt != null && Number.isFinite(expiresAt) ? { expiresAt } : {}) };
+}
+
+/**
+ * 내 종목에 쓸 이유·해석·가까운 실적이 하나도 없을 때 — 남의 종목 대신 내 종목의 먼 다음 실적일.
+ *   회사가 확정하지 않은 날짜는 «예정»으로 밝히고 시각은 적지 않는다. 변동폭은 쓰지 않는다.
+ */
+export function selectMyStockFarCard(
+  rows: Parameters<typeof selectMyStockCard>[0],
+  tickers: readonly string[],
+  loc: Loc,
+  nowMs: number = Date.now(),
+): GateValue | null {
+  if (!tickers.length || !Array.isArray(rows)) return null;
+  const mine = new Set(tickers);
+  const today = etDateOf(nowMs);
+  const last = addDaysYmd(today, FAR_DAYS);
+  const top = rows
+    .filter(r => r && mine.has(String(r.ticker).toUpperCase()) && realYmd(r.date) && r.date > today && r.date <= last
+      && r.epsActual == null && r.revenueActual == null && freezeMsOf(r.date, r.hour || 'bmo') != null)
+    .sort((a, b) => a.date.localeCompare(b.date)
+      || tickers.indexOf(String(a.ticker).toUpperCase()) - tickers.indexOf(String(b.ticker).toUpperCase()))[0];
+  if (!top) return null;
+  const known = top.dateStatus === 'confirmed';
+  const expiresAt = freezeMsOf(top.date, top.hour || 'bmo');
+  return { locale: loc, ticker: String(top.ticker).toUpperCase(), kind: 'mine',
+    why: myStockWhy(known ? top : { date: top.date, dateStatus: 'est' }, null, loc), ...(expiresAt != null && Number.isFinite(expiresAt) ? { expiresAt } : {}) };
 }
