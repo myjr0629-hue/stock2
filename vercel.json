@@ -91,7 +91,7 @@
     },
     {
       "path": "/api/cron/economic-calendar",
-      "schedule": "*/30 13-21 * * 1-5"
+      "schedule": "5,15,35,45 12-21 * * 1-5"
     },
     {
       "path": "/api/cron/economic-calendar",

@@ -1614,7 +1614,7 @@ Vercel API 요청
 | `event-detect` | `*/5 13-21 * * 1-5` | 이벤트 감지 |
 | `track-verify` | `30 21 * * 1-5` | 트랙 레코드 검증 |
 
-| `economic-calendar` | `*/30 13-21 * * 1-5` + `0 */4 * * *` | 경제 캘린더 |
+| `economic-calendar` | `5,15,35,45 12-21 * * 1-5` + `0 */4 * * *` | 경제 캘린더 |
 | `daily-content?type=all` | `30 20 * * 1-5` | 일일 콘텐츠 |
 
 ### 5.3 마케팅 자동화 파이프라인 (Buffer 연동)
