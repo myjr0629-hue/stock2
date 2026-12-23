@@ -29,6 +29,7 @@ import { normalizeQuoteSession, oneNumberBase, oneNumberFromQuote, oneNumberPct 
 import { maybePromptReview } from '@/lib/native/capacitorBridge';
 import { DashWatchlistSection, DashWatchlistStar } from '@/components/app/watchlist/DashWatchlistSection';
 import { TodayPicksCard } from '@/components/app/TodayPicksCard';
+import { WhyBoardCard } from '@/components/app/WhyBoardCard';
 import { EarningsCalendarCard } from '@/components/app/EarningsCalendarCard';
 import { HomeScorecardLine } from '@/components/app/HomeScorecardLine';
 import { TrialConsentNotice } from '@/components/app/TrialConsentNotice';
@@ -2134,6 +2135,9 @@ export default function AppDashPage() {
 
       <TrialConsentNotice locale={locale} classes={{ sect: n9.e9Sect, surf: n9.e9Surf }} />
       <TrialRenewalOffNotice locale={locale} />
+
+      {/* ②-0 왜 움직였나 — 스위치 why-board:on(기본 꺼짐)·확인된 이유가 있을 때만 그린다. 없으면 자리도 없다 */}
+      <WhyBoardCard locale={locale} classes={{ sect: n9.e9Sect, sectHead: n9.e9SectHead, sectT: n9.e9SectT, surf: n9.e9Surf }} />
 
       {/* ②-a ✦ AI 오늘 볼 것 (2026-10-13) — 마켓 스테이터스 바로 아래, 「내 종목」 위. 값이 없으면 카드 자체가 없다. 아래 카드·순서·문구는 그대로 */}
       <TodayPicksCard

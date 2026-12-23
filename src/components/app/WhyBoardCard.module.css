@@ -1,0 +1,46 @@
+/* 첫 화면 «왜 움직였나» — 배지·카드 결은 «오늘 볼 것»(TodayPicksCard)과 같다. 이유 문장이 주인공이라 가장 크게. */
+.badge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; padding: 0 6px 0 5px; border-radius: 5px; font: 800 9.5px/17px 'Inter', var(--f-sans); letter-spacing: 0.06em; color: #fff; background: linear-gradient(100deg, #7c3aed 0%, #0369a1 100%); box-shadow: 0 0 9px rgba(139, 92, 246, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.badge i { font-style: normal; font-size: 9px; line-height: 1; color: #e0f2fe; }
+.stamp { margin-left: auto; font: 500 10px/1.3 var(--f-sans); color: #8ea3c2; white-space: nowrap; }
+
+.card { margin: 0 16px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(125, 211, 252, 0.13), 0 0 24px rgba(124, 58, 237, 0.1); }
+.card, .card * { -webkit-tap-highlight-color: transparent; }
+.card button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.up { color: #34d399; } .dn { color: #f87171; } .flat { color: #94a3b8; }
+
+.tabs { display: grid; gap: 4px; padding: 8px 8px 0; }
+.tab { position: relative; min-width: 0; height: 44px; padding: 0 2px; border: 0; border-radius: 11px; background: none; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.tab b { font: 800 12px/1 var(--f-sans); color: #a9bcd6; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tab span { font: 700 10.5px/1 var(--f-sans); }
+.tabOn { background: rgba(125, 211, 252, 0.11); box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.22); }
+.tabOn b { color: #fff; }
+
+.stack { display: grid; }
+.panel { grid-area: 1 / 1; min-width: 0; display: flex; flex-direction: column; }
+.off { visibility: hidden; }
+/* 버튼은 남는 높이의 가운데로 내용을 민다 — 세로 칸으로 두어 늘 위에서 시작한다 */
+.body { flex: 1; display: flex; flex-direction: column; justify-content: flex-start; width: 100%; padding: 12px 14px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.top { display: flex; align-items: center; gap: 9px; }
+.who { flex: 1; min-width: 0; display: block; }
+.who b { display: block; font: 800 15px/1.2 var(--f-sans); color: #f1f5f9; }
+.who small { display: block; font: 500 11px/1.3 var(--f-sans); color: #8ea3c2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.big { flex: 0 0 auto; font: 800 22px/1 var(--f-sans); letter-spacing: -0.03em; }
+.why { display: block; margin-top: 10px; font: 600 15px/1.5 var(--f-sans); letter-spacing: -0.01em; color: #f1f5f9; overflow-wrap: anywhere; }
+[lang='ko'] .why, [lang='ko'] .cmp { word-break: keep-all; }
+
+.bars { display: grid; gap: 6px; margin-top: 12px; }
+.bar { display: grid; grid-template-columns: 92px minmax(0, 1fr) 54px; align-items: center; column-gap: 8px; }
+.barL { min-width: 0; font: 600 11px/1.3 var(--f-sans); color: #a9bcd6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.barL small { margin-left: 4px; font: 500 9.5px/1 var(--f-sans); color: #7f93b2; }
+@media (max-width: 340px) { .barL small { display: none; } }
+.main .barL { font-weight: 800; color: #f1f5f9; }
+.bar b { font: 700 11.5px/1 var(--f-sans); text-align: right; }
+.track { position: relative; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.045); }
+.track::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: rgba(255, 255, 255, 0.28); }
+.track i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: currentColor; opacity: 0.5; }
+.main .track i { opacity: 1; }
+.cmp { display: block; margin-top: 9px; font: 700 12px/1.4 var(--f-sans); color: #7dd3fc; }
+
+.foot { display: flex; align-items: center; padding: 0 6px 2px 14px; min-height: 46px; }
+.src { flex: 1; min-width: 0; font: 500 10.5px/1.35 var(--f-sans); color: #8ea3c2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #94a3b8; display: inline-grid; place-items: center; cursor: pointer; }
