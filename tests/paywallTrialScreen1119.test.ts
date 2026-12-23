@@ -429,17 +429,20 @@ test('375×667 · 시트의 첫 스크롤 영역과 주 버튼 하단 비교 (ko
       + px('benefits', 'margin') + px('benefits', 'border-top') + 4 * benefit
       + (locale === 'en' ? 2 : 1) * px('benefitLead', 'font-size') * px('benefit', 'line-height') + 3 * line('benefit');
     const withAlerts = regular + benefit + line('benefit');
-    let trialVisible = visible;
+    let trialVisible = visible, saved = 0;
     if (locale === 'en') {
+      const compact = rules.get('.sheet.receiptTrial .plans')!.margin.split(' ').map(parseFloat);
+      saved = px('plans', 'margin') - compact[0] + px('plans', 'margin', 2) - compact[2]
+        + px('vals', 'margin') - parseFloat(rules.get('.sheet.receiptTrial .vals')!['margin-top']);
       assert.ok(visible < trial && trial - receiptHeight < visible, '기존 88vh에서 두 줄 영수증이 있을 때 CTA 일부 잘림');
       const media = root.nodes.find((n: any) => n.name === 'media' && n.nodes.some((r: any) => r.selector === '.sheet.receiptTrial'));
       assert.equal(media?.params, '(max-height: 700px)');
       assert.equal(rules.get('.sheet.receiptTrial')?.['max-height'], '100%');
       trialVisible = 667 - 2 * (px('overlay', 'padding') + border);
-      assert.ok(trialVisible - trial > 20);
+      assert.ok(trialVisible - (trial - saved) > 20);
       for (const height of [844, 932]) assert.ok(height * px('sheet', 'max-height') / 100 - 2 * border > trial);
     }
-    const room = [trialVisible - trial, visible - withPlay, visible - regular, visible - withAlerts].map(n => +n.toFixed(2));
+    const room = [trialVisible - (trial - saved), visible - withPlay, visible - regular, visible - withAlerts].map(n => +n.toFixed(2));
     t.diagnostic(`${locale} · iOS 체험 첫 영역 ${trialVisible.toFixed(2)}px · 체험/Play 안내 포함/일반/알림 포함 여유(px) ${room.join(' / ')}`);
     assert.deepEqual(room.map(n => n >= 0), [true, locale !== 'en', true, locale !== 'en']);
   }

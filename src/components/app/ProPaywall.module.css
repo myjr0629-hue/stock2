@@ -460,4 +460,7 @@
 @media (max-height: 700px) {
   /* 오버레이 상하 여백(각 20px) 안에서만 늘린다. */
   .sheet.receiptTrial { max-height: 100%; }
+  /* 움직인 이유가 세 줄이면 버튼 아래 여유가 상태 표시줄보다 작아진다 — 글은 두고 사이 여백만 줄인다. */
+  .sheet.receiptTrial .plans { margin: 9px 0 7px; }
+  .sheet.receiptTrial .vals { margin-top: 8px; }
 }
