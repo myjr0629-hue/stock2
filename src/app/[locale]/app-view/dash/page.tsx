@@ -44,6 +44,7 @@ import s from './dash.module.css';
 import { loadRetainedSelloff, readSelloffMacro, saveRetainedSelloff, selloffPreviewParam, selloffShown, type SelloffBrief } from '@/lib/selloffBriefing';
 import { SelloffCard } from './SelloffCard';
 import { SessionErrorMark } from '@/components/app/SessionErrorMark';
+import { createRunOrder } from '@/lib/app/runOrder';
 
 /* ═══════════════════════════════════════════════════════════
    DEMO FALLBACK DATA — Always show content even if APIs fail
@@ -1415,10 +1416,14 @@ export default function AppDashPage() {
   }, [moverSort]);   // ★ equityExtendedLive 를 뺐다 — 값이 바뀔 때마다 응답을 버렸다(위 주석)
 
   /* ── Fetch live data from APIs ── */
+  const loadOrder = useRef(createRunOrder());
   useEffect(() => {
     let cancelled = false;
 
     async function fetchAll() {
+      // 이 회차의 번호 — 늦게 끝난 옛 회차가 이미 그려진 새 회차의 값을 덮지 않게 칸마다 비교한다.
+      const run = loadOrder.current.start();
+      const takes = (part: string) => !cancelled && loadOrder.current.take(part, run);
       try {
         // ★ 콜드 로딩 수리 (2026-09-11, 대표 실기기 확인): 8개 요청은 예전처럼 «동시에»
         //   던지되, 하나의 Promise.allSettled 로 묶어 기다리지 않는다. 묶으면 가장 느린
@@ -1440,6 +1445,10 @@ export default function AppDashPage() {
         const ucP       = settle(fetch(`/api/undercurrent/feed?locale=${locale}`));
         void marketP; // 응답은 안 쓰지만 예전과 같이 요청은 보낸다(서버 워밍)
 
+        // ★ [2026-12-24] «차례로» 기다리는 것도 앞의 느린 하나가 뒤를 전부 붙잡는다 — 정규장에 quotes 가 18~40초 걸리자
+        //   0.3초에 온 premium-metrics 칸이 19초까지 «—» 였다. 시세와 무관한 칸은 각자 자기 응답만 기다린다(함수 본문은 아래 제자리).
+        const parts = [loadBriefing(), loadNews(), loadUndercurrent(), loadPremium()].map((part) => part.catch(() => {}));
+
         const macroRes = await macroP;
         if (cancelled) return;
 
@@ -1447,8 +1456,10 @@ export default function AppDashPage() {
         const selloffStore = (() => { try { return window.localStorage; } catch { return null; } })();
         const { macro: macroSnap, brief: macroBrief, record: selloffRecord } = await readSelloffMacro(macroRes, Date.now(), loadRetainedSelloff(selloffStore));
         if (cancelled) return;
-        saveRetainedSelloff(selloffStore, selloffRecord);
-        setSelloff(macroBrief);
+        if (takes('selloff')) {
+          saveRetainedSelloff(selloffStore, selloffRecord);
+          setSelloff(macroBrief);
+        }
         let f: any = null;
 
         // ── Read Macro Snapshot SSOT ──
@@ -1468,7 +1479,7 @@ export default function AppDashPage() {
             // (prev = DEMO) bled the demo placeholder back in. We instead keep the
             // last good values cached at module scope, so a stale/partial fetch never
             // shows demo data; it just keeps the last real values.
-            if (items.length >= 2 && items.every(it => it.px > 0)) {
+            if (items.length >= 2 && items.every(it => it.px > 0) && takes('indices')) {
               lastGoodIndices = items;
               setIndices(items);
               setIndicesReady(true);
@@ -1487,7 +1498,7 @@ export default function AppDashPage() {
               const r = await fetch('/api/market/index-close', { cache: 'no-store' });
               if (!r.ok) return;
               const items = buildIndexItems(await r.json());
-              if (items.length >= 2 && items.every(it => it.px > 0)) {
+              if (items.length >= 2 && items.every(it => it.px > 0) && loadOrder.current.take('indices', run)) {
                 lastGoodIndices = items;
                 setIndices(items);
                 setIndicesReady(true);
@@ -1533,7 +1544,7 @@ export default function AppDashPage() {
 
         // ── Build Macro Board from real data ──
         let futuresApplied = false;
-        if (f) {
+        if (f && takes('macro')) {
           try {
             // Populate Futures Row
             const futItems = buildFuturesItems(f);
@@ -1671,11 +1682,16 @@ export default function AppDashPage() {
           });
         }
 
+        parts.push(loadQuotes().catch(() => {}));   // 섹터·ETF — VIX 가 매크로(f)를 쓰므로 여기서 시작한다
+        await Promise.all(parts);
+
+        async function loadQuotes() {
         const quotesRes = await quotesP;
         if (cancelled) return;
         // ── Sector Heatmap & Top Movers from quotesRes ──
         if (quotesRes.status === 'fulfilled' && quotesRes.value.ok) {
           const quotesData = await quotesRes.value.json();
+          if (!takes('quotes')) return;
           const q = quotesData.data || {};
           // 응답이 스스로 말하는 세션(pre|regular|post|closed). 종목별 quote.session 이 먼저다.
           const quotesSession = String(quotesData?.meta?.session || '');
@@ -1727,23 +1743,26 @@ export default function AppDashPage() {
             ? { px: f.vix.level, chg: typeof f?.vix?.chgPct === 'number' && Number.isFinite(f.vix.chgPct) ? f.vix.chgPct : null }
             : null;
 
-          setEtfs(prev => {
-            const prevSpy = prev.find(item => item.sym === 'SPY');
-            const prevQqq = prev.find(item => item.sym === 'QQQ');
+          // 직전 값은 «실제로 받은» 것만 쓴다 — 첫 응답이 일부만 오면 DEMO_ETFS 시드(+0.82% 등)가 이월됐다.
+          const etfsReal = (spyQuote.price ?? 0) > 0 && (qqqQuote.price ?? 0) > 0;
+          setEtfs(() => {
+            const before = lastGoodEtfs ?? [];
+            const prevSpy = before.find(item => item.sym === 'SPY');
+            const prevQqq = before.find(item => item.sym === 'QQQ');
             // ★ 대표 지적의 본체. 프리·애프터엔 확장시간 체결가·등락률을 그린다.
             const spySess = sessionQuote(spyQuote, quotesSession);
             const qqqSess = sessionQuote(qqqQuote, quotesSession);
             const spyChg = spySess.ext
               ? spySess.pct
-              : stableChangePct(spyQuote, prevSpy?.chg ?? DEMO_ETFS[0].chg ?? 0, equityExtendedLive);
+              : stableChangePct(spyQuote, prevSpy?.chg ?? NaN, equityExtendedLive);
             const qqqChg = qqqSess.ext
               ? qqqSess.pct
-              : stableChangePct(qqqQuote, prevQqq?.chg ?? DEMO_ETFS[1].chg ?? 0, equityExtendedLive);
+              : stableChangePct(qqqQuote, prevQqq?.chg ?? NaN, equityExtendedLive);
             const next: PulseItem[] = [
               {
                 sym: 'SPY',
                 px: spySess.px || prevSpy?.px || DEMO_ETFS[0].px,
-                chg: spyChg,
+                chg: Number.isFinite(spyChg) ? spyChg : null,
                 base: spySess.base,
                 up: spyChg >= 0,
                 spark: [],
@@ -1752,14 +1771,14 @@ export default function AppDashPage() {
               {
                 sym: 'QQQ',
                 px: qqqSess.px || prevQqq?.px || DEMO_ETFS[1].px,
-                chg: qqqChg,
+                chg: Number.isFinite(qqqChg) ? qqqChg : null,
                 base: qqqSess.base,
                 up: qqqChg >= 0,
                 spark: [],
                 live: equityExtendedLive,
               },
               (() => {
-                const prevVix = prev.find(item => item.sym === 'VIX');
+                const prevVix = before.find(item => item.sym === 'VIX');
                 const kept = vixLive ?? (prevVix && !prevVix.noData ? { px: prevVix.px, chg: prevVix.chg } : null);
                 return {
                   sym: 'VIX',
@@ -1772,14 +1791,16 @@ export default function AppDashPage() {
                 };
               })()
             ];
-            lastGoodEtfs = next;
+            if (etfsReal) lastGoodEtfs = next;
             return next;
           });
           // Only mark ready when SPY/QQQ carry real quote prices (VIX always has a
           // factor value); otherwise keep the skeleton rather than flashing a fallback.
-          if ((spyQuote.price ?? 0) > 0 && (qqqQuote.price ?? 0) > 0) setEtfsReady(true);
+          if (etfsReal) setEtfsReady(true);
+        }
         }
 
+        async function loadBriefing() {
         const briefingRes = await briefingP;
         if (cancelled) return;
         // ── Briefing ──
@@ -1790,7 +1811,7 @@ export default function AppDashPage() {
             const html = bData.briefing
               .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
               .split('\n')[0]; // first paragraph only for card
-            if (html.length > 20) {
+            if (html.length > 20 && takes('briefing')) {
               // Extract only first 2 sentences for cleaner mobile display
               const sentences = html.split('. ');
               const summaryText = sentences.slice(0, 2).join('. ') + (sentences.length > 2 ? '.' : '');
@@ -1799,21 +1820,25 @@ export default function AppDashPage() {
             }
           }
         }
+        }
 
+        async function loadNews() {
         const newsRes = await newsP;
         if (cancelled) return;
         // ── News Digest (Terminal Ticker) ──
         if (newsRes && newsRes.status === 'fulfilled' && newsRes.value.ok) {
           try {
             const newsData = await newsRes.value.json();
-            if (newsData && Array.isArray(newsData.items)) {
+            if (newsData && Array.isArray(newsData.items) && takes('news')) {
               setNewsItems(newsData.items);
             }
           } catch {
             // silent fail
           }
         }
+        }
 
+        async function loadUndercurrent() {
         const ucRes = await ucP;
         if (cancelled) return;
         // ── 9차: 오늘의 발견 + 괴리 시그널 (UC 피드 한 콜) ──────────────
@@ -1821,7 +1846,7 @@ export default function AppDashPage() {
           try {
             const uc = await ucRes.value.json();
             const cards: UcCard[] = Array.isArray(uc?.cards) ? uc.cards : [];
-            if (cards.length) {
+            if (cards.length && takes('uc')) {
               setUcCards(cards);
               setUcReady(true);
               // 시장 평균·기준일은 카드 안에 실려 온다 — 없으면 «없는 채로» 둔다.
@@ -1835,14 +1860,16 @@ export default function AppDashPage() {
             // silent fail — 섹션 자체가 안 그려진다(빈 껍데기를 남기지 않는다)
           }
         }
-        // ── 가장 느린 요청은 맨 마지막에 기다린다 — 위 섹션들은 이미 그려졌다 ──
+        }
+
+        async function loadPremium() {
         const premiumRes = await premiumP;
         if (cancelled) return;
         // ── Premium Metrics (Volatility Regime, Dark Pool, Squeeze Risk, Sector Rotation) ──
         if (premiumRes.status === 'fulfilled' && premiumRes.value.ok) {
           try {
             const pData = await premiumRes.value.json();
-            if (pData.success) {
+            if (pData.success && takes('premium')) {
               // ⚠️ 못 잰 값을 상수로 채우지 않는다. null 은 null 로 흘려보내고
               //    카드가 «—» 로 말하게 한다. 이 카드들은 보상형 광고 뒤에 있다 —
               //    광고를 보고 나서 보는 값이 폴백 상수면 사용자를 속이는 것이다.
@@ -1865,6 +1892,7 @@ export default function AppDashPage() {
           } catch (e) {
             console.error('[Premium Metrics Parsing Error]', e);
           }
+        }
         }
 
       } catch {
