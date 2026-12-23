@@ -6,7 +6,7 @@ import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache 
 import { clickDevice } from '@/lib/marketing/clickHuman';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  TRIAL_ROUTES, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  EXISTING_GATE_DIAGNOSTICS, TRIAL_ROUTES, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -84,6 +84,8 @@ export async function POST(req: NextRequest) {
   const p = q.get('p');
   const ua = req.headers.get('user-agent') || '';
   if (isFunnelStage(st) && isFunnelSrc(s) && isFunnelPlatform(p) && !PREVIEW_BOT_RE.test(ua) && !AUTOMATED_UA_RE.test(ua) && originOk(req)) {
+    if (st === 'hg_all_diag' && (p === 'web' || !EXISTING_GATE_DIAGNOSTICS.some(src => src === s)))
+      return new NextResponse(null, { status: 204 });
     if (st === 'trial_start_route' && (p === 'web' || !TRIAL_ROUTES.some(route => route === s)))
       return new NextResponse(null, { status: 204 });
     const action = st === 'first_act' ? q.get('act') : null;
@@ -191,6 +193,10 @@ export async function POST(req: NextRequest) {
         // 실험 노출은 비동기 스위치 확인 뒤 도착한다. 기존 open·버전 합계는 원래 비콘만 센다.
         if (st === 'open' && q.has('arm')) {
           if (arm) await bump(`${ns}:playnotice:${st}:${arm}:${day}`);
+          return;
+        }
+        if (st === 'hg_all_diag') {
+          await bump(k.main);
           return;
         }
         // 기존 관문 CTA 상태는 단독 집계만 한다. 결제 비콘과 버전표를 동시에 덮지 않는다.

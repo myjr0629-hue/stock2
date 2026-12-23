@@ -1,7 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
+import type { ExistingGateDiagnostic } from '@/lib/app/funnelSchema';
+import { isAppInForeground } from '@/lib/native/appActivity';
+import { proPurchaseState } from '@/lib/app/proPurchaseState';
+import { isStoreFlowActive } from '@/services/revenueCat';
+import { redeemReturnActive } from '@/lib/app/redeem';
 import { HARD_GATE_WAIT_MS, hardGateAllSwitch } from '@/lib/app/hardGate';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { myGateTickers } from '@/lib/app/watchlist';
@@ -15,6 +20,9 @@ const ON_SEEN_KEY = 'sig-hg-all-on';
 const wasOnLastTime = () => { try { return window.localStorage.getItem(ON_SEEN_KEY) === '1'; } catch { return false; } };
 const rememberOn = (on: boolean) => { try { if (on) window.localStorage.setItem(ON_SEEN_KEY, '1'); else window.localStorage.removeItem(ON_SEEN_KEY); } catch { /* 저장 불가 — 다음에도 차례로 */ } };
 
+const paymentBusy = () => proPurchaseState.getSnapshot() || isStoreFlowActive() || redeemReturnActive();
+type ReadyEnd = Exclude<ExistingGateDiagnostic, 'hg_same_fg'>;
+
 type Sheet = Awaited<ReturnType<typeof prepareHardGate>> & { Paywall: typeof HardGatePaywall; gateValue: GateValue | null };
 
 export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision, children }: {
@@ -25,35 +33,61 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
   const [on, setOn] = useState<boolean | null>(null);
   const adPass = useHardGateAdPass(on === true);
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const opened = useRef(false);
-  const close = useCallback(() => { opened.current = false; setSheet(null); }, []);
-  useLayoutEffect(() => {
-    if (sheet && tierDecision === 'revenuecat' && !documentRoute) opened.current = true;
-  }, [sheet, tierDecision, documentRoute]);
+  const [displayed, setDisplayed] = useState(false);
+  const phase = useRef<'empty' | 'ready' | 'open'>('empty');
+  const checked = useRef(false);
+  const finishReady = useCallback((src: ReadyEnd) => {
+    if (phase.current !== 'ready') return;
+    phase.current = src === 'hg_rd_open' ? 'open' : 'empty';
+    trackFunnel('hg_all_diag', { src });
+  }, []);
+  const shown = useCallback(() => {
+    finishReady('hg_rd_open');
+    setDisplayed(true);
+  }, [finishReady]);
+  const close = useCallback((reason: ReadyEnd = 'hg_rd_pro') => {
+    finishReady(reason);
+    phase.current = 'empty';
+    setDisplayed(false);
+    setSheet(null);
+  }, [finishReady]);
+  // 등급·광고 대기 사이에 시작된 결제도 보호한다. 이미 열린 시트의 결제는 유지한다.
+  const blocked = !!sheet && !displayed && paymentBusy();
+  useEffect(() => { if (blocked) close('hg_rd_busy'); }, [blocked, close]);
+  useEffect(() => () => finishReady('hg_rd_unmount'), [finishReady]);
   useEffect(() => () => onSwitch(false), [onSwitch]);
 
   useEffect(() => {
-    if (documentRoute) return;
+    if (documentRoute) {
+      if (phase.current === 'ready') close('hg_rd_doc');
+      return;
+    }
     let generation = 0;
     let running = false;
-    let leftAt = 0;
-    let restarted = false;   // 등급·광고 이용 판정이 바뀌어 이 판정이 새로 시작됨(사람이 떠난 것이 아니다)
+    let leave: (() => void) | undefined;
+    const pause = () => {
+      checked.current = false;
+      leave?.();
+      generation++;
+      running = false;
+      // 열린 결제·코드 화면은 그대로 두고, 아직 안 보인 판정만 복귀 때 다시 확인한다.
+      if (phase.current === 'ready') close('hg_rd_leave');
+    };
     const check = async () => {
-      if (document.visibilityState !== 'visible') {
-        if (running) leftAt = performance.now();
-        generation++;
-        running = false;
-        return;
-      }
+      if (!isAppInForeground()) { pause(); return; }
       if (running) return;
       running = true;
       const turn = ++generation;
       const started = performance.now();
-      const wasOpen = opened.current;
-      // ★12/20 판정 시작 − 열림 − 이유 «기타» iOS 190/30일 원인 계측: 센 판정은 결론(시트 준비·이유) 하나를 반드시 남긴다.
+      const wasOpen = phase.current === 'open';
       let counted = false, settled = false;
-      // ★12/22 비PRO 판정의 iOS 62%·안드 41%가 화면까지 못 갔다(21일) — 준비 중 앱을 떠남. 서로 기다릴 이유가 없는 읽기는
-      //   스위치와 «동시에» 시작한다. 결과는 스위치·자격을 확인한 뒤에만 쓴다(누구에게 띄우는지는 그대로).
+      // 백그라운드에서 약속이 끝나지 않아도 이탈 시점에 한 번만 센다.
+      leave = () => {
+        if (!counted || settled) return;
+        settled = true;
+        const ms = performance.now() - started;
+        trackFunnel('hg_all_skip', { src: ms < 1000 ? 'hg_st_leave_lt1' : ms < 3000 ? 'hg_st_leave_1to3' : 'hg_st_leave_3p' });
+      };
       const prepare = () => withinDeadline(async () => {
         const { HardGatePaywall: Paywall, prepareHardGate } = await import('./HardGatePaywall');
         if (turn !== generation) return null;
@@ -68,12 +102,17 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         rememberOn(enabled);
         setOn(enabled);
         onSwitch(enabled);
-        if (!enabled) { close(); return; }
+        if (!enabled) { close('hg_rd_off'); return; }
 
-        if (adPass.passed) { close(); return; }
+        if (adPass.passed) { close('hg_rd_ad'); return; }
 
         // 이미 떠 있는 시트의 권한 재확인은 새 노출 시도로 세지 않는다.
-        if (!wasOpen) { trackFunnel('hg_all_check', { src: 'hard_gate_all' }); counted = true; }
+        if (!wasOpen) {
+          trackFunnel('hg_all_check', { src: 'hard_gate_all' });
+          if (checked.current) trackFunnel('hg_all_diag', { src: 'hg_same_fg' });
+          checked.current = true;
+          counted = true;
+        }
         if (webEntitled) {
           close();
           if (!wasOpen) trackFunnel('hg_all_skip', { src: 'hg_entitled' });
@@ -84,51 +123,64 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         const result = await (early?.ready ?? prepare());
         if (turn !== generation || !result) return;
         if (result.decision === 'gate') {
-          if (!wasOpen || opened.current) {
+          if (!wasOpen || phase.current === 'open') {
             const gateValue = await value;
             if (turn === generation) {
+              if (counted && phase.current === 'open') {
+                trackFunnel('hg_all_skip', { src: 'hg_st_held' });
+                settled = true;
+                return;
+              }
+              if (counted && paymentBusy()) {
+                close('hg_rd_busy');
+                trackFunnel('hg_all_skip', { src: 'hg_entitled' });
+                settled = true;
+                return;
+              }
               setSheet(current => ({ ...result, gateValue: wasOpen && current ? current.gateValue : gateValue }));
-              // 시트 준비 — 열림(open)과의 차이 = 광고 이용 확인 중·등급 대기로 화면에 못 나간 수
-              if (counted) { trackFunnel('hg_all_skip', { src: 'hg_ready' }); settled = true; }
+              if (counted) {
+                finishReady('hg_rd_replaced');
+                phase.current = 'ready';
+                trackFunnel('hg_all_skip', { src: 'hg_ready' });
+                settled = true;
+              }
             }
           }
         } else {
           // 이 시트가 연 스토어 창에서 돌아온 경우 진행 중인 구매·코드 흐름을 유지한다.
-          if (!result.pending) close();
+          if (!result.pending || phase.current === 'ready') {
+            close(result.pending ? 'hg_rd_busy' : result.decision === 'entitled' ? 'hg_rd_pro' : 'hg_rd_recheck');
+          }
           if (!wasOpen) trackFunnel('hg_all_skip', { src: result.decision === 'entitled' ? 'hg_entitled' :
             result.decision === 'off' ? 'hg_noiap' : result.decision });
           settled = true;
         }
       } catch (error) {
         if (turn !== generation) return;
-        close();
-        if (!wasOpen) trackFunnel('hg_all_skip', { src:
+        close('hg_rd_recheck');
+        if (counted) trackFunnel('hg_all_skip', { src:
           error instanceof Error && error.name === 'AbortError' ? 'hg_timeout' : 'hg_error' });
         settled = true;
       } finally {
-        // 판정 중 앱이 뒤로 갔거나 새 판정이 시작돼 결론 없이 끝남 · 마감 안에 준비 못 함(result null)
-        if (counted && !settled) {
-          const ms = leftAt - started;   // 결론은 앱이 돌아온 뒤에야 날 수 있어 떠난 시각으로 잰다
-          trackFunnel('hg_all_skip', { src: restarted ? 'hg_st_restart' : turn === generation ? 'hg_st_late'
-            : ms < 1000 ? 'hg_st_leave_lt1' : ms < 3000 ? 'hg_st_leave_1to3' : 'hg_st_leave_3p' });
-        }
-        if (turn === generation) running = false;
+        if (counted && !settled) trackFunnel('hg_all_skip', { src: turn === generation ? 'hg_st_late' : 'hg_st_restart' });
+        if (turn === generation) { running = false; leave = undefined; }
       }
     };
     void check();
     document.addEventListener('visibilitychange', check);
     document.addEventListener('app:resume', check);
+    document.addEventListener('app:pause', pause);
     return () => {
-      restarted = true;
+      document.removeEventListener('app:pause', pause);
       generation++;
       document.removeEventListener('visibilitychange', check);
       document.removeEventListener('app:resume', check);
     };
-  }, [documentRoute, locale, onSwitch, close, webEntitled, adPass.passed]);
+  }, [documentRoute, locale, onSwitch, close, finishReady, webEntitled, adPass.passed]);
 
   if (on === false) return children;
-  if (adPass.checkingGrant || adPass.passed || !sheet || tierDecision !== 'revenuecat') return null;
+  if (blocked || adPass.checkingGrant || adPass.passed || !sheet || tierDecision !== 'revenuecat') return null;
   return <div hidden={documentRoute} data-hard-gate={documentRoute ? undefined : 'existing'}>
-    <sheet.Paywall gateValue={sheet.gateValue} adPassOffer={adPass.offer} visible={!documentRoute} src="hard_gate_all" locale={locale} offers={sheet.offers} annualOn={sheet.annualOn} onDone={close} />
+    <sheet.Paywall onGateShown={shown} gateValue={sheet.gateValue} adPassOffer={adPass.offer} visible={!documentRoute} src="hard_gate_all" locale={locale} offers={sheet.offers} annualOn={sheet.annualOn} onDone={close} />
   </div>;
 }

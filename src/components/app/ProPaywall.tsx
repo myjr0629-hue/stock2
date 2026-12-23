@@ -598,8 +598,8 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
       // 표시 커밋에서 관찰을 닫는다. 동적 모듈을 기다리는 동안의 pause도 이미 열린 회차다.
       if (scheduledRun) {
         reportGateOpen(scheduledRun, detail);
-        onGateShown?.();
       }
+      if (scheduledRun || funnelSrc === 'hard_gate_all') onGateShown?.();
       void funnel().then(m => {
         if (!scheduledRun) m.trackFunnel('open', { src: funnelSrc, ...detail });
         if (sampleShown) m.trackFunnel('onestock_gate', { src: funnelSrc });

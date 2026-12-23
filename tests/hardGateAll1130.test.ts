@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type Module from 'node:module';
 import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
-import { act, createElement as h, Fragment, useState, type ReactNode } from 'react';
+import { act, createElement as h, Fragment, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fromMain } from './helpers/fromMain';
@@ -237,7 +237,10 @@ test('실제 마운트·복귀 · off HTML/판정 보존 · 같은 날 PRO 만�
     return Response.json({ on });
   });
   // 시트 표시는 위에서 실제 HTML로 검증했다. 여기서는 표시된 출처만 기록한다.
-  mockModule('../src/components/app/HardGatePaywall', { prepareHardGate, HardGatePaywall: ({ src }: { src: string }) => h('aside', null, src) });
+  mockModule('../src/components/app/HardGatePaywall', { prepareHardGate, HardGatePaywall({ src, onGateShown }: { src: string; onGateShown: () => void }) {
+    useLayoutEffect(onGateShown, [onGateShown]);
+    return h('aside', null, src);
+  } });
   const { ExistingHardGate } = require('../src/components/app/ExistingHardGate');
   const layout = readFileSync('src/app/[locale]/app-view/layout.tsx', 'utf8');
   assert.match(layout, /!existingGateOn && <DailyPaywallHost \/>/);
@@ -352,7 +355,7 @@ test('판정이 끝나지 못한 까닭 — 등급 확인으로 다시 시작한
   const first = finish;
   await show('entitled');
   await act(async () => { first(); });
-  assert.deepEqual(taken(), ['hg_all_check/hard_gate_all', 'hg_all_check/hard_gate_all', 'hg_all_skip/hg_entitled', 'hg_all_skip/hg_st_restart']);
+  assert.deepEqual(taken(), ['hg_all_check/hard_gate_all', 'hg_all_check/hard_gate_all', 'hg_all_diag/hg_same_fg', 'hg_all_skip/hg_entitled', 'hg_all_skip/hg_st_restart']);
 
   await show('revenuecat');
   clock += 1500;
@@ -360,7 +363,7 @@ test('판정이 끝나지 못한 까닭 — 등급 확인으로 다시 시작한
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
   clock += 600_000;   // 뒤로 간 채 오래 지나 결론이 나도 떠난 시각으로 센다
   await act(async () => { finish(); });
-  assert.deepEqual(taken(), ['hg_all_check/hard_gate_all', 'hg_all_skip/hg_st_leave_1to3']);
+  assert.deepEqual(taken(), ['hg_all_check/hard_gate_all', 'hg_all_diag/hg_same_fg', 'hg_all_skip/hg_st_leave_1to3']);
 });
 
 for (const cohort of ['신규', '기존'] as const) {
@@ -627,4 +630,34 @@ test('체험 신뢰 문구 3개 언어 · 버튼 바로 위 한 줄 · 조회와
     assert.equal(container.textContent.split(full.split(' · ')[1]).length, 2);
   }
   assert.equal(track.mock.calls.filter(c => c.arguments[1]?.remind_line === 1).length, 1);
+});
+
+test('기존 관문 표시 신호는 ProPaywall 열림과 같은 시점에 한 번만 전달한다', async t => {
+  const { root, doc } = mountAppDom(t);
+  const element = doc.createElement.bind(doc);
+  doc.createElement = (tag: string) => Object.assign(element(tag), {
+    addEventListener() {}, removeEventListener() {}, style: {}, dataset: {},
+  });
+  Object.assign(globalThis, { HTMLElement: class {} });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'HTMLElement'); });
+  Object.assign(window, { setTimeout: () => 0, clearTimeout() {} });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ on: false }));
+  const { ProPaywall } = require('../src/components/app/ProPaywall');
+  const calls: string[] = [];
+  const render = (gateVisible: boolean) => act(async () => {
+    root.render(h(ProPaywall, {
+      hardGate: true, src: 'hard_gate_all', locale: 'ko', offers: [priced], gateVisible,
+      onClose() {}, onGateShown() { calls.push('shown'); },
+    }));
+  });
+  events.length = 0;
+  await render(false);
+  doc.visibilityState = 'hidden';
+  await render(true);
+  assert.deepEqual(calls, []);
+  doc.visibilityState = 'visible';
+  await act(async () => { doc.dispatchEvent(new Event('visibilitychange')); });
+  await render(true);
+  assert.deepEqual(calls, ['shown']);
+  assert.equal(events.filter(e => e === 'open/hard_gate_all').length, 1);
 });

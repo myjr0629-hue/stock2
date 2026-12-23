@@ -58,7 +58,7 @@ export const FUNNEL_STAGES = [
   'hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10',
   'hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start',
   'trial_start_route', // 스토어 체험 확인 직후 내 종목 도달 여부
-  'hg_all_check', 'hg_all_skip',
+  'hg_all_check', 'hg_all_skip', 'hg_all_diag',
   'hg_cta_ready', 'hg_cta_disabled', 'hg_cta_clipped', 'hg_cta_covered',
   'buy_ok', 'buy_cancel', 'buy_err',            // 결제 결과
   'restore_ok', 'restore_none', 'restore_err',  // 복원 결과(none = 복원할 구매 없음)
@@ -107,6 +107,11 @@ const CODE_PURCHASE_SRCS = [
 export const S1_OUTCOMES = ['s1_shown', 's1_pro', 's1_pending', 's1_noiap', 's1_status', 's1_nooffer', 's1_no_trial', 's1_timeout', 's1_error', 's1_adpass'] as const;
 export type S1Outcome = typeof S1_OUTCOMES[number];
 export const TRIAL_ROUTES = ['trial_watchlist', 'trial_other', 'trial_already'] as const;
+export const EXISTING_GATE_DIAGNOSTICS = [
+  'hg_same_fg', 'hg_rd_open', 'hg_rd_pro', 'hg_rd_busy', 'hg_rd_ad', 'hg_rd_off',
+  'hg_rd_leave', 'hg_rd_doc', 'hg_rd_replaced', 'hg_rd_recheck', 'hg_rd_unmount',
+] as const;
+export type ExistingGateDiagnostic = typeof EXISTING_GATE_DIAGNOSTICS[number];
 export const FUNNEL_SRCS = [
   's1_start', ...S1_OUTCOMES,
   ...TRIAL_ROUTES,
@@ -163,6 +168,7 @@ export const FUNNEL_SRCS = [
   'follow_save', 'follow_card_shown', 'follow_card_tap', 'follow_card_close',
   'hard_gate_onestock', 'card', 'self', 'hard_gate', 'hard_gate_all', 'hg_entitled', 'hg_mark', 'hg_noiap', 'hg_status', 'hg_nooffer', 'hg_timeout', 'hg_error', 'hg_ready', 'hg_stale',
   'hg_st_restart', 'hg_st_late', 'hg_st_leave_lt1', 'hg_st_leave_1to3', 'hg_st_leave_3p', // ★12/23 hg_stale 을 까닭별로(기존 관문 hg_all_skip 전용)
+  'hg_st_held', ...EXISTING_GATE_DIAGNOSTICS,
   'hg_nr_existing', 'hg_nr_onb', 'hg_nr_switch', 'hg_nr_tier', 'hg_nr_adpass', 'hg_nr_granted', 'hg_nr_stale',
   'hg_nr_stock', 'hg_nr_doc', 'hg_nr_hidden', 'hg_nr_unmount', 'hg_nr_held', 'hg_nr_closed', 'hg_nr_beacon', 'hg_nr_other',
   'hg_cfg_fail', 'hg_cfg_retry_ok', 'hg_cfg_cached',
