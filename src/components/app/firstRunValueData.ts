@@ -21,8 +21,9 @@ import { fetchLevels, mergeRow, useWlNow, type LevelFields } from '@/components/
 import type { AiLineEntry, WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
 import type { WlLocale } from '@/lib/app/watchlistInsights';
 import {
-  ONB_POPULAR, buildValueCard, defaultEarningsPicks, imminentEarnings, firstStockWithImplied, sampleWhyCard, type OnbEarnings, type ValueCard,
+  ONB_POPULAR, buildValueCard, defaultEarningsPicks, imminentEarnings, firstStockWithImplied, sampleWhyCard, localPickHits, mergePickHits, type PickHit, type OnbEarnings, type ValueCard,
 } from '@/lib/app/firstRunValue';
+import { fetchResponseWithDeadline } from '@/lib/app/requestDeadline';
 
 // ── 실적 캘린더 ───────────────────────────────────────────────────────────
 const EARN_TTL_MS = 30 * 60_000;
@@ -273,20 +274,24 @@ export function useValueData(picks: readonly string[], loc: WlLocale, active: bo
 }
 
 // ── 종목 검색 ─────────────────────────────────────────────────────────────
-export type SearchHit = { symbol: string; name: string };
+export type SearchHit = PickHit;
 export type SearchState = { q: string; hits: SearchHit[]; failed: boolean } | null;
 
-/** 입력 180ms 뒤 /api/tickers/search — 늦게 온 응답은 버린다(내 종목 검색 팝업과 같은 규칙) */
+/** 정확히 일치하는 종목은 즉시, 나머지는 기존 검색 결과로 보완한다. */
 export function useTickerSearch(query: string, enabled: boolean): SearchState {
   const [res, setRes] = useState<SearchState>(null);
+  const q = query.trim();
+  const local = useMemo(() => enabled ? localPickHits(q) : [], [enabled, q]);
+  const immediate = useMemo(() => local.length ? { q, hits: local, failed: false } : null, [q, local]);
   useEffect(() => {
-    const q = query.trim();
-    if (!enabled || !q) { setRes(null); return; }
+    setRes(null);
+    if (!enabled || !q) return;
     let dead = false;
+    const ctl = new AbortController();
     const id = window.setTimeout(async () => {
       let next: NonNullable<SearchState>;
       try {
-        const r = await fetch(`/api/tickers/search?q=${encodeURIComponent(q)}`);
+        const r = await fetchResponseWithDeadline(`/api/tickers/search?q=${encodeURIComponent(q)}`, 6000, { signal: ctl.signal });
         if (!r.ok) throw new Error(String(r.status));
         const j = await r.json();
         const hits: SearchHit[] = [];
@@ -295,15 +300,15 @@ export function useTickerSearch(query: string, enabled: boolean): SearchState {
             if (x && typeof x.symbol === 'string' && x.symbol) hits.push({ symbol: x.symbol, name: typeof x.name === 'string' ? x.name : '' });
           }
         }
-        next = { q, hits: hits.slice(0, 6), failed: false };
+        next = { q, hits: mergePickHits(local, hits), failed: false };
       } catch {
-        next = { q, hits: [], failed: true };
+        next = { q, hits: local, failed: !local.length };
       }
       if (!dead) setRes(next);
     }, 180);
-    return () => { dead = true; window.clearTimeout(id); };
-  }, [query, enabled]);
-  return res;
+    return () => { dead = true; ctl.abort(); window.clearTimeout(id); };
+  }, [q, enabled, local]);
+  return enabled && res?.q === q ? res : immediate;
 }
 
 // ── 알림 미리보기 — 실제 최신 모닝 푸시 본문(AI 한 줄) ─────────────────────────

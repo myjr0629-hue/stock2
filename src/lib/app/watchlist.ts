@@ -369,6 +369,27 @@ export function useAppWatchlist(): AppWatchlist {
   }, [items, limit, pro.isPro, pro.ready, pro.unlocked, store]);
 }
 
+const RECENT_KEY = 'app-recent-tickers';
+
+export function readRecentTickers(storage: Pick<Storage, 'getItem'>): string[] {
+  try {
+    const raw: unknown = JSON.parse(storage.getItem(RECENT_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    const valid = raw.map(t => typeof t === 'string' ? normalizeTicker(t) : null);
+    return [...new Set(valid.filter((t): t is string => !!t))];
+  } catch { return []; }
+}
+
+/** 최근 본 종목 — Command와 Flow가 공유한다. 이 기기에만 남긴다. */
+export function recordRecentTicker(ticker: string): string[] {
+  const prev = readRecentTickers(localStorage);
+  const t = normalizeTicker(ticker);
+  if (!t || prev[0] === t) return prev;
+  const next = [t, ...prev.filter(x => x !== t)].slice(0, 6);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  return next;
+}
+
 /** ★12/10 관문 카드 요청에 싣는 이 기기 관심 종목(최대 10) — 읽기 실패면 빈 목록(= 기존 카드)
  *  ★12/20 관심 종목 뒤에 «최근 본 종목»(종목 화면이 남기는 app-recent-tickers)을 잇는다.
  *  30일 판독: iOS 기존 관문 «내 종목 다음 실적» 카드 버튼률 20% vs 일반 카드 5.6%인데, 관심 종목이 없어 열림의 22%에만 나왔다. */
@@ -380,8 +401,7 @@ export function myGateTickers(): string[] {
   };
   try { getWatchlistStore().tickers().forEach(push); } catch { /* 관심 종목 읽기 실패 — 최근 본 종목만 */ }
   try {
-    const recent: unknown = JSON.parse(globalThis.localStorage?.getItem('app-recent-tickers') || '[]');
-    if (Array.isArray(recent)) recent.forEach(push);
+    readRecentTickers(globalThis.localStorage).forEach(push);
   } catch { /* 최근 본 종목 읽기 실패 — 관심 종목만 */ }
   return out;
 }

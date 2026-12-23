@@ -27,6 +27,14 @@
 .subtitle { margin: 0; color: rgba(203, 213, 225, 0.82); font-size: 13px; line-height: 1.6; font-weight: 650; word-break: keep-all; overflow-wrap: anywhere; }
 /* 일본어는 띄어쓰기가 없어 keep-all 이면 한 줄로 넘친다 — 일본어 머리만 기본 줄바꿈 */
 .heroJa .title, .heroJa .subtitle { word-break: normal; line-break: strict; }
+.heroJa + .bodyV .empty { word-break: normal; line-break: strict; }
+
+/* 짧은 안드 화면에서 두 줄 제목 아래 첫 카드의 빼기 버튼까지 확보한다. */
+@media (max-height: 640px) {
+  html:global(.native-android) .heroJa { padding-block: 10px 8px; }
+  html:global(.native-android) .heroJa + .bodyV { padding-top: 10px; }
+  html:global(.native-android) .heroJa + .bodyV .cards { margin-top: 8px; }
+}
 
 /* ── 붙박이 버튼 줄 — 패널(스크롤 칸)의 아래에 붙는다 ── */
 .bar {

@@ -32,7 +32,7 @@ import { DisclosureBadge } from '@/components/app/DisclosureBadge';
 import { StarButton, StarBadge, LogoWithBadge, starToggleAria } from '@/components/app/watchlist/StarButton';
 import { WlIcon } from '@/components/app/watchlist/icons';
 import { useStarLongPress, lpRowClass } from '@/components/app/watchlist/useLongPress';
-import { useAppWatchlist } from '@/lib/app/watchlist';
+import { recordRecentTicker, useAppWatchlist } from '@/lib/app/watchlist';
 import { ShareButton, ShareIcon } from '@/components/share/ShareButton';
 import type { MetricTerm } from '@/components/app/metricGlossary';
 import s from './cmd.module.css';
@@ -2188,10 +2188,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
     if (!ticker) return;
     try {
       localStorage.setItem('app-active-ticker', ticker);
-      const prev: string[] = JSON.parse(localStorage.getItem('app-recent-tickers') || '[]');
-      const next = [ticker, ...prev.filter((t) => t !== ticker)].slice(0, 6);
-      localStorage.setItem('app-recent-tickers', JSON.stringify(next));
-      setRecentTickers(next);
+      setRecentTickers(recordRecentTicker(ticker));
     } catch { /* storage unavailable */ }
   }, [ticker]);
 

@@ -18,7 +18,7 @@ import { cancelAiFollowUps, usePushPreview, useTickerSearch, useValueData } from
 import { FREE_LIMIT, getWatchlistStore } from '@/lib/app/watchlist';
 import { firstRunCopy, type NotifStock } from '@/lib/app/firstRunCopy';
 import {
-  ONB_PICK_MAX, ONB_POPULAR, commitPicks, defaultPickSrc, earningsText, firstNotifStock, impliedBasisLine, impliedPctLabel, pickSrc, togglePick, valueSearchScroll,
+  ONB_PICK_MAX, ONB_POPULAR, commitPicks, defaultPickSrc, earningsText, firstNotifStock, impliedBasisLine, impliedPctLabel, pickSrc, pickFromSuggestions, valueSearchScroll,
   type ValueCard, type OnbEarnings,
 } from '@/lib/app/firstRunValue';
 import { fmtMD, fmtPrice, fmtSignedPct, type WlLocale } from '@/lib/app/watchlistInsights';
@@ -150,11 +150,13 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
   // 사용자가 아직 아무것도 안 건드렸을 때만 한 번 채운다(칩·검색·✕를 먼저 만졌으면 그 선택이 우선). 캘린더가 없으면 예전처럼 빈 채.
   const touched = useRef(false);
   const dfltDone = useRef(false);
+  const defaultsOnly = useRef(false);
   const [dflt, setDflt] = useState<string[] | null>(null);
   useEffect(() => {
     const d = data.defaultPicks;
     if (dfltDone.current || touched.current || !d || !d.length) return;
     dfltDone.current = true;
+    defaultsOnly.current = true;
     setDflt(d);
     setPicks([...d]);
     trackFunnel('onb_pick', { src: 'onb_dflt' });
@@ -225,7 +227,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
 
   const toggle = (raw: string, name?: string) => {
     touched.current = true;
-    const r = togglePick(picks, raw);
+    const r = pickFromSuggestions(picks, raw, defaultsOnly.current);
     if (r.change === 'invalid') return;
     if (r.change === 'full') {
       setFullNote(true);
@@ -233,6 +235,8 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
       noteTimer.current = window.setTimeout(() => setFullNote(false), 2400);
       return;
     }
+    defaultsOnly.current = false;
+    setFullNote(false);
     if (r.change === 'added') seenPicks.current.add(raw.trim().toUpperCase());
     if (name && r.change === 'added') searchedNames.current.set(raw.toUpperCase(), name);
     setPicks(r.picks);
@@ -284,7 +288,8 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
           <input
             className={st.searchIn}
             value={query}
-            onChange={(e) => { touched.current = true; setQuery(e.target.value); }}
+            onFocus={() => { touched.current = true; }}
+            onChange={(e) => { touched.current = true; setQuery(e.target.value); setFullNote(false); }}
             placeholder={t.searchPh}
             aria-label={t.searchLabel}
             autoComplete="off"
@@ -299,6 +304,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
 
         {q ? (
           <div ref={hitsRef} className={st.hits} aria-busy={!cur}>
+            {fullNote && <span className={`${st.count} ${st.countFull}`} role="status">{t.full}</span>}
             {!cur ? <p className={st.note} role="status">{t.searchBusy}</p>
               : cur.failed ? <p className={st.note} role="status">{t.searchFail}</p>
               : cur.hits.length === 0 ? <p className={st.note} role="status">{t.searchNone}</p>
@@ -320,7 +326,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
               <span className={st.chipsT}>{t.popular}</span>
               <span className={`${st.count} ${fullNote ? st.countFull : ''}`} role="status">{fullNote ? t.full : t.counter(picks.length, ONB_PICK_MAX)}</span>
             </div>
-            <div className={st.chips}>
+            <div className={st.chips} onPointerDownCapture={() => { touched.current = true; }}>
               {ONB_POPULAR.map((tk) => {
                 const on = picks.includes(tk);
                 return (
@@ -365,7 +371,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
                     priceReady={data.priceReady(tk)}
                     levelsReady={data.levelsReady(tk)}
                     earn={data.earnings(tk)}
-                    onRemove={() => { touched.current = true; setPicks((p) => p.filter((x) => x !== tk)); }}
+                    onRemove={() => { touched.current = true; setPicks((p) => p.filter((x) => x !== tk)); setFullNote(false); }}
                   />
                 );
               })}

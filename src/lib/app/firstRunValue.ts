@@ -21,6 +21,7 @@ import { pickNextEarnings } from '@/lib/earningsDate';
 import { daysBetweenYmd, etDateOf } from '@/lib/marketCalendar';
 import type { FunnelSrc } from '@/lib/app/funnelSchema';
 import { PREWARM_TICKERS } from '@/lib/popularTickers';
+import { companyNameEntries } from './tickerNames';
 
 // ── 단계 · 끄기 스위치 · 푸시 결과 · 네이티브 판정 ── (서버 라우트와 부모 오버레이가 가볍게 읽도록 의존성 없는 onboardingConfig.ts 에 있다 — 여기서 다시 내보낸다)
 export {
@@ -46,6 +47,32 @@ export function togglePick(picks: readonly string[], raw: string, max = ONB_PICK
   if (picks.includes(t)) return { picks: picks.filter((x) => x !== t), change: 'removed' };
   if (picks.length >= max) return { picks: [...picks], change: 'full' };
   return { picks: [...picks, t], change: 'added' };
+}
+
+/** 첫 직접 선택은 실적 기본값 대신 사용자가 누른 종목으로 시작한다. */
+export function pickFromSuggestions(picks: readonly string[], raw: string, defaultsOnly: boolean): PickResult {
+  return togglePick(defaultsOnly && normalizeTicker(raw) ? [] : picks, raw);
+}
+
+export type PickHit = { symbol: string; name: string };
+const companies = companyNameEntries();
+
+/** 입력을 티커로 추측하지 않고, 이미 앱에 있는 티커와 정확히 일치하는 이름만 먼저 보여 준다. */
+export function localPickHits(query: string): PickHit[] {
+  const q = query.trim().toUpperCase();
+  if (!q) return [];
+  if (PREWARM_TICKERS.includes(q) || companies.some(c => c.ticker === q)) return [{ symbol: q, name: '' }];
+  return companies.filter(c => c.names.some(name => name.toUpperCase() === q))
+    .map(c => ({ symbol: c.ticker, name: '' }));
+}
+
+export function mergePickHits(local: PickHit[], remote: PickHit[]): PickHit[] {
+  const hits = new Map<string, PickHit>();
+  for (const hit of [...local, ...remote]) {
+    const symbol = normalizeTicker(hit.symbol);
+    if (symbol) hits.set(symbol, { symbol, name: hit.name });
+  }
+  return [...hits.values()].slice(0, 6);
 }
 
 /** 붙박이 버튼 뒤로 내려간 첫 결과(없으면 검색칸)만큼만 올린다. 검색칸 위 4px는 포커스 테두리와 패널 경계다. */

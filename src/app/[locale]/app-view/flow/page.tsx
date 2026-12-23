@@ -33,7 +33,7 @@ import { putCallRatio, pcScoreOf, pcBiasOf, cpText, pcRailColor, PC_AI_DEFINITIO
 import { measuredOiPcr, opiFromOiPcr, opiScoreOf, opiSigned, opiExtreme, opiGaugeStatus, pickOiPcrReading, newerReading, OI_PCR_PREV_BASIS } from '@/lib/app/flowOpi';
 import { optionExpiryJudge, shownRegularSessionDate } from '@/lib/marketCalendar';
 import { StarButton, StarBadge, starToggleAria } from '@/components/app/watchlist/StarButton';
-import { useAppWatchlist } from '@/lib/app/watchlist';
+import { recordRecentTicker, useAppWatchlist } from '@/lib/app/watchlist';
 import wlStyles from '@/components/app/watchlist/watchlist.module.css';
 import { closeLabelOr } from '@/lib/marketSession';
 import { optionFlowBadgeLabel } from '@/lib/app/optionFlowBasis';
@@ -729,15 +729,13 @@ export default function AppFlowPage() {
   // Sync ticker to localStorage (Flow ↔ Command) + maintain the shared
   // recently-viewed list so the quick-pick chips lead with what was searched.
   useEffect(() => {
-    if (!ticker) return;
+    // 첫 렌더의 임시 NVDA를 조회로 기록하지 않고 URL·직전 종목 복원을 기다린다.
+    if (!mounted || !ticker) return;
     try {
       localStorage.setItem('app-active-ticker', ticker);
-      const prev: string[] = JSON.parse(localStorage.getItem('app-recent-tickers') || '[]');
-      const next = [ticker, ...prev.filter((t) => t !== ticker)].slice(0, 6);
-      localStorage.setItem('app-recent-tickers', JSON.stringify(next));
-      setRecentTickers(next);
+      setRecentTickers(recordRecentTicker(ticker));
     } catch { /* storage unavailable */ }
-  }, [ticker]);
+  }, [mounted, ticker]);
 
   // Quick-pick chips: 내 종목(하트 배지 · 담은 순서) → 최근 본 → 인기 — 커맨드와 같다(기획서 11-1 ②).
   const watchlist = useAppWatchlist();
