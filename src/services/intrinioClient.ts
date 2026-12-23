@@ -135,23 +135,35 @@ function vendorTtlSec(path: string): number {
 }
 
 const _inflight = new Map<string, Promise<any>>();
-const _waiters: Array<() => void> = [];
+type Waiter = { go: () => void; first: boolean };
+const _waiters: Waiter[] = [];
 let _active = 0;
+let _jumped = 0;
 
-function _acquire(): Promise<void> {
+/**
+ * 먼저 보낼 호출 — 사용자가 기다리는 가격(현재가·일봉·분봉·체결). [2026-12-24]
+ *   종목 하나의 옵션 체인·재무는 수십 건을 한꺼번에 줄 세운다. 온 순서대로 보내면 그 뒤에 온 가격 한 건이
+ *   앞의 수십 건을 다 기다렸다. 동시 호출 수는 그대로이고 «순서»만 바뀐다.
+ *   배경 갱신·사전 갱신 흐름의 호출은 가격이라도 앞서지 않는다.
+ */
+const _isPriceCall = (path: string) => /^\/?securities\/[^/]+\/(?:prices(?:\/(?:realtime|intervals))?|trades)$/.test(path);
+const MAX_JUMPS = 3;   // 앞지르기가 세 번 이어지면 가장 오래 기다린 호출을 한 건 보낸다 — 가격 조회가 몰려도 나머지가 굶지 않는다.
+
+function _acquire(path: string, background: boolean): Promise<void> {
     if (_active < INTRINIO_MAX_CONCURRENCY) {
         _active++;
         return Promise.resolve();
     }
     return new Promise<void>((resolve) => {
-        _waiters.push(() => { _active++; resolve(); });
+        _waiters.push({ first: !background && _isPriceCall(path), go: () => { _active++; resolve(); } });
     });
 }
 
 function _release(): void {
     _active--;
-    const next = _waiters.shift();
-    if (next) next();
+    const i = _jumped < MAX_JUMPS ? Math.max(0, _waiters.findIndex((w) => w.first)) : 0;
+    _jumped = i > 0 ? _jumped + 1 : 0;
+    _waiters.splice(i, 1)[0]?.go();
 }
 
 // ── 느린 호출 표본 ── [2026-12-24]
@@ -304,7 +316,7 @@ async function callIntrinio(
             // ② 동시성 상한
             const queuedAt = Date.now(), waiting = _waiters.length;
             let sentAt = 0;
-            await _acquire();
+            await _acquire(path, !!(bg || warmGate));
             const queueMs = Date.now() - queuedAt;
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), timeoutMs);
