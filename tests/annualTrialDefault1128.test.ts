@@ -1,4 +1,4 @@
-import { stripTrustLine } from './helpers/hardGateNotice';
+import { stripTrustLine, withTrialCopy } from './helpers/hardGateNotice';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type Module from 'node:module';
@@ -191,7 +191,7 @@ test('기존 관문만 7일 상품 우선 · 직접 선택 유지 · 신규 관�
       slots = []; events.length = 0;
       const tree = draw(props);
       const html = renderToStaticMarkup(tree);
-      assert.equal(stripTrustLine(html), renderToStaticMarkup(before));
+      assert.equal(stripTrustLine(html), withTrialCopy(renderToStaticMarkup(before)));
       const expected = trials === 'monthly' || (trials === 'both' && !annualTrialDefault) ? monthly : annual;
       assert.ok(html.includes(`aria-checked="true" data-plan="${expected.plan}"`));
       for (const effect of effects) effect();
@@ -234,7 +234,7 @@ test('Play 예고 · main HTML 비교와 실제 선택 상품별 노출·구매�
     const props = { locale: scenario === 'ko' || scenario === 'ja' ? scenario : 'en', src: scenario === 'day0' ? 'day0' : scenario === 'code' ? 'code_miss' : scenario === 'gateTerms' ? 'gate_first' : 'first_run',
       trialHead: scenario !== 'gateTerms', offers: [offer], onClose() {} };
     cursor = 0; effects.length = 0;
-    const baseline = renderToStaticMarkup(Main(props));
+    const baseline = withTrialCopy(renderToStaticMarkup(Main(props)));
     slots = [];
     let tree = draw(props);
     for (let i = 0; i < 3; i++) {

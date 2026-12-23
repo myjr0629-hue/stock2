@@ -345,6 +345,11 @@
 }
 .valLead { font-weight: 600; color: #e2e8f0; }
 
+/* 320px SE에서도 둘째 혜택만 한 줄에 맞추고 기존 줄 높이를 유지한다. */
+@media (max-width: 340px) {
+  .vals .val:nth-child(2) { font-size: 11.25px; line-height: 17.75px; }
+}
+
 /* 체험 일정 — 점 3개를 가는 세로선으로 잇는다. 마지막(결제) 줄은 가격이라 밝게 */
 .steps {
   position: relative;

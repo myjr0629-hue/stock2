@@ -116,7 +116,8 @@ stub('../src/lib/app/funnel', { noteFunnelSrc() {}, trackFunnel: (stage: string,
   else if (stage.startsWith('retry_') || stage === 'play_cancel_reason') events.push([stage, opts.src, opts.reason].join('/'));
 } });
 stub('../src/components/app/watchlist/BottomSheet', { afterSheetHistory() {} });
-for (const name of ['RedeemCodeLink', 'TrialReminderLine', 'IndiaPrepaidCard']) {
+stub('../src/components/app/RedeemCodeLink', { RedeemCodeLink: ({ children }: { children: unknown }) => children });
+for (const name of ['TrialReminderLine', 'IndiaPrepaidCard']) {
   stub('../src/components/app/' + name, { [name]: () => null });
 }
 require.extensions['.css'] = m => { m.exports = { __esModule: true, default: new Proxy({}, { get: (_, key) => key }) }; };
@@ -146,7 +147,7 @@ function mount(platform: string) {
   return { root, el, button, tap };
 }
 
-for (const scenario of ['payment', 'price', 'more', 'day0 close', 'other', 'hardware back', 'required', 'error', 'retry error', 'no trial', 'no monthly price',
+for (const scenario of ['payment', 'price', 'more', 'more ad', 'required ad', 'day0 close', 'other', 'hardware back', 'required', 'error', 'retry error', 'no trial', 'no monthly price',
   'no free phase', 'not seven', 'ios', 'web', 'off', 'offline', 'existing', 'pro', 'pending', 'store', 'late pro', 'busy result', 'remount'] as const) {
   test('실제 ProPaywall · ' + scenario, async t => {
     hardGateRuns.leave(1);
@@ -158,8 +159,8 @@ for (const scenario of ['payment', 'price', 'more', 'day0 close', 'other', 'hard
     purchasePending = scenario === 'pending';
     result = scenario === 'error' ? { ok: false } : scenario === 'busy result' ? { busy: true, cancelled: true } : cancelled;
     const src = scenario === 'price' || scenario === 'day0 close' ? 'day0' : scenario === 'payment' ? 'reoffer' : scenario === 'other' ? 'reverse24' :
-      scenario === 'existing' ? 'hard_gate_all' : ['required', 'remount', 'off', 'ios'].includes(scenario) ? 'hard_gate' :
-      scenario === 'more' ? 'hard_gate_onestock' : 'first_run';
+      scenario === 'existing' ? 'hard_gate_all' : ['required', 'required ad', 'remount', 'off', 'ios'].includes(scenario) ? 'hard_gate' :
+      scenario.startsWith('more') ? 'hard_gate_onestock' : 'first_run';
     const platform = scenario === 'ios' || scenario === 'web' ? scenario : 'android';
     let reads = 0, closed = 0, dismissed = 0, exits = 0;
     t.mock.method(globalThis, 'fetch', async (url: string) => {
@@ -173,11 +174,14 @@ for (const scenario of ['payment', 'price', 'more', 'day0 close', 'other', 'hard
       scenario === 'no free phase' ? { ...annual, pkg: monthly.pkg } :
       scenario === 'not seven' ? { ...annual, trialDays: 14 } : annual];
     const { root, el, button, tap } = mount(platform);
+    const eligible = scenario === 'more ad' || scenario === 'required ad';
+    const ad = { eligible, busy: false, label: '광고 보고 오늘 하루 이용', start: t.mock.fn() };
     t.after(async () => { await act(async () => root.unmount()); });
     const render = (key = '1') => act(async () => root.render(createElement(ProPaywall, {
       key, offers, src, locale: 'ko', trialHead: true, hardGate: src.startsWith('hard_gate'),
       gateExit: { tryOpen() { exits++; } }, onClose: () => closed++,
-      dismissAsk: scenario === 'more' ? () => dismissed++ : undefined,
+      adPass: src.startsWith('hard_gate') ? ad : undefined,
+      dismissAsk: scenario.startsWith('more') ? () => dismissed++ : undefined,
     })));
     await render();
     const shown = () => el.toString().includes('data-play-retry=');
@@ -215,6 +219,21 @@ for (const scenario of ['payment', 'price', 'more', 'day0 close', 'other', 'hard
     } else if (scenario === 'hardware back') {
       await act(async () => { assert.equal(document.dispatchEvent(new Event('app:prepaid-back', { cancelable: true })), false); });
       assert.deepEqual(events, ['play_cancel_reason/first_run/other']);
+    } else if (eligible) {
+      const target = button(ad.label)!;
+      const actions: string[] = [];
+      for (const method of ['scrollIntoView', 'focus']) Object.assign(target, { [method]: () => {
+        assert.equal(shown(), false);
+        for (let node: Element | null = target; node; node = node.parentElement ?? node.parentNode as Element | null)
+          assert.equal(node.hasAttribute('inert'), false);
+        actions.push(method);
+      } });
+      await tap('아직 더 써 보고 싶어요', true);
+      assert.deepEqual(actions, ['scrollIntoView', 'focus']);
+      assert.equal(dismissed + closed + exits + ad.start.mock.callCount(), 0);
+      assert.deepEqual(events, ['play_cancel_reason/' + src + '/more']);
+      await tap(ad.label);
+      assert.equal(ad.start.mock.callCount(), 1);
     } else if (scenario === 'more' || scenario === 'required') {
       await tap('아직 더 써 보고 싶어요');
       assert.equal(dismissed, Number(scenario === 'more'));
@@ -276,6 +295,7 @@ async function cancelledSheet(t: import('node:test').TestContext, discount = fal
     }));
   });
   await render();
+  if (discount) await view.tap('monthly-offer');
   await view.tap('cta');
   const shown = () => view.el.toString().includes('data-play-retry=');
   assert.ok(shown());
@@ -418,6 +438,7 @@ test('할인 취소 · 표시 때와 최초 구매 때의 옵션이 다르면 �
   hardGateRuns.enter(null, true, 2_000_000);
   fresh = { ...deal, option: { ...deal.option, id: 'monthly:another' } };
   await render([monthly, annual], true);
+  await tap('monthly-offer');
   await tap('cta');
   assert.equal(discounted.length, 1);
   assert.equal(shown(), false);
@@ -503,7 +524,8 @@ for (const src of ['hard_gate_all', ...PLAY_RETRY_MORE_SRCS] as const) {
     const shown = () => el.toString().includes('data-play-retry=');
     await render('a');
     if (mode === 'pending') { assert.ok(button('cta')?.hasAttribute('disabled')); return; }
-    if (mode !== 'discount' && (!trialHead || mode === 'no trial' || mode === 'no phase')) await tap('monthly');
+    if (mode === 'discount') await tap('monthly-offer');
+    else if (!trialHead || mode === 'no trial' || mode === 'no phase') await tap('monthly');
     if (mode === 'late pro') sharedPro = true;
     if (mode === 'hidden') Object.assign(document, { visibilityState: 'hidden' });
     if (mode === 'covered') Object.assign(document, { querySelectorAll: () => [{}] });

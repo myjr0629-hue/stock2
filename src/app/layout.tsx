@@ -6,6 +6,7 @@ import { Inter, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import Script from "next/script";
 import { headers } from 'next/headers';
 import { smartBannerAppId } from '@/lib/seo/smartBanner';
+import { HARD_GATE_RELOAD_AT_KEY } from '@/lib/app/hardGateDelay';
 
 // [PERF] next/font: 빌드 시 다운로드 → 셀프호스팅 (외부 CDN 렌더 블로킹 제거)
 const inter = Inter({
@@ -231,6 +232,7 @@ export default async function RootLayout({
                     await Promise.all(regs.map(function(g){ return g.unregister(); }));
                   }
                 } catch(e) {}
+                ss('${HARD_GATE_RELOAD_AT_KEY}', String(Date.now()));
                 location.reload();
               } catch(e) {
                 // 오프라인이면 그냥 지금 화면을 쓴다 — 빈 화면보다 낡은 화면이 낫다

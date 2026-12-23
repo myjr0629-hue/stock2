@@ -60,13 +60,15 @@ test('① 가치 3줄 · 머리 설명 없음 · 옵션 앞세우지 않음', ()
   const h = html({ trialHead: true, src: 'first_run', offers: TRIAL });
   assert.ok(h.includes('PRO 7일 무료 체험'));
   const expected = {
-    ko: ['주가가 움직인 이유와 위험 요인을 AI가 바로 해설', '대가 투자 기준별 종목 순위 4~10위는 PRO 전용', '관심 종목 100개까지 한곳에서 추적'],
-    en: ['AI explains why a stock moved, and the risks', 'Investor Lenses ranks 4–10: PRO only', 'Track up to 100 stocks in one watchlist'],
-    ja: ['株価が動いた理由とリスクをAIがすぐ解説', '巨匠の基準別ランキング4〜10位はPRO限定', '気になる株を最大100銘柄まとめてチェック'],
+    ko: ['주가가 움직인 이유와 위험 요인을 AI가 바로 해설', '종목별 AI 분석과 기관 보유 상세까지 모두 열림', '관심 종목 100개까지 한곳에서 추적'],
+    en: ['AI explains why a stock moved, and the risks', 'Full AI analysis and institutional holdings', 'Track up to 100 stocks in one watchlist'],
+    ja: ['株価が動いた理由とリスクをAIがすぐ解説', '銘柄別AI分析と機関保有の詳細まで', '気になる株を最大100銘柄まとめてチェック'],
   };
   for (const [locale, rows] of Object.entries(expected)) {
-    const values = html({ locale, trialHead: true, offers: TRIAL }).split('data-trial-vals')[1].split('</ul>')[0];
-    assert.deepEqual(Array.from(values.matchAll(/<li[^>]*>([^<]*)<\/li>/g), m => m[1]), rows, locale);
+    for (const src of ['first_run', 'hard_gate', 'hard_gate_all']) {
+      const values = html({ locale, src, hardGate: src !== 'first_run', trialHead: true, offers: TRIAL }).split('data-trial-vals')[1].split('</ul>')[0];
+      assert.deepEqual(Array.from(values.matchAll(/<li[^>]*>([^<]*)<\/li>/g), m => m[1]), rows, locale + '/' + src);
+    }
   }
   assert.equal((h.match(/class="val[ "]/g) || []).length, 3, '가치 3줄');
   assert.ok(!/옵션|감마|다크풀|퀀트|대가 렌즈/.test(h), '옵션·고급 지표 앞세우지 않음');
@@ -439,7 +441,7 @@ test('375×667 · 시트의 첫 스크롤 영역과 주 버튼 하단 비교 (ko
       assert.equal(media?.params, '(max-height: 700px)');
       assert.equal(rules.get('.sheet.receiptTrial')?.['max-height'], '100%');
       trialVisible = 667 - 2 * (px('overlay', 'padding') + border);
-      assert.ok(trialVisible - (trial - saved) > 20);
+      assert.ok(trialVisible - (trial - saved) >= 22);
       for (const height of [844, 932]) assert.ok(height * px('sheet', 'max-height') / 100 - 2 * border > trial);
     }
     const room = [trialVisible - (trial - saved), visible - withPlay, visible - regular, visible - withAlerts].map(n => +n.toFixed(2));

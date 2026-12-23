@@ -238,7 +238,7 @@ const COPY: Record<PaywallLocale, {
     trialHeadTitle: (d) => `PRO ${d}일 무료 체험`,
     trialHeadLede: '광고 없이 AI 종목 분석이 바로 열립니다. 체험 종료 24시간 전까지 해지하면 결제되지 않습니다.',
     trialAnnounceEyebrow: '새로 생긴 무료 체험',
-    trialVals: ['주가가 움직인 이유와 위험 요인을 AI가 바로 해설', '대가 투자 기준별 종목 순위 4~10위는 PRO 전용'],
+    trialVals: ['주가가 움직인 이유와 위험 요인을 AI가 바로 해설', '종목별 AI 분석과 기관 보유 상세까지 모두 열림'],
     trialWatchlist: `관심 종목 ${MAX_ITEMS}개까지 한곳에서 추적`,
     trialSteps: (d, price, plan, place) => [
       ['오늘', 'PRO 전부 무료로 열림'],
@@ -305,7 +305,7 @@ const COPY: Record<PaywallLocale, {
     trialHeadTitle: (d) => `Try PRO free for ${d} days`,
     trialHeadLede: 'AI stock analysis opens at once, with no ads. Cancel at least 24 hours before the trial ends and you pay nothing.',
     trialAnnounceEyebrow: 'New · Free trial',
-    trialVals: ['AI explains why a stock moved, and the risks', 'Investor Lenses ranks 4–10: PRO only'],
+    trialVals: ['AI explains why a stock moved, and the risks', 'Full AI analysis and institutional holdings'],
     trialWatchlist: `Track up to ${MAX_ITEMS} stocks in one watchlist`,
     trialSteps: (d, price, plan, place) => [
       ['Today', 'Full PRO access, free'],
@@ -372,7 +372,7 @@ const COPY: Record<PaywallLocale, {
     trialHeadTitle: (d) => `PRO ${d}日間無料体験`,
     trialHeadLede: '広告なしでAIの銘柄分析がすぐ開きます。体験終了の24時間前までに解約すれば請求されません。',
     trialAnnounceEyebrow: '新しい無料体験',
-    trialVals: ['株価が動いた理由とリスクをAIがすぐ解説', '巨匠の基準別ランキング4〜10位はPRO限定'],
+    trialVals: ['株価が動いた理由とリスクをAIがすぐ解説', '銘柄別AI分析と機関保有の詳細まで'],
     trialWatchlist: `気になる株を最大${MAX_ITEMS}銘柄まとめてチェック`,
     trialSteps: (d, price, plan, place) => [
       ['今日', 'PROのすべてが無料で開く'],
@@ -702,24 +702,15 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     if (dismissAsk) { onAskAction?.('close'); dismissAsk(); }
     else onClose();
   }, [onClose, dismissAsk, busy, purchasePending, onAskAction, firstAction, funnelSrc]);
-  // ★11/12 할인 카드가 있으면 그것이 기본 선택 — 갱신을 끈 체험자에게 첫 결제 장벽(₩89,000 일시불)보다 낮은 입구가 실결제자 수에 맞다. 연간 카드는 그대로 고를 수 있다
+  // 만료 할인은 기본 선택한다. 관문 할인은 아래에서 현재 스토어 플랜을 확인한다.
   const [offerOn, setOfferOn] = useState(true);
-  // 새 관문 할인이 처음 열릴 때만 기본 선택·노출 기록을 초기화한다. 약관 화면을 다녀와 같은 할인이 다시 보이면
-  //   사용자가 고른 플랜(연간 체험 등)과 노출 기록을 그대로 둔다(관문 12100137 ①④).
   const presentedExit = useRef<unknown>(null);
-  useLayoutEffect(() => {
-    if (exitOffer && exitOffer !== presentedExit.current) {
-      presentedExit.current = exitOffer;
-      offerSeen.current = false;
-      setOfferOn(true);
-    }
-  }, [exitOffer]);
   const offerSelected = !!offer && offerOn;
   const offerOnNow = useRef(offerOn); // 결제 직전 «지금도 할인 카드를 고른 상태인가» (관문 12100231 ①)
   offerOnNow.current = offerOn;
   const closeByUser = useCallback(() => {
     if (hardGate && gateExit) {
-      if (exitOffer) { if (busy || purchasePending) return; gateExit.dismiss(); setOfferOn(true); setNote(null); return; }
+      if (exitOffer) { if (busy || purchasePending) return; gateExit.dismiss(); presentedExit.current = null; setNote(null); return; }
       // 할인이 준비되지 않았거나 다른 흐름이 진행 중이면 main 과 같은 닫기(닫을 수 있는 관문만) — 기다리지 않는다.
       const fallback = () => { if (dismissAsk && alive.current) closeNormally(); };
       if (busy || purchasePending || adPass?.busy) { fallback(); return; }
@@ -749,6 +740,16 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
   const selected: PlanId = pickedPlan;
   const selectedOffer = multi ? (offers.find((o) => o.plan === selected) ?? null) : monthly;
   const savePct = multi ? annualSavePct(plans.find((p) => p.plan === 'monthly'), plans.find((p) => p.plan === 'annual')) : null;
+  const hasWeekTrial = selectedOffer?.plan !== 'lifetime' && selectedOffer?.trialDays === 7 && !!selectedOffer.priceString?.trim();
+  // 새 관문 할인이 처음 열릴 때만 기본 선택·노출 기록을 초기화한다. 약관 화면을 다녀와 같은 할인이 다시 보이면
+  //   사용자가 고른 플랜(연간 체험 등)과 노출 기록을 그대로 둔다(관문 12100137 ①④).
+  useLayoutEffect(() => {
+    if (exitOffer && exitOffer !== presentedExit.current) {
+      presentedExit.current = exitOffer;
+      offerSeen.current = false;
+      setOfferOn(!hasWeekTrial);
+    }
+  }, [exitOffer, hasWeekTrial]);
   // ★11/16 무료 체험 — 고른 플랜(또는 한 줄 화면의 월간)에 스토어가 «자격 확인된» 체험을 줄 때만. 할인 카드를 고르면 없음
   const trialPlan: PaywallPlan | null = offerSelected ? null : multi ? (plans.find((p) => p.plan === selected) ?? null) : (monthly ?? null);
   const trialDays0 = trialPlan && trialPlan.plan !== 'lifetime' && trialPlan.trialDays ? trialPlan.trialDays : null;
@@ -889,6 +890,17 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
       (funnelSrc !== 'hard_gate_all' || (hardGate && trialScreen && !exitOffer && !onS1Shown)),
     busy || purchasePending, offerSelected ? exitOffer : null, selectedOffer, onTop);
   const retryAnnual = retry.annual;
+  const adButtonRef = useRef<HTMLButtonElement>(null);
+  const focusAdAfterRetry = useRef(false);
+  useLayoutEffect(() => {
+    // 질문 시트가 사라지고 결제 화면의 inert가 풀린 뒤에만 이동한다.
+    if (retry.prompt || !focusAdAfterRetry.current) return;
+    focusAdAfterRetry.current = false;
+    const button = adButtonRef.current;
+    if (!button || button.disabled || !gateVisible || !onTop()) return;
+    button.scrollIntoView({ block: 'center' });
+    button.focus({ preventScroll: true });
+  }, [retry.prompt, gateVisible, onTop]);
   const closeRetry = () => {
     retry.dismiss();
     ctaRef.current?.focus({ preventScroll: true });
@@ -1369,7 +1381,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
         {/* ★2026-10-05 «코드가 있으신가요? 🎟 쿠폰 코드 입력» — 결제 단추보다 조용하게(네이티브·프리뷰에서만). components/app/RedeemCodeLink */}
         <RedeemCodeLink locale={loc} src={funnelSrc} onOpen={() => { restoreFocus.clear(); codeOpens.current += 1; codeOpenedAt.current = Date.now(); setInlineTrials(null); firstAction('code'); onAskAction?.('code'); }}
           onPurchased={onAskAction && (() => onAskAction('buy'))}>
-          {adPass?.eligible && <button type="button" className={redeemStyles.btn} disabled={busy || purchasePending || adPass.busy}
+          {adPass?.eligible && <button ref={adButtonRef} type="button" className={redeemStyles.btn} disabled={busy || purchasePending || adPass.busy}
             onClick={() => { firstAction('ad'); onAskAction?.('ad'); return adPass.start(); }}>{adPass.label}</button>}
         </RedeemCodeLink>
 
@@ -1396,8 +1408,10 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
           terms: t.trialTerms(7, retryAnnual.priceString, 'annual'), cta: t.ctaTrial(7),
         }}
         choose={choice => {
-          if (retry.choose(choice) && (!hardGate || dismissAsk)) closeNormally();
-          else if (choice === 'more') ctaRef.current?.focus({ preventScroll: true });
+          if (!retry.choose(choice)) return;
+          if (adPass?.eligible) focusAdAfterRetry.current = true;
+          else if (!hardGate || dismissAsk) closeNormally();
+          else ctaRef.current?.focus({ preventScroll: true });
         }}
         manage={retry.manage} retry={handleRetry} close={closeRetry} />}
     </div>

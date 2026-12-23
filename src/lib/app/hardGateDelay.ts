@@ -2,8 +2,20 @@ import type { MiniStore } from './trialAnnounce';
 
 export const HARD_GATE_MARKED_AT_KEY = 'signumhq.app.hardGate.markedAt.v1';
 export const HARD_GATE_RUNS_KEY = 'signumhq.app.hardGate.runs.v1';
+export const HARD_GATE_RELOAD_AT_KEY = 'signumhq.app.hardGate.reloadAt.v1';
 const RESUME_MS = 30 * 60_000;
 const MAX_GRACE_MS = 72 * 60 * 60_000;
+
+function consumeShellReload(now: number): boolean {
+  try {
+    const session = window.sessionStorage;
+    const raw = session.getItem(HARD_GATE_RELOAD_AT_KEY);
+    if (raw === null) return false;
+    session.removeItem(HARD_GATE_RELOAD_AT_KEY);
+    const at = Number(raw);
+    return Number.isSafeInteger(at) && at > 0 && at <= now && now - at <= 60_000;
+  } catch { return false; }
+}
 
 export function hardGateDelay(value: unknown): number {
   const n = typeof value === 'string' && /^[1-5]$/.test(value) ? Number(value) : value;
@@ -23,6 +35,7 @@ export function createHardGateRuns() {
       const longResume = resume && backgroundAt !== null && now - backgroundAt > RESUME_MS;
       if (resume) backgroundAt = null;
       if (current && !longResume) return current;
+      const reloaded = !current && consumeShellReload(now);
       let markedAt = current?.markedAt ?? now;
       let count: number | null = null;
       if (store) {
@@ -35,7 +48,9 @@ export function createHardGateRuns() {
         try {
           const raw = store.getItem(HARD_GATE_RUNS_KEY);
           const previous = raw === null ? 0 : Number(raw);
-          if (raw === null || (/^[1-9]\d*$/.test(raw) && Number.isSafeInteger(previous))) {
+          const valid = raw !== null && /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(previous);
+          if (reloaded && valid) count = previous;
+          else if (raw === null || valid) {
             const next = String(Math.min(previous + 1, Number.MAX_SAFE_INTEGER));
             store.setItem(HARD_GATE_RUNS_KEY, next);
             if (store.getItem(HARD_GATE_RUNS_KEY) === next) count = Number(next);

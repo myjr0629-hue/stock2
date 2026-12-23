@@ -27,6 +27,7 @@ let storePlans: object[] = [monthly];
 const hits: string[] = [];
 const trackFunnel = (stage: string, p: { src: string }) => hits.push(stage + '/' + p.src);
 let paid = 0;
+const regularPurchases: unknown[] = [];
 let hold: Promise<void> | null = null;
 let holding = false;
 let offerResult: { ok: boolean; isPro: boolean } = { ok: true, isPro: true };
@@ -42,7 +43,10 @@ stub('../src/services/indiaPrepaid', { loadIndiaPrepaid: async () => 'not_in' })
 stub('../src/services/trialRenewalOff', { readTrialRenewalOff: async () => ({ platform: cap.platform, customerInfo: customer }) });
 stub('../src/services/revenueCat', { ...require('../src/services/revenueCat'), initRevenueCat: async () => true,
   rawProOffers: async () => storePlans, withTrials: async () => storePlans, loadExpiredOffer: async () => { if (hold) { holding = true; await hold; } return offer; },
-  purchasePro: async () => ({ ok: false, isPro: false, cancelled: true }),
+  purchasePro: async (_plan: string, pkg: unknown) => {
+    regularPurchases.push(pkg);
+    return { ok: false, isPro: false, cancelled: true };
+  },
   purchaseExpiredOffer: async (o: unknown) => { assert.equal(o, offer); paid++; return offerResult; },
 });
 stub('../src/lib/app/funnelBeacon', { ...require('../src/lib/app/funnelBeacon'), trackFunnel });
@@ -51,17 +55,22 @@ const granted: boolean[] = [];
 stub('../src/lib/app/proEntitlement', { notifyProPurchased: (pro: boolean) => granted.push(pro), previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
 
 // 'approved, PRO late' 는 맨 앞 — 다른 시나리오의 늦은 권한 신호가 섞이지 않게, 끝에서 남은 승인 대기 상태를 정리한다.
-for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'ask X trial', 'no monthly', 'legal roundtrip', 'Play cancel', 'switch during recheck', 'ios lapsed code', 'ios lapsed paid', 'ios lapsed cancel'] as const) {
+for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'ask X trial', 'no monthly', 'legal roundtrip', 'Play cancel', 'switch during recheck', 'ios lapsed code', 'ios lapsed paid', 'ios lapsed cancel', 'ios week', 'ios annual week', 'ios other trial', 'ios missing price'] as const) {
   test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
     granted.length = 0;
     cap.platform = ['ios', 'web'].includes(scenario) ? scenario : scenario.startsWith('ios ') ? 'ios' : 'android';
-    customer = scenario === 'ios lapsed code' || scenario === 'ios lapsed cancel' ? lapsed('TRIAL')
+    const week = scenario === 'ios week' || scenario === 'ios annual week';
+    const trialOffer = week || scenario === 'ios other trial' || scenario === 'ios missing price';
+    customer = trialOffer || scenario === 'ios lapsed code' || scenario === 'ios lapsed cancel' ? lapsed('TRIAL')
       : scenario === 'ios lapsed paid' ? lapsed('INTRO') : clean;   // INTRO = 유료 첫 달 오퍼 코드일 수 있음 → 제외
     offer.platform = cap.platform === 'ios' ? 'ios' : 'android';
     storePlans = scenario === 'ask X trial' ? [{ ...monthly, trialDays: 7 }] : [monthly];
+    if (trialOffer) storePlans = scenario === 'ios annual week' ? [monthly, { ...annual, trialDays: 7 }]
+      : [{ ...monthly, trialDays: scenario === 'ios other trial' ? 14 : 7, priceString: scenario === 'ios missing price' ? '' : monthly.priceString }];
     t.after(() => { customer = clean; offer.platform = 'android'; storePlans = [monthly]; });
     offerResult = scenario === 'approved, PRO late' ? { ok: true, isPro: false } : { ok: true, isPro: true };
     paid = 0;
+    regularPurchases.length = 0;
     { const { proPurchaseState } = require('../src/lib/app/proPurchaseState'); for (let i = 0; i < 400 && proPurchaseState.getSnapshot(); i++) await new Promise(r => setTimeout(r, 5)); }
     const doc = new (require('@xmldom/xmldom').DOMImplementation)().createDocument('http://www.w3.org/1999/xhtml', 'html', null);
     const target = new EventTarget();
@@ -95,13 +104,13 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
       if (scenario === 'offline') throw Error('offline');
       return Response.json({ on: scenario !== 'off' && scenario !== 'ask X off' });
     });
-    const ask = ['ask X', 'ios', 'web', 'ask X off', 'ask X trial', 'ios lapsed code', 'ios lapsed paid'].includes(scenario);
+    const ask = trialOffer || ['ask X', 'ios', 'web', 'ask X off', 'ask X trial', 'ios lapsed code', 'ios lapsed paid'].includes(scenario);
     const gateOffers = scenario === 'no monthly' ? [annual] : scenario === 'legal roundtrip' ? [monthly, annual] : storePlans;
     let setShown: (v: boolean) => void = () => {};
     function Gate() {
       const [closed, setClosed] = useState(false);
       const [shown, setS] = useState(true); setShown = setS;
-      return closed ? null : h(HardGatePaywall, { visible: shown, locale: 'ko', offers: gateOffers, annualOn: scenario === 'no monthly',
+      return closed ? null : h(HardGatePaywall, { visible: shown, locale: 'ko', offers: gateOffers, annualOn: scenario === 'no monthly' || scenario === 'ios annual week',
         src: ask ? 'hard_gate_onestock' : 'hard_gate_all', ask: ask ? 'a' : undefined,
         askSession: { claimAskEvent() {}, dismissAsk() { dismiss++; setClosed(true); } },
         onDone() { done++; setClosed(true); } });
@@ -163,7 +172,41 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
     if (['off', 'offline', 'timeout'].includes(scenario)) {
       assert.equal(el.toString(), original); assert.ok(!hits.some(s => s.includes('gate_exit_offer'))); return;
     }
+    if (week) {
+      const plan = scenario === 'ios annual week' ? 'annual' : 'monthly';
+      const assertTrial = () => {
+        assert.match(el.toString(), /data-trial-steps=/);
+        assert.ok(el.textContent.includes('오늘은 결제되지 않습니다.'));
+        assert.ok(el.textContent.includes('체험 종료 24시간 전까지'));
+        assert.ok(el.textContent.includes('7일 무료로 시작'));
+      };
+      assertTrial();
+      assert.equal(button('data-plan', plan)?.getAttribute('aria-checked'), 'true');
+      assert.equal(button('data-plan', 'monthly-offer')?.getAttribute('aria-checked'), 'false');
+      assert.equal(hits.filter(x => x === 'price_offer_shown/gate_exit_offer').length, 1);
+      await tap(Array.from(el.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.textContent === '7일 무료로 시작'));
+      assert.deepEqual(regularPurchases, [plan === 'monthly' ? monthly.pkg : annual.pkg]);
+      assert.equal(paid, 0);
+      assertTrial();
+      await tap(button('data-plan', 'monthly-offer'));
+      assert.doesNotMatch(el.toString(), /data-trial-steps=/);
+      await act(async () => setShown(false));
+      await act(async () => setShown(true));
+      assert.equal(button('data-plan', 'monthly-offer')?.getAttribute('aria-checked'), 'true');
+      assert.equal(hits.filter(x => x === 'price_offer_shown/gate_exit_offer').length, 1);
+      if (plan === 'monthly') {
+        await tap(cta());
+        assert.equal(paid, 1);
+      } else {
+        await tap(button('aria-label', '닫기'));
+        assert.equal(button('data-plan', 'monthly-offer'), undefined);
+        assertTrial();
+        assert.equal(paid, 0);
+      }
+      return;
+    }
     assert.equal(button('data-plan', 'monthly-offer')?.getAttribute('aria-checked'), 'true');
+    if (scenario === 'ios missing price') return;
     for (const text of ['STORE-D', 'STORE-R', '50% 할인', '자동 갱신']) assert.ok(el.toString().includes(text), text);
     assert.equal(dismiss + done, 0);
     if (scenario === 'legal roundtrip') {

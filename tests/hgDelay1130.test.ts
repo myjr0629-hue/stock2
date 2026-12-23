@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type Module from 'node:module';
 import { test, type TestContext } from 'node:test';
 import { fromMain } from './helpers/fromMain';
+import { withTrialCopy } from './helpers/hardGateNotice';
 import { act, createElement as h, lazy, Profiler, Suspense, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HARD_GATE_RUNS_KEY, createHardGateRuns, hardGateDelay, hardGateDue, hardGateRunSrc } from '../src/lib/app/hardGateDelay';
@@ -1163,7 +1164,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     const main = await capture('beforeS1');
     const oldLine = '<p data-trust-line="">오늘은 결제되지 않아요 · 언제든 해지 가능</p>';
     assert.ok(main.dash.includes(oldLine));
-    main.dash = main.dash.replace(oldLine, '<p lang="ko" data-trust-line="">오늘은 결제되지 않아요</p>');
+    main.dash = withTrialCopy(main.dash.replace(oldLine, '<p lang="ko" data-trust-line="">오늘은 결제되지 않아요</p>'));
     assert.deepEqual(await capture(false), main);
   });
 

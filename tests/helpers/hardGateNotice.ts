@@ -31,8 +31,15 @@ export function assertGateNotice(html: string, expected: string) {
 // 12/17 결제 버튼 위 신뢰 한 줄은 기준 화면(main)에 없다 — 비교 전에 뺀다.
 export const stripTrustLine = (html: string) => html.replace(/<p(?: class="[^"]*")? lang="(?:ko|en|ja)" data-trust-line="">[^<]*<\/p>/, '');
 
+// 과거 HTML에서 승인된 둘째 혜택 문구만 교체하고 나머지는 그대로 비교한다.
+export const withTrialCopy = (baseline: string) => baseline
+  .replace('대가 투자 기준별 종목 순위 4~10위는 PRO 전용', '종목별 AI 분석과 기관 보유 상세까지 모두 열림')
+  .replace('Investor Lenses ranks 4–10: PRO only', 'Full AI analysis and institutional holdings')
+  .replace('巨匠の基準別ランキング4〜10位はPRO限定', '銘柄別AI分析と機関保有の詳細まで');
+
 export function assertGateHtml(actual: string, baseline: string, previousNotice: string, expectedNotice: string) {
   actual = stripTrustLine(actual);
+  baseline = withTrialCopy(baseline);
   const [paragraph, opening, originalText] = noticeParagraph(baseline);
   assert.equal(originalText, previousNotice);
   assertGateNotice(actual, expectedNotice);
