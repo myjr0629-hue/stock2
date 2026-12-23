@@ -228,7 +228,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     if (url === '/api/app/day0') return day0Response ?? Response.json({ on: day0 });
     if (s1 && url.startsWith('/api/today-picks?loc=ko&gateValue=1') && !url.includes('ask=1')) {
       s1Requests.push(url);
-      const mine = url.endsWith('&t=MSFT');
+      const mine = new URL(url, 'https://local.test').searchParams.get('t') === 'MSFT';
       await cardDelay;
       return Response.json({ card: { locale:'ko', ticker: mine ? 'MSFT' : 'AAA', why:'시험 데이터',
         kind: mine ? 'mine' : undefined, expiresAt:cardExpiry } });
@@ -1291,7 +1291,8 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       }
       assert.deepEqual(results(), ['s1_offer_reach/s1_shown']);
       assert.deepEqual(opens(), ['open/hard_gate']);
-      assert.deepEqual(s1Requests, ['/api/today-picks?loc=ko&gateValue=1' + (mine ? '&t=MSFT' : '')]);
+      assert.deepEqual(s1Requests, ['/api/today-picks?loc=ko&gateValue=1' + (mine ? '&t=MSFT' : '')
+        + (mine ? '&preferMine=1' : '')]);
       assert.equal(container.toString().includes('data-gate-value'), !expired && !timedOut);
       assert.deepEqual(firstOffers, [{ src:'hard_gate', locale:'ko', variant: expired || timedOut ? 'base' : mine ? 'mine' : 'value',
         gateOffer: { phase:'s1', plan:'monthly', trial:'week' } }]);
@@ -2397,6 +2398,24 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     storage.setItem(ONBOARDED_KEY, 'accepted');
     if (count > 0) storage.setItem(HARD_GATE_RUNS_KEY, String(count));
   };
+  for (const os of ['ios', 'android']) {
+    await t.test(os + ' 3회차 · 정규 관문은 담은 종목 우선 요청', async t => {
+      await resetInstall();
+      platform = os;
+      seedCompletedRuns(2);
+      const watchlist = require('../src/lib/app/watchlist');
+      const store = watchlist.createWatchlistStore({ storage: () => storage });
+      watchlist._setWatchlistStoreForTest(store);
+      t.after(() => watchlist._setWatchlistStoreForTest(null));
+      store.add('MU', 'onb', watchlist.FREE_LIMIT);
+      const start = appFetch.mock.calls.length;
+      await renderCold();
+      const cards = appFetch.mock.calls.slice(start).map(call => call.arguments[0])
+        .filter(url => url.startsWith('/api/today-picks?'));
+      assert.deepEqual(cards, ['/api/today-picks?loc=ko&gateValue=1&t=MU&preferMine=1']);
+      assert.ok(events.includes('open/hard_gate'));
+    });
+  }
   await t.test('안드 유휴 예약은 앱 정지 때 취소하고 복귀해도 권한을 다시 확인한다', async t => {
     await resetInstall();
     seedCompletedRuns(1);

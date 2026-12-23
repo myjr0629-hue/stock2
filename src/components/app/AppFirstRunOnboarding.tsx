@@ -116,11 +116,15 @@ function s1ReadyAt(prepared: object): number {
   if (at === undefined) { at = Date.now(); s1ReadySeen.set(prepared, at); }
   return at;
 }
+// 첫 실행 제안과 정규 관문 모두 담기 이후의 현재 목록을 쓴다. 삭제한 종목은 선택 순서 기록에서 되살리지 않는다.
+function readNewGateCard(locale: string) {
+  return readGateValue(locale, false, myGateTickers(), undefined, true);
+}
 const s1Cards = new WeakMap<HardGateRun, Promise<{ value: GateValue | null; at: number }>>();
 function s1CardFor(run: HardGateRun, locale: string) {
   let card = s1Cards.get(run);
   if (!card) {
-    card = readGateValue(locale, false, myGateTickers()).then(value => ({ value, at: Date.now() }));
+    card = readNewGateCard(locale).then(value => ({ value, at: Date.now() }));
     s1Cards.set(run, card);
   }
   return card;
@@ -1041,7 +1045,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     let alive = true;
     const budget = newGateBudget(android ? 'android' : 'ios');
     const remaining = gateJudgeRemaining(judgeNow - started, budget);
-    const value = readGateValue(locale, false, myGateTickers());
+    const value = readNewGateCard(locale);
     const androidRun = android ? run : null;
     const { attempt: gateAttempt, end: endJudgement } = beginGateJudgement(androidRun);
     // 재판정·카드 조회 사이에 잠긴 기능을 누르면 화면이 붙기 전부터 광고·결제 흐름이 진행 중이다.

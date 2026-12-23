@@ -59,7 +59,7 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         if (turn !== generation) return null;
         return { Paywall, ...await prepareHardGate(started, true) };
       }, Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started)));
-      const readValue = () => wasOpen ? null : readGateValue(locale, false, myGateTickers());
+      const readValue = () => wasOpen ? null : readGateValue(locale, false, myGateTickers(), undefined, true);
       const early = !adPass.passed && !webEntitled && wasOnLastTime() ? { ready: prepare(), value: readValue() } : null;
       early?.ready.catch(() => {});
       try {
