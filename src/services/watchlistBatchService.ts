@@ -16,7 +16,7 @@ import { getOptionsData } from '@/services/stockApi';
 import { calculateAlphaScore, calculateWhaleIndex, computeIVSkew, computeImpliedMovePct, type AlphaSession } from '@/services/alphaEngine';
 import { getStructureData, prefetchLevelsForExit, applyLevelsToRealtime } from '@/services/structureService';
 import { fetchMassive } from '@/services/massiveClient';
-import { getAnalysisCacheForTickers, writeAnalysisCache } from '@/services/analysisCache';
+import { getAnalysisCacheForTickers, patchAnalysisCache, writeAnalysisCache } from '@/services/analysisCache';
 import { getMacroSnapshotSSOT } from '@/services/macroHubProvider';
 import { fetchTradeData, fetchShortVolumeData } from '@/services/realtimeMetricsService';
 import { getFromCache, setInCache } from '@/services/redisClient';
@@ -280,6 +280,16 @@ async function getStockDataLight(symbol: string, rescued?: any) {
     };
 }
 
+const SKEW_HEAL_GAP_MS = 10 * 60_000;
+const skewHealAt = new Map<string, number>();
+/** 응답 뒤 채우기는 종목당 10분에 한 번 — 채워지지 않는 종목이 새로고침마다 체인을 다시 부르지 않게. */
+function claimSkewHeal(ticker: string) {
+    const now = Date.now();
+    if (now - (skewHealAt.get(ticker) ?? 0) < SKEW_HEAL_GAP_MS) return false;
+    skewHealAt.set(ticker, now);
+    return true;
+}
+
 /**
  * ★★ [2026-09-29] 옵션 «폭» 필드는 모든 덮어쓰기가 끝난 «뒤» 한 곳에서 찍는다(stampOptionMoveFields).
  *   · wallRangePct = 나가는 콜월·풋플로어·가격으로 계산 — 출구에서 레벨을 다시 덮는 수리와 합쳐져도 화면의 벽과 같다.
@@ -344,10 +354,10 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
         snapshotMap = Object.fromEntries(await bySymbol);
     }
     /**
-     * 정규장에 종목마다 더 하는 공급사 조회(일봉·옵션 복구·유동성)의 상한 — 스냅샷이 이미 늦었으면 요청 시작 뒤 8초, 아니면 20초.
+     * 정규장에 종목마다 더 하는 공급사 조회(일봉·옵션 복구·유동성)의 상한 — 스냅샷이 이미 늦었거나 가격 전용 요청이면 요청 시작 뒤 8초, 아니면 20초.
      *   넘기면 fallback 으로 답하고, 이미 지났으면 조회를 시작하지 않는다(밀린 대기열에 더 얹지 않게). 정규장 밖은 상한 없음.
      */
-    const vendorUntil = currentSession === 'regular' ? startTime + (vendorLate ? 8_000 : 20_000) : Infinity;
+    const vendorUntil = currentSession === 'regular' ? startTime + (vendorLate || mode !== 'full' ? 8_000 : 20_000) : Infinity;
     const boundedVendor = async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
         if (vendorUntil === Infinity) return run();
         const left = vendorUntil - Date.now();
@@ -555,9 +565,10 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
             // [SELF-HEAL] ivSkew 오염 자동 복구
             // Lambda harvest가 impliedMovePct를 ivSkew에 기록한 경우 (ivSkew > 2.0은 불가능)
             // getOptionsData로 rawContracts 가져와 computeIVSkew로 정확한 값 재계산 — 1회만 발생
-            if (analysis.ivSkew == null || analysis.ivSkew > 2.0) {
+            // [2026-12-24] 정규장의 가격 전용 요청은 옵션 체인을 기다리지 않는다 — 가격을 먼저 보내고 응답 뒤에 채운다(다음 요청부터 보인다).
+            const healIvSkew = async (load: () => Promise<any>, save: () => Promise<unknown>) => {
                 try {
-                    const healOpts: any = await boundedVendor<any>(() => getOptionsData(ticker).catch(() => null), null);
+                    const healOpts: any = await load();
                     if (healOpts?.rawContracts?.length > 0) {
                         const currentPrice = analysis.sparkline?.length > 0
                             ? analysis.sparkline[analysis.sparkline.length - 1]
@@ -566,11 +577,16 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                             const freshIvSkew = computeIVSkew(healOpts.rawContracts, currentPrice);
                             if (freshIvSkew != null && freshIvSkew <= 2.0) {
                                 analysis.ivSkew = freshIvSkew;
-                                writeAnalysisCache(ticker, analysis as any).catch(() => {});
+                                save().catch(() => {});
                             }
                         }
                     }
                 } catch { /* silent — proceed with null ivSkew */ }
+            };
+            if (analysis.ivSkew == null || analysis.ivSkew > 2.0) {
+                const load = () => getOptionsData(ticker).catch(() => null);
+                if (mode === 'full' || currentSession !== 'regular') await healIvSkew(() => boundedVendor<any>(load, null), () => writeAnalysisCache(ticker, analysis as any));
+                else if (claimSkewHeal(ticker)) runAfterResponse(healIvSkew(load, () => patchAnalysisCache(ticker, { ivSkew: analysis.ivSkew })));   // 늦게 쓰므로 그 칸만 고친다
             }
 
             // 🔥 [SSR FAST-TRACK / STEP 3] SSR initial render: Bypass heavy computations & EC2 calls
@@ -1487,7 +1503,6 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
         });
 
         if (whaleFixups.length) {
-            const { patchAnalysisCache } = await import('@/services/analysisCache');
             await Promise.all(whaleFixups.map((f) =>
                 patchAnalysisCache(f.ticker, { whaleIndex: f.whaleIndex, netPremium: f.netPremium } as any).catch(() => false)
             ));

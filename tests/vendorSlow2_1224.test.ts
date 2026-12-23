@@ -57,13 +57,16 @@ mock(S + 'intrinioClient', { SNAP_LAST_GOOD_PREFIX: 'snap:', peekOfficialSession
     sessionAwareLiquidity: async () => { if (liquiditySlow) await sleep(60_000); return { liquidityScore: 50, spreadPct: 0.1 }; } });
 mock(S + 'massiveClient', { CACHE_POLICY: { LIVE: 'live' }, fetchMassive: (url: string, params: any) => { vendorCalls.push(url); return vendor(url, params); } });
 mock(S + 'marketStatusProvider', { getMarketStatusSSOT: async () => ({ session: phase, isHoliday: false }) });
+const optionLoads: string[] = [], patched: any[] = [];
+const slowOptions = async (): Promise<any> => { await sleep(60_000); return null; };
+let loadOptions = slowOptions;
 mock(S + 'optionMetricsService', { completeOptionBasis: () => null, editionLevels: () => null, readOptionMetrics: metrics });
 mock(S + 'optionAlphaService', { readOptionAlpha: async (_t: any, _m: any, fb: Map<string, any>) => new Map([...fb].map(([k, v]) => [k, v.alphaSnapshot ?? null])) });
-mock(S + 'stockApi', { getOptionsData: async () => { await sleep(60_000); return null; } });
+mock(S + 'stockApi', { getOptionsData: async (t: string) => { optionLoads.push(t); return loadOptions(); } });
 mock(S + 'alphaEngine', { calculateAlphaScore: (i: any) => ({ score: i.changePct, grade: 'B', action: 'HOLD', dataCompleteness: 90, triggerCodes: [], pillars: Object.fromEntries(['momentum', 'structure', 'flow', 'regime', 'catalyst'].map((k) => [k, { score: 1 }])) }),
-    calculateWhaleIndex: () => 0, computeImpliedMovePct: () => null, computeIVSkew: () => null });
+    calculateWhaleIndex: () => 0, computeImpliedMovePct: () => null, computeIVSkew: () => 0.5 });
 mock(S + 'structureService', { getStructureData: async () => null, prefetchLevelsForExit: () => async () => new Map(), levelsForExit: metrics, applyLevelsToRealtime: () => {} });
-mock(S + 'analysisCache', { getAnalysisCacheForTickers: async () => copy(analysis), writeAnalysisCache: async (t: string, v: any) => { written.push([t, copy(v)]); }, patchAnalysisCache: async () => true });
+mock(S + 'analysisCache', { getAnalysisCacheForTickers: async () => copy(analysis), writeAnalysisCache: async (t: string, v: any) => { written.push([t, copy(v)]); }, patchAnalysisCache: async (t: string, v: any) => { patched.push([t, copy(v)]); return true; } });
 mock(S + 'macroHubProvider', { getMacroSnapshotSSOT: async () => ({}) });
 mock(S + 'realtimeMetricsService', { fetchTradeData: async () => null, fetchShortVolumeData: async () => null });
 mock(S + 'impliedMoveService', { impliedMoveOfStructure: async () => null, peekStoredStructure: async () => null });
@@ -154,6 +157,16 @@ const M7 = ['AAPL', 'NVDA', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA'];
         __resetHubBreaker(); hub = null;
         const b = await batch(['NVDA', 'MU'], 'price'); assert.equal(b.rows.NVDA.realtime.changePct, null); near(b.rows.MU.realtime.changePct, 5);
         near((await batch(['NVDA'], 'price', old)).rows.NVDA.realtime.changePct, 10.01, 0.01);   // 수리 전에는 어제 등락이 나갔다
+    });
+    await test('가격 전용: IV 스큐가 빈 저장본도 옵션 체인을 기다리지 않는다 · 응답 뒤 그 칸만 채운다 · 10분에 한 번 · full 은 기다린다', async () => {
+        const setup = () => { reset(); optionLoads.length = patched.length = 0; vendor = vendorOf([row('TSLA')]); known('TSLA'); analysis = { TSLA: cachedAnalysis({ ivSkew: null }) }; };
+        setup(); assert.ok((await batch(['TSLA'], 'price', old)).ms > 19_000, '수리 전에는 20초 상한까지 기다렸다');
+        setup(); loadOptions = async () => { await sleep(9000); return { rawContracts: [{}] }; };
+        const r = await batch(['TSLA'], 'price'); within(r.ms, 0, 1500); near(r.rows.TSLA.realtime.changePct, 5); assert.equal(r.rows.TSLA.realtime.ivSkew, null);
+        await sleep(9500); assert.deepEqual(patched, [['TSLA', { ivSkew: 0.5 }]]); assert.equal(written.length, 0); assert.equal(optionLoads.length, 1);
+        await batch(['TSLA'], 'price'); assert.equal(optionLoads.length, 1);
+        setup(); const f = await batch(['TSLA'], 'full'); within(f.ms, 8500, 14_000); assert.equal(f.rows.TSLA.realtime.ivSkew, 0.5);
+        loadOptions = slowOptions;
     });
     await test('full: 일봉·옵션·유동성까지 느려도 약 8초 안 · 못 확인한 가격으로 점수를 만들거나 저장하지 않는다', async () => {
         vendor = vendorOf([], 60_000); hub = { NVDA: 107 }; known('NVDA'); liquiditySlow = true; unified = { structure: { netGex: 5 } };
