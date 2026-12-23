@@ -4,7 +4,7 @@ import { WhyPage, type Questions } from '@/components/seo/WhyPage';
 import { toLoc, type Loc } from '@/lib/earningsWeek';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { buildEarningsPageView, earningsPath, EP_COPY, isEarningsPageTicker, longDate } from '@/lib/seo/earningsPage';
-import { earningsSymbol, percent, timeET, WHY_COPY, whyHeading, whyMetadata, whyPath } from '@/lib/seo/whyPage';
+import { earningsSymbol, noReasonText, percent, recentMove, timeET, WHY_COPY, whyHeading, whyMetadata, whyPath } from '@/lib/seo/whyPage';
 import { canonicalShareClass } from '@/lib/tickerSymbol';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import { isWhyTicker, readWhyPage, type WhyMove } from '@/services/whyPageService';
@@ -70,14 +70,19 @@ export default async function WhyTickerPage(props: Props) {
   if (comparison && m) questions.push([c.peerQ, comparison + ' · ' + timeET(m.at, l)]);
   if (next) questions.push([c.earningsQ, next]);
 
-  return <WhyPage l={l} ticker={ticker} shareVia={shared ? sender : undefined} heading={heading} modified={view.modified} published={m?.at} faq={questions.length >= 2 ? questions : []}>
-    {change != null && <section className="quote">
-      <small>{stamp}</small>
-      <div className="number">{price}{percent(change)}</div>
-      <small>{c.basis}</small>
-      {comparison && <p>{comparison}</p>}
-      {m && <small>{c.asOf} · {timeET(m.at, l)}</small>}
-    </section>}
+  const quoteBox = change != null && <section className="quote">
+    <small>{stamp}</small>
+    <div className="number">{price}{percent(change)}</div>
+    <small>{c.basis}</small>
+    {comparison && <p>{comparison}</p>}
+    {m && <small>{c.asOf} · {timeET(m.at, l)}</small>}
+  </section>;
+  // 제목이 지난 거래일의 이유면 오늘 등락(날짜·시각 포함)과 «오늘은 확인된 이유 없음»을 제목 바로 아래에 둔다
+  const past = recentMove(view);
+  const top = past && <div style={{ marginBottom: 18 }}>{quoteBox}<p>{noReasonText(view, l)}</p></div>;
+
+  return <WhyPage l={l} ticker={ticker} shareVia={shared ? sender : undefined} heading={heading} modified={view.modified} published={m?.at} top={top} faq={questions.length >= 2 ? questions : []}>
+    {!past && quoteBox}
     {shared ? <WhyShareCta locale={l} via={sender}>{label}</WhyShareCta>
       : <a className="cta" href={'/app?from=' + appFrom} rel="nofollow">{label}</a>}
     {m && <section><h2>{c.sources}</h2><ul>{sources(m, l)}</ul></section>}

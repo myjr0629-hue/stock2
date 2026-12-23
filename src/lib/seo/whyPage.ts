@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import type { Loc } from '@/lib/earningsWeek';
+import { prevTradingDate } from '@/lib/marketCalendar';
 import { etClock } from '@/lib/marketSession';
 import { publicBase } from '@/lib/net/publicBase';
 import { EP_LOCALES, mdName, nameWithTicker } from './earningsPage';
-import type { WhyView } from '@/services/whyPageService';
+import type { WhyMove, WhyView } from '@/services/whyPageService';
 
 export const WHY_COPY = {
   en: {
@@ -58,16 +59,34 @@ const SEARCH_NAME: Record<string, string> = {
 const headingName = (ticker: string, l: Loc) => l !== 'en' ? nameWithTicker(earningsSymbol(ticker), l)
   : ticker === 'AMD' ? 'AMD' : SEARCH_NAME[ticker] ? `${SEARCH_NAME[ticker]} (${ticker})` : nameWithTicker(earningsSymbol(ticker), l);
 
-export function whyHeading(v: Pick<WhyView, 'ticker' | 'current' | 'day' | 'now'>, l: Loc) {
+type HeadingView = Pick<WhyView, 'ticker' | 'current' | 'day' | 'now'> & { history?: WhyMove[] };
+
+/** 오늘 이유가 없을 때 제목에 쓸 최근 이유 — 오늘을 포함한 5거래일 안에서, 그날 종가로 방향이 확정된 것만 */
+export function recentMove(v: HeadingView): WhyMove | null {
+  if (v.current) return null;
+  let first = v.day;
+  for (let i = 1; i < 5; i++) first = prevTradingDate(first);
+  return v.history?.find(h => h.session === 'closed' && h.date >= first) ?? null;
+}
+
+/** 이 거래일에는 확인된 이유가 없다는 안내 */
+export function noReasonText(v: Pick<WhyView, 'day' | 'now'>, l: Loc) {
+  const date = mdName(v.day, l), today = etClock(v.now).date === v.day;
+  return {
+    en: 'We found no verified news reports explaining this stock’s move ' + (today ? 'today.' : 'on ' + date + '.'),
+    ko: (today ? '오늘은' : date + '에는') + ' 이 종목의 주가 움직임을 설명하는 확인된 기사를 찾지 못했습니다.',
+    ja: (today ? '本日' : date) + 'は、この銘柄の値動きを説明する報道を確認できませんでした。',
+  }[l];
+}
+
+export function whyHeading(v: HeadingView, l: Loc): Heading {
+  const recent = recentMove(v);
+  if (recent) return whyHeading({ ticker: v.ticker, current: recent, day: recent.date, now: v.now }, l);
   const m = v.current, date = mdName(v.day, l), today = etClock(v.now).date === v.day;
   const name = headingName(v.ticker, l);
   if (!m) return {
     title: { en: name + ' Stock Price and Recent Moves', ko: name + ' 주가와 최근 등락 이유', ja: name + 'の株価と最近の値動き' }[l],
-    description: {
-      en: 'We found no verified news reports explaining this stock’s move ' + (today ? 'today.' : 'on ' + date + '.'),
-      ko: (today ? '오늘은' : date + '에는') + ' 이 종목의 주가 움직임을 설명하는 확인된 기사를 찾지 못했습니다.',
-      ja: (today ? '本日' : date) + 'は、この銘柄の値動きを説明する報道を確認できませんでした。',
-    }[l],
+    description: noReasonText(v, l),
   };
   const up = m.change > 0, pre = m.session === 'pre';
   const title = {

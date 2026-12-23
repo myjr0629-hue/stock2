@@ -167,6 +167,30 @@ async function check(label: string, run: () => Promise<void>) { await run(); con
     assert.match(await html('ko', 'AAPL'), /오늘은.*확인된 기사를 찾지 못했습니다/);
     assert.doesNotMatch((await meta('AAPL')).title, /Down|Up/);
   });
+  await check('오늘 이유가 없으면 최근 5거래일의 마감 이유를 날짜와 함께 제목에·오늘 등락은 제목 바로 아래', async () => {
+    const want = { en: 'Why Did Apple (AAPL) Stock Rise on Dec 16?', ko: '애플(AAPL) 주가, 왜 올랐나 · 12월 16일', ja: 'アップル(AAPL)の株価はなぜ上がった？ 12月16日' };
+    quote('AAPL', 99);
+    for (const l of ['en', 'ko', 'ja'] as const) {
+      const m = await meta('AAPL', l), h = await html(l, 'AAPL');
+      assert.equal(m.title, want[l]); assert.equal(m.description, up[l]); assert.equal(m.robots.index, true);
+      assert.deepEqual(Object.keys(ld(h)[0]).includes('dateModified'), true);
+      const order = ['</h1>', '-1.00%', { en: 'no verified news reports', ko: '오늘은 이 종목', ja: '本日は、' }[l], '<p class="lead">' + up[l]].map(x => h.indexOf(x));
+      assert.ok(order.every((n, i) => n > 0 && (!i || n > order[i - 1])), l + order);
+      assert.ok(h.slice(order[0], order[3]).includes({ en: 'Dec 22 10:59 ET', ko: '12월 22일 10:59 ET', ja: '12月22日 10:59 ET' }[l]));
+      assert.equal(h.split('class="quote"').length, 2, '오늘 등락 칸은 한 번만');
+      if (process.env.WHY_HTML_DIR) writeFileSync(process.env.WHY_HTML_DIR + '/why-past-' + l + '.html',
+        '<!doctype html><html lang="' + l + '"><head><meta charset="utf-8"><meta name="viewport" content="width=375"><style>body{margin:0;width:375px}</style></head><body>' + h + '</body></html>');
+      // 실적·flow 쪽 링크 글에 날짜가 두 번 붙지 않는다
+      const { whyLink } = require('../src/components/seo/WhyLink');
+      assert.ok(renderToStaticMarkup(await whyLink('AAPL', l)).includes('>' + want[l] + ' →</a>'));
+    }
+    values.delete('quote:AAPL');
+    assert.doesNotMatch(await html('en', 'AAPL'), /class="quote"/); // 오늘 시세를 모르면 숫자를 만들지 않는다
+    // 6거래일 전, 장중에만 쓰고 종가로 확정되지 않은 이유는 제목에 쓰지 않는다
+    const { recentMove } = require('../src/lib/seo/whyPage');
+    const pick = (date: string, session = 'closed') => recentMove({ ticker: 'INTC', current: null, day, now, history: [{ date, session }] });
+    assert.ok(pick('2026-12-16')); assert.equal(pick('2026-12-15'), null); assert.equal(pick('2026-12-18', 'reg'), null);
+  });
   await check('모음 절대 등락률·사이트맵 두 경로·시각·hreflang', async () => {
     const h = await html('en', '', hub);
     assert.ok(h.indexOf('/why/TSLA') >= 0 && h.indexOf('/why/TSLA') < h.indexOf('/why/NVDA'));

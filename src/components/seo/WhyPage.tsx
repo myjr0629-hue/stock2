@@ -35,8 +35,8 @@ const css = `
 `;
 
 export type Questions = [string, string][];
-export function WhyPage({ l, ticker, shareVia, heading, modified, published, faq = [], children }: {
-  l: Loc; ticker?: string; shareVia?: 'ios' | 'android' | 'web' | 'na'; heading: Heading; modified: number | null; /** 지금 보여 주는 이유가 확인된 시각 — 있을 때만 글(Article)로 표시한다 */ published?: number | null; faq?: Questions; children: ReactNode;
+export function WhyPage({ l, ticker, shareVia, heading, modified, published, top, faq = [], children }: {
+  l: Loc; ticker?: string; shareVia?: 'ios' | 'android' | 'web' | 'na'; heading: Heading; modified: number | null; /** 지금 보여 주는 이유가 확인된 시각 — 있을 때만 글(Article)로 표시한다 */ published?: number | null; /** 제목 바로 아래(첫 문장 앞) */ top?: ReactNode; faq?: Questions; children: ReactNode;
 }) {
   const c = WHY_COPY[l];
   const url = publicBase() + whyPath(l, ticker);
@@ -56,6 +56,7 @@ export function WhyPage({ l, ticker, shareVia, heading, modified, published, faq
     <a className="kicker" href={ticker ? whyPath(l) : '/' + l}>SIGNUM HQ{ticker && ' · ' + c.hub}</a>
     {/* 일본어는 낱말 가운데서 줄이 바뀌므로 «なぜ下がった？»를 한 덩어리로 둔다 */}
     <h1>{heading.title.split(/(なぜ[^？]*？)/).map((s, i) => i % 2 ? <span key={i} style={{ display: 'inline-block' }}>{s}</span> : s)}</h1>
+    {top}
     <p className="lead">{heading.description}</p>
     {children}
     {faq.length > 0 && <section><h2>{c.faq}</h2><dl>{faq.map(([q, a]) =>
