@@ -21,7 +21,7 @@ import { getMacroSnapshotSSOT } from '@/services/macroHubProvider';
 import { fetchTradeData, fetchShortVolumeData } from '@/services/realtimeMetricsService';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { peekExtendedSessionClosesAndWarm, isTradeInExtSession, runAfterResponse, type ExtSessionClose } from '@/services/extendedSessionClose';
-import { etDateOf, isNonTradingDay, shownRegularSessionDate } from '@/lib/marketCalendar';
+import { cashSessionPhaseAt, etDateOf, isNonTradingDay, shownRegularSessionDate } from '@/lib/marketCalendar';
 import { recordAlphaDaily } from '@/lib/aws/historyMiddleware';
 import { IMPLIED_MOVE_DEF, impliedMoveFields, readImpliedMoveFields, stampOptionMoveFields, wallRangePct } from '@/lib/impliedMove';
 import { impliedMoveOfStructure, peekStoredStructure } from '@/services/impliedMoveService';
@@ -174,7 +174,8 @@ async function fetchCachedTradeDataOnly_inner(ticker: string, timeoutMs = 3200) 
 // [PERF] Lightweight stock data fetcher - skips chart data entirely
 // Same data sources as getStockData(), minus getStockChartData() (which downloads 1000+ minute bars)
 // RSI는 live/ticker와 같은 완료 일봉·Wilder 14 함수로 계산한다.
-async function getStockDataLight(symbol: string) {
+// rescued = 공급사가 늦어 허브 체결로 만든 정규장 스냅샷(regularRescue) — 있으면 같은 스냅샷을 공급사에 다시 묻지 않는다.
+async function getStockDataLight(symbol: string, rescued?: any) {
     const to = new Date().toISOString().split('T')[0];
     const fromDate = new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0]; // 30 days for SMA20
     const rsiWindow = dailyRsiWindow();
@@ -182,15 +183,20 @@ async function getStockDataLight(symbol: string) {
     // 일봉 요청 범위만 확장한다. 별도 RSI 호출을 제거해 공급사 호출은 4 → 3회.
     const [snapRes, dailyAggs, macdRes] = await Promise.all([
         // 1. Snapshot: price, change, volume, VWAP, prevClose (same as getStockData)
-        fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers/${symbol}`),
+        rescued?._rescued ? Promise.resolve({ ticker: rescued }) : fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers/${symbol}`),
         // 3. Daily aggregates: for 3D return + sparkline (same as getAggregates in getStockData)
         fetchMassive(`/v2/aggs/ticker/${symbol}/range/1/day/${rsiWindow.from}/${to}`, { limit: '500', adjusted: 'true', sort: 'asc' }).catch(() => null),
         // 4. [V5.5+] MACD: for trend crossover detection in Momentum pillar
         fetchMassive(`/v1/indicators/macd/${symbol}`, { timespan: 'day', short_window: '12', long_window: '26', signal_window: '9', limit: '1' }).catch(() => null)
     ]);
 
-    const t = snapRes?.ticker;
+    let t = snapRes?.ticker;
     if (!t) return null;
+    let unverified = false;
+    // 정규장인데 실시간이 실패해 저장본·일봉으로 채운 스냅샷이면 고친다(고칠 수 없으면 가격이 빈다 — 어제 등락을 오늘 값으로 내지 않는다)
+    if (!t._eodDate && (!t.lastTrade?.p || t._rtStale || t.lastTrade.basis === 'eod_close') && cashSessionPhaseAt(Date.now()) === 'regular') {
+        try { t = await (await import('@/services/regularRescue')).repairTickerSnapshot(symbol, t, Date.now()); unverified = !t?.lastTrade?.p; } catch { /* 받은 그대로 */ }
+    }
 
     // Session detection (same logic as getStockData lines 800-838)
     const { getETNow } = await import('@/services/timezoneUtils');
@@ -208,7 +214,7 @@ async function getStockDataLight(symbol: string) {
     // Price calculation (same logic as getStockData lines 842-868)
     const prevClose = t?.prevDay?.c || 0;
     const todayClose = t?.day?.c || prevClose;
-    const latestPrice = t?.lastTrade?.p || t?.min?.c || t?.day?.c || t?.prevDay?.c || 0;
+    const latestPrice = unverified ? 0 : t?.lastTrade?.p || t?.min?.c || t?.day?.c || t?.prevDay?.c || 0;
 
     let changeBase = prevClose;
     if (session === 'post') changeBase = todayClose;
@@ -291,6 +297,12 @@ export async function processWatchlistBatch(tickers: string[], mode: WatchlistBa
         r.realtime.whaleIndex = calculateWhaleIndex(r.realtime.gex, r.realtime.darkPoolPct, r.realtime.blockTrades, r.realtime.netPremium);
     }
     stampOptionMoveFields(payload.results);
+    // 정규장에 확인하지 못한 가격·등락은 0 이 아니라 null 로 내보낸다(missingFields 표식은 그대로) — 화면은 이전 값을 잇거나 «—»
+    for (const r of payload.results as any[]) {
+        const rt = r?.realtime;
+        if (rt?.session !== 'reg' || !Array.isArray(rt.missingFields)) continue;
+        for (const f of ['price', 'changePct']) if (rt.missingFields.includes(f)) rt[f] = null;
+    }
     return payload;
 }
 
@@ -311,13 +323,38 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
 
     // 2. Fetch Snapshot for ALL tickers (we need live prices for Cached ones AND Missing ones in 'ssr'/'price' mode)
     // In 'full' mode, getStockDataLight also fetches snapshots, but we need it here for the cached ones anyway.
-    const snapshotData = await fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers`, { tickers: tickers.join(',') }).catch(() => null);
-    const snapshotMap: Record<string, any> = {};
-    (snapshotData?.tickers || []).forEach((t: any) => { snapshotMap[t.ticker] = t; });
+    const snapshotPromise: Promise<any> = fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers`, { tickers: tickers.join(',') }).catch(() => null);
+    let snapshotMap: Record<string, any> = {};
 
     const { getMarketStatusSSOT } = await import('@/services/marketStatusProvider');
     const marketStatus = await getMarketStatusSSOT();
     const currentSession = marketStatus.session; // 'pre', 'regular', 'post', 'closed'
+
+    // [2026-12-24] 정규장 공급사 조회의 마감 시간(4~6초) — live/quotes 와 같은 규칙(services/regularRescue). 정규장 밖은 예전 그대로 기다린다.
+    let vendorLate = false;
+    const bySymbol = snapshotPromise.then((d) => new Map<string, any>((d?.tickers || []).map((t: any) => [t.ticker, t])));
+    const regular = currentSession === 'regular'
+        ? await import('@/services/regularRescue').then((m) => m.loadRegularSnapshots(tickers, tickers.map((t) => bySymbol.then((m2) => m2.get(t) ?? null)))).catch(() => null)
+        : null;
+    if (regular) {
+        snapshotMap = regular.map;
+        vendorLate = regular.late;
+        if (vendorLate) runAfterResponse(regular.pending);
+    } else {
+        snapshotMap = Object.fromEntries(await bySymbol);
+    }
+    /**
+     * 정규장에 종목마다 더 하는 공급사 조회(일봉·옵션 복구·유동성)의 상한 — 스냅샷이 이미 늦었으면 요청 시작 뒤 8초, 아니면 20초.
+     *   넘기면 fallback 으로 답하고, 이미 지났으면 조회를 시작하지 않는다(밀린 대기열에 더 얹지 않게). 정규장 밖은 상한 없음.
+     */
+    const vendorUntil = currentSession === 'regular' ? startTime + (vendorLate ? 8_000 : 20_000) : Infinity;
+    const boundedVendor = async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
+        if (vendorUntil === Infinity) return run();
+        const left = vendorUntil - Date.now();
+        if (left <= 0) return fallback;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try { return await Promise.race([run(), new Promise<T>((r) => { timer = setTimeout(() => r(fallback), left); })]); } finally { clearTimeout(timer); }
+    };
 
     // [V8 UNIFIED] Always fetch macro data — needed for V4.6 Alpha Score in BOTH cache hit and miss paths
     // Regime pillar (15점) requires VIX, NDX, TLT, GLD regardless of cache status
@@ -401,7 +438,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
             const liveLast = snap.lastTrade?.p || 0;
             const dayClose = snap.day?.c || 0;
             const prevDayClose = snap.prevDay?.c || 0;
-            const volume = snap.day?.v || 0;
+            const volume: number | null = snap.day?.v || (snap._rescued ? null : 0);   // 허브 체결로 만든 행은 거래량을 모른다
             const vwap = snap.day?.vw || null;
 
             // ★ 메인 가격: regular=실시간, pre/post=본장 종가(dayClose)
@@ -496,7 +533,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
             // getStockDataLight(~500ms)로 보충 후 캐시 업데이트 — 1회만 발생, 이후 캐시 정상
             if (!analysis.sparkline || analysis.sparkline.length === 0) {
                 try {
-                    const healData = await getStockDataLight(ticker).catch(() => null);
+                    const healData = await boundedVendor(() => getStockDataLight(ticker, snap).catch(() => null), null);
                     if (healData) {
                         const freshSparkline = healData.history?.slice(-20).map((h: any) => h.close) || [];
                         if (freshSparkline.length > 0) {
@@ -520,7 +557,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
             // getOptionsData로 rawContracts 가져와 computeIVSkew로 정확한 값 재계산 — 1회만 발생
             if (analysis.ivSkew == null || analysis.ivSkew > 2.0) {
                 try {
-                    const healOpts: any = await getOptionsData(ticker).catch(() => null);
+                    const healOpts: any = await boundedVendor<any>(() => getOptionsData(ticker).catch(() => null), null);
                     if (healOpts?.rawContracts?.length > 0) {
                         const currentPrice = analysis.sparkline?.length > 0
                             ? analysis.sparkline[analysis.sparkline.length - 1]
@@ -590,7 +627,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                         blockTrades: fastBlockTrades,
                         blockVolume: cachedTradeData?.blockVolume ?? null,
                         netBuyValue: cachedTradeData?.netBuyValue ?? null,
-                        volume: base.volume ?? 0,
+                        volume: base.volume,
                         relVol: analysis.relVol ?? 0,
                         extendedPrice: base.extendedPrice ?? null,
                         extendedChangePct: base.extendedChangePct ?? null,
@@ -619,7 +656,8 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
             const alphaSession: AlphaSession = sessionMap[currentSession] || 'CLOSED';
             let alphaSnapshotV4: any = analysis.alphaSnapshot; // default: use cached snapshot (SSOT)
 
-            if (alphaSession === 'REG' || alphaSession === 'PRE') {
+            // 정규장에 가격을 확인하지 못했으면 점수를 다시 만들지도 저장하지도 않는다(가격 0 으로 계산한 점수가 된다)
+            if (alphaSession === 'PRE' || (alphaSession === 'REG' && base.displayPrice > 0)) {
               try {
                 const alphaResult = calculateAlphaScore({
                     ticker: ticker.toUpperCase(),
@@ -784,7 +822,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                 ]);
                 // [FIX] DB에 존재하는 유니버스 종목이 비-유니버스 종목보다 스파크라인 표출에 불이익을 받는 모순 해결.
                 // 빠른 응답을 유지하되, Polygon의 가벼운 Price+Aggs 데이터만 추가 병렬 호출하여 스파크라인과 3D리턴 복구.
-                const stockData = await getStockDataLight(ticker).catch(() => null);
+                const stockData = await boundedVendor(() => getStockDataLight(ticker, snap).catch(() => null), null);
                 const base = buildBasePrice(stockData?.dailyResults?.map((d: any) => d.close));
                 const dynamoCachedTradeData = await fetchCachedTradeDataOnly(ticker);
                 const dynamoDarkPoolPct = (dynamoCachedTradeData?.darkPoolPercent && dynamoCachedTradeData.darkPoolPercent > 0)
@@ -887,8 +925,11 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                 } catch { /* use default */ }
 
                 // Write to Redis cache for next time (CACHE HIT path)
+                //   정규장에 가격이나 일봉을 못 받은 채로 만든 행은 저장하지 않는다 — 다음 요청이 온전히 다시 만든다
+                const partial = currentSession === 'regular' && (!stockData || !(base.displayPrice > 0));
+                if (partial && !(base.displayPrice > 0)) alphaSnapshot2 = null;
                 dynamoAnalysis.alphaSnapshot = alphaSnapshot2;
-                writeAnalysisCache(ticker, dynamoAnalysis as any).catch(() => {});
+                if (!partial) writeAnalysisCache(ticker, dynamoAnalysis as any).catch(() => {});
 
                 // [FIX] Return structure MUST match Path A (Cache Hit) format
                 // Frontend parser requires: apiData.alphaSnapshot && apiData.realtime.sparkline
@@ -939,7 +980,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
             // Phase 2: heavy calls get a 2.5s competitive deadline — fast ones (trade ~1s, shortVol ~1s) usually arrive;
             // slow ones (options ~5s) gracefully timeout as null. Total max: ~3s vs previous 5-15s.
             // Existing processing code handles null gracefully (?? null, || null everywhere).
-            const stockDataPromise = getStockDataLight(ticker).catch(() => null);
+            const stockDataPromise = boundedVendor(() => getStockDataLight(ticker, snap).catch(() => null), null);
             const optionsPromise = getOptionsData(ticker).catch(() => null);
             const structurePromise = getStructureData(ticker).catch(() => null);
             const tradePromise = fetchTradeData(ticker).catch(() => null);
@@ -958,7 +999,7 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                 Promise.race([shortVolPromise, deadline]),
             ]);
 
-            if (!stockData) return { ticker, error: 'Stock data unavailable' };
+            if (!stockData || (currentSession === 'regular' && !(stockData.price > 0))) return { ticker, error: 'Stock data unavailable' };
 
             const sessionMap: Record<string, AlphaSession> = { pre: 'PRE', reg: 'REG', post: 'POST' };
             const alphaSession: AlphaSession = sessionMap[stockData.session] || 'CLOSED';
@@ -1287,10 +1328,10 @@ async function processWatchlistBatchCore(tickers: string[], mode: WatchlistBatch
                 r?.ticker && !r.error
                     // ⚠️ `bidPrice`/`askPrice` 는 존재하지 않는 이름이다(스냅샷은 lastQuote.p/P).
                     //   늘 null 이 넘어가 실시간 호가를 못 봤다 — intel/fast 와 같은 실수였다.
-                    ? sessionAwareLiquidity(r.ticker,
+                    ? boundedVendor<{ liquidityScore: number | null; spreadPct: number | null }>(() => sessionAwareLiquidity(r.ticker,
                         r.realtime?.lastQuote?.p ?? r.realtime?.bidPrice ?? null,
                         r.realtime?.lastQuote?.P ?? r.realtime?.askPrice ?? null)
-                        .catch(() => ({ liquidityScore: null, spreadPct: null }))
+                        .catch(() => ({ liquidityScore: null, spreadPct: null })), { liquidityScore: null, spreadPct: null })
                     : Promise.resolve({ liquidityScore: null, spreadPct: null })
             )
         );

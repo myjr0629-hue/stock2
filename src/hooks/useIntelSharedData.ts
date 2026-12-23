@@ -203,7 +203,11 @@ export function useIntelSharedData(
                         if (hasFullData.current && prev.length > 0) {
                             return mergeFastIntoFull(prev, res.data, appBasis);
                         }
-                        return res.data;
+                        // 새 응답이 가격을 못 쟀으면(price 0) 같은 세션의 이전 행을 잇는다 — 0 으로 덮지 않는다(2026-12-24)
+                        return res.data.map((q: IntelQuote) => {
+                            const old = q.price > 0 ? undefined : prev.find(p => p.ticker === q.ticker && p.price > 0 && String(p.session).toUpperCase() === String(q.session).toUpperCase());
+                            return old ? mergeFastIntoFull([old], [q], appBasis)[0] : q;
+                        });
                     });
                 }
             };
@@ -734,7 +738,7 @@ function mergeFastIntoFull(full: IntelQuote[], fast: IntelQuote[], appBasis = fa
             extendedPrice: fresh ? (updated.extendedPrice || 0) : existing.extendedPrice,
             extendedChangePct: fresh ? (updated.extendedChangePct || 0) : existing.extendedChangePct,
             extendedLabel: fresh ? (updated.extendedLabel || '') : existing.extendedLabel,
-            session: updated.session || existing.session,
+            session: (fresh && updated.session) || existing.session,   // 이은 값은 제 세션 이름표를 지킨다(어제 등락에 «정규장»을 붙이지 않는다)
             // 앱 전용 응답: GEX·P/C·감마 구도는 이 응답(DynamoDB 최신 행 한 곳)이 «정답»이다 — 새 응답이 null 이면 null(«—»)로 따른다(옛 값·다른 만기 값을 남기지 않는다)
             ...(appBasis ? {
                 gex: updated.gex ?? 0,
@@ -802,7 +806,7 @@ function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResult
             extendedPrice: pickFiniteNumber(rt.extendedPrice, existing.extendedPrice),
             extendedChangePct: pickFiniteNumber(rt.extendedChangePct, existing.extendedChangePct),
             extendedLabel: rt.extendedLabel || existing.extendedLabel,
-            session: rt.session || existing.session,
+            session: (priceFromBatch && rt.session) || existing.session,
             // Options data from watchlist/batch
             alphaScore: pickFiniteNumber(alpha.score, existing.alphaScore),
             grade: alpha.grade || existing.grade,

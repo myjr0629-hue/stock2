@@ -159,7 +159,9 @@ function cachedBatch(now, entry, entries = {MSFT:entry}) {
             writeAnalysisCache:async (_t,e) => {writes.push(e);}, patchAnalysisCache:async () => true},
         '@/services/structureService': {prefetchLevelsForExit: () => async () => new Map(),applyLevelsToRealtime() {}},
         '@/services/marketStatusProvider': {getMarketStatusSSOT:async () => ({session:'regular'})},
-        '@/services/massiveClient': {fetchMassive:async url => {calls.push(url); assert.ok(url.endsWith('/tickers')); return {tickers:[]};}},
+        '@/services/massiveClient': {fetchMassive:async url => {calls.push(url); assert.ok(url.endsWith('/tickers'));
+            // 정규장에 가격이 없는 종목은 점수를 다시 만들지 않는다(2026-12-24) → 실제처럼 가격이 있는 스냅샷을 준다
+            return {tickers:Object.keys(entries).map(ticker => ({ticker,day:{c:101},prevDay:{c:100},lastTrade:{p:102}}))};}},
         '@/services/alphaEngine': {calculateWhaleIndex:() => 50, calculateAlphaScore:input => {alphaInputs.push(input); return {score:50,dataCompleteness:100,pillars:Object.fromEntries(['momentum','structure','flow','regime','catalyst'].map(k => [k,{score:0}]))};}},
         '@/services/realtimeMetricsService': {fetchTradeData:async () => null},
         '@/services/intrinioClient': {sessionAwareLiquidity:async () => ({})},

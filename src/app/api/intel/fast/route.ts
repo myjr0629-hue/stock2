@@ -16,7 +16,7 @@ import { reconstructLastSession, type LastSessionData } from '@/services/lastSes
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { tryBackgroundLock, releaseBackgroundLock, ageSec } from '@/lib/cache/staleLock';
 import { dailyRsiWindow } from '@/lib/dailyRsi';
-import { carryRsi, etPhase, intelFastKey, intelFastWindow, usableEnvelope, INTEL_FAST_STORE_TTL_SEC, type IntelFastEnvelope } from '@/lib/cache/intelFastCache';
+import { carryPrices, carryRsi, etPhase, intelFastKey, intelFastWindow, usableEnvelope, INTEL_FAST_STORE_TTL_SEC, type IntelFastEnvelope } from '@/lib/cache/intelFastCache';
 import { CentralDataHub } from '@/services/centralDataHub';
 import { getAnalysisCacheForTickers } from '@/services/analysisCache';
 import { readIntelTickerCache, readIntelImpliedMoves } from '@/services/intelFastFallback';
@@ -24,8 +24,8 @@ import { readImpliedMoveFields, NO_IMPLIED_MOVE, type ImpliedMoveFields } from '
 import { GET as getLiveTicker } from '@/app/api/live/ticker/route';
 import { xsSnapshotOverride } from '@/services/xsScores';
 import { overlayIntelAlpha } from '@/services/lastKnownAlpha';
-import { peekExtendedSessionClosesAndWarm, isTradeInExtSession, pickRegularPreClose, recallProvisionalPreCloses, rememberProvisionalPreClose, type ExtSessionClose, type ProvisionalPreStored } from '@/services/extendedSessionClose';
-import { etDateOf, shownRegularSessionDate } from '@/lib/marketCalendar';
+import { peekExtendedSessionClosesAndWarm, runAfterResponse, isTradeInExtSession, pickRegularPreClose, recallProvisionalPreCloses, rememberProvisionalPreClose, type ExtSessionClose, type ProvisionalPreStored } from '@/services/extendedSessionClose';
+import { cashSessionPhaseAt, etDateOf, shownRegularSessionDate } from '@/lib/marketCalendar';
 import { calculateWhaleIndex } from '@/services/alphaEngine';
 import { levelsForExit, applyLevelsToRealtime } from '@/services/structureService';
 import { oiPcrAllExpiries, gexFromRow, isFreshOptionsRow, latestOptionsAsOf, latestCollectorGexRow } from '@/lib/app/intelOptionsBasis';
@@ -125,13 +125,14 @@ export async function GET(request: Request) {
         try {
             body = await res.clone().json();
             if (res.ok && body?.success && Array.isArray(body.data) && body.data.length > 0) {
-                const before = body.data.some((q: any) => q?.rsi == null) ? await getFromCache<IntelFastEnvelope>(key).catch(() => null) : null;
+                const before = body.meta?.unverified?.length || body.data.some((q: any) => q?.rsi == null) ? await getFromCache<IntelFastEnvelope>(key).catch(() => null) : null;
                 const rsiDates = carryRsi(body, before, dailyRsiWindow().to);
+                const priceAt = carryPrices(body, before, ph.key, Date.now(), maxStale);
                 if (opts.bg && ctx.saw429 > 0 && opts.prevUsable) {
                     // 한도에 막힌 갱신은 마지막 정상값으로 메운 값이다 — 정상본의 나이를 «방금»으로 새로 찍어 낡은 값을 신선한 척 만들지 않는다.
                     noteEvent('gov', 'no-overwrite');
                 } else {
-                    await setInCache(key, { at: Date.now(), phase: ph.key, body, rsiDates } as IntelFastEnvelope, INTEL_FAST_STORE_TTL_SEC);
+                    await setInCache(key, { at: Date.now(), phase: ph.key, body, rsiDates, ...(priceAt ? { priceAt } : {}) } as IntelFastEnvelope, INTEL_FAST_STORE_TTL_SEC);
                 }
             }
         } catch { /* 저장 실패는 응답에 영향 없다 */ }
@@ -269,13 +270,30 @@ async function computeSector(request: Request) {
         })();
 
         // ── Phase 1: Parallel fetch — Polygon batch + Redis cache ──
-        const [snapshotData, marketStatus, analysisCache, ...interleaved] = await Promise.all([
-            // 1. Polygon batch snapshot — single API call for all tickers (~500ms)
-            fetchMassive(
+        // 정규장이면 공급사 스냅샷에 마감 시간(4~6초)을 건다 — live/quotes 와 같은 규칙(services/regularRescue). 정규장 밖은 예전 그대로 기다린다.
+        let vendorLate = false;
+        const unverified: string[] = [];
+        const loadSnapshots = async (): Promise<Record<string, any>> => {
+            const bySymbol = fetchMassive(
                 `/v2/snapshot/locale/us/markets/stocks/tickers`,
                 { tickers: tickers.join(',') },
                 false, undefined, CACHE_POLICY.LIVE
-            ).catch(() => null),
+            ).catch(() => null).then((d: any) => new Map<string, any>((d?.tickers || []).map((t: any) => [t.ticker, t])));
+            if (cashSessionPhaseAt(Date.now()) === 'regular') {
+                const regular = await import('@/services/regularRescue')
+                    .then((m) => m.loadRegularSnapshots(tickers, tickers.map((t) => bySymbol.then((all) => all.get(t) ?? null)))).catch(() => null);
+                if (regular) {
+                    vendorLate = regular.late;
+                    unverified.push(...regular.unverified);
+                    if (vendorLate) runAfterResponse(regular.pending);
+                    return regular.map;
+                }
+            }
+            return Object.fromEntries(await bySymbol);
+        };
+        const [snapshotMap, marketStatus, analysisCache, ...interleaved] = await Promise.all([
+            // 1. Polygon batch snapshot — single API call for all tickers (~500ms)
+            loadSnapshots(),
 
             // 2. Market status for session detection
             CentralDataHub.getMarketStatus().catch(() => ({ session: 'closed' })),
@@ -290,11 +308,6 @@ async function computeSector(request: Request) {
 
         const cachedTickers = tickers.map((_, i) => interleaved[i]);
 
-        // Build snapshot lookup map
-        const snapshotMap: Record<string, any> = {};
-        (snapshotData?.tickers || []).forEach((t: any) => {
-            snapshotMap[t.ticker] = t;
-        });
         const impliedMoves = await readIntelImpliedMoves(tickers, analysisCache, snapshotMap);
 
         // Determine session
@@ -387,7 +400,9 @@ async function computeSector(request: Request) {
                 const sn: any = snapshotMap[t];
                 const bid = sn?.lastQuote?.p ?? sn?.bidPrice ?? null;
                 const ask = sn?.lastQuote?.P ?? sn?.askPrice ?? null;
-                return sessionAwareLiquidity(t, bid > 0 ? bid : null, ask > 0 ? ask : null);
+                const work = sessionAwareLiquidity(t, bid > 0 ? bid : null, ask > 0 ? ask : null);
+                // 공급사가 이미 늦었으면 호가가 없는 종목의 추가 조회를 오래 기다리지 않는다(없으면 «—»)
+                return vendorLate ? Promise.race([work, new Promise<null>((r) => setTimeout(() => r(null), 1500))]) : work;
             }));
             tickers.forEach((t, i) => {
                 const sn: any = snapshotMap[t];
@@ -452,7 +467,7 @@ async function computeSector(request: Request) {
                 if (!hasRsi || !hasPrem || !hasSkew) coldIdx.push(i);
             });
             // ★ [2026-10-13] 배경 갱신이 이미 429 를 받아 관문이 닫혔으면 데우기를 건너뛴다(종목마다 벤더 8~30콜 — 바닥난 예산을 계속 두드리지 않는다). 사용자 경로는 getStore() 가 없어 그대로.
-            if (coldIdx.length > 0 && !bgStore.getStore()?.tripped) {
+            if (coldIdx.length > 0 && !vendorLate && !bgStore.getStore()?.tripped) {   // 공급사가 늦으면 데우기를 건너뛴다(밀린 대기열에 종목당 여러 콜을 더 얹는다)
                 const take = coldIdx.slice(0, 12);
                 const got = await Promise.all(take.map(async (i) => {
                     try {
@@ -807,6 +822,7 @@ async function computeSector(request: Request) {
                 dataSource: 'polygon_batch+redis',
                 cacheHits: cachedTickers.filter(Boolean).length,
                 cacheMisses: cachedTickers.filter(c => !c).length,
+                ...(unverified.length ? { unverified } : {}),   // 정규장 가격을 확인하지 못한 종목 — 저장 전에 직전 저장본의 가격을 잇는다(carryPrices)
                 ...(appMode ? {
                     app: true,
                     optionsAsOf: quotes.reduce((m: number | null, q: any) => (typeof q.optionsAsOf === 'number' && (m == null || q.optionsAsOf > m) ? q.optionsAsOf : m), null),

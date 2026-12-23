@@ -479,7 +479,7 @@ async function adaptedChain(lambda, rtRows, eodDate = '2026-10-20', { revisitAt,
         INTRINIO_MAX_ATTEMPTS: 1, MAX_ATTEMPTS: 1, VENDOR_CACHE_PREFIX: 'fixture:', _inflight: new Map(),
         vendorTtlSec: () => 60, _looksEmpty: () => false,
         bgStore: { getStore() {} }, warmGateStore: { getStore() {} },
-        noteCall() {}, note429() {}, noteFail() {}, _acquire: async () => {}, _release() {}, rateGate: async () => {},
+        noteCall() {}, note429() {}, noteFail() {}, _acquire: async () => {}, _release() {}, _waiters: [], noteCallTiming() {}, rateGate: async () => {},
         getFromCache: async key => legacyCache ? { contracts: pages[0] } : cache.get(key),
         setInCache: async (key, data) => { cache.set(key, data); },
         fetch: async () => {

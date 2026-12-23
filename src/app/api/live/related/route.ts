@@ -1,6 +1,6 @@
 // [S-124.6] Related Tickers API Endpoint for Command Quick Intel Gauges
 // V10: Polygon snapshot with manual changePct calculation — works for ALL tickers
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
 import { fetchMassive, CACHE_POLICY } from "@/services/massiveClient";
 import { officialCloseRelated } from "@/services/stalePriceRepair";
 import { cashSessionPhaseAt } from "@/lib/marketCalendar";
@@ -40,6 +40,17 @@ function regularPairFromSnapshot(tickerData: any): { price: number; change: numb
 
 // Massive 호환 시각은 ns. 어댑터/폴백의 ms·us·초도 원천 시각으로 보존하며, 없는 시각은 만들지 않는다(unified 연관 행과 같은 함수).
 const sourceTimeMs = relatedSourceTimeMs;
+
+function relatedResponse(ticker: string, relatedTickers: string[], topRelated: any, source: string): Response {
+    return new Response(JSON.stringify({
+        ticker,
+        count: relatedTickers.length,
+        label: relatedTickers.length >= 10 ? '다수' : relatedTickers.length >= 5 ? '보통' : '소수',
+        topRelated,
+        allTickers: relatedTickers,
+        _source: source,
+    }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+}
 
 export async function GET(req: NextRequest) {
     const t = req.nextUrl.searchParams.get('t');
@@ -91,9 +102,29 @@ export async function GET(req: NextRequest) {
         // [V11] Weekend/after-hours fallback: if snapshot returns price=0, use v2/aggs 2-day bar
         const SNAPSHOT_ALIAS: Record<string, string> = { 'GOOG': 'GOOGL' };
         const top4 = relatedTickers.slice(0, 4);
+        const snapshotOf = (relT: string) => fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers/${SNAPSHOT_ALIAS[relT] || relT}`, {}, true);
+        // 정규장: 3~4초 안에 «온 종목은 공급사 값, 안 온 종목은 허브 체결 + 확인된 전일 종가»(services/regularRescue).
+        //   확인 못 한 종목은 가격 0 실패 행 — 화면은 이전 행을 지키거나 «—»로 그린다. 일봉 폴백은 어제 등락이 될 수 있어 정규장엔 쓰지 않는다.
+        const regular = cashSessionPhaseAt(Date.now()) === 'regular' ? await import('@/services/regularRescue').catch(() => null) : null;
+        if (regular) {
+            const symbols = top4.map((relT: string) => SNAPSHOT_ALIAS[relT] || relT);
+            const got = await regular.loadRegularSnapshots(symbols, top4.map((relT: string) => snapshotOf(relT).then((snap: any) => snap?.ticker ?? null)),
+                { prepareMs: 1500, answerMs: 3000, partialMs: 4000 });
+            if (got.late) try { after(() => got.pending); } catch { /* 요청 범위 밖 */ }
+            const topRelated = top4.map((relT: string, i: number) => {
+                const S = got.map[symbols[i]];
+                const { price, change, prevClose } = calcChangeFromSnapshot(S);
+                if (!(price > 0)) return { ticker: relT, price: 0, change: 0, logo: null, prevClose: 0 };
+                const rd = S._intrinio?.regularDate;
+                return { ticker: relT, price, change, logo: null, prevClose,
+                    session: typeof rd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rd) ? rd : null,
+                    asOf: (S.lastTrade?.p > 0 ? sourceTimeMs(S.lastTrade.t) : null) ?? sourceTimeMs(S.updated) };
+            });
+            return relatedResponse(ticker, relatedTickers, topRelated, source);
+        }
         const snapPromises = top4.map((relT: string) => {
             const snapTicker = SNAPSHOT_ALIAS[relT] || relT;
-            return fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers/${snapTicker}`, {}, true)
+            return snapshotOf(relT)
                 .then(async (snap: any) => {
                     const regularPair = cashSessionPhaseAt(Date.now()) === 'regular' ? null : regularPairFromSnapshot(snap?.ticker);
                     const { price, change, prevClose } = regularPair ?? calcChangeFromSnapshot(snap?.ticker);
@@ -136,14 +167,7 @@ export async function GET(req: NextRequest) {
         // unified 출구·SSR 과 같은 함수/저장본 읽기(벤더 호출 추가 0). 정규장 값은 그대로.
         const topRelated = ((await officialCloseRelated({ topRelated: fetched }, Date.now(), 1000).catch(() => null)) ?? { topRelated: fetched }).topRelated;
 
-        return new Response(JSON.stringify({
-            ticker,
-            count: relatedTickers.length,
-            label: relatedTickers.length >= 10 ? '다수' : relatedTickers.length >= 5 ? '보통' : '소수',
-            topRelated,
-            allTickers: relatedTickers,
-            _source: source,
-        }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+        return relatedResponse(ticker, relatedTickers, topRelated, source);
 
     } catch (error: any) {
         console.error('[Related Tickers API] Error:', error);

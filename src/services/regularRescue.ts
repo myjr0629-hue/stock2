@@ -138,6 +138,48 @@ export async function repairFailedRows(results: Row[], nowMs: number): Promise<R
     });
 }
 
+/**
+ * 종목별 스냅샷 조회에 정규장 마감 시간을 건다 — watchlist/batch · intel/fast · live/related 공용(2026-12-24).
+ *   loads[i] 는 tickers[i] 의 «이미 시작한» 조회(스냅샷 또는 null). answerMs 까지 안 온 종목만 근거로 만들고, 하나라도 못 만들면 partialMs 까지 더 기다린다.
+ *   그때도 확인 못 한 종목은 map 에 없다 → 부르는 쪽이 «못 잼»으로 표시한다(0·어제 등락 금지). 제때 왔지만 실시간이 실패한 행도 같은 규칙으로 고친다.
+ *   pending 은 응답 뒤에 끝낼 남은 조회(공용 저장본을 채운다). 던지지 않는다.
+ */
+export async function loadRegularSnapshots(tickers: string[], loads: Promise<any>[], limits: { prepareMs?: number; answerMs?: number; partialMs?: number } = {}):
+    Promise<{ map: Record<string, any>; late: boolean; unverified: string[]; pending: Promise<unknown> }> {
+    const { prepareMs = 2500, answerMs = 4000, partialMs = 6000 } = limits;
+    const startedAt = Date.now();
+    const rows: Row[] = tickers.map((ticker) => ({ ticker, snapshot: null, error: PENDING }));
+    const pending = Promise.all(loads.map((p, i) => p.then(
+        (snapshot) => { rows[i] = { ticker: tickers[i], snapshot: snapshot ?? null, error: null }; },
+        () => { rows[i] = { ticker: tickers[i], snapshot: null, error: 'vendor_failed' }; },
+    )));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<Row[]>((resolve) => {
+        timer = setTimeout(async () => {
+            const bad = (r: Row) => r.error === PENDING || vendorRealtimeFailed(r.snapshot);
+            const made = await lateRows(rows.filter(bad).map((r) => r.ticker), Date.now()).catch(() => null);
+            const rescued = new Map((made?.rows ?? []).filter((r) => r.snapshot).map((r) => [r.ticker, r]));
+            timer = setTimeout(() => resolve(rows.map((r) => {
+                if (!bad(r)) return r;
+                if (rescued.has(r.ticker)) return rescued.get(r.ticker)!;
+                return isTodayRegularTrade(Number(r.snapshot?.lastTrade?.t) / 1e6, Date.now()) ? r : { ticker: r.ticker, snapshot: null, error: UNVERIFIED };
+            })), Math.max(0, startedAt + (made?.complete ? answerMs : partialMs) - Date.now()));
+        }, prepareMs);
+    });
+    let isLate = false;
+    let got: Row[];
+    try {
+        got = await Promise.race([pending.then(() => rows), late.then((r) => { isLate = true; return r; })]);
+    } finally {
+        clearTimeout(timer);
+    }
+    if (!isLate) got = await repairFailedRows(got, Date.now()).catch(() => got);
+    const map: Record<string, any> = {};
+    for (const r of got) if (r.snapshot) map[r.ticker] = r.snapshot;
+    return { map, late: isLate, unverified: tickers.filter((t) => !map[t]), pending };
+}
+const PENDING = 'pending';
+
 /** live/ticker 의 스냅샷 하나. 고칠 수 없고 다른 세션 값이면 가격 자리를 비운다(어제 값을 오늘 가격으로 내지 않는다). */
 export async function repairTickerSnapshot(ticker: string, S: any, nowMs: number): Promise<any> {
     if (!vendorRealtimeFailed(S)) return S;

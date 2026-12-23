@@ -154,6 +154,41 @@ function _release(): void {
     if (next) next();
 }
 
+// ── 느린 호출 표본 ── [2026-12-24]
+//   «공급사가 느린가, 우리 대기열(동시 4)이 밀렸는가»를 가른다. queueMs = 자리를 기다린 시간, vendorMs = 보낸 뒤 본문을 다 받기까지.
+//   느린 호출이 있을 때만, 몰림이 끝났거나 15초가 지나면 그동안 «가장 느린 한 건»과 전체 요약(all)을 한 줄로 남긴다 — 인스턴스당 1분에 최대 한 줄.
+//   종목·주소·매개변수(키)는 적지 않고 경로의 «종류»만 적는다.
+const SLOW_QUEUE_MS = 2000;
+const SLOW_VENDOR_MS = 4000;
+const SLOW_BURST_MS = 15_000;
+const SLOW_LOG_GAP_MS = 60_000;
+type CallTiming = { path: string; label: string; queueMs: number; vendorMs: number; status: number; attempt: number; waiting: number };
+const _newCallStats = () => ({ calls: 0, slow: 0, slowSince: 0, queueSum: 0, queueMax: 0, vendorSum: 0, vendorMax: 0, worst: null as CallTiming | null });
+let _callStats = _newCallStats();
+let _slowLoggedAt = 0;
+
+function noteCallTiming(c: CallTiming, timeoutMs: number): void {
+    const s = _callStats, now = Date.now();
+    if (c.vendorMs <= timeoutMs + 5000) {   // 더 길면 응답 뒤 함수가 멈췄다 깨어난 시간이다 — 공급사 시간으로 세지 않는다
+        s.calls++;
+        s.queueSum += c.queueMs; s.queueMax = Math.max(s.queueMax, c.queueMs);
+        s.vendorSum += c.vendorMs; s.vendorMax = Math.max(s.vendorMax, c.vendorMs);
+        if (c.queueMs >= SLOW_QUEUE_MS || c.vendorMs >= SLOW_VENDOR_MS) {
+            if (!s.slow++) s.slowSince = now;
+            if (!s.worst || c.queueMs + c.vendorMs > s.worst.queueMs + s.worst.vendorMs) s.worst = c;
+        }
+    }
+    if (!s.worst || (_active > 0 && now - s.slowSince < SLOW_BURST_MS) || now - _slowLoggedAt < SLOW_LOG_GAP_MS) return;
+    _slowLoggedAt = now;
+    _callStats = _newCallStats();
+    const { path, status, ...w } = s.worst;
+    const kind = path.replace(/^\//, '').replace(/^(securities|companies|options\/(?:greeks\/by_ticker|expirations|chain))\/[^/]+/, '$1/*').replace(/[^/]*\d[^/]*/g, '*').slice(0, 60);
+    console.warn('[intrinio-slow]', JSON.stringify({
+        kind, status: status || 'none', ...w, limit: INTRINIO_MAX_CONCURRENCY,
+        all: { calls: s.calls, slow: s.slow, queueAvg: Math.round(s.queueSum / s.calls), queueMax: s.queueMax, vendorAvg: Math.round(s.vendorSum / s.calls), vendorMax: s.vendorMax },
+    }));
+}
+
 /**
  * 진단 전용(미리보기 체인 판본 진단) — `options/` 경로만 원문 그대로 받는다. 키는 서버 안에만 있다.
  * 운영에서는 부르는 곳이 없다(구조 라우트의 diag 는 VERCEL_ENV !== 'production' 일 때만 열린다).
@@ -267,7 +302,10 @@ async function callIntrinio(
             let warmEmpty = false;
             if (warmGate) await warmGate.enter();
             // ② 동시성 상한
+            const queuedAt = Date.now(), waiting = _waiters.length;
+            let sentAt = 0;
             await _acquire();
+            const queueMs = Date.now() - queuedAt;
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), timeoutMs);
             try {
@@ -287,6 +325,7 @@ async function callIntrinio(
                     (err as any).budgetDenied = true;
                     throw err;
                 }
+                sentAt = Date.now();
                 const res = await fetch(url, {
                     signal: controller.signal,
                     ...(fetchOptions || { cache: "no-store" as RequestCache }),
@@ -348,6 +387,7 @@ async function callIntrinio(
             } finally {
                 clearTimeout(timer);
                 _release();
+                if (sentAt) noteCallTiming({ path, label: bg?.label ?? 'other', queueMs, vendorMs: Date.now() - sentAt, status: warmStatus, attempt, waiting }, timeoutMs);
                 if (warmGate) warmGate.leave({ status: warmStatus, empty: warmEmpty });
             }
 

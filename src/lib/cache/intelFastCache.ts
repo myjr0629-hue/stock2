@@ -46,7 +46,7 @@ export function intelFastWindow(open: boolean, app = false): { fresh: number; ma
     return open ? { fresh: 20_000, maxStale: 10 * 60_000 } : { fresh: 5 * 60_000, maxStale: 12 * 3600_000 };
 }
 
-export interface IntelFastEnvelope { at: number; phase: string; body: any; /** 종목별 RSI 가 어느 거래일까지의 일봉으로 계산됐나 */ rsiDates?: Record<string, string> }
+export interface IntelFastEnvelope { at: number; phase: string; body: any; /** 종목별 RSI 가 어느 거래일까지의 일봉으로 계산됐나 */ rsiDates?: Record<string, string>; /** 직전 저장본에서 이은 가격이 «처음» 저장된 시각(종목별) */ priceAt?: Record<string, number> }
 
 /**
  * RSI 는 완료된 거래일의 일봉으로만 바뀐다. 일봉 조회가 한 번 실패해 이번 계산이 비면, 직전 봉투의 값을 그 계산일이 아직 유효할 때만 잇는다
@@ -61,6 +61,28 @@ export function carryRsi(body: any, prev: IntelFastEnvelope | null | undefined, 
         if (typeof rsi === 'number' && isCurrentDailyRsiDate(date, sessionDate)) { q.rsi = rsi; dates[q.ticker] = date!; }
     }
     return dates;
+}
+
+/**
+ * 정규장 가격을 확인하지 못한 종목(body.meta.unverified)만 «같은 세션 칸»의 직전 저장본 가격을 잇는다 — 0 대신 이전 값(2026-12-24).
+ * 처음 저장된 시각을 옮겨 적어 여러 번 이어도 허용 나이(maxStale)를 넘지 않는다. body 를 고치고 이은 종목의 시각을 돌려준다(없으면 null).
+ */
+export function carryPrices(body: any, prev: IntelFastEnvelope | null | undefined, phaseKey: string, now: number, maxStale: number): Record<string, number> | null {
+    const need: string[] = Array.isArray(body?.meta?.unverified) ? body.meta.unverified : [];
+    if (!need.length || !prev || prev.phase !== phaseKey || !Array.isArray(prev.body?.data)) return null;
+    const at: Record<string, number> = {};
+    for (const q of body.data) {
+        const old = need.includes(q?.ticker) ? prev.body.data.find((x: any) => x?.ticker === q.ticker) : null;
+        const since = Number(prev.priceAt?.[q?.ticker] ?? prev.at);
+        if (!(old?.price > 0) || old.missingFields?.includes('changePct') || !(now - since >= 0 && now - since <= maxStale)) continue;
+        for (const k of ['price', 'changePct', 'prevClose', 'volume', 'extendedPrice', 'extendedChangePct', 'extendedLabel']) q[k] = old[k];
+        const missing = (q.missingFields || []).filter((f: string) => f !== 'changePct');
+        if (missing.length) q.missingFields = missing; else delete q.missingFields;
+        at[q.ticker] = since;
+    }
+    if (!Object.keys(at).length) return null;
+    body.data.sort((a: any, b: any) => b.changePct - a.changePct);
+    return at;
 }
 
 /** 저장본이 «지금 쓸 수 있는가» — 같은 칸 · 성공 본문 · 종목 있음 · 나이가 허용 안 */

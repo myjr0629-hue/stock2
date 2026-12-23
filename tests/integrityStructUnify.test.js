@@ -58,7 +58,7 @@ function load(file, extra='') {
     if(id.startsWith('@/')) {
       const rel=id.slice(2);
       if(/^(lib\/(dailyRsi|gammaFlipDistance|gammaModel|optionLevelGate|optionMetrics|impliedMove|putCall|ai\/(ucNumbers|fieldLeak|amountGuard)|app\/(intelOptionsBasis|intelExtraOptions)|marketCalendar|tickerSymbol|seo\/flowTicker|optionLevelGate|metrics\/observation)|services\/(optionMetricsService|optionAlphaService|alphaEngine|alphaEngineV2|volatilityRegime))$/.test(rel)) return load('src/'+rel+'.ts');
-      return new Proxy({}, {get:()=>()=>null});
+      return new Proxy({}, {get:(_,k)=>k==='then'?undefined:()=>null}); // then 이 함수면 동적 import 가 끝나지 않는다
     }
     if(id.startsWith('.')) {
       const alias = '@/'+path.relative(path.join(root,'src'),path.resolve(path.dirname(file),id));

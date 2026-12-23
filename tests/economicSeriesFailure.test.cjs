@@ -40,7 +40,7 @@ function gateway(response, opts = {}) {
         INTRINIO_API_KEY: opts.key === false ? '' : 'offline-placeholder', INTRINIO_BASE: 'https://offline.invalid',
         INTRINIO_MAX_ATTEMPTS: 2, VENDOR_CACHE_PREFIX: 'offline:', HY_OAS_SYMBOL: '$BAMLH0A0HYM2',
         RETRYABLE_STATUS: new Set([408, 425, 429, 500, 502, 503, 504]), _inflight: new Map(),
-        _acquire: async () => {}, _release() {}, _sleep: async () => {},
+        _acquire: async () => {}, _release() {}, _waiters: [], noteCallTiming() {}, _sleep: async () => {},
         bgStore: { getStore: () => bg }, warmGateStore: { getStore: () => warmGate },
         noteCall: (_label, status) => statuses.push(status), note429() {},
         console: { warn: (...args) => logs.push(args) },
