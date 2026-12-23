@@ -160,9 +160,11 @@ export async function getAnalystEvents(ticker: string, windowDays = 90): Promise
     const s = Array.isArray(summary) ? summary[0] : null;
     let targetTrend: AnalystEvents["targetTrend"] = null;
     if (s) {
-        const m = num(s.lastMonthAvgPriceTarget);
-        const q = num(s.lastQuarterAvgPriceTarget);
-        const y = num(s.lastYearAvgPriceTarget);
+        // 최근 1개월에 나온 목표가가 없으면 공급사는 평균을 0 으로 준다 — «$0 · -100% 하향»이 아니라 «모름»이다(12/24 AMD·PLTR)
+        const avg = (v: unknown) => { const n = num(v); return n != null && n > 0 ? n : null; };
+        const m = num(s.lastMonthCount) === 0 ? null : avg(s.lastMonthAvgPriceTarget);
+        const q = avg(s.lastQuarterAvgPriceTarget);
+        const y = avg(s.lastYearAvgPriceTarget);
         // 1년 평균이 있어야 «올라오는 중»을 말할 수 있다. 없으면 방향을 말하지 않는다.
         const revisionPct = m != null && y != null && y > 0
             ? Math.round(((m - y) / y) * 1000) / 10

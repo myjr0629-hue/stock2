@@ -157,8 +157,8 @@ async function loadChart(ticker: string, range: string): Promise<Candle[] | null
 const CMD_CACHE = new Map<string, { at: number; data: any }>();
 const CMD_CACHE_MAX = 24;
 const CMD_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
-/** 시세(live/ticker)를 기다리는 한계 — 넘으면 먼저 온 자료로 본문을 그린다 */
-const TICKER_WAIT_MS = 4000;
+/** 응답 하나를 기다리는 한계 — 넘으면 먼저 온 자료로 본문을 그린다(시세는 늘, 나머지는 처음 그릴 때만) */
+const FIRST_WAIT_MS = 4000;
 
 const DEMO = {
   ticker: 'NVDA',
@@ -1102,7 +1102,7 @@ function AnalystConsensus({
         )}
 
         {/* 목표가 리비전 추세 — 컨센서스가 «올라오는 중»인지. 방향을 못 정하면 안 그린다 */}
-        {trend?.direction && trend.direction !== 'FLAT' && trend.revisionPct != null && (
+        {trend?.direction && trend.direction !== 'FLAT' && trend.revisionPct != null && trend.lastMonthAvg > 0 && (
           <div className={s.analystRevisionRow} style={{ borderColor: revColor + '55', background: revColor + '12' }}>
             <span className={s.analystRevisionLabel}>
               {locale === 'ko' ? '목표가 추세' : locale === 'ja' ? '目標株価トレンド' : 'TARGET TREND'}
@@ -2459,25 +2459,34 @@ function CmdDetail({ ticker }: { ticker: string }) {
 
     async function fetchAll() {
       const run = order.start();
-      const tickerP = requestTicker();
-      const [first, ...rest] = await Promise.allSettled([
-        orLate(tickerP, TICKER_WAIT_MS),
+      const calls: Promise<any>[] = [
+        requestTicker(),
         fetch(`/api/live/analyst?t=${ticker}`, { cache: 'no-store' }).then(r => r.json()),
         fetch(`/api/live/fundamentals?t=${ticker}`, { cache: 'no-store' }).then(r => r.json()),
         fetch(`/api/live/earnings?t=${ticker}`, { cache: 'no-store' }).then(r => r.json()),
         fetch(`/api/command/unified?t=${ticker}&lang=${locale}`, { cache: 'no-store' }).then(r => r.json()),
-      ] as const);
+      ];
+      // ★ [2026-12-24] 처음 여는 종목은 재무가 11~34초, 통합 응답이 9초 걸린다(정규장 실측) — 화면이 비어 있을 때만 나머지도 4초까지 기다린다.
+      //   이미 그려진 화면의 새로고침은 예전대로 전부 기다린다(있던 값을 빈칸으로 덮지 않는다).
+      const blank = !bodyShown && !priceShown;
+      const got: PromiseSettledResult<any>[] = await Promise.allSettled(calls.map((p, i) => i === 0 || blank ? orLate(p, FIRST_WAIT_MS) : p));
       if (cancelled) return;
-      const late = first.status === 'fulfilled' && first.value === LATE;
-      paint(run, first, rest, late);
-      if (!late) return;
+      const isLate = (i: number) => { const r = got[i]; return r.status === 'fulfilled' && r.value === LATE; };
+      const late = calls.map((_, i) => i).filter(isLate);
+      const draw = () => paint(run, got.map((r, i) => isLate(i) ? { status: 'fulfilled', value: null } : r), isLate(0), isLate(4), got.some((_, i) => isLate(i)));
+      draw();
       // 늦은 답은 기다리지 않고 따로 받는다 — 종목을 바꿨으면(cancelled) 버린다
-      void Promise.allSettled([tickerP]).then(([settled]) => { if (!cancelled) paint(run, settled, rest, false); });
+      for (const i of late) void Promise.allSettled([calls[i]]).then(([settled]) => {
+        if (cancelled) return;
+        got[i] = settled;
+        draw();
+        if (i === 4) retryIfPreparing();
+      });
     }
 
-    /** 한 회차를 그린다. tickerPending = 시세가 아직 오는 중(가격 자리는 «—») */
-    function paint(run: number, tickerRes: PromiseSettledResult<any>,
-      [analystRes, fundRes, earningsRes, unifiedRes]: PromiseSettledResult<any>[], tickerPending: boolean) {
+    /** 한 회차를 그린다. tickerPending = 시세가 아직 오는 중(가격 자리는 «—») · unifiedPending = 통합 응답이 아직 · partial = 하나라도 아직 */
+    function paint(run: number, [tickerRes, analystRes, fundRes, earningsRes, unifiedRes]: PromiseSettledResult<any>[],
+      tickerPending: boolean, unifiedPending: boolean, partial: boolean) {
       if (!order.isCurrent('ticker', run)) return;
       let waiting = false;
       try {
@@ -2669,10 +2678,11 @@ function CmdDetail({ ticker }: { ticker: string }) {
         const low = t?.prices?.low ?? DEMO.low;
 
         // 시세와 함께 온 회차는 예전대로 unified 가 없으면 실패로 다룬다(있던 값을 빈칸으로 덮지 않는다)
-        if (!u && apiPriceOk) throw new Error('command/unified response missing');
+        if (!u && apiPriceOk && !unifiedPending) throw new Error('command/unified response missing');
         const nextData = {
           ticker,
-          tickerPending,
+          partial,
+          unifiedPending,
           company,
           price,
           high,
@@ -2739,7 +2749,9 @@ function CmdDetail({ ticker }: { ticker: string }) {
      */
     async function fetchAllWithRetry() {
       await fetchAll();
-      if (cancelled) return;
+      if (!cancelled) retryIfPreparing();
+    }
+    function retryIfPreparing() {
       const u = lastUnified.current;
       if (u && (u._source === 'unavailable' || u._isPartial === true)) {
         clearTimeout(partialRetry.current);
@@ -2926,7 +2938,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
     // holds the previous ticker's numbers, and generating with those poisons
     // the server cache under the NEW ticker (root cause of stale AI panels)
     if (!data || (data as any).ticker !== ticker) return;
-    if ((data as any).tickerPending) return;   // 시세가 아직 오는 중 — 가격 없는 재료로 글을 만들지 않는다
+    if ((data as any).partial) return;   // 시세·재무 등이 아직 오는 중 — 덜 온 재료로 글을 만들지 않는다
     // ★ [2026-10-07 앱 강화 T5] 재료가 «정착»하기 전에는 부르지 않는다(조기 재료로 생성 금지) — 정착하면 deps 가 바뀌어 이 함수가 다시 불린다.
     if (!(techSettled && insiderSettled && gexSettled && (!macroLoading || macroGrace))) return;
     // the ticker this request is FOR — responses landing after a switch are dropped
@@ -3080,7 +3092,8 @@ function CmdDetail({ ticker }: { ticker: string }) {
     // 가져오기 경로가 고른 입력(직전 실제 값 이월 포함)이 있으면 그것, 없으면 같은 규칙으로 이번 판본만(캐시 복원 등).
     const convSnap: ConvictionSnapshot | undefined = (data as any).convictionSnapshot?.ticker === (data as any).ticker
       ? (data as any).convictionSnapshot : undefined;
-    const conviction = scoreCommandConviction(convSnap ? convSnap.inputs
+    // 통합 응답이 오기 전에는 재료가 반쪽이다 — 곧 바뀔 점수를 내지 않는다
+    const conviction = (data as any).unifiedPending ? null : scoreCommandConviction(convSnap ? convSnap.inputs
       : convictionInputsOf(commandConvictionRaw(data.unified, priceVal, vwapVal, q.rawTickerData?.flow).raw),
       convSnap?.sourceDates ?? { vwap: q.rawTickerData?.vwapDate });
     const cScore = conviction?.score ?? null;
