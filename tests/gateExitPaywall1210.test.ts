@@ -23,6 +23,7 @@ const lapsedPro = (periodType: string) => ({ isActive: false, willRenew: false, 
 const lapsed = (periodType: string) => ({ entitlements: { active: {}, all: { pro: lapsedPro(periodType) } }, activeSubscriptions: [],
   allPurchasedProductIdentifiers: ['com.signumhq.app.pro.monthly'], nonSubscriptionTransactions: [] });
 let customer: object = clean;
+let storePlans: object[] = [monthly];
 const hits: string[] = [];
 const trackFunnel = (stage: string, p: { src: string }) => hits.push(stage + '/' + p.src);
 let paid = 0;
@@ -40,7 +41,7 @@ stub('../src/components/app/RedeemCodeLink', { RedeemCodeLink: () => null });
 stub('../src/services/indiaPrepaid', { loadIndiaPrepaid: async () => 'not_in' });
 stub('../src/services/trialRenewalOff', { readTrialRenewalOff: async () => ({ platform: cap.platform, customerInfo: customer }) });
 stub('../src/services/revenueCat', { ...require('../src/services/revenueCat'), initRevenueCat: async () => true,
-  rawProOffers: async () => [monthly], withTrials: async () => [monthly], loadExpiredOffer: async () => { if (hold) { holding = true; await hold; } return offer; },
+  rawProOffers: async () => storePlans, withTrials: async () => storePlans, loadExpiredOffer: async () => { if (hold) { holding = true; await hold; } return offer; },
   purchasePro: async () => ({ ok: false, isPro: false, cancelled: true }),
   purchaseExpiredOffer: async (o: unknown) => { assert.equal(o, offer); paid++; return offerResult; },
 });
@@ -50,14 +51,15 @@ const granted: boolean[] = [];
 stub('../src/lib/app/proEntitlement', { notifyProPurchased: (pro: boolean) => granted.push(pro), previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
 
 // 'approved, PRO late' 는 맨 앞 — 다른 시나리오의 늦은 권한 신호가 섞이지 않게, 끝에서 남은 승인 대기 상태를 정리한다.
-for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'legal roundtrip', 'Play cancel', 'switch during recheck', 'ios lapsed code', 'ios lapsed paid', 'ios lapsed cancel'] as const) {
+for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'ask X trial', 'no monthly', 'legal roundtrip', 'Play cancel', 'switch during recheck', 'ios lapsed code', 'ios lapsed paid', 'ios lapsed cancel'] as const) {
   test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
     granted.length = 0;
     cap.platform = ['ios', 'web'].includes(scenario) ? scenario : scenario.startsWith('ios ') ? 'ios' : 'android';
     customer = scenario === 'ios lapsed code' || scenario === 'ios lapsed cancel' ? lapsed('TRIAL')
       : scenario === 'ios lapsed paid' ? lapsed('INTRO') : clean;   // INTRO = 유료 첫 달 오퍼 코드일 수 있음 → 제외
     offer.platform = cap.platform === 'ios' ? 'ios' : 'android';
-    t.after(() => { customer = clean; offer.platform = 'android'; });
+    storePlans = scenario === 'ask X trial' ? [{ ...monthly, trialDays: 7 }] : [monthly];
+    t.after(() => { customer = clean; offer.platform = 'android'; storePlans = [monthly]; });
     offerResult = scenario === 'approved, PRO late' ? { ok: true, isPro: false } : { ok: true, isPro: true };
     paid = 0;
     { const { proPurchaseState } = require('../src/lib/app/proPurchaseState'); for (let i = 0; i < 400 && proPurchaseState.getSnapshot(); i++) await new Promise(r => setTimeout(r, 5)); }
@@ -93,8 +95,8 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
       if (scenario === 'offline') throw Error('offline');
       return Response.json({ on: scenario !== 'off' && scenario !== 'ask X off' });
     });
-    const ask = ['ask X', 'ios', 'web', 'ask X off', 'ios lapsed code', 'ios lapsed paid'].includes(scenario);
-    const gateOffers = scenario === 'no monthly' ? [annual] : scenario === 'legal roundtrip' ? [monthly, annual] : [monthly];
+    const ask = ['ask X', 'ios', 'web', 'ask X off', 'ask X trial', 'ios lapsed code', 'ios lapsed paid'].includes(scenario);
+    const gateOffers = scenario === 'no monthly' ? [annual] : scenario === 'legal roundtrip' ? [monthly, annual] : storePlans;
     let setShown: (v: boolean) => void = () => {};
     function Gate() {
       const [closed, setClosed] = useState(false);
@@ -146,6 +148,10 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
     assert.equal(requests, Number(cap.platform !== 'web'), 'requests after action');
     if (scenario === 'ask X off') {
       assert.equal(dismiss, 1, 'switch off → X closes at once, no wait'); assert.ok(!hits.some(s => s.includes('gate_exit_offer'))); return;
+    }
+    // 스토어가 무료 체험을 주는 사람 → «오늘 결제» 할인으로 체험을 덮지 않고 바로 닫힌다
+    if (scenario === 'ask X trial') {
+      assert.equal(dismiss, 1); assert.ok(!hits.some(s => s.includes('gate_exit_offer'))); return;
     }
     if (scenario === 'no monthly') {
       assert.equal(el.toString(), original, 'no regular monthly card → no discount'); assert.ok(!hits.some(s => s.includes('gate_exit_offer'))); return;

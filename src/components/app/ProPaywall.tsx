@@ -527,6 +527,10 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     : available;
   const hasRegularMonthly = useRef(false);
   hasRegularMonthly.current = offers.some(p => p.plan === 'monthly');
+  // 안드로이드: 스토어가 무료 체험을 주는 사람에게는 «오늘 결제» 할인을 띄우지 않는다 — 할인이 기본 선택이 되면 체험 버튼이 사라진다.
+  //   체험을 이미 쓴 사람은 스토어가 체험을 주지 않으므로 지금처럼 할인을 본다.
+  const canOfferExit = useRef<() => boolean>(() => false);
+  canOfferExit.current = () => hasRegularMonthly.current && !(shellPlatform() === 'android' && offers.some(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0));
   // 일반 할인 입력은 만료 페이월(context)에서만, 관문 입력은 Android 거절 시 자격을 확인한 뒤에만 그린다.
   //   정가 월간 카드(스토어 오퍼링)가 있을 때만 — 할인 결제가 안 되면 같은 화면에서 정가를 고를 수 있어야 한다(관문 11121047)
   const offer = exitOffer ?? (context && discountOffer && (previewPlans ?? offers).some((p) => p.plan === 'monthly') ? discountOffer : null);
@@ -719,7 +723,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
       // 할인이 준비되지 않았거나 다른 흐름이 진행 중이면 main 과 같은 닫기(닫을 수 있는 관문만) — 기다리지 않는다.
       const fallback = () => { if (dismissAsk && alive.current) closeNormally(); };
       if (busy || purchasePending || adPass?.busy) { fallback(); return; }
-      gateExit.tryOpen(fallback, () => hasRegularMonthly.current);
+      gateExit.tryOpen(fallback, () => canOfferExit.current());
     } else if (!hardGate || dismissAsk) closeNormally();
   }, [hardGate, gateExit, exitOffer, busy, purchasePending, adPass, dismissAsk, closeNormally]);
 
@@ -998,7 +1002,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
     if (res.cancelled) {
       if (!retryReason && alive.current && !closedByUser.current && !res.isPro && retry.ask(selectedOffer)) return;
       showPrepaid();
-      if (hardGate && alive.current && !closedByUser.current && !exitOffer && (shellPlatform() === 'android' || shellPlatform() === 'ios')) gateExit?.tryOpen(undefined, () => hasRegularMonthly.current);
+      if (hardGate && alive.current && !closedByUser.current && !exitOffer && (shellPlatform() === 'android' || shellPlatform() === 'ios')) gateExit?.tryOpen(undefined, () => canOfferExit.current());
     }
     if (!res.ok && !res.cancelled) { markSessionError(); setNote(t.failed); }
   }, [busy, purchasePending, retry, moreRetry, purchase, noticeArm, t, funnelSrc, keepOpenWhilePro, onClose, onProConfirmed, router, loc, offerReal, purchaseOffer, preparedOffer, offerSrc, exitOffer, gateExit, bfSelected, trialScreen, trialDays, hardGate, onAskAction, showPrepaid, firstAction]);
