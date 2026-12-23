@@ -124,7 +124,7 @@ const isInAppPage = async (r: any) => { assert.equal(r.status, 200); const h = a
   // ④ 아이폰 불변 · 조회 없음
   r0 = reads;
   let r = await GET(request('/app?from=threads&code=THREADSPRO', ios));
-  assert.equal(r.status, 302); assert.match(r.headers.get('location'), /apps\.apple\.com\/redeem.*code=THREADSPRO/);
+  assert.equal(r.status, 302); assert.match(r.headers.get('location'), /^https:\/\/apps\.apple\.com\/app\/.*id6783130444/);
   r = await GET(request('/app?from=home', ios));
   assert.equal(r.status, 302); assert.match(r.headers.get('location'), /apps\.apple\.com\/app\//);
   r = await GET(request('/app?from=home&code=SIGNUMPRO', ios));

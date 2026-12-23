@@ -150,12 +150,12 @@ const get = async (qs: string, ua: string, now = Date.parse('2026-10-07T12:00:00
     const v = (store.get(keyOf('zz_t4')) || {}) as Record<string, number>;
     assert.ok(!Object.keys(v).some((k) => k.startsWith('ios|app:')));
   });
-  await t('만료된 아이폰 코드는 쿠폰 화면 대신 애플 적용 주소로 이동', async () => {
+  await t('만료된 아이폰 코드는 애플 «사용할 수 없음» 화면이 아니라 App Store 앱 화면으로 이동(2026-12-23)', async () => {
     store.clear(); afterCalls.length = 0;
     const r = await get('from=zz_expired&code=THREADSPRO', UA.threads, Date.parse('2026-10-31T07:00:00Z'));
     await flush();
     assert.equal(r.status, 302);
-    assert.equal(r.headers.get('location'), REDEEM);
+    assert.match(r.headers.get('location') || '', /^https:\/\/apps\.apple\.com\/app\/.*id6783130444/);
     assert.equal(store.get(keyOf('zz_expired')), undefined);
   });
   await t('비콘 API: ev=apply_stay 는 «ios|tap:apply_stay» 로 센다(봇·남의 오리진은 안 센다)', async () => {

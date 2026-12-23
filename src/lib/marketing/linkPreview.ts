@@ -196,6 +196,18 @@ export function isLivePromoCode(raw: string | null, now = Date.now()): boolean {
   return (LIVE_PROMO_CODES.has(code) || isCreatorPromoCode(code)) && now < promoExpiry(code).validUntil;
 }
 
+/** 애플에서 «이미 끝난» 우리 코드인가 — /app 이 이런 코드를 애플 적용 주소로 보내면 «사용할 수 없음» 화면에서 막힌다(2026-12-23).
+ *  끝난 코드는 «코드 없는 링크»로 보고 스토어 앱 화면으로 보낸다. 개인 일회용 번호(18자)와 모르는 코드는 여기 걸리지 않는다.
+ *  크리에이터 형식 코드는 표시용 기본 만료(10/31) 뒤에도 애플에서 12/31까지 살아 있는 것이 있어 그 날까지는 예전처럼 적용 주소로 보낸다.
+ *  ⚠ 2027년에 같은 형식의 코드를 새로 만들면 promoExpiry 에 만료일을 등록해야 링크가 적용 주소로 간다. */
+const CREATOR_CODES_END = Date.parse('2027-01-01T00:00:00-08:00');
+export function isEndedPromoCode(raw: string | null, now = Date.now()): boolean {
+  const code = (raw || '').trim().toUpperCase();
+  const { validUntil } = promoExpiry(code);
+  if (LIVE_PROMO_CODES.has(code)) return now >= validUntil;
+  return isCreatorPromoCode(code) && now >= Math.max(validUntil, CREATOR_CODES_END);
+}
+
 export function previewHtml(
   app: StoreApp,
   lang: PreviewLang,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { normalizeFrom, playUrlWithReferrer, appleStoreUrl } from '@/lib/marketing/storeRedirect';
-import { previewLang, visitorLang, previewHtml, previewResponseInit, isLivePromoCode } from '@/lib/marketing/linkPreview';
+import { previewLang, visitorLang, previewHtml, previewResponseInit, isLivePromoCode, isEndedPromoCode } from '@/lib/marketing/linkPreview';
 import { UA_BOT_RE, isPreviewBot, clickFields, recordClick } from '@/lib/marketing/clickHuman';
 import { desktopHandoffHtml, desktopRedeemHtml } from '@/lib/marketing/desktopHandoff';
 import { recordRef, refBucketFor, refDevice } from '@/lib/marketing/clickRef';
@@ -273,7 +273,8 @@ export async function GET(request: NextRequest) {
   //   기기 분기와 채널 집계는 이미 있는 것을 그대로 타고, 코드가 있을 때만 목적지가 바뀐다.
   //   코드가 없으면 동작이 «완전히 이전과 같다» — 기존 링크는 아무 영향이 없다(★11/5 예외: 아래 안드로이드 쿠폰 화면).
   const rawCode = (request.nextUrl.searchParams.get('code') || '').trim().toUpperCase();
-  const code = /^[A-Z0-9]{4,24}$/.test(rawCode) ? rawCode : '';   // 형식이 아니면 «없는 것»으로 본다
+  // 형식이 아니거나 애플에서 이미 끝난 우리 코드면 «없는 것»으로 본다 — 옛 글의 링크가 «사용할 수 없음» 화면 대신 스토어 앱 화면으로 간다(2026-12-23, 아이폰·PC만 — 안드로이드는 원래 Play 설치로 간다)
+  const code = /^[A-Z0-9]{4,24}$/.test(rawCode) && !(hitPlatform !== 'android' && isEndedPromoCode(rawCode)) ? rawCode : '';
 
   // ★2026-11-05 안드로이드 쿠폰 화면을 «링크의 애플 코드 생존»과 분리(대표 «설치를 극적으로 — 리딤코드를 뿌려서라도»).
   //   예전: 살아 있는 애플 맞춤 코드 링크에서만 → 10/31 끝난 THREADSPRO 등 옛 채널 링크·코드 없는 링크의 안드로이드는 그냥 Play 302.
