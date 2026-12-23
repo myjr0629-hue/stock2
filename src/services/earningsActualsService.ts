@@ -25,6 +25,7 @@ import { daysBetweenYmd, etDateOf, etLastClosedSessionDate } from '@/lib/marketC
 import { getDailyAggregates } from '@/services/intrinioClient';
 import { collectorFirstExpiryAfter, earningsObservationRow, type ImpliedMoveRow } from '@/services/impliedMoveService';
 import { scorecardPairOf } from '@/lib/earnings/earningsScorecard';
+import { backfillExpectedFromEodChain, type ExpectedBackfillFn } from '@/services/earningsExpectedBackfill';
 import { Redis } from '@upstash/redis';
 import { actualsMirrorConfigured, getAuthoritativeCache, listActualsMirror, mgetFromCache, repairActualsMirror, setActualsWithoutTtl, setAuthoritativeCache } from '@/services/redisClient';
 
@@ -91,6 +92,8 @@ export const readEarningsObservation: ObservationFn = async (c, probe, deadlineM
 
 export interface CycleDeps {
   readObservation?: ObservationFn;
+  /** 반응일이 끝난 뒤 빈 expected 를 기준 세션 EOD 체인으로 되살린다. deps 를 주입한 호출은 이것도 주입해야 돈다. */
+  backfillExpected?: ExpectedBackfillFn;
   runLock?: RunLock;
   bars?: BarsFn;
   fmp?: BarsFn;
@@ -127,6 +130,9 @@ const SETTLE_MS = ACTUAL_SETTLE_MS;
 /** 한 회차에서 공급사 EOD 를 직접 조회하는 expected 최대 종목 수 · 그 시간 상한 */
 const MAX_EXPECTED_PROBES_PER_RUN = 6;
 const EXPECTED_PROBE_BUDGET_MS = 15_000;
+/** 한 회차에서 지난 발표의 expected 를 되살리는 최대 종목 수(종목당 공급사 호출 3번) */
+const MAX_EXPECTED_BACKFILLS_PER_RUN = 2;
+const EXPECTED_BACKFILL_TIMEOUT_MS = 12_000;
 /** 회차 시작부터 이 시간이 지나면 직접 조회를 시작하지 않는다(크론 maxDuration 60초 — 저장할 시간을 남긴다) */
 const EXPECTED_PROBE_RUN_CAP_MS = 40_000;
 
@@ -361,7 +367,8 @@ export async function runActualsCycle(opts: { nowMs?: number; list?: readonly Co
   else if (pre.length && Date.now() >= runStart + EXPECTED_PROBE_RUN_CAP_MS) pre.forEach((c) => skip(c, 'expected:run_time'));
   else if (pre.length) {
     const probeDeadline = Math.min(Date.now() + EXPECTED_PROBE_BUDGET_MS, runStart + EXPECTED_PROBE_RUN_CAP_MS);
-    let probes = 0;
+    let probes = 0, backfills = 0;
+    const backfill = opts.deps ? opts.deps.backfillExpected : backfillExpectedFromEodChain;
     const stored = await Promise.all(pre.map((c) => readObs({ ticker: c.ticker, date: c.date, hour: hourOf(c)! }, false, probeDeadline).catch(() => null)));
     // 직접 조회 상한(회차당 6)이 같은 앞 종목에만 쓰이지 않게 시작 위치를 30분마다 돌린다(발표 많은 날의 굶주림 방지).
     const start = Math.floor(now / 1_800_000) % pre.length;
@@ -374,6 +381,21 @@ export async function runActualsCycle(opts: { nowMs?: number; list?: readonly Co
       if (im?.session !== rs.base && lastClosed < rs.react && probes < MAX_EXPECTED_PROBES_PER_RUN && Date.now() < probeDeadline) {
         probes++;
         im = (await readObs({ ticker: c.ticker, date: c.date, hour: hourOf(c)! }, true, probeDeadline).catch(() => null)) ?? im;
+      }
+      // 발표가 끝난 뒤 확인 목록에 들어온 종목 — 발표 전 관측이 없으므로 그 세션의 EOD 체인을 날짜로 지정해 같은 정의로 다시 계산한다.
+      if (backfill && im?.session !== rs.base && lastClosed >= rs.react && backfills < MAX_EXPECTED_BACKFILLS_PER_RUN && Date.now() < probeDeadline) {
+        backfills++;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const got = await Promise.race([
+          backfill({ ticker: c.ticker, date: c.date, hour: hourOf(c)! })
+            .catch((e: any) => ({ snap: undefined, why: `error(${String(e?.message || e).slice(0, 40)})` })),
+          new Promise<{ snap: undefined; why: string }>((res) => { timer = setTimeout(() => res({ snap: undefined, why: 'timeout' }), EXPECTED_BACKFILL_TIMEOUT_MS); }),
+        ]).finally(() => clearTimeout(timer));
+        if (got.snap) {
+          expectedDirty.set(recordMapKey(c.ticker, c.date), { ...recOf(c), expected: got.snap, at: now });
+          report.expectedSaved.push(`${recordMapKey(c.ticker, c.date)}:${got.snap.pct}`);
+        } else skip(c, `expected:backfill_${got.why}`);
+        continue;
       }
       if (!im || !(Number(im.impliedMovePct) > 0)) { skip(c, `expected:${im?.reason ?? 'no_observation'}`); continue; }
       if (im.basis !== 'eod') { skip(c, `expected:basis_${im.basis ?? 'unknown'}`); continue; }
