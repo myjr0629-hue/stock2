@@ -3138,7 +3138,12 @@ test('1·2회차에 시작한 실제 스토어 체험만 기록 · 일반 구매
   assert.deepEqual(transitions, [true, false, true, false, true, false]);
   for (count of [3, 4, null]) await purchase();
   count = 1;
-  grants = { ...grants, ownershipType: 'FAMILY_SHARED' };
+  grants = { ...grants, ownershipType: 'UNKNOWN' };
+  await purchase();
+  assert.deepEqual(events.splice(2), ['hg_trial12'], 'Play 는 소유 구분이 비어도 본인 구매');
+  grants = { ...grants, store: 'APP_STORE', productIdentifier: 'annual:annual-base' };
+  await purchase();
+  grants = { ...grants, store: 'PLAY_STORE', productIdentifier: 'annual', ownershipType: 'FAMILY_SHARED' };
   await purchase();
   grants = { ...grants, ownershipType: 'PURCHASED', periodType: 'NORMAL' };
   await purchase();

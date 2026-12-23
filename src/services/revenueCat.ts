@@ -29,7 +29,7 @@ import { pickCodeuserWeek, pickExpiredOffer, type ExpiredOfferPick } from '@/lib
 import { recordGateCancel, type HardGateSource } from '@/lib/app/hardGateAdPass';
 import { activeHardGateRun } from '@/lib/app/hardGate';
 import { hardGateCancelStage } from '@/lib/app/hardGateOffer';
-import { observeTrialRoute, sameTrialProduct } from '@/lib/app/trialStartRoute';
+import { isOwnStorePurchase, observeTrialRoute, sameTrialProduct } from '@/lib/app/trialStartRoute';
 import { trialDaysFor, type TrialProductLike } from '@/lib/app/proPlans';
 
 export type PurchaseOutcome = {
@@ -344,7 +344,7 @@ function reportConversion(info: CustomerInfo, pkg: PurchasesPackage, started: nu
   try {
     if (!attribution?.logEvent) return;
     const pro = info?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
-    if (!pro?.isActive || pro.isSandbox !== false || pro.store !== 'PLAY_STORE' || pro.ownershipType !== 'PURCHASED') return;
+    if (!pro?.isActive || pro.isSandbox !== false || pro.store !== 'PLAY_STORE' || !isOwnStorePurchase(pro)) return;
     const [product, plan] = pkg.product.identifier.split(':');
     const [purchased, suffix] = pro.productIdentifier.split(':');
     if (!product || product !== purchased || (plan && plan !== (pro.productPlanIdentifier ?? suffix))) return;
@@ -405,7 +405,7 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
     const { customerInfo } = await Purchases.purchasePackage({ aPackage: pkg });
     const pro = customerInfo?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
     const earlyRun = run?.count === 1 || run?.count === 2;
-    if ((gateSrc || earlyRun) && pro?.isActive && pro.periodType === 'TRIAL' && pro.ownershipType === 'PURCHASED') {
+    if ((gateSrc || earlyRun) && pro?.isActive && pro.periodType === 'TRIAL' && isOwnStorePurchase(pro)) {
       const sameProduct = sameTrialProduct(pkg.product.identifier, pro);
       if (sameProduct && Date.parse(pro.latestPurchaseDate ?? '') >= purchaseAt - 60_000) {
         void import('@/lib/app/funnelBeacon').then(m => {

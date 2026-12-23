@@ -6,7 +6,7 @@ import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache 
 import { clickDevice } from '@/lib/marketing/clickHuman';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  EXISTING_GATE_DIAGNOSTICS, TRIAL_ROUTES, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  EXISTING_GATE_DIAGNOSTICS, TRIAL_ROUTES, TRIAL_DROPS, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -87,6 +87,8 @@ export async function POST(req: NextRequest) {
     if (st === 'hg_all_diag' && (p === 'web' || !EXISTING_GATE_DIAGNOSTICS.some(src => src === s)))
       return new NextResponse(null, { status: 204 });
     if (st === 'trial_start_route' && (p === 'web' || !TRIAL_ROUTES.some(route => route === s)))
+      return new NextResponse(null, { status: 204 });
+    if (st === 'trial_start_drop' && (p === 'web' || !TRIAL_DROPS.some(drop => drop === s)))
       return new NextResponse(null, { status: 204 });
     const action = st === 'first_act' ? q.get('act') : null;
     if (st === 'first_act' && !isFirstAction(action)) return new NextResponse(null, { status: 204 });
@@ -250,7 +252,7 @@ export async function POST(req: NextRequest) {
         // entry). Their counts live in their own keys. Note: like every funnel counter here, the keys are
         // plain get/set (EC2 proxy has no INCR) — simultaneous hits on one key can undercount.
         // ★12/11 관문 단계 소요(hg_ms_*)는 자기 키로만 — 같은 버전표를 결제 비콘과 동시에 덮지 않게.
-        if (!retry && st !== 'trial_start_route' && st !== 'cancel_country' && st !== 'prepaid_skip' && st !== 'hg_ios_trial' && st !== 'hg_ios_plain' && !s.startsWith('hg_ms_')) {
+        if (!retry && st !== 'trial_start_route' && st !== 'trial_start_drop' && st !== 'cancel_country' && st !== 'prepaid_skip' && st !== 'hg_ios_trial' && st !== 'hg_ios_plain' && !s.startsWith('hg_ms_')) {
           await bumpField(k.ver, `${st}|${p}|${v}`);
           if (c) await bumpField(k.code, `${st}|${p}|${c}`);
         }

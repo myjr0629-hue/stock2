@@ -110,8 +110,25 @@ test('연간은 분리된 요금제와 접미사 모두 허용하고 첫 유료�
   next('NORMAL', { productIdentifier: 'sub:annual', productPlanIdentifier: null }); await hook.annual();
   next('INTRO', { productPlanIdentifier: 'annual', originalPurchaseDate: new Date(0).toISOString() }); await hook.annual();
   next('TRIAL', { productPlanIdentifier: null }); await hook.annual();
-  next('TRIAL', { productPlanIdentifier: 'annual', ownershipType: 'UNKNOWN' }); await hook.annual();
+  next('TRIAL', { productPlanIdentifier: 'annual', ownershipType: 'FAMILY_SHARED' }); await hook.annual();
   assert.deepEqual(events, [{ name: 'trial_start' }, { name: 'purchase', currency: 'USD', value: 9.99 }]);
+});
+
+test('Play 구독은 소유 구분이 비어도(UNKNOWN) 체험·첫 유료를 보내고, 가족 공유는 뺀다', async () => {
+  const { events, restart, next } = setup();
+  const hook = restart();
+  next('TRIAL', { ownershipType: 'UNKNOWN' }); await hook.buy();
+  next('NORMAL', { ownershipType: 'UNKNOWN' }); await hook.buy();
+  next('TRIAL', { ownershipType: 'FAMILY_SHARED' }); await hook.buy();
+  assert.deepEqual(events, [{ name: 'trial_start' }, { name: 'purchase', currency: 'USD', value: 9.99 }]);
+});
+
+test('본인 구매 판정 — Play 는 가족 공유만, App Store 는 PURCHASED 만, 그 밖의 스토어는 모두 탈락', () => {
+  const { isOwnStorePurchase } = require('../src/lib/app/trialStartRoute');
+  const own = (store: string) => ['PURCHASED', 'UNKNOWN', 'FAMILY_SHARED'].map(ownershipType => isOwnStorePurchase({ store, ownershipType }));
+  assert.deepEqual(own('PLAY_STORE'), [true, true, false]);
+  assert.deepEqual(own('APP_STORE'), [true, false, false]);
+  for (const store of ['STRIPE', 'PROMOTIONAL', 'UNKNOWN_STORE']) assert.deepEqual(own(store), [false, false, false]);
 });
 
 test('즉시 체험·재조회 할인 결제 → 같은 구매를 모듈 재시작 후 반대 경로로 재입력해도 각 1회', async () => {
@@ -211,10 +228,15 @@ test('실구매 콜백과 지연 권한 경로 · 내 종목 도달/미도달/�
   next('NORMAL'); await hook.buy();
   await flush();
   assert.equal(tick, undefined);
-  assert.deepEqual(routes, []);
-  next('TRIAL'); await hook.buy(); await hook.buy();
+  assert.deepEqual(routes.splice(0), ['trial_start_drop/tsd_product', 'trial_start_drop/tsd_time', 'trial_start_drop/tsd_sandbox']);
+  next('TRIAL', { ownershipType: 'FAMILY_SHARED' }); await hook.buy(); await hook.buy();
+  next('TRIAL', { ownershipType: 'UNKNOWN', store: 'APP_STORE' }); await hook.buy();
+  await flush();
+  assert.deepEqual(routes.splice(0), ['trial_start_drop/tsd_own_shared', 'trial_start_drop/tsd_own_unknown'], '같은 구매는 한 번만');
+  next('TRIAL', { ownershipType: 'UNKNOWN' }); await hook.buy(); await hook.buy();
   const check = () => { assert.ok(tick); tick(); };
   check(); await flush();
+  assert.deepEqual(routes.splice(0), ['trial_start_drop/tsd_pass_unknown'], '센 체험의 소유 구분이 비었음을 한 번 남긴다');
   assert.deepEqual(routes, [], '경로가 바뀌기 전에 성공을 세지 않는다');
   location.pathname = '/ko/app-view/watchlist/';
   check(); await flush();

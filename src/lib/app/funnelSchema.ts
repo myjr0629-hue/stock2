@@ -58,6 +58,7 @@ export const FUNNEL_STAGES = [
   'hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10',
   'hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start',
   'trial_start_route', // 스토어 체험 확인 직후 내 종목 도달 여부
+  'trial_start_drop',  // 체험 권한은 왔는데 위에서 세지 않은 까닭(구매당 1회 · 닫힌 값) — 출처 tsd_*
   'hg_all_check', 'hg_all_skip', 'hg_all_diag',
   'hg_cta_ready', 'hg_cta_disabled', 'hg_cta_clipped', 'hg_cta_covered',
   'buy_ok', 'buy_cancel', 'buy_err',            // 결제 결과
@@ -107,6 +108,7 @@ const CODE_PURCHASE_SRCS = [
 export const S1_OUTCOMES = ['s1_shown', 's1_pro', 's1_pending', 's1_noiap', 's1_status', 's1_nooffer', 's1_no_trial', 's1_timeout', 's1_error', 's1_adpass'] as const;
 export type S1Outcome = typeof S1_OUTCOMES[number];
 export const TRIAL_ROUTES = ['trial_watchlist', 'trial_other', 'trial_already'] as const;
+export const TRIAL_DROPS = ['tsd_own_unknown', 'tsd_own_shared', 'tsd_sandbox', 'tsd_product', 'tsd_time', 'tsd_store', 'tsd_pass_unknown'] as const; // 마지막 = 제외 아님: Play 소유 구분이 PURCHASED 가 아닌 채로 센 체험
 export const EXISTING_GATE_DIAGNOSTICS = [
   'hg_same_fg', 'hg_rd_open', 'hg_rd_pro', 'hg_rd_busy', 'hg_rd_ad', 'hg_rd_off',
   'hg_rd_leave', 'hg_rd_doc', 'hg_rd_replaced', 'hg_rd_recheck', 'hg_rd_unmount',
@@ -114,7 +116,7 @@ export const EXISTING_GATE_DIAGNOSTICS = [
 export type ExistingGateDiagnostic = typeof EXISTING_GATE_DIAGNOSTICS[number];
 export const FUNNEL_SRCS = [
   's1_start', ...S1_OUTCOMES,
-  ...TRIAL_ROUTES,
+  ...TRIAL_ROUTES, ...TRIAL_DROPS,
   'settings',    // 설정 › SIGNUM Pro
   'value_wall',  // 프리미엄 데이터 가치 벽의 «광고 없이 보기»
   'ad_modal',    // 보상형 광고 창의 «매번 기다리지 않으려면»
