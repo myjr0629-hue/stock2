@@ -20,7 +20,7 @@ import { announceAiLineOpened } from '@/lib/app/reviewMoments';
 /** 구매·복원 결과 → 단계(오류면 코드까지). useProStatus 가 부른다. */
 export function trackFunnelOutcome(kind: 'buy' | 'restore', outcome: OutcomeLike, src?: FunnelSrc, detail?: PurchaseDetail & { arm?: PlayNoticeArm }) {
   const result = outcomeStage(kind, outcome);
-  if (result) trackFunnel(result.stage, { src, code: result.code, ...detail });
+  if (result) trackFunnel(result.stage, { src, code: result.code, sandbox: outcome.sandbox, ...detail });
 }
 
 // ── «내 종목» 시트 → 퍼널 ─────────────────────────────────────────────────────

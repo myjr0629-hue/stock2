@@ -39,7 +39,7 @@ export function createProPurchaseState() {
           // 기존 쿠폰 경로의 읽기 재확인(즉시·3초·8초)만 사용. 복원·재구매는 호출하지 않는다.
           const { onProInfo, ...outcome } = result;
           const pro = await recheckApprovedPurchase(() => recheck(onProInfo));
-          if (pro) { confirm(); return { ...outcome, isPro: true }; }
+          if (pro) { confirm(); return { ...outcome, isPro: true, ...(result.sandbox ? { sandbox: true } : {}) }; }
           // 쿠폰 시트의 추가 조회에서 처음 권한이 확인될 수 있다.
           return result;
         } catch {

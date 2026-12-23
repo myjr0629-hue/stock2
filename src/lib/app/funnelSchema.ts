@@ -403,7 +403,10 @@ export function normalizeCode(c: unknown, stage?: FunnelStage): string {
 }
 
 /** 구매·복원 결과(PurchaseOutcome) → 퍼널 단계와 코드. */
-export type OutcomeLike = { ok: boolean; isPro: boolean; busy?: true; cancelled?: boolean; error?: string; code?: string };
+export type OutcomeLike = { ok: boolean; isPro: boolean; busy?: true; cancelled?: boolean; error?: string; code?: string; sandbox?: true };
+/** 시험(샌드박스) 결제를 따로 세는 단계 — 합계에는 그대로 들어가고, 포함분만 별도 키에 적는다(2026-12-24). */
+export const SANDBOX_STAGES = ['buy_ok', 'hg_trial_start'] as const;
+export const isSandboxStage = (stage: FunnelStage): boolean => SANDBOX_STAGES.some(s => s === stage);
 export function outcomeStage(kind: 'buy' | 'restore', o: OutcomeLike): { stage: FunnelStage; code?: string } | null {
   if (kind === 'buy' && o.busy) return null;
   const code = o.code ? normalizeCode(o.code)

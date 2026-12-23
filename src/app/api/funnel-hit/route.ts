@@ -6,7 +6,7 @@ import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache 
 import { clickDevice } from '@/lib/marketing/clickHuman';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  EXISTING_GATE_DIAGNOSTICS, TRIAL_ROUTES, TRIAL_DROPS, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  EXISTING_GATE_DIAGNOSTICS, isSandboxStage, TRIAL_ROUTES, TRIAL_DROPS, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -257,6 +257,8 @@ export async function POST(req: NextRequest) {
           if (c) await bumpField(k.code, `${st}|${p}|${c}`);
         }
         if (arm) await bump(`${ns}:playnotice:${st}:${arm}:${day}`);
+        // 시험 결제도 본표에는 그대로 있다 — 포함분을 출처별로 따로 적어 판독 때 뺄 수 있게.
+        if (p !== 'web' && q.get('sb') === '1' && isSandboxStage(st)) await bumpField(`${ns}:sandbox:${st}:${p}:${day}`, s);
         if (st === 'fr_judge' && s === 'hg_mark' && p === 'android') await bumpField(`${k.main}:v`, v);
         // 플랜별 키 — 동시에 다른 플랜 결과가 와도 서로 덮지 않게(관문 12102003 ③)
         if (buy) await bumpField(`${ns}:${st}:${p}:${day}:purchase:${buy.plan}`, `${buy.trial}|${buy.currency}|${buy.locale}`);

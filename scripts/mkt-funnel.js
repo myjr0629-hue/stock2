@@ -439,6 +439,25 @@ function legalFirstShowRow(shown, repeat, done) {
   return `    └ 재노출 제외 통과율  ${first}→${done} (${pct(done, first)})  · 노출 ${shown} 중 재노출 ${repeat} 뺌`;
 }
 
+// buy_ok·hg_trial_start 는 시험(샌드박스) 결제도 함께 센다 — 몇 건이 시험인지 출처별로 보인다(2026-12-24 배포부터 기록).
+const SANDBOX_STAGES = { buy_ok: '결제 성공', hg_trial_start: '관문 체험 시작' };
+async function sandboxRow(ns, dates, readKeys, miss) {
+  const title = '시험(샌드박스) 결제 — 이 표들의 숫자에 포함된 건수';
+  const before = miss.n;
+  const groups = Object.keys(SANDBOX_STAGES).flatMap(st => ['ios', 'android'].map(p => [st, p]));
+  const values = await readKeys(groups.flatMap(([st, p]) => dates.map(day => `${ns}:sandbox:${st}:${p}:${day}`)), miss);
+  if (miss.n > before) return title + '  미조회';
+  const parts = groups.flatMap(([st, p], i) => {
+    const srcs = {};
+    for (const table of values.slice(i * dates.length, (i + 1) * dates.length)) {
+      for (const [src, n] of Object.entries(table || {})) srcs[src] = (srcs[src] || 0) + (Number(n) || 0);
+    }
+    const list = Object.entries(srcs).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+    return list.length ? [`${SANDBOX_STAGES[st]} ${p} ${list.reduce((sum, [, n]) => sum + n, 0)} (${list.map(([src, n]) => `${SRC_KO[src] || src} ${n}`).join(', ')})`] : [];
+  });
+  return title + '  ' + (parts.join(' · ') || '기록 없음(12/24 배포 전 기록은 구분 불가)');
+}
+
 async function return2Row(ns, dates, key, miss, now = Date.now()) {
   const cutoff = etDay(new Date(now - 72 * 3600_000));
   const mature = [...new Set(dates)].filter(day => day < cutoff);
@@ -746,6 +765,7 @@ async function main() {
     miss.n += missed.n;
     console.log(`역체험 ${arm} ${platform} · ${missed.n ? '미조회' : row}`);
   }
+  console.log(await sandboxRow(ns, dates, (keys, misses) => mget(keys, KEY, misses), miss));
   console.log('관문 구매 성공/취소/오류 · 분리 전 코드 결과는 일반 CTA에 포함');
   for (const platform of ['ios', 'android']) {
     for (const row of gatePurchaseRows(agg, platform)) console.log(row);
@@ -1328,5 +1348,5 @@ async function paidRenewalRow(ns, dates, read) {
   return `유료 월간 갱신 꺼짐 · 표시 ${show} · 관리 탭 ${manage} · 복귀 후 갱신 켜짐 ${on}`;
 }
 
-module.exports = { installRows, gateOfferRows, trialRouteRow, trialDropRow, s1Row, earnPushRow, restoreTrialRow, playRetryRow, PLAY_RETRY_MORE_SRCS, reverse24Row, day0Row, gatePurchaseRows, funnelTotalRows, paidRenewalRow, gateReceiptRow, androidFirstOpenRow, return2Row, playNoticeRows, payMarketRows, legalFirstShowRow, newbiePushRow, newbieD2PushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
+module.exports = { installRows, gateOfferRows, trialRouteRow, trialDropRow, s1Row, earnPushRow, restoreTrialRow, playRetryRow, PLAY_RETRY_MORE_SRCS, reverse24Row, day0Row, gatePurchaseRows, funnelTotalRows, paidRenewalRow, gateReceiptRow, androidFirstOpenRow, return2Row, playNoticeRows, payMarketRows, sandboxRow, legalFirstShowRow, newbiePushRow, newbieD2PushRow, androidLegalRows, androidCancelRows, paywallCtaRows, FIRST_ACTIONS, STAGES, SRCS, PLATS, REF_APPS, ONB_STAGES, ONB_SRCS, RV_STAGES, RV_SRCS };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

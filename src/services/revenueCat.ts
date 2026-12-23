@@ -37,6 +37,8 @@ export type PurchaseOutcome = {
   isPro: boolean;
   /** 승인 직후 권한이 비어 있으면 기존 재조회에서 확인한 정보로 전환을 판정한다. */
   onProInfo?: (info: unknown) => void;
+  /** 퍼널 측정용 — 스토어가 시험(샌드박스) 결제로 확인했을 때만 있다. 화면 동작에는 쓰지 않는다 */
+  sandbox?: true;
   busy?: true;
   cancelled?: boolean;
   error?: string;
@@ -368,6 +370,10 @@ function reportConversion(info: CustomerInfo, pkg: PurchasesPackage, started: nu
   } catch { /* 1.3.4에는 linkRevenueCat만 있다. 계측 오류는 구매 결과와 분리한다. */ }
 }
 
+function isSandboxPro(info: CustomerInfo): boolean {
+  return info?.entitlements?.active?.[PRO_ENTITLEMENT_ID]?.isSandbox === true;
+}
+
 function approvedPurchase(info: CustomerInfo, pkg: PurchasesPackage, started: number, option?: SubscriptionOption): PurchaseOutcome {
   const isPro = isProFromCustomerInfo(info);
   const watchRoute = typeof window !== 'undefined' && !!window.location?.pathname;
@@ -378,10 +384,14 @@ function approvedPurchase(info: CustomerInfo, pkg: PurchasesPackage, started: nu
     }
   };
   if (!isPro && (attribution || watchRoute)) {
-    return { ok: true, isPro, onProInfo: fresh => confirmed(fresh as CustomerInfo) };
+    const outcome: PurchaseOutcome = { ok: true, isPro, onProInfo: fresh => {
+      if (isSandboxPro(fresh as CustomerInfo)) outcome.sandbox = true;
+      confirmed(fresh as CustomerInfo);
+    } };
+    return outcome;
   }
   if (isPro) confirmed(info);
-  return { ok: true, isPro };
+  return { ok: true, isPro, ...(isSandboxPro(info) ? { sandbox: true } : {}) };
 }
 
 /**
@@ -410,7 +420,7 @@ export async function purchasePro(plan: PlanId = 'monthly', shown?: PurchasesPac
       if (sameProduct && Date.parse(pro.latestPurchaseDate ?? '') >= purchaseAt - 60_000) {
         void import('@/lib/app/funnelBeacon').then(m => {
           if (earlyRun) m.trackFunnel('fr_judge', { src: 'hg_trial12' });
-          if (gateSrc) m.trackFunnel('hg_trial_start', { src: gateSrc });
+          if (gateSrc) m.trackFunnel('hg_trial_start', { src: gateSrc, sandbox: pro.isSandbox === true });
         }).catch(() => {});
       }
     }
@@ -495,7 +505,7 @@ export async function purchaseExpiredOffer(offer: ExpiredOffer): Promise<Purchas
       try { signed = await Purchases.getPromotionalOffer({ product: offer.pkg.product, discount: offer.discount }); } catch { signed = undefined; }
       if (!signed || signed.identifier !== offer.discount.identifier) return { ok: false, isPro: false, error: 'offer_unavailable' };
       const { customerInfo } = await Purchases.purchaseDiscountedPackage({ aPackage: offer.pkg, discount: signed });
-      return { ok: true, isPro: isProFromCustomerInfo(customerInfo) };
+      return { ok: true, isPro: isProFromCustomerInfo(customerInfo), ...(isSandboxPro(customerInfo) ? { sandbox: true } : {}) };
     }
     const started = Date.now();
     const { customerInfo } = await Purchases.purchaseSubscriptionOption({ subscriptionOption: offer.option });
