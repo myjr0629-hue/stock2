@@ -14,9 +14,9 @@ import { parseMyTickers, selectMyStockCard } from '@/lib/app/gateMyStock';
 import { readCachedMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { readImpliedPack } from '@/services/earningsImpliedService';
 import { readGateReceipts, type SelectGateReceipt } from '@/services/gateReceipt';
-import { readMyInsights, selectMyInsightCard, selectMyMoveCard, selectPopularMoveCard } from '@/services/gateMyInsight';
+import { readMyInsights, selectMyInsightCard, selectLastCloseCard, selectMyMoveCard, selectPopularMoveCard } from '@/services/gateMyInsight';
 import { generateLines } from '@/services/watchlistAiLineService';
-import { readMoves } from '@/services/watchlistMovePublic';
+import { readLastClose, readMoves, type LastClose } from '@/services/watchlistMovePublic';
 import { PREWARM_TICKERS } from '@/lib/popularTickers';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView } from '@/lib/todayPicks/view';
@@ -52,7 +52,12 @@ export async function GET(request: Request) {
                 let insights: Awaited<ReturnType<typeof readMyInsights>> = null;
                 const insightRead = mine.length ? readMyInsights(mine).then(read => { insights = read; }).catch(() => undefined) : null;
                 let moves: Awaited<ReturnType<typeof readMoves>> = {};
-                const moveRead = readMoves([...mine, ...PREWARM_TICKERS.slice(0, 20)]).then(read => { moves = read; }).catch(() => undefined);
+                let last: LastClose | null = null;
+                const moveTickers = [...mine, ...PREWARM_TICKERS.slice(0, 20)];
+                const moveRead = Promise.all([
+                    readMoves(moveTickers).then(read => { moves = read; }).catch(() => undefined),
+                    readLastClose(moveTickers).then(read => { last = read; }).catch(() => undefined),
+                ]);
                 const picksRead = withinDeadline(() => readPicks(Date.now(), 'public'), READ_BUDGET_MS).catch(() => null);
                 // 영수증은 기존 읽기와 병렬로 시작한다. 완료된 경우에만 선택 함수가 준비된다.
                 let selectReceipt: SelectGateReceipt | undefined;
@@ -66,10 +71,14 @@ export async function GET(request: Request) {
                     const [cal, pack] = got ?? [null, null];
                     if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
                     const personalCard = () => selectMyMoveCard(moves, mine, loc)
+                        ?? selectLastCloseCard(last, mine, loc)
                         ?? (insights && selectMyInsightCard(insights.lines, mine, loc));
-                    if (!card) card = personalCard();
                     // 추가 대기 중 도착한 응답으로 생성 요청까지 늘리지 않는다.
                     const own = insights as Awaited<ReturnType<typeof readMyInsights>>;
+                    // 해석이 먼저 도착해도 등락 이유를 같은 예산 안에서 기다린다 — 옵션 용어가 쉬운 이유를 앞지르지 않게
+                    const forMoves = PERSONAL_READ_MS - (performance.now() - started);
+                    if (!card && preferMine && forMoves > 0) await withinDeadline(() => moveRead, forMoves).catch(() => undefined);
+                    if (!card) card = personalCard();
                     const remaining = PERSONAL_READ_MS - (performance.now() - started);
                     if (!card && preferMine && remaining > 0) {
                         await withinDeadline(() => Promise.all([insightRead, moveRead]), remaining).catch(() => undefined);
@@ -89,7 +98,7 @@ export async function GET(request: Request) {
                         const free = selectMyStockCard(cal.rows || [], pack, sample, loc);
                         if (free) card = { ...free, kind: undefined };
                     }
-                    if (!card) card = selectPopularMoveCard(moves, loc);
+                    if (!card) card = selectPopularMoveCard(moves, loc) ?? selectLastCloseCard(last as LastClose | null, null, loc);
                     if (!card && view) card = selectGateValue(view, loc);
                     if (card && selectReceipt) {
                         const receipt = selectReceipt(card.ticker);

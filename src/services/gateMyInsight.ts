@@ -12,7 +12,7 @@ import { AI_LEVEL_KEYS } from '@/lib/app/watchlistAiLine';
 import { lineWidthEm } from '@/lib/ai/watchlistLine';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
 import { entryOf, readLines, type StoredLine } from '@/services/watchlistAiLineService';
-import type { PublicMove } from '@/services/watchlistMovePublic';
+import type { LastClose, PublicMove } from '@/services/watchlistMovePublic';
 
 const FRESH_MS = 15 * 60_000;       // «내 종목» 화면의 확인 주기와 같다
 const MAX_AGE_MS = 7 * 3600_000;    // 정규장 하나 길이. 장이 닫힌 동안 쓴 글은 세션 기한(entryOf)만 본다
@@ -36,7 +36,8 @@ export function levelsStillHold(s: Pick<StoredLine, 'at' | 'spot' | 'lv' | 'fact
 /** 카드가 종목 이름을 앞에 따로 굵게 쓴다 — 글 맨 앞의 같은 이름만 뗀다 */
 export function withoutTicker(insight: string, ticker: string): string {
   const text = insight.trim();
-  if (!text.startsWith(ticker) || /[A-Z0-9.\-]/.test(text.charAt(ticker.length))) return text;
+  // «AMD는»·«AMDは»에서 이름만 떼면 조사가 남아 말이 깨진다 — 이름 뒤가 띄어쓰기·부호일 때만 뗀다
+  if (!text.startsWith(ticker) || /[\p{L}\p{N}.\-]/u.test(text.charAt(ticker.length))) return text;
   return text.slice(ticker.length).replace(/^[\s:,、·]+/, '');
 }
 
@@ -67,7 +68,7 @@ export function selectMyInsightCard(lines: Record<string, StoredLine | null>, ti
 
 // 움직인 이유는 세 줄까지 쓴다(270px·12.5px). 종목 이름 몫과 줄 끝 빈칸을 뺀 폭 — 두 줄 제한에서는 쉬운 이유가 빠지고 옵션 용어가 대신 나갔다.
 const MOVE_EM = { ko: 60, ja: 57 } as const;
-const EN_MOVE = 105;
+const EN_MOVE_MAX = 105;
 const EN_MOVED = /\b(?:fell|rose|dropped|sank|slid|slipped|tumbled|plunged|declined|climbed|gained|jumped|surged|rallied|soared|advanced|rebounded|moved)\b/;
 const FINISH: Record<'ko' | 'ja', [RegExp, string]> = {
   ko: [/(하락했|상승했|급락했|급등했|반등했|내렸|올랐|떨어졌)(?:고|으며)$/, '습니다.'],
@@ -75,8 +76,9 @@ const FINISH: Record<'ko' | 'ja', [RegExp, string]> = {
 };
 
 /** 이유 글을 카드 세 줄에 맞춘다. 앞 절만 남기면 «하락했고»·«下落し»처럼 말이 끊긴다 — 끝맺을 수 있는 말만 끝맺고 아니면 쓰지 않는다. */
-export function fitMoveLine(text: string, loc: Loc): string | null {
+export function fitMoveLine(text: string, loc: Loc, reserve = 0): string | null {
   if (loc === 'en') {
+    const EN_MOVE = EN_MOVE_MAX - reserve;
     // «…a bill; Nvidia dropped with the group.» — 쌍반점 앞은 그 자체로 온전한 문장이다
     const head = text.length > EN_MOVE ? text.split('; ')[0] : text;
     if (head.length <= EN_MOVE) return head;
@@ -84,7 +86,7 @@ export function fitMoveLine(text: string, loc: Loc): string | null {
     const cut = head.slice(0, Math.max(head.lastIndexOf(', '), 0));
     return cut.length <= EN_MOVE && EN_MOVED.test(cut) ? cut : null;
   }
-  const max = MOVE_EM[loc];
+  const max = MOVE_EM[loc] - reserve;
   if (lineWidthEm(text) <= max) return text;
   const head = text.slice(0, Math.max(text.lastIndexOf(loc === 'ko' ? ', ' : '、'), 0));
   const [end, tail] = FINISH[loc];
@@ -98,6 +100,27 @@ export function selectMyMoveCard(moves: Record<string, PublicMove>, tickers: rea
     const m = moves[ticker];
     const why = m && m.until > now ? fitMoveLine(withoutTicker(m.text[loc], ticker), loc) : null;
     if (why) return { locale: loc, ticker, why, kind: 'mineai', expiresAt: Math.min(m.until, now + FRESH_MS) };
+  }
+  return null;
+}
+
+const WEEKDAY = { ko: '일월화수목금토', ja: '日月火水木金土' } as const;
+/** «12/22(화) »·«Dec 22: »·«12/22(火) » — 지난 장 이야기임을 글 앞에 밝힌다 */
+export function closeDateLead(date: string, loc: Loc): string {
+  const d = new Date(date + 'T12:00:00Z');
+  if (loc === 'en') return `${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} ${d.getUTCDate()}: `;
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WEEKDAY[loc][d.getUTCDay()]}) `;
+}
+
+/** 새 장이 열렸지만 오늘 이유가 아직 없는 동안 — 직전 정규장의 확인된 이유를 날짜와 함께. 레벨 해석(옵션 용어)보다 먼저 쓴다. */
+export function selectLastCloseCard(last: LastClose | null, tickers: readonly string[] | null, loc: Loc, now = Date.now()): GateValue | null {
+  if (!last || now >= last.until) return null;
+  const lead = closeDateLead(last.date, loc);
+  const order = tickers ?? Object.keys(last.moves).sort((a, b) => Math.abs(last.moves[b].change) - Math.abs(last.moves[a].change));
+  for (const ticker of order) {
+    const m = last.moves[ticker];
+    const why = m ? fitMoveLine(m.text[loc].trim(), loc, loc === 'en' ? lead.length : Math.ceil(lineWidthEm(lead))) : null;
+    if (why) return { locale: loc, ticker, why: lead + why, kind: tickers ? 'mineai' : 'whypop', expiresAt: Math.min(last.until, now + FRESH_MS) };
   }
   return null;
 }

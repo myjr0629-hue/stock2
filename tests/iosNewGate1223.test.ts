@@ -56,7 +56,7 @@ test('신규 관문은 실적이 없을 때 늦게 도착한 등락 이유·해�
   stub('../src/services/earningsCalendarService', { readCachedMarketEarningsCalendar: async () => null });
   stub('../src/services/earningsImpliedService', { readImpliedPack: async () => null });
   stub('../src/services/gateReceipt', { readGateReceipts: async () => () => null });
-  stub('../src/services/watchlistMovePublic', { readMoves: async () => {
+  stub('../src/services/watchlistMovePublic', { readLastClose: async () => mode === 'last' ? { date: '2026-12-22', until: Date.now() + 50000, moves: { MU: { change: -3, text: { ko: '마이크론은 하락했습니다.' } } } } : null, readMoves: async () => {
     if (mode !== 'move') return hang();
     await delay();
     return { MU: { ticker: 'MU', until: Date.now() + 50000, text: { ko: 'MU 등락 이유' } } };
@@ -76,6 +76,8 @@ test('신규 관문은 실적이 없을 때 늦게 도착한 등락 이유·해�
   const get = (own = false) => readGateValue('ko', false, ['MU'], undefined, own);
   assert.equal((await get())?.ticker, 'NVDA');
   assert.equal((await get(true))?.why, '등락 이유');
+  mode = 'last';
+  assert.equal((await get(true))?.why, '12/22(화) 마이크론은 하락했습니다.', '오늘 이유가 없으면 직전 정규장의 이유');
   mode = 'insight';
   assert.equal((await get(true))?.why, '해석');
   mode = 'pick';
