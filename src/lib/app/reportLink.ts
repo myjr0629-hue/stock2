@@ -1,3 +1,5 @@
+import { TICKER_RE } from '@/lib/signals/types';
+
 /** Local destinations only. Native taps and ordinary web URLs share date validation. */
 export const REPORT_OPEN_EVENT = 'signumhq:report-open';
 
@@ -38,6 +40,21 @@ export function reportPushPath(type: unknown, locale: string, date?: unknown, we
     if (type !== 'closing') return null;
     const day = reportDate(date);
     return `/${loc}/${web ? 'intel' : 'app-view/intel'}?tab=report${day ? `&date=${day}` : ''}`;
+}
+
+export function closingStockPath(locale: string, ticker: string, web = false): string {
+    const t = encodeURIComponent(ticker);
+    return web ? `/${locale}/ticker?ticker=${t}` : `/${locale}/app-view/cmd?t=${t}`;
+}
+
+/** 저장한 언어로 다시 만든다. 푸시가 실어 온 path와 url은 열지 않는다. */
+export function closingTap(data: Record<string, string> | undefined, locale: string) {
+    if (data?.type !== 'closing') return null;
+    if (data.src === 'push_closing_why' && typeof data.t === 'string' && TICKER_RE.test(data.t)) {
+        return { src: 'push_closing_why', target: closingStockPath(locale, data.t), report: false } as const;
+    }
+    const src = data.src === 'push_closing_control' ? 'push_closing_control' : 'push_closing';
+    return { src, target: reportPushPath('closing', locale, data.date)!, report: true } as const;
 }
 
 export const crossBriefUrl = (date: unknown): string => {

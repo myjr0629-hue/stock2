@@ -14,7 +14,7 @@
 // ★2026-10-12 계측 — 실제 발송마다 push:stats:{type}:{ET날짜}(TTL 60일): 대상·성공·실패·토글로 끈 기기·언어·플랫폼별 + 본문 판정. scripts/mkt-push.js 가 읽는다.
 // ============================================================================
 import { NextResponse } from 'next/server';
-import { sendPushByType, planPush, PUSH_CONTENT, type PushSendStats } from '@/lib/push/send';
+import { sendPushByType, planPush, previewClosing, PUSH_CONTENT, type PushSendStats } from '@/lib/push/send';
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { closingPushHolidayReason } from '@/lib/push/closingHoliday';
 import { morningAiLines, closingAiLines, etToday, PUSH_LOCALES, type AiLineResult, type MorningBriefRecord, type PushLocale } from '@/lib/push/aiLine';
@@ -26,6 +26,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
+  const started = Date.now();
   // [Security] CRON_SECRET check — mirrors the other cron routes.
   const cronSecret = process.env.CRON_SECRET;
   const authHeader = request.headers.get('authorization');
@@ -81,10 +82,11 @@ export async function GET(request: Request) {
     const lines = await composeLines(type, previewDate);
     let targets: Record<string, unknown> | null = null;
     try {
-      const plan = await planPush(type);
+      const preview = type === 'closing' ? await previewClosing(previewDate) : null;
+      const plan = preview?.plan ?? await planPush(type);
       const count = (p: 'ios' | 'android') => Object.fromEntries(PUSH_LOCALES.map((l) => [l, plan.targets[p][l].length]));
-      targets = { total: plan.total, ios: count('ios'), android: count('android'), optedOut: plan.optedOut, noRecord: plan.noRecord, seen1d: plan.seen1d, seen7d: plan.seen7d, new7d: plan.new7d };
-    } catch (e: any) { targets = { error: e?.message || 'plan failed' }; }
+      targets = { total: plan.total, ios: count('ios'), android: count('android'), optedOut: plan.optedOut, noRecord: plan.noRecord, seen1d: plan.seen1d, seen7d: plan.seen7d, new7d: plan.new7d, ...(preview ? { closingWhy: preview.summary } : {}) };
+    } catch (e: any) { targets = { error: type === 'morning' && e?.message || 'plan failed' }; }
     const payloads = Object.fromEntries(PUSH_LOCALES.map((l) => [l, {
       title: PUSH_CONTENT[type][l].title,
       body: lines[l].line ?? PUSH_CONTENT[type][l].body,
@@ -104,7 +106,10 @@ export async function GET(request: Request) {
     // 본문 AI 한 줄 — 무슨 일이 있어도 발송을 막지 않는다(실패 = 정적 문구)
     const lines = await composeLines(type, todayET);
     const bodies = Object.fromEntries(PUSH_LOCALES.map((l) => [l, lines[l].line])) as Record<PushLocale, string | null>;
-    const result = await sendPushByType(type, { bodies, reportDate: todayET });
+    // 준비 관문·토큰 읽기가 늦어져도 제한 시간의 후반부는 기존 전송·정리용으로 남긴다.
+    const result = type === 'closing'
+      ? await sendPushByType('closing', { bodies, reportDate: todayET, whyDeadline: started + maxDuration * 1000 / 2 })
+      : await sendPushByType(type, { bodies, reportDate: todayET });
     await setInCache(sentKey, new Date().toISOString(), 60 * 60 * 18);
     await writeStats(type, todayET, result.stats, lines);
     const aiTag = PUSH_LOCALES.map((l) => `${l}:${lines[l].line ? 'ai' : lines[l].reason}`).join(',');

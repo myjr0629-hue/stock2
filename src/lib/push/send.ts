@@ -14,11 +14,12 @@
 //   APNS_TEAM_ID              — e.g. 25RG9GSHHZ
 //   APNS_SANDBOX (optional)   — "true" to use the sandbox APNs gateway (dev builds)
 // ============================================================================
-import { reportPushPath, reportDate } from '@/lib/app/reportLink';
+import { closingStockPath, reportPushPath, reportDate } from '@/lib/app/reportLink';
 import 'server-only';
 import { Redis } from '@upstash/redis';
 import http2 from 'node:http2';
 import crypto from 'node:crypto';
+import { closingMode, prepareClosingWhy, type ClosingRecord, type ClosingSummary } from './closingWhy';
 import { parseRecord, wantsPush } from '@/lib/push/prefs';
 
 const redis = Redis.fromEnv();
@@ -77,6 +78,21 @@ export function apnsAuthToken(): string {
 export const APNS_PROD_HOST = 'https://api.push.apple.com';
 export const APNS_SANDBOX_HOST = 'https://api.sandbox.push.apple.com';
 
+type ClosingPlan = Awaited<ReturnType<typeof prepareClosingWhy>>;
+type Message = { notification: { title: string; body: string }; data: Record<string, string> };
+
+function messageFor(plan: ClosingPlan, token: string, base: Message): Message {
+  const pick = plan.selected.get(token);
+  if (!pick) return base;
+  if (pick.arm === 'control') return { ...base, data: { ...base.data, src: 'push_closing_control' } };
+  const { ticker, title, body } = pick.example;
+  const { locale } = base.data;
+  return { notification: { title, body }, data: {
+    ...base.data, src: 'push_closing_why', t: ticker,
+    path: closingStockPath(locale, ticker), url: closingStockPath(locale, ticker, true),
+  } };
+}
+
 // Send to a set of iOS APNs tokens over one HTTP/2 connection to `host`.
 // Splits failures: `badToken` = wrong APNs environment (retry the other gateway),
 // `gone` = permanently unregistered (safe to prune).
@@ -86,10 +102,15 @@ async function sendApns(
   copy: { title: string; body: string },
   data: Record<string, string>,
   topic: string = APNS_BUNDLE,   // [MULTI-APP] default = SIGNUM (unchanged); WIM passes com.signumhq.wim
+  closing?: ClosingPlan,
 ): Promise<{ sent: number; badToken: string[]; gone: string[] }> {
   if (!tokens.length) return { sent: 0, badToken: [], gone: [] };
   const jwt = apnsAuthToken();
-  const payload = JSON.stringify({ aps: { alert: { title: copy.title, body: copy.body }, sound: 'default' }, ...data });
+  const serialize = ({ notification, data }: Message) => JSON.stringify({
+    aps: { alert: { title: notification.title, body: notification.body }, sound: 'default' }, ...data,
+  });
+  const base = { notification: copy, data };
+  const payload = serialize(base);
 
   const client = http2.connect(host);
   let sent = 0;
@@ -113,6 +134,7 @@ async function sendApns(
       req.on('end', () => {
         if (status === 200) {
           sent += 1;
+          closing?.accepted(token);
         } else if (/BadDeviceToken/.test(body)) {
           badToken.push(token);            // wrong gateway (sandbox token → prod, or vice versa)
         } else if (status === 410 || /Unregistered/.test(body)) {
@@ -121,7 +143,7 @@ async function sendApns(
         resolve();
       });
       req.on('error', () => resolve());
-      req.write(payload);
+      req.write(closing?.selected.has(token) ? serialize(messageFor(closing, token, base)) : payload);
       req.end();
     })));
   } finally {
@@ -153,7 +175,7 @@ export interface PushPlan {
   noRecord: number;
 }
 
-export async function planPush(type: 'morning' | 'closing', now = Date.now()): Promise<PushPlan> {
+export async function planPush(type: 'morning' | 'closing', now = Date.now(), records?: ClosingRecord[]): Promise<PushPlan> {
   const tokens: string[] = (await redis.smembers('push:token_list')) || [];
   const plan: PushPlan = {
     type, total: tokens.length,
@@ -180,13 +202,22 @@ export async function planPush(type: 'morning' | 'closing', now = Date.now()): P
       if (Number.isFinite(first) && now - first <= 7 * 864e5) plan.new7d[plat]++;
       if (!wantsPush(data, type)) { plan.optedOut[plat]++; return; }
       plan.targets[plat][locale].push(token);
+      records?.push({ token, platform: plat, locale, data });
     });
   }
   return plan;
 }
 
+export async function previewClosing(day: string) {
+  const records: ClosingRecord[] = [];
+  const plan = await planPush('closing', Date.now(), records);
+  const { summary } = await prepareClosingWhy(redis, records, day, await closingMode(), true);
+  return { plan, summary };
+}
+
 /** 발송 결과 통계 — cron 이 push:stats:{type}:{ET날짜} 에 남긴다(TTL 60일, scripts/mkt-push.js 가 읽는다) */
 export interface PushSendStats {
+  closingWhy?: ClosingSummary;
   type: 'morning' | 'closing';
   at: string;
   total: number;
@@ -203,9 +234,11 @@ export interface PushSendStats {
 
 export async function sendPushByType(
   type: 'morning' | 'closing',
-  opts: { bodies?: Partial<Record<Locale, string | null>>; reportDate?: string } = {},
+  opts: { bodies?: Partial<Record<Locale, string | null>>; reportDate?: string; whyDeadline?: number } = {},
 ): Promise<SendResult & { stats: PushSendStats }> {
-  const plan = await planPush(type);
+  const mode = type === 'closing' && reportDate(opts.reportDate) ? await closingMode() : 'off';
+  const records: ClosingRecord[] | undefined = mode !== 'off' ? [] : undefined;
+  const plan = await planPush(type, Date.now(), records);
   const stats: PushSendStats = {
     type, at: new Date().toISOString(), total: plan.total, targets: 0, sent: 0, fail: 0, pruned: 0,
     optedOut: plan.optedOut.ios + plan.optedOut.android, noRecord: plan.noRecord,
@@ -241,57 +274,64 @@ export async function sendPushByType(
   let sent = 0;
   const deadTokens: string[] = [];
 
-  // Android via FCM
-  const hasFcm = LOCALES.some((l) => fcm[l].length);
-  if (hasFcm) {
-    const messaging = await getMessaging();
-    for (const locale of LOCALES) {
-      const toks = fcm[locale];
-      if (!toks.length) continue;
-      const copy = copyFor(locale);
-      for (let i = 0; i < toks.length; i += 500) {
-        const batch = toks.slice(i, i + 500);
-        const res = await messaging.sendEachForMulticast({
-          tokens: batch,
-          notification: { title: copy.title, body: copy.body },
-          data: dataFor(locale),
-        });
-        sent += res.successCount;
-        tally('android', locale, batch.length, res.successCount);
-        res.responses.forEach((r: any, idx: number) => {
-          const code = r.error?.code || '';
-          if (!r.success && /registration-token-not-registered|invalid-argument|not-registered/.test(code)) {
-            deadTokens.push(batch[idx]);
-          }
-        });
+  const closing = records ? await prepareClosingWhy(redis, records, opts.reportDate!, mode, false, opts.whyDeadline) : undefined;
+  if (closing) stats.closingWhy = closing.summary;
+
+  try {
+    // Android via FCM
+    const hasFcm = LOCALES.some((l) => fcm[l].length);
+    if (hasFcm) {
+      const messaging = await getMessaging();
+      for (const locale of LOCALES) {
+        const toks = fcm[locale];
+        if (!toks.length) continue;
+        const copy = copyFor(locale);
+        for (let i = 0; i < toks.length; i += 500) {
+          const batch = toks.slice(i, i + 500);
+          const base = { notification: { title: copy.title, body: copy.body }, data: dataFor(locale) };
+          const res = closing && batch.some(t => closing.selected.has(t))
+            ? await messaging.sendEach(batch.map(token => ({ token, ...messageFor(closing, token, base) })))
+            : await messaging.sendEachForMulticast({ tokens: batch, ...base });
+          sent += res.successCount;
+          tally('android', locale, batch.length, res.successCount);
+          res.responses.forEach((r: any, idx: number) => {
+            if (r.success) closing?.accepted(batch[idx]);
+            const code = r.error?.code || '';
+            if (!r.success && /registration-token-not-registered|invalid-argument|not-registered/.test(code)) {
+              deadTokens.push(batch[idx]);
+            }
+          });
+        }
       }
     }
-  }
 
-  // iOS via APNs directly — try the primary gateway, then auto-fallback to the
-  // other environment for any token APNs reports as BadDeviceToken (a dev/sandbox
-  // token hitting the production gateway, or vice versa). This makes dev builds
-  // AND App Store builds both deliver without needing a per-token environment flag,
-  // and — critically — no longer prunes a live dev token just for being on the
-  // wrong gateway (only 410/Unregistered tokens are pruned).
-  const primaryHost = process.env.APNS_SANDBOX === 'true' ? APNS_SANDBOX_HOST : APNS_PROD_HOST;
-  const fallbackHost = primaryHost === APNS_PROD_HOST ? APNS_SANDBOX_HOST : APNS_PROD_HOST;
-  for (const locale of LOCALES) {
-    const toks = apns[locale];
-    if (!toks.length) continue;
-    const copy = copyFor(locale);
-    const first = await sendApns(primaryHost, toks, copy, dataFor(locale));
-    sent += first.sent;
-    let ok = first.sent;
-    deadTokens.push(...first.gone);
-    if (first.badToken.length) {
-      const retry = await sendApns(fallbackHost, first.badToken, copy, dataFor(locale));
-      sent += retry.sent;
-      ok += retry.sent;
-      deadTokens.push(...retry.gone);
-      deadTokens.push(...retry.badToken); // bad on BOTH gateways → truly dead
+    // iOS via APNs directly — try the primary gateway, then auto-fallback to the
+    // other environment for any token APNs reports as BadDeviceToken (a dev/sandbox
+    // token hitting the production gateway, or vice versa). This makes dev builds
+    // AND App Store builds both deliver without needing a per-token environment flag,
+    // and — critically — no longer prunes a live dev token just for being on the
+    // wrong gateway (only 410/Unregistered tokens are pruned).
+    const primaryHost = process.env.APNS_SANDBOX === 'true' ? APNS_SANDBOX_HOST : APNS_PROD_HOST;
+    const fallbackHost = primaryHost === APNS_PROD_HOST ? APNS_SANDBOX_HOST : APNS_PROD_HOST;
+    for (const locale of LOCALES) {
+      const toks = apns[locale];
+      if (!toks.length) continue;
+      const copy = copyFor(locale);
+      const first = await sendApns(primaryHost, toks, copy, dataFor(locale), APNS_BUNDLE, closing);
+      sent += first.sent;
+      let ok = first.sent;
+      deadTokens.push(...first.gone);
+      if (first.badToken.length) {
+        const retry = await sendApns(fallbackHost, first.badToken, copy, dataFor(locale), APNS_BUNDLE, closing);
+        sent += retry.sent;
+        ok += retry.sent;
+        deadTokens.push(...retry.gone);
+        deadTokens.push(...retry.badToken); // bad on BOTH gateways → truly dead
+      }
+      tally('ios', locale, toks.length, ok);
     }
-    tally('ios', locale, toks.length, ok);
+  } finally {
+    if (closing) await closing.rollback();
   }
 
   // Remove dead tokens — MUST await (Vercel may freeze right after returning).

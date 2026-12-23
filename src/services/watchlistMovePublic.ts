@@ -5,7 +5,7 @@ import type { MoveArticle, MoveFacts } from '@/lib/ai/watchlistMove';
 import type { MoveLine } from '@/lib/ai/watchlistMoveGuard';
 import { etDateOf, isNonTradingDay, prevTradingDate, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { etClock, etWallTimeToMs, shiftDate } from '@/lib/marketSession';
-import { mgetFromCache } from './redisClient';
+import { mgetFromCache, mgetFromCacheStrict } from './redisClient';
 import { moveKey } from '@/lib/ai/moveEvidence';
 export { moveKey };
 
@@ -42,13 +42,15 @@ export function publicMove(doc: Doc | null | undefined, date: string, now: numbe
         cause: l.cause, sources: (doc.cited ?? []).map(({ title, source, publishedAt }) => ({ title, source, publishedAt })) };
 }
 
-/** 스위치가 꺼져 있거나 읽지 못하면 빈 결과. */
-export async function readMoves(tickers: readonly string[], now = Date.now()): Promise<Record<string, PublicMove>> {
+/** 기본은 읽기 실패 시 빈 결과. 여러 묶음을 모두 읽어야 하는 마감 알림만 실패를 전파한다. */
+export async function readMoves(tickers: readonly string[], now = Date.now(), strict = false): Promise<Record<string, PublicMove>> {
     const out: Record<string, PublicMove> = {};
     const list = [...new Set(tickers)];
     if (!list.length) return out;
     const date = moveDay(now);
-    const [on, ...docs] = await mgetFromCache<unknown>([MOVE_PUBLIC_SWITCH, ...list.map(t => moveKey(t, date))]).catch(() => []);
+    const keys = [MOVE_PUBLIC_SWITCH, ...list.map(t => moveKey(t, date))];
+    const [on, ...docs] = strict ? await mgetFromCacheStrict<unknown>(keys) : await mgetFromCache<unknown>(keys).catch(() => []);
+    if (strict && (docs.length !== list.length || (on !== 1 && on !== '1'))) throw new Error('moves unavailable');
     if (on !== 1 && on !== '1') return out;
     list.forEach((t, i) => { const m = publicMove(docs[i] as Doc, date, now); if (m) out[t] = m; });
     return out;

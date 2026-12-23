@@ -34,8 +34,11 @@ test('only a checked line of the current session leaves the store', async () => 
   assert.deepEqual(await readMoves(['AMD'], Date.parse('2026-12-22T14:30:00Z')), {}); // 개장 순간 프리마켓 글은 끝난다
   cache.delete(MOVE_PUBLIC_SWITCH);
   assert.deepEqual(await readMoves(['AMD'], at), {});
+  cache.set(MOVE_PUBLIC_SWITCH, 1);
+  assert.equal((await readMoves(['AMD'], at, true)).AMD.ticker, 'AMD');
   fail = true;
   assert.deepEqual(await readMoves(['AMD'], at), {});
+  await assert.rejects(readMoves(['AMD'], at, true));
 });
 
 test('the closing line lives until the next pre-market, across nights, weekends and holidays', () => {

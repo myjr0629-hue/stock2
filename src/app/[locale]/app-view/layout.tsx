@@ -25,7 +25,7 @@ import { AndroidBfHost } from '@/components/app/AndroidBfHost';
 import { PromoAskHost } from '@/components/app/PromoAskHost';
 import { WATCHLIST_ALERTS_BUILD_FLAG } from '@/lib/app/watchlistFlags';
 import { usePathname } from '@/i18n/routing';
-import { nightPushPath, reportPushPath, weeklyTap, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
+import { closingTap, nightPushPath, reportPushPath, weeklyTap, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { watchBottomSafe } from '@/utils/androidBottomInset';
 import { claimScreenView } from '@/lib/app/screenView';
@@ -114,11 +114,17 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
           (action: { notification?: { data?: Record<string, string> } }) => {
             noteOneStockDestination();
             const type = action?.notification?.data?.type;
+            // Resolve the deep-link locale from the SAVED choice, NEVER from
+            // window.location: on a cold-start push tap the path is still the shell's
+            // boot /en (server.url), so reading it opened the report in English even
+            // for Korean users. This was the market-close-report language bug.
+            const loc = resolveAppLocale();
+            const closing = closingTap(action?.notification?.data, loc);
             // ★2026-10-12 계측 — 모닝·마감 푸시를 눌러 연 횟수(/api/funnel-hit · push_open · 하루 합계만, 식별자 없음).
             //   안드로이드 앱도 funnelBeacon.ts 가 보낸다(Play 데이터 보안 «앱 상호작용» 선언·제출 뒤 FUNNEL_SEND_ANDROID=true, 10/14). 읽기: scripts/mkt-push.js
             if (type === 'morning' || type === 'closing') {
               import('@/lib/app/funnelBeacon')
-                .then((m) => m.trackFunnel('push_open', { src: type === 'morning' ? 'push_morning' : 'push_closing' }))
+                .then((m) => m.trackFunnel('push_open', { src: closing?.src ?? 'push_morning' }))
                 .catch(() => {});
             }
             // ★2026-10-13 «내 종목 이상 신호» 푸시 탭 계측 — 종류별 출처(push_sig_*)로 하루 합계만(식별자 없음). 안드로이드 앱도 funnelBeacon 이 보낸다(10/14~).
@@ -126,11 +132,6 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
               const sigSrc = signalFunnelSrc(action?.notification?.data?.src);
               if (sigSrc) import('@/lib/app/funnelBeacon').then((m) => m.trackFunnel('push_open', { src: sigSrc })).catch(() => {});
             }
-            // Resolve the deep-link locale from the SAVED choice, NEVER from
-            // window.location: on a cold-start push tap the path is still the shell's
-            // boot /en (server.url), so reading it opened the report in English even
-            // for Korean users. This was the market-close-report language bug.
-            const loc = resolveAppLocale();
             // «내 종목» 알림(PRO · NEXT_PUBLIC_WATCHLIST_ALERTS) — data.path 예: /app-view/flow?t=NVDA&from=alert
             const wlPath = type === 'watchlist_alert' && WATCHLIST_ALERTS_BUILD_FLAG
               ? watchlistAlertPath(action?.notification?.data?.path)
@@ -180,6 +181,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             const target = weekly?.target
               || (type === 'night' ? nightPushPath(loc, getWatchlistStore().tickers()) : null)
               || (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
+              || closing?.target
               || reportPushPath(type, loc, action?.notification?.data?.date)
               || earnTarget
               || newbie?.target
@@ -193,7 +195,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
               }
             } catch { /* storage unavailable */ }
             // Re-tapping the same report URL must also close an open sector sheet.
-            if (type === 'closing' || newbie?.report) window.dispatchEvent(new Event(REPORT_OPEN_EVENT));
+            if (closing?.report || newbie?.report) window.dispatchEvent(new Event(REPORT_OPEN_EVENT));
             // Persist the target so a COLD-start tap survives the root→/dash launch
             // redirect that would otherwise clobber this navigation. The plugin buffers
             // this action (retainUntilConsumed:true), so on cold start it fires only once

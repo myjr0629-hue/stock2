@@ -87,6 +87,9 @@ async function main() {
     else statKeys.push([key, d, t]);
   }
   const tapKeys = []; for (const d of dates) for (const t of TYPES) for (const p of PLATS) tapKeys.push([`${ns}:push_open:push_${t}:${p}:${d}`, d, t, p]);
+  const arms = ['why', 'control'];
+  for (const d of dates) for (const arm of arms) for (const p of PLATS)
+    tapKeys.push([`${ns}:push_open:push_closing_${arm}:${p}:${d}`, d, `closing_${arm}`, p]);
   const actKeys = []; for (const d of dates) for (const p of PLATS) actKeys.push([`${ns}:active:app:${p}:${d}`, d, p]);
   const sigStatKeys = dates.map((d) => [`push:stats:signal:${d}`, d]);
   const sigTapKeys = []; for (const d of dates) for (const k of SIG_KINDS) for (const p of PLATS) sigTapKeys.push([`${ns}:push_open:push_sig_${k}:${p}:${d}`, d, k, p]);
@@ -135,6 +138,12 @@ async function main() {
       + lpad(s ? s.targets : '—', 6) + lpad(s ? s.sent : '—', 6) + lpad(s ? s.fail : '—', 6) + lpad(s?.optedOut ?? '—', 5)
       + lpad(s ? iosSent : '—', 8) + lpad(s ? (s.byPlatform?.android?.sent ?? 0) : '—', 8)
       + lpad(tapIos, 7) + lpad(s ? pct(tapIos, iosSent) : '—', 9) + '  ' + body);
+    if (t === 'closing' && s?.closingWhy) for (const arm of arms) {
+      const group = s.closingWhy[arm];
+      const opens = rows[d][`closing_${arm}`]?.taps;
+      const n = (opens?.ios || 0) + (opens?.android || 0);
+      console.log(`  ${arm}  대상 ${group.targets}  성공 ${group.sent}  탭 ${n}  탭률 ${pct(n, group.sent)}`);
+    }
     if (SHOW_TEXT && s?.body) for (const l of LOCS) console.log(' '.repeat(21) + `${l}: ${s.body[l]?.text || ''}`);
   }
   if (!any) console.log('(기록 없음 — 2026-10-12 배포 뒤 첫 실제 발송부터 쌓인다)');

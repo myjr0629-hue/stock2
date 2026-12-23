@@ -228,6 +228,8 @@ export async function POST(req: NextRequest) {
           await bump(key);
           if (reverse.route) await bump(key + ':' + reverse.route);
         }
+        if (st === 'push_open' && (s === 'push_closing_why' || s === 'push_closing_control'))
+          await bump(funnelKeys(ns, day, st, 'push_closing', p).main);
         if (st === 'push_open' && NEWBIE_RANK_SRCS.some(src => src === s))
           await bump(funnelKeys(ns, day, st, 'push_newbie_d1', p).main);
         if (st === 'push_open' && NEWBIE_D2_SRCS.some(src => src === s))
