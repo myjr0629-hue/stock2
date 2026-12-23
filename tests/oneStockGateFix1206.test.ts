@@ -1370,12 +1370,16 @@ test('스위치 off의 cmd·관문 HTML을 origin/main과 비교, 카드 요청�
   const urls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string) => { urls.push(url); return Response.json({}); });
   const file = 'src/app/[locale]/app-view/cmd/page.tsx';
-  // cmd(시세·차트)와 공시 배지의 종목별 캐시를 양쪽 모두 빈 상태로 시작한다.
-  const badge = require.resolve('../src/components/app/DisclosureBadge');
-  delete require.cache[badge];
+  // 한쪽의 종목별 캐시가 다른 쪽의 요청을 생략하지 않게 한다.
+  const clearCardModules = () => {
+    for (const name of ['DisclosureBadge', 'MoveWhyLine', 'watchlist/useWatchlistAiLines']) {
+      delete require.cache[require.resolve('../src/components/app/' + name)];
+    }
+  };
+  clearCardModules();
   delete require.cache[require.resolve('../' + file)];
   const current = require('../' + file).default;
-  delete require.cache[badge];
+  clearCardModules();
   const main = fromMain(file).default;
   ticker = 'IBM';
   const render = async (Page: typeof current) => {

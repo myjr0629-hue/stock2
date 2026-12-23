@@ -392,6 +392,9 @@ for (const cohort of ['신규', '기존'] as const) {
     // 각 설치의 콜드 스타트에서 스위치 모듈의 직전 캐시보다 시간이 앞서도록 한다.
     t.mock.method(performance, 'now', () => cohort === '신규' ? 200_000 : 300_000);
     let rcChecks = 0;
+    const store = require('../src/lib/app/hardGateStore');
+    const scheduled = store.prepareScheduledGate;
+    t.mock.method(store, 'prepareScheduledGate', (...args: unknown[]) => { rcChecks++; return scheduled(...args); });
     mockModule('../src/components/app/HardGatePaywall', {
       prepareHardGate: (...args: Parameters<typeof prepareHardGate>) => { rcChecks++; return prepareHardGate(...args); },
       HardGatePaywall: ({ src = 'hard_gate' }) => h('aside', null, src),

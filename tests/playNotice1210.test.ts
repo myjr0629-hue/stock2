@@ -103,7 +103,7 @@ test('iOS 표시에 확인된 체험 자격, SDK에 넘어간 상품 통화, 할
     },
     purchaseExpiredOffer: async () => outcome,
   });
-  (globalThis as any).window = { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' } };
+  (globalThis as any).window = { location: { hostname: 'www.signumhq.com' }, Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' } };
   const { useProStatus } = require('../src/hooks/useProStatus');
   for (const trialDays of [7, null]) {
     let hook: ReturnType<typeof useProStatus>;

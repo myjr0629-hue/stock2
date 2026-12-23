@@ -327,6 +327,12 @@ test('실제 관문 2회차 · 역체험 중 기능 개방, 두 시점 제안, �
     },
   });
   const calls: boolean[] = [];
+  stub('@/lib/app/hardGateStore', {
+    prepareScheduledGate: async (sheet: Promise<unknown>) => {
+      calls.push(false);
+      return { module: await sheet, verdict: { decision: 'gate', offers: [{ plan: 'annual', trialDays: 7 }] } };
+    },
+  });
   stub('@/components/app/HardGatePaywall', {
     prepareHardGate: async (_: number, refresh: boolean) => {
       calls.push(refresh);

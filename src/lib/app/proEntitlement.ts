@@ -75,10 +75,9 @@ function reportTrial(info: unknown) {
     .catch(() => {});
 }
 
-/** ★11/16 스토어 응답을 게이트 공유 신호에도 기록(useProStatus 와 같은 규칙 — 조회는 시작 시각, 알림은 받은 시각).
- *  이 모듈의 isPro 동작은 그대로 — 대가 렌즈 등 공유 신호를 보는 곳이 «가장 최신 응답»을 알게 할 뿐(lib/app/guruLensPro). */
+/** 조회는 시작 시각, 알림은 받은 시각으로 비교한다. 늦게 도착한 초기 조회는 최신 권한을 덮지 않는다. */
 function recordStore(pro: boolean, at: number) {
-  try { if (pro) storeProSignal.mark(at); else storeProSignal.revoke(at); } catch { /* 기록 실패는 무시 */ }
+  return pro ? storeProSignal.mark(at) : storeProSignal.revoke(at);
 }
 
 function start() {
@@ -89,16 +88,16 @@ function start() {
   if (!IAP_LIVE) { applyReal(false); return; }
   (async () => {
     const ok = await initRevenueCat();
-    if (!ok) { applyReal(false); return; }
+    if (!ok) { started = false; set({ ready: true }); return; }
     const { Purchases } = await import('@revenuecat/purchases-capacitor');
     try {
       const askedAt = Date.now();
       const { customerInfo } = await Purchases.getCustomerInfo();
       const pro = isProFromCustomerInfo(customerInfo);
-      recordStore(pro, askedAt);
-      applyReal(pro);
+      if (recordStore(pro, askedAt)) applyReal(pro);
+      else applyReal(storeProSignal.latest() ?? realPro);
     } catch {
-      applyReal(false); // 조회 실패는 공유 신호에 기록하지 않는다(확인된 PRO 를 실패에 가두지 않음)
+      set({ ready: true });
     }
     try {
       await Purchases.addCustomerInfoUpdateListener((info) => {
@@ -108,7 +107,7 @@ function start() {
         reportTrial(info);
       });
     } catch { /* 리스너를 못 걸어도 현재 값은 유지된다 */ }
-  })().catch(() => applyReal(false));
+  })().catch(() => { started = false; set({ ready: true }); });
 }
 
 export function subscribePro(listener: () => void): () => void {

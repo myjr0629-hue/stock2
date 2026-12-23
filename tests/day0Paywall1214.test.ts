@@ -218,7 +218,7 @@ test('실제 비콘과 수신기 · 열림 총계 1회와 경로 세부 키, 일
   stub('@revenuecat/purchases-capacitor', { Purchases: { getStorefront: async () => ({}) } });
   const { POST } = require('../src/app/api/funnel-hit/route');
   const urls: string[] = [];
-  Object.assign(globalThis, { window: { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' } } });
+  Object.assign(globalThis, { window: { location: { hostname: 'app.test' }, Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' } } });
   t.after(() => Reflect.deleteProperty(globalThis, 'window'));
   t.mock.method(globalThis, 'fetch', async (url: string) => { urls.push(url); return new Response(); });
   const { trackFunnel } = require('../src/lib/app/funnel');

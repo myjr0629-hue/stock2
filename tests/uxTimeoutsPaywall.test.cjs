@@ -341,34 +341,45 @@ if(!baseline) {
       } else assert.equal(current, before, `원본 보존: ${file}`);
     }
   });
+  // 구매·복원이 함께 쓰는 권한 반영 함수를 실제 코드에서 꺼내 같은 대역 위에서 돌린다.
+  const confirmStorePro=ctx=>{
+    const root=ast('src/hooks/useProStatus.ts');
+    const decl=find(root,n=>ts.isVariableDeclaration(n)&&n.name.getText(root)==='confirmStorePro');
+    return run(`(${decl.initializer.arguments[0].getText(root)})`,ctx);
+  };
   test('4: 공용 훅 복원 성공은 잠금 해제, 빈 복원·실패는 승인된 구매 잠금 유지',async()=>{
     const root=ast('src/hooks/useProStatus.ts');
     const decl=find(root,n=>ts.isVariableDeclaration(n)&&n.name.getText(root)==='restore');
     for(const result of [{ok:true,isPro:true},{ok:true,isPro:false},{ok:false,isPro:false}]){
-      let confirms=0,pro=false,marks=0;
-      const restore=run(`(${decl.initializer.arguments[0].getText(root)})`,{
+      let confirms=0,pro=false,marks=0,notified=0;
+      const ctx={
         restorePro:async()=>result,proPurchaseState:{confirm:()=>{confirms++;}},setIsPro:v=>{pro=v;},funnel:async()=>({trackFunnelOutcome(){}}),
-        storeProSignal:{mark(){marks++;return true;}},
-      });
+        storeProSignal:{mark(){marks++;return true;}},notifyProPurchased:v=>{assert.equal(v,true);notified++;},
+      };
+      const restore=run(`(${decl.initializer.arguments[0].getText(root)})`,{...ctx,confirmStorePro:confirmStorePro(ctx)});
       assert.equal(await restore('other'),result);assert.equal(confirms,result.isPro?1:0);assert.equal(pro,result.isPro);
       assert.equal(marks,result.isPro?1:0,'복원 성공 PRO 는 모든 게이트에 공유(11/16 밤)');
+      assert.equal(notified,result.isPro?1:0,'기능 화면에도 바로 반영(12/23)');
     }
   });
   test('4: 구매 훅은 기존 상품·출처 전달 유지, SDK 리스너 PRO도 잠금 해제',async()=>{
     const root=ast('src/hooks/useProStatus.ts');
     const decl=find(root,n=>ts.isVariableDeclaration(n)&&n.name.getText(root)==='purchase');
-    let plan,src,checked=0,pro=false,confirmed=0,announced=0;
-    const purchase=run(`(${decl.initializer.arguments[0].getText(root)})`,{
+    let plan,src,checked=0,pro=false,confirmed=0,announced=0,notified=0;
+    const ctx={
       locale:'ko', shellPlatform:()=>'android', isHardGateSource: load('src/lib/app/hardGateAdPass.ts').isHardGateSource,
       purchasePro:async p=>{plan=p;return {ok:true,isPro:false};},require:id=>{assert.equal(id,'@/lib/app/redeem');return {refreshProAfterRedeem:async path=>{assert.equal(path,'sheet');checked++;return true;}};},
       proPurchaseState:{run:async(buy,check)=>{await buy();return {ok:true,isPro:await check()};},confirm(){confirmed++;}},
       setIsPro:v=>{pro=v;},funnel:async()=>({trackFunnelOutcome:(kind,result,s)=>{src=s;}}),
       announceProActivated:()=>{announced++;},storeProSignal:{mark(){purchaseMarks++;return true;}},
-    });
+      notifyProPurchased:v=>{assert.equal(v,true);notified++;},
+    };
+    const purchase=run(`(${decl.initializer.arguments[0].getText(root)})`,{...ctx,confirmStorePro:confirmStorePro(ctx)});
     let purchaseMarks=0;
     await purchase('monthly','wl_paywall');await flush();assert.equal(plan,'monthly');assert.equal(src,'wl_paywall');assert.equal(checked,1);assert.equal(pro,true);
     assert.equal(announced,1,'결제 성공은 평점 순간 표식을 남긴다(11/11)');
     assert.equal(purchaseMarks,1,'결제 성공 PRO 는 모든 게이트에 공유(11/16 밤)');
+    assert.equal(notified,1,'기능 화면에도 바로 반영(12/23)');
     const apply=find(root,n=>ts.isVariableDeclaration(n)&&n.name.getText(root)==='apply');
     let shared=0,cleared=0,fresh=true,latest=null;
     const sig={mark(){shared++;if(fresh)latest=true;return fresh;},revoke(){cleared++;if(fresh)latest=false;return fresh;},latest:()=>latest};

@@ -62,7 +62,7 @@ const NOW = 1_800_000_000_000;
 {
   const src = (f: string) => fs.readFileSync(f, 'utf8');
   const pro = src('src/hooks/useProStatus.ts');
-  assert.match(pro, /if \(result\.ok && result\.isPro\) \{ proPurchaseState\.confirm\(\); setIsPro\(true\); announceProActivated\(\); \}/, '구매 성공에서 알린다');
+  assert.equal((pro.match(/if \(result\.ok && result\.isPro\) announceProActivated\(\);/g) || []).length, 2, '일반·할인 구매 성공에서 알린다');
   const restoreBody = pro.slice(pro.indexOf('const restore = useCallback'), pro.indexOf('const refreshOffers'));
   assert.ok(!restoreBody.includes('announceProActivated'), '복원은 평점 순간이 아니다');
   const redeem = src('src/lib/app/redeem.ts');

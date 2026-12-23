@@ -52,7 +52,7 @@ export function useOneStockOffer(run: HardGateRun | null, target: boolean, askEn
       const started = performance.now();
       const { prepareHardGate, HardGatePaywall: Sheet } = await import('./HardGatePaywall');
       // S1은 안내 마침 뒤 캐시를 무효화하고 비PRO 응답을 받은 다음 상품·체험 자격을 읽는다.
-      const plans = await prepareHardGate(started, s1, null, budget);
+      const plans = await prepareHardGate(started, s1, null, budget, s1);
       if (!allowed() || plans.decision === 'entitled') return excluded();
       if (plans.decision !== 'gate') {
         const reasons = { off: 's1_noiap', hg_noiap: 's1_noiap', hg_status: 's1_status', hg_nooffer: 's1_nooffer', hg_timeout: 's1_status' } as const;

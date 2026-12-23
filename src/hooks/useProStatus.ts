@@ -18,6 +18,7 @@ import type { FunnelSrc, PlayNoticeArm, PurchaseDetail } from '@/lib/app/funnelS
 import { announceProActivated } from '@/lib/app/ratingMoments';
 // ★11/16 밤 — 결제 SDK 가 PRO 를 알리는 «그 순간» 모든 게이트에 공유(게이트의 진행 중 스토어 조회가 옛 무료 결과를 돌려줘도 페이월 금지)
 import { storeProSignal } from '@/lib/app/gatePaywall';
+import { notifyProPurchased } from '@/lib/app/proEntitlement';
 
 // 퍼널 측정 모듈은 첫 화면 번들에 싣지 않는다(동적 import — 첫 호출 뒤엔 캐시). 실패해도 결제 흐름과 무관.
 const funnel = () => import('@/lib/app/funnel');
@@ -88,7 +89,7 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
     };
 
     (async () => {
-      const ok = await initRevenueCat();
+      const ok = await initRevenueCat().catch(() => false);
       if (cancelled || !ok) {
         if (!cancelled) setReady(true);
         return;
@@ -118,8 +119,11 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
           .catch(() => {})
           .finally(() => { if (!cancelled) setTrialsReady(true); });
       }
-      listenerId = await Purchases.addCustomerInfoUpdateListener((info) => apply(info));
-    })();
+      if (cancelled) return;
+      const id = await Purchases.addCustomerInfoUpdateListener((info) => apply(info));
+      if (cancelled) await Purchases.removeCustomerInfoUpdateListener({ listenerToRemove: id });
+      else listenerId = id;
+    })().catch(() => { if (!cancelled) setReady(true); });
 
     return () => {
       cancelled = true;
@@ -137,6 +141,15 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
   //   결과는 여기 «한 곳»에서 센다 — 호출부가 4곳(페이월·가치 벽·«내 종목» 시트·설정)이라 빠지는 곳이 없게.
   // 퍼널 모듈을 첫 화면 뒤에 미리 받아 둔다 — 평가되는 순간 «내 종목» 시트 이벤트 전송기가 꽂힌다(시트는 사용자가 연다)
   useEffect(() => { void funnel().catch(() => {}); }, []);
+
+  // 구매·복원 응답으로 이미 확인한 권한은 SDK 변경 알림이 늦어도 기능 화면에 바로 반영한다.
+  const confirmStorePro = useCallback((result: PurchaseOutcome) => {
+    if (!result.ok || !result.isPro) return;
+    proPurchaseState.confirm();
+    setIsPro(true);
+    storeProSignal.mark();
+    notifyProPurchased(true);
+  }, []);
 
   const purchase = useCallback(async (plan: PlanId = 'monthly', src?: FunnelSrc, pkg?: PlanOffer['pkg'], arm?: PlayNoticeArm): Promise<PurchaseOutcome> => {
     // ★11/16 pkg = 페이월이 체험을 그린 그 패키지(있을 때만 — 없으면 예전처럼 플랜으로 다시 찾는다)
@@ -157,11 +170,11 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
       return refreshProAfterRedeem('sheet', undefined, false, onProInfo);
     });
     // 결제·체험 시작 성공 = 평점 «좋은 순간»(11/11) — 표식만 남기고, 요청은 페이월이 닫힌 뒤 앱 레이아웃이 한다(복원은 제외)
-    if (result.ok && result.isPro) { proPurchaseState.confirm(); setIsPro(true); announceProActivated(); }
-    if (result.ok && result.isPro) storeProSignal.mark(); // 구매 성공 = 스토어 동기화가 끝난 지금의 PRO 응답 — 모든 화면에 공유
+    confirmStorePro(result);
+    if (result.ok && result.isPro) announceProActivated();
     void funnel().then((m) => m.trackFunnelOutcome('buy', result, src, detail)).catch(() => {});
     return result;
-  }, [offers, shownOffers, locale]);
+  }, [offers, shownOffers, locale, confirmStorePro]);
 
   /** ★11/12 체험 만료자 첫 달 할인 — 만료 1회 페이월만 부른다(ProPaywall discountOffer). 결과·권한 지연 처리는 purchase 와 같다 */
   const purchaseOffer = useCallback(async (offer: ExpiredOffer, src?: FunnelSrc): Promise<PurchaseOutcome> => {
@@ -169,21 +182,20 @@ export function useProStatus(screenLocale?: string, shownOffers?: readonly PlanO
       const { refreshProAfterRedeem } = await import('@/lib/app/redeem');
       return refreshProAfterRedeem('sheet', undefined, false, onProInfo);
     });
-    if (result.ok && result.isPro) { proPurchaseState.confirm(); setIsPro(true); announceProActivated(); }
-    if (result.ok && result.isPro) storeProSignal.mark(); // 구매 성공 = 지금의 PRO 응답 — 모든 게이트에 공유
+    confirmStorePro(result);
+    if (result.ok && result.isPro) announceProActivated();
     const detail: PurchaseDetail = { plan: 'plan' in offer && offer.plan === 'annual' ? 'annual' : 'monthly',
       trial: offer.kind === 'codeuser_week' ? 1 : 0, currency: offer.pkg?.product?.currencyCode || 'xx', locale };
     void funnel().then((m) => m.trackFunnelOutcome('buy', result, src, detail)).catch(() => {});
     return result;
-  }, [locale]);
+  }, [locale, confirmStorePro]);
 
   const restore = useCallback(async (src?: FunnelSrc): Promise<PurchaseOutcome> => {
-    const result = await restorePro();
-    if (result.ok && result.isPro) { proPurchaseState.confirm(); setIsPro(true); }
-    if (result.ok && result.isPro) storeProSignal.mark(); // 복원 성공 = 지금의 PRO 응답 — 모든 게이트에 공유
+    const result = await restorePro().catch((): PurchaseOutcome => ({ ok: false, isPro: false, error: 'restore_failed' }));
+    confirmStorePro(result);
     void funnel().then((m) => m.trackFunnelOutcome('restore', result, src)).catch(() => {});
     return result;
-  }, []);
+  }, [confirmStorePro]);
 
   /**
    * 오퍼링 다시 받기.

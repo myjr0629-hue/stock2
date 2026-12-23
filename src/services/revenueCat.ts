@@ -146,7 +146,9 @@ export async function initRevenueCat(): Promise<boolean> {
     return true;
   })();
 
-  return configuring;
+  // 진행 중인 초기화만 공유한다. 브리지 미준비나 실패는 다음 호출에서 다시 확인한다.
+  try { return await configuring; }
+  finally { configuring = null; }
 }
 
 /** 페이월이 그리는 플랜 한 줄 — 가격 문자열은 «스토어가 준 현지화 값»만 쓴다 */

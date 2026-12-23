@@ -98,7 +98,8 @@ test('배선 — 게이트 훅이 두 판정을 쓰고, 닫힌 뒤 무료 경로
   assert.match(ps, /const askedAt = Date\.now\(\);\n        const \{ customerInfo \} = await Purchases\.getCustomerInfo\(\);\n        apply\(customerInfo, askedAt\);/);
   assert.doesNotMatch(ps, /storeProSignal\.subscribe/, 'useProStatus 의 isPro 는 신호로 바꾸지 않는다(게이트만 신호를 따른다)');
   assert.doesNotMatch(ps, /if \(isPro\) storeProSignal\.mark/, '훅 isPro 로 다시 표시하지 않는다(옛 PRO 응답이 effect 로 되살아나지 않게)');
-  assert.equal((ps.match(/if \(result\.ok && result\.isPro\) storeProSignal\.mark\(\);/g) || []).length, 3, '구매 2곳·복원 1곳 성공만 지금 시각으로 공유');
+  assert.equal((ps.match(/confirmStorePro\(result\);/g) || []).length, 3, '구매 2곳·복원 1곳의 결과만 공유');
+  assert.match(ps, /if \(!result\.ok \|\| !result\.isPro\) return;\s*proPurchaseState\.confirm\(\);\s*setIsPro\(true\);\s*storeProSignal\.mark\(\);\s*notifyProPurchased\(true\);/);
   // 닫힌 뒤 이어 할 일도 무료 재확인 뒤에만(구매 성공으로 닫힌 경우 광고 금지)
   assert.match(v, /if \(st === 'pro' \|\| st === 'pending'\) return;/);
   // 빠른 두 번 탭 — 흐름 중 다른 탭 무시

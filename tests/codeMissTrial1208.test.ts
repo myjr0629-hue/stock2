@@ -293,6 +293,10 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     }
     assert.equal(shown(), 0);
     assert.equal(count('cta/code_miss'), 3);
+    // 구매 성공은 이제 앱 전체에 바로 공유된다(12/23) — 다음 시험을 위해 만료로 되돌린다
+    assert.equal(require('../src/lib/app/proEntitlement').getProSnapshot().isPro, true);
+    require('../src/lib/app/proEntitlement').confirmExpiredStorePro(++now);
+    assert.equal(require('../src/lib/app/proEntitlement').getProSnapshot().isPro, false);
   });
   await t.test('12/9 c29 실제 조합: 호스트 + 열린 첫 실행 체험 페이월(자기 결제 시트 표식 포함) → 코드 복귀 → 화면 안 안내', async () => {
     const { ProPaywall } = require('../src/components/app/ProPaywall');

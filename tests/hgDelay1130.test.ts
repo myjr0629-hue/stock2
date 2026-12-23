@@ -343,7 +343,7 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     const beacon = require(beaconPath);
     sheetBeacon = beacon.trackFunnel;
     if (!collectBeacons) mockModule(beaconPath, { ...beacon, trackFunnel });
-    for (const path of ['../src/lib/app/foregroundProSync', '../src/lib/app/hardGateReach', '../src/lib/app/hardGateDelay', '../src/lib/app/hardGate', '../src/components/app/ProPaywall',
+    for (const path of ['../src/lib/app/foregroundProSync', '../src/lib/app/hardGateStore', '../src/lib/app/hardGateReach', '../src/lib/app/hardGateDelay', '../src/lib/app/hardGate', '../src/components/app/ProPaywall',
       '../src/components/app/HardGatePaywall', '../src/components/app/Day0TrialPaywall', '../src/components/app/AppFirstRunOnboarding',
       '../src/components/app/useOneStock', '../src/components/app/OneStockCard',
       '../src/lib/app/oneStockAutoOpen', '../src/components/app/useOneStockAutoOpen']) delete require.cache[require.resolve(path)];
@@ -2398,6 +2398,33 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     if (count > 0) storage.setItem(HARD_GATE_RUNS_KEY, String(count));
   };
   for (const platformUnderTest of ['android', 'ios']) {
+    await t.test(platformUnderTest + ' 3회차 화면 모듈 대기 중 스토어 판정 병행', async t => {
+      await resetInstall();
+      seedCompletedRuns(2);
+      platform = platformUnderTest;
+      const tick = installClock(t);
+      const budget = platform === 'android' ? 16_000 : 8_000;
+      const loaders = require('../src/lib/app/gateChunk');
+      const create = loaders.createChunkLoader;
+      let release!: () => void;
+      const slow = new Promise<void>(resolve => { release = resolve; });
+      t.mock.method(loaders, 'createChunkLoader', (load: () => Promise<object>) =>
+        create(async () => { const mod = await load(); await slow; return mod; }));
+      let respond!: () => void;
+      infoResponse = new Promise(resolve => { respond = resolve; });
+      t.after(() => { infoResponse = null; release(); respond(); });
+      await renderCold();
+      assert.equal(checks, 1, '청크를 기다리는 동안 상품을 한 번 읽는다');
+      assert.ok(!events.includes('open/hard_gate'));
+      await tick(budget * 0.6);
+      await act(async () => release());
+      assert.ok(!events.includes('open/hard_gate'));
+      await tick(budget * 0.1);
+      await act(async () => respond());
+      await tick(0);
+      assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+      assert.equal(checks, 1);
+    });
     await t.test(platformUnderTest + ' 설정 재시도 4.8초 뒤 권한 조회 7초', async t => {
       await resetInstall();
       seedCompletedRuns(2);

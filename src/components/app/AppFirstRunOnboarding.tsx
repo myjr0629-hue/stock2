@@ -25,6 +25,7 @@ import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenB
 import { loadOnbMode, useOnbMode } from './onboardingMode';
 import { anyPaywallMounted } from '@/lib/app/paywallPresence';
 import { gateConfigUnresolved, gateJudgeRemaining, gatePrefetchWanted, newGateBudget, hardGateCohort, hardGateConfig, retryHardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { prepareScheduledGate } from '@/lib/app/hardGateStore';
 import { createChunkLoader } from '@/lib/app/gateChunk';
 import { createGateRetry, gateRetryBlocked, gateRetryKind, type GateRetryResult } from '@/lib/app/hardGateRetry';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
@@ -975,9 +976,9 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     // 시간 초과 뒤 재시도는 이미 센 판정 결과(hg_timeout 등)를 다시 세지 않는다. 결과는 hg_rt_* 로 센다.
     const quietRetry = () => gateRetry.judging(run) && gateRetry.kind(run) === 'to';
     void withinDeadline(async () => {
-      const { HardGatePaywall: Sheet, prepareHardGate } = await timeGatePhase(gateAttempt, 'chunk', gateChunk.get());
-      if (!alive) return null;
-      return { Sheet, ...await prepareHardGate(started, false, gateAttempt, budget) };
+      const sheet = timeGatePhase(gateAttempt, 'chunk', gateChunk.get());
+      const { module, verdict } = await prepareScheduledGate(sheet, started, gateAttempt, budget);
+      return { Sheet: module.HardGatePaywall, ...verdict };
     }, remaining).then(async result => {
       endJudgement();
       if (!alive || !result || run !== hardGateRuns.current) return;

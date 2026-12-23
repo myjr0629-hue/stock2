@@ -46,11 +46,13 @@ stub('../src/services/revenueCat', { ...require('../src/services/revenueCat'), i
 });
 stub('../src/lib/app/funnelBeacon', { ...require('../src/lib/app/funnelBeacon'), trackFunnel });
 stub('../src/lib/app/funnel', { ...require('../src/lib/app/funnel'), trackFunnel, noteFunnelSrc() {} });
-stub('../src/lib/app/proEntitlement', { previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
+const granted: boolean[] = [];
+stub('../src/lib/app/proEntitlement', { notifyProPurchased: (pro: boolean) => granted.push(pro), previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
 
 // 'approved, PRO late' 는 맨 앞 — 다른 시나리오의 늦은 권한 신호가 섞이지 않게, 끝에서 남은 승인 대기 상태를 정리한다.
 for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'no monthly', 'legal roundtrip', 'Play cancel', 'switch during recheck', 'ios lapsed code', 'ios lapsed paid', 'ios lapsed cancel'] as const) {
   test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
+    granted.length = 0;
     cap.platform = ['ios', 'web'].includes(scenario) ? scenario : scenario.startsWith('ios ') ? 'ios' : 'android';
     customer = scenario === 'ios lapsed code' || scenario === 'ios lapsed cancel' ? lapsed('TRIAL')
       : scenario === 'ios lapsed paid' ? lapsed('INTRO') : clean;   // INTRO = 유료 첫 달 오퍼 코드일 수 있음 → 제외
@@ -185,6 +187,7 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
     if (scenario === 'approved, PRO late') {
       hits.length = 0; // 첫 탭(정가 결제 → 취소)의 관문 CTA 는 정상 집계 — 할인 구매 탭만 본다
       await tap(cta());
+      assert.deepEqual(granted, []);
       assert.equal(paid, 1); assert.equal(done, 1, 'approved discount closes the gate even before PRO syncs');
       assert.equal(hits.filter(x => x === 'cta/gate_exit_offer').length, 1);
       assert.equal(hits.filter(x => x.startsWith('cta/hard_gate')).length, 0, 'no double count');
@@ -193,6 +196,7 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
     }
     if (scenario === 'Play cancel' || scenario === 'ios lapsed cancel') {
       await tap(cta());
+      assert.deepEqual(granted, [true]);
       assert.equal(paid, 1); assert.equal(done, 1); assert.equal(el.firstChild, null); assert.ok(storeProSignal.active());
       for (const stage of ['open', 'price_offer_shown', 'cta', 'price_offer_tap', 'buy_ok', 'price_offer_success']) {
         assert.equal(hits.filter(s => s === stage + '/gate_exit_offer').length, 1, stage);

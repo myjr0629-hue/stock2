@@ -37,7 +37,7 @@ function setup() {
       storage.set(k, v);
     },
   };
-  Object.assign(globalThis, { window: { Capacitor: cap, localStorage } });
+  Object.assign(globalThis, { window: { Capacitor: cap, localStorage, location: { hostname: 'app.test' } } });
   stub('@capacitor/core', { Capacitor: cap });
   stub('../src/config/iap', { IAP_LIVE: true, RC_API_KEY_ANDROID: true, RC_API_KEY_IOS: true,
     PRO_ENTITLEMENT_ID: 'pro', INDIA_PREPAID_BASE_PLAN_ID: 'weekly' });
