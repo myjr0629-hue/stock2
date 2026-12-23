@@ -93,3 +93,14 @@ test('신규 관문은 실적이 없을 때 늦게 도착한 등락 이유·해�
   off = true;
   assert.equal(await get(true), null);
 });
+
+test('움직인 이유는 온전한 문장만 — 등락 동사 없는 조각은 쓰지 않는다', () => {
+  const { fitMoveLine } = require('../src/services/gateMyInsight');
+  const long = ' after the House passed the Export Controls Modernization Act that tightens rules on advanced chips';
+  assert.equal(fitMoveLine('Chip stocks, including Broadcom, fell' + long + '.', 'en'), null);
+  assert.equal(fitMoveLine('Chip stocks fell after the House passed the Export Controls Modernization Act, with chipmakers taking the biggest hit, and KLA fell too.', 'en'),
+    null, '마지막 쉼표까지도 길면 쓰지 않는다');
+  assert.equal(fitMoveLine('Chip stocks sank after the House passed the Export Controls Modernization Act, and Marvell fell along with them.', 'en'),
+    'Chip stocks sank after the House passed the Export Controls Modernization Act');
+  assert.equal(fitMoveLine('의회가 수출통제현대화법을 통과시켜 AI 칩 수출 규제가 강화되면서 반도체 종목이 하락했고, 엔비디아도 함께 떨어졌습니다.', 'ko')?.endsWith('떨어졌습니다.'), true);
+});

@@ -68,6 +68,7 @@ export function selectMyInsightCard(lines: Record<string, StoredLine | null>, ti
 // 움직인 이유는 세 줄까지 쓴다(270px·12.5px). 종목 이름 몫과 줄 끝 빈칸을 뺀 폭 — 두 줄 제한에서는 쉬운 이유가 빠지고 옵션 용어가 대신 나갔다.
 const MOVE_EM = { ko: 60, ja: 57 } as const;
 const EN_MOVE = 105;
+const EN_MOVED = /\b(?:fell|rose|dropped|sank|slid|slipped|tumbled|plunged|declined|climbed|gained|jumped|surged|rallied|soared|advanced|rebounded|moved)\b/;
 const FINISH: Record<'ko' | 'ja', [RegExp, string]> = {
   ko: [/(하락했|상승했|급락했|급등했|반등했|내렸|올랐|떨어졌)(?:고|으며)$/, '습니다.'],
   ja: [/((?:下落|上昇|急落|急騰|続落|続伸|反落|反発)し)$/, 'ました。'],
@@ -78,7 +79,10 @@ export function fitMoveLine(text: string, loc: Loc): string | null {
   if (loc === 'en') {
     // «…a bill; Nvidia dropped with the group.» — 쌍반점 앞은 그 자체로 온전한 문장이다
     const head = text.length > EN_MOVE ? text.split('; ')[0] : text;
-    return head.length <= EN_MOVE ? head : fitTwoLines(head, loc);
+    if (head.length <= EN_MOVE) return head;
+    // 쉼표에서 자를 때는 등락 동사까지 들어 있어야 문장이다(«Chip stocks, including Broadcom» 같은 조각 금지)
+    const cut = head.slice(0, Math.max(head.lastIndexOf(', '), 0));
+    return cut.length <= EN_MOVE && EN_MOVED.test(cut) ? cut : null;
   }
   const max = MOVE_EM[loc];
   if (lineWidthEm(text) <= max) return text;
