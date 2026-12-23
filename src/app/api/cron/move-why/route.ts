@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
     const targets = [...new Set([...movers.slice(0, 25), ...MOVE_TICKERS])];
     // 저장소는 한 번에 읽는 키 수가 제한된다 — 100종목을 넘기면 읽기가 통째로 비어 아무것도 갱신되지 않는다
     for (let i = 0; i < targets.length && Date.now() < t0 + 235_000; i += CHUNK) {
-        await generateLines([], { whyTickers: targets.slice(i, i + CHUNK), loc: 'en', deadline: t0 + 270_000 });
+        await generateLines([], { publicOnly: true, whyTickers: targets.slice(i, i + CHUNK), loc: 'en', deadline: t0 + 270_000 });
     }
     const updated = await countUpdated(targets, t0);
     const told = await tellSearchEngines(Date.now()).catch((e: Error) => { console.warn('[Cron/MoveWhy] 검색 통보 실패:', e?.message); return 0; });

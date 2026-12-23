@@ -1,3 +1,4 @@
+import { SHARED_INSTRUCTIONS } from './guardianPrompt';
 /**
  * Haiku 5.5 요청·응답 다듬기 (순수 함수 — tests/llmLadder.test.ts 가 고정한다).
  *
@@ -189,4 +190,20 @@ export function classifyHttpFailure(status: number, bodyText: string, retryAfter
     if (status >= 500) return { kind: 'server', closeSec: 120, detail: `${status} ${body}` };
     if (status === 404) return { kind: 'access', closeSec: 1800, detail: `404 ${body}` };
     return { kind: 'bad-request', closeSec: 0, detail: `${status} ${body}` };
+}
+
+/** Direct Haiku only. Keep the changing evidence outside the cache breakpoint. */
+export function cacheAnalysisPrefix(body: Record<string, unknown>, purpose: string, user: string): void {
+    const cache_control = { type: 'ephemeral' };
+    if (purpose === 'Guardian' && user.startsWith(SHARED_INSTRUCTIONS)) {
+        const split = user.search(/\n(?:MARKET_STATE|SESSION): /);
+        if (split <= 0) return;
+        body.messages = [{ role: 'user', content: [
+            { type: 'text', text: user.slice(0, split), cache_control },
+            { type: 'text', text: user.slice(split) },
+        ] }];
+    } else if ((purpose === 'WatchlistLine' || purpose === 'IntelAnalysis')
+        && typeof body.system === 'string' && body.system.length >= 4000) {
+        body.system = [{ type: 'text', text: body.system, cache_control }];
+    }
 }

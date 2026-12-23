@@ -240,7 +240,7 @@ test('근거 선택 모델부터 언어별 저장까지 검증하고, 품질 탈
     const write = async () => {
         cache.delete('wl-ai:lock:NVDA');
         for (const loc of ['ko','en','ja']) cache.delete(whyKey(loc, 'NVDA', day));
-        await generateLines([], { whyTickers: ['NVDA'] });
+        await generateLines([], { whyTickers: ['NVDA'], publicOnly: true });
         return cache.get(whyKey('ko','NVDA',day));
     };
     try {
@@ -262,6 +262,9 @@ test('근거 선택 모델부터 언어별 저장까지 검증하고, 품질 탈
             if (!gate.ok) throw Error('guard');
             return { text, provider: 'a55' };
         };
+        assert.equal(await write(), undefined);
+        assert.equal(calls, 0, 'disabled Why has no automatic reader');
+        cache.set(WHY_SWITCH, '1');
         const good = await write();
         assert.equal(good.status, 'ai');
         assert.match(good.evidenceId, /^ticker-news:/);

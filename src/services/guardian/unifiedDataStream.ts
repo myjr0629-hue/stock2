@@ -767,7 +767,8 @@ export class GuardianDataHub {
             // [V13.0] Divergence info for AI context (used in all paths)
             const divergenceForAi = {
                 divergenceCase: divCase.caseId,
-                divergenceDesc: divCase.verdictDesc,
+                // One trilingual request shares evidence regardless of the requesting screen.
+                divergenceDesc: (locale === 'en' ? divCase : deriveLocaleParts(core, 'en').divCase).verdictDesc,
             };
 
             const storedVerdict = (!force && rlsi.session === 'CLOSED') ? await loadAiVerdict(locale) : null;

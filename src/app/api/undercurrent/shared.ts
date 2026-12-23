@@ -240,16 +240,27 @@ RULES:
 - Output STRICT JSON only.`;
 }
 
-export function storyPayload(stories: {
+type PromptStory = {
   ticker: string; title: string; description?: string; newsSentiment?: string | null; money: MoneyData;
-}[], loc: Locale = 'en'): string {
+};
+function storyFields(s: PromptStory, i: number) {
+  return { n: i + 1, ticker: s.ticker, headline: s.title, summary: (s.description || '').slice(0, 220), newsSentiment: s.newsSentiment || 'unknown' };
+}
+
+export function tickerStoryPayload(stories: PromptStory[], money: MoneyData, loc: Locale) {
+  const shared = {
+    ...money, volumePcr: undefined, volumePutCallRatio: volumePutCall(money.volumePcr),
+    positionLeanText: leanText(loc, leanOf(money.oiPcr)), flowLeanText: leanText(loc, leanOf(volumePutCall(money.volumePcr))),
+    newOiNotionalText: fmtNotional(money.newOiNotional, loc),
+    session: money.optionsDate ? `${weekdayName(money.optionsDate, 'en')} ${money.optionsDate}` : null,
+  };
+  return { money: JSON.stringify(shared), stories: JSON.stringify(stories.map(storyFields)) };
+}
+
+export function storyPayload(stories: PromptStory[], loc: Locale = 'en'): string {
   return JSON.stringify(
     stories.map((s, i) => ({
-      n: i + 1,
-      ticker: s.ticker,
-      headline: s.title,
-      summary: (s.description || '').slice(0, 220),
-      newsSentiment: s.newsSentiment || 'unknown',
+      ...storyFields(s, i),
       money: {
         // 다크풀은 항상 null 이다 — AI 가 «0%» 나 «낮음»으로 서술하지 않도록 아예 뺀다
         newOiContracts: s.money.newOiContracts,
@@ -674,7 +685,7 @@ export async function serveSWR<T extends Record<string, any>>(opts: {
   key: string;
   freshSec: number;
   refresh: boolean;            // refresh=1 → force (re)generation (client bg-refresh / manual warm)
-  generate: () => Promise<T>;  // must resolve a truthy payload or throw; generatedAt is stamped here
+  generate: (previous: T | null) => Promise<T>;  // must resolve a truthy payload or throw; generatedAt is stamped here
   /**
    * ★2026-10-10 페이싱: 조절기가 수명(freshSec)을 기본값보다 짧게 줄였을 때, 기본 수명 «안에서» 일어나는 재생성은 신선도 «증가분»이다.
    * 증가분은 크레딧으로만 만들고, 크레딧이 안 되면 AWS 로 넘기지 않고 건너뛴다(옛 사본 유지). 기본 수명을 넘긴 재생성은 예전처럼 AWS 폴백 허용.
@@ -683,8 +694,9 @@ export async function serveSWR<T extends Record<string, any>>(opts: {
   /** 호출자가 «증가분»이라고 표시(사전 생성 크론) — 캐시가 없어도 증가분 등급으로 만든다 */
   extra?: boolean;
 }): Promise<SwrResult<T> | null> {
-  const { key, freshSec, refresh, generate } = opts;
-  const cached = await getFromCache<any>(key).catch(() => null);
+  const { key, freshSec, refresh } = opts;
+  const cached = await getFromCache<T>(key).catch(() => null);
+  const generate = () => opts.generate(cached);
 
   // NORMAL request with anything cached → serve instantly, never block.
   if (!refresh && cached) {

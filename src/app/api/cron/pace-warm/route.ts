@@ -1,3 +1,4 @@
+import { etDateOf, isNonTradingDay } from '@/lib/marketCalendar';
 // ============================================================================
 // 페이싱 조절기 크론 — 크레딧 사용 속도를 재서 신선도 단계를 올리고 내리고, 그 단계의 «사전 생성»을 돌린다.
 // ----------------------------------------------------------------------------
@@ -84,7 +85,7 @@ export async function GET(req: NextRequest) {
     if (forced) out.forced = { level: clampLevel(Number(q.get('level')) || 2), knobs };
     const canWarm = forced
         ? status.mode !== 'credit-off'
-        : inMarketWindow(t0) && status.level > 0 && status.mode !== 'credit-off' && status.mode !== 'done' && status.mode !== 'landing';
+        : inMarketWindow(t0) && !isNonTradingDay(etDateOf(t0)) && status.level > 0 && status.mode !== 'credit-off' && status.mode !== 'done' && status.mode !== 'landing';
     if (!canWarm) {
         out.prewarm = 'off';
         console.log(`[Cron/PaceWarm] level=${status.level} mode=${status.mode} 사전 생성 없음(장외·증가분 정지)`);

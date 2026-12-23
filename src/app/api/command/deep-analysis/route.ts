@@ -16,6 +16,7 @@ import { deepMetricXml } from '@/lib/ai/deepMaterialPrompt';
  */
 
 import { NextResponse, after } from 'next/server';
+import { inputDigest, singleFlight } from '@/lib/ai/generation';
 import { callBedrock } from '@/services/bedrockClient';
 import { withFreshTier } from '@/lib/ai/freshTier';
 import { restoreCommonTermsDeep } from '@/lib/ai/commonTerms';
@@ -199,6 +200,8 @@ function parseDeepModelText(text: string, ticker: string): any {
     return restoreCommonTermsDeep(analysis);
 }
 
+const pendingDeep = singleFlight<Awaited<ReturnType<typeof callBedrock>>>();
+
 export async function POST(req: Request) {
     const startTime = Date.now();
     let body: any = {};
@@ -218,7 +221,7 @@ export async function POST(req: Request) {
         //   실패해도 사용자용 «2분 쉬기» 키·폴백 캐시를 쓰지 않는다(예열 실패가 사용자 생성을 막지 않게). 검사(재료·가격 대조·출구 게이트)는 그대로다.
         warmReq = triggerReason === 'WARM' && isWarmAuthorized(req);
         //   증가분이지만 Sonnet 은 허락한다({ sonnet: true }) — 사용자가 받을 글과 같은 깊이를 미리 만드는 일이다(Sonnet 일일 상한은 사다리가 지킨다).
-        const callB = (args: Parameters<typeof callBedrock>[0]) => (warmReq ? withFreshTier(() => callBedrock(args), { sonnet: true }) : callBedrock(args));
+
         // ★ [2026-10-07 앱 강화 T5] 신뢰 레이어 재료(앱 새 화면, snapshot.trustLayer===1)는 별도 캐시 칸(v3: 템플릿+기준)·별도 경로 — 웹·옛 앱은 아래 기존 경로 그대로.
         const trust = isTrustDeepSnapshot(snapshot);
         const tokensNow = trust ? flowTokensFromDeepSnapshot(snapshot) : null;
@@ -601,6 +604,11 @@ All text fields use { "ko": "...", "en": "...", "ja": "..." } trilingual structu
         const gateAll = (a: any, strictAsOf: boolean) => aiqGateWrap(gateDeepAnalysis(a, tokensNow!, basis), deepTextSlots, aiqGround, aiqFacts, strictAsOf);
 
         // --- Call Bedrock (with retry + fallback) ---
+        // Include the validation basis and budget class as well as the full prompt.
+        const callB = (args: Parameters<typeof callBedrock>[0]) => pendingDeep(
+            inputDigest(etDateOf(Date.now()), warmReq, trust, tokensNow, basis, args),
+            () => (warmReq ? withFreshTier(() => callBedrock(args), { sonnet: true }) : callBedrock(args)),
+        );
         const bedrockResult = await callB({
             system: systemFinal,
             userPrompt,

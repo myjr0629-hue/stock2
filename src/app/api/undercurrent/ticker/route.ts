@@ -9,6 +9,8 @@
 
 import { NextResponse, after } from 'next/server';
 import { fetchMassive } from '@/services/massiveClient';
+import { inputDigest } from '@/lib/ai/generation';
+import { calendarKey } from '@/lib/marketBackdrop';
 import { pacingKnobs, BASELINE_KNOBS } from '@/lib/ai/creditPacing';
 import { isFreshTierSkipped } from '@/lib/ai/freshTier';
 import { loadAiqFacts } from '@/services/aiqContextService';
@@ -22,8 +24,8 @@ import { ucMoneyAtExit } from '@/lib/seo/ucMoneyExit';
 import { peekStructureLevelsDetailed } from '@/services/structureService';
 import { etLastClosedSessionDate, etDateOf, cashSessionPhaseAt } from '@/lib/marketCalendar';
 import {
-  reconcileOptionMoney, normLocale, isSpam, fetchMoney, hasRealMoney, buildSystem, storyPayload,
-  invokeJSON, ucCardsGate, cleanImage, enforceLanguage, enforceAmounts, enforceLean, factSentence, fmtNotional, volumePutCall, leanOf, leanText, serveSWR, type NewsItem,
+  reconcileOptionMoney, normLocale, isSpam, fetchMoney, hasRealMoney, buildSystem, tickerStoryPayload,
+  invokeJSON, ucCardsGate, cleanImage, enforceLanguage, enforceAmounts, enforceLean, factSentence, serveSWR, type NewsItem,
 } from '../shared';
 
 export const dynamic = 'force-dynamic';
@@ -55,7 +57,7 @@ export async function GET(request: Request) {
   const cacheKey = `undercurrent:ticker:v6:${ticker}:${loc}`; // v6: money reads name the session day (2026-09-28)
 
   // SWR: repeat lookups serve cache instantly (stale ok); client triggers refresh=1.
-  const generate = async () => {
+  const generate = async (previous: any) => {
     after(() => bumpUcSrc('gen'));   // 시간별 카운터(전·후 실측) — 응답 뒤에 쓴다
     // 1) this ticker's news + our money data, in parallel
     const [news, money] = await Promise.all([
@@ -95,12 +97,13 @@ export async function GET(request: Request) {
     const facts = real ? withReach(await loadAiqFacts(ticker, { origin, offEx: money, withHolders: true, withRanks: true }).catch(() => null), money.price) : null;
     const newLines = facts ? contextLines(facts, loc) : [];
     let groundText = '';
+    let inputId: string | undefined;
     if (stories.length > 0 || real) {
       const tickerReadSpec = newLines.length
         ? `2-3 plain sentences in the order FACT → MEANING → WATCH, grounded only in the money numbers and the NEW DATA LINES (honest if mixed/weak). The FACT sentence carries its as-of date; WATCH is one observable level or date written as a state, never a prediction. Do not mention what is missing.`
         : `1-2 plain sentences summarizing what the MONEY signals show for ${ticker} RIGHT NOW (grounded only in the money numbers; honest if mixed/weak).`;
-      const user = `Return {"tickerRead": "...", "cards":[...]}.
-- "tickerRead": ${tickerReadSpec}
+      const payload = tickerStoryPayload(stories, money, loc);
+      const user = `Return ${real ? `{"tickerRead": "...", "cards":[...]}.\n- "tickerRead": ${tickerReadSpec}` : '{"cards":[...]}.'}
 - "cards": one per story IN ORDER (may be empty array if no stories):
 {
  "plainTitle": "<short accessible rewrite of the headline>",
@@ -111,11 +114,17 @@ export async function GET(request: Request) {
  "tag": "<1-2 word theme>"
 }
 
-MONEY (current, for ${ticker}): ${JSON.stringify({ ...money, volumePcr: undefined, volumePutCallRatio: volumePutCall(money.volumePcr), positionLeanText: leanText(loc, leanOf(money.oiPcr)), flowLeanText: leanText(loc, leanOf(volumePutCall(money.volumePcr))), newOiNotionalText: fmtNotional(money.newOiNotional, loc) })}
+MONEY (current, for ${ticker}, applies to every story): ${payload.money}
 ${newLines.length ? `\nNEW DATA LINES (verified source data — each line carries its own as-of date; use these lines for the figures they hold):\n${newLines.map((l) => `- ${l}`).join('\n')}\n` : ''}
 STORIES:
-${storyPayload(stories, loc)}`;
+${payload.stories}`;
       const system = buildSystem(loc) + (newLines.length ? `\n\n${AIQ_DISCIPLINE_SHORT}` : '');
+      inputId = inputDigest(calendarKey(Date.now()), system, user, items.map(i => [i.article_url, i.published_utc, i.publisher?.name, i.image_url]));
+      if (previous?._inputId === inputId && previous.success && (!real || previous.tickerRead)
+          && Array.isArray(previous.cards) && previous.cards.length === stories.length
+          && previous.cards.every((c: any) => c?.plainTitle && c.whyItMatters && (!real || c.moneyRead))) {
+        return { ...previous, money };
+      }
       groundText = user;   // 근거 입력 = 데이터(MONEY·새 사실·이야기). system 의 문턱 숫자(>1.2 등)는 근거가 아니다
       try {
         const parsed = await invokeJSON(system, user, 4096, { purpose: 'UC', locale: loc, validate: ucCardsGate(loc, stories.length) });
@@ -177,6 +186,7 @@ ${storyPayload(stories, loc)}`;
       money,
       hasMoneyData: real,
       tickerRead: real ? tickerRead : null,
+      _inputId: inputId,
       count: cards.length,
       cards,
     };
@@ -195,6 +205,7 @@ ${storyPayload(stories, loc)}`;
     }
     if (!res) return NextResponse.json({ success: false, error: 'unavailable' }, { status: 503 });
     const out: any = { ...res.body, _cached: true, _stale: res.stale };
+    delete out._inputId;
     // 사본(만든 순간의 값)이 12시간 묵어도 그대로 나갔다(10/13 NVDA 월요일 09:35 ET 값 — 가격 229.28(실제 종가 226.32)·MU 풋플로어 1000(구조 800)).
     //   나가는 문에서 마지막 정규장 종가(적재된 EOD 행)와 저장된 구조 판본(계산 없음)으로 바로잡는다 — src/lib/seo/ucMoneyExit.ts
     if (out.money) {

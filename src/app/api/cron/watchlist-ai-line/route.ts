@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
     const detail = q.get('detail') === '1';
     const only = (q.get('t') || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z][A-Z0-9.]{0,6}$/.test(x));
     const targets = only.length ? only.slice(0, 30) : tickers;
-    const r = await generateLines(targets, { whyTickers: targets, deadline: t0 + BUDGET_MS, force, detail });
+    const r = await generateLines(targets, { publicOnly: !force, whyTickers: targets, deadline: t0 + BUDGET_MS, force, detail });
     const count: Record<string, number> = {};
     for (const v of Object.values(r.out)) count[v] = (count[v] || 0) + 1;
     const calls = await callsToday();

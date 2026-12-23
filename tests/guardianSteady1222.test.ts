@@ -31,17 +31,32 @@ const src = readFileSync('tests/rotationV3.test.ts', 'utf8');
 const good = (l: string) => new RegExp(`\\n    ${l}: '((?:[^'\\\\]|\\\\.)*)'`).exec(src.slice(src.indexOf('const GOOD')))![1].replace(/\\'/g, "'");
 const GOOD = { ko: good('ko'), en: good('en'), ja: good('ja') };
 
-test('순환매 글: 꺼짐 = 2분마다, 켜짐 = 10분까지 유지·겹침 없음', async () => {
+for (const rollback of [false, true]) test(`순환매 글: ${rollback ? '재사용 해제' : '근거 갱신'} 시 꺼짐 = 2분마다, 켜짐 = 10분까지 유지·겹침 없음`, async () => {
+    const old = process.env.GUARDIAN_REUSE_OFF;
+    if (rollback) process.env.GUARDIAN_REUSE_OFF = '1';
+    else delete process.env.GUARDIAN_REUSE_OFF;
+    store.clear(); expiry.clear(); on = false; _resetInsightStateForTest();
     const t0 = Date.parse(POST.timestamp), real = Date.now;
     Date.now = () => clock;
     _setMarketClockForTest(() => new Date(clock));
     _setModelCallerForTest((async () => { calls++; return { text: JSON.stringify(GOOD), model: 'm', usedFallback: false, elapsedMs: 0 }; }) as any);
-    const run = async (at: number) => { clock = at; const before = calls; const text = await N.generateRotationInsight(H.rotationCurrent(contextFromCore(POST, 'ko'), t0)); return [text.slice(0, 12), calls - before] as const; };
+    const run = async (at: number, changed = false) => {
+        clock = at;
+        const before = calls;
+        const ctx = H.rotationCurrent(contextFromCore(POST, 'ko'), t0);
+        if (!rollback && changed) ctx.dxy = at === t0 + 3 * min ? 100 : 101;
+        const text = await N.generateRotationInsight(ctx);
+        return [text.slice(0, 12), calls - before] as const;
+    };
     const min = 60_000;
     try {
         const [first, n0] = await run(t0);
         assert.equal(n0, 1); assert.ok(first.startsWith('10/23'), first);
-        assert.equal((await run(t0 + 3 * min))[1], 1, '꺼짐: 3분 뒤 다시 쓴다');
+        if (!rollback) {
+            _resetInsightStateForTest();
+            assert.deepEqual(await run(t0 + 3 * min), [first, 0], '같은 근거면 콜드 스타트도 재사용');
+        }
+        assert.equal((await run(t0 + 3 * min, true))[1], 1, '꺼짐: 3분 뒤 다시 쓴다');
         on = true;
         assert.deepEqual(await run(t0 + 7 * min), [first, 0], '켜짐: 4분 된 글을 그대로 쓴다');
         // 다른 인스턴스(메모리 없음)도 같은 저장본
@@ -57,5 +72,29 @@ test('순환매 글: 꺼짐 = 2분마다, 켜짐 = 10분까지 유지·겹침 �
         _resetInsightStateForTest(); _setMarketClockForTest(() => new Date(clock)); _setModelCallerForTest((async () => { calls++; return { text: JSON.stringify(GOOD), model: 'm', usedFallback: false, elapsedMs: 0 }; }) as any);
         expiry.set('guardian:gen:claim:rotation', t0 + 30 * min);
         assert.deepEqual(await run(t0 + 17 * min), [first, 1]);
-    } finally { Date.now = real; _setMarketClockForTest(null); _setModelCallerForTest(null); }
+    } finally {
+        if (old === undefined) delete process.env.GUARDIAN_REUSE_OFF; else process.env.GUARDIAN_REUSE_OFF = old;
+        Date.now = real; _setMarketClockForTest(null); _setModelCallerForTest(null); }
+});
+
+test('동시 요청의 3언어 생성 실패 후 같은 언어 복구도 한 번만 실행', async () => {
+    store.clear(); expiry.clear(); on = false; _resetInsightStateForTest();
+    const real = Date.now;
+    Date.now = () => clock;
+    clock = Date.parse(POST.timestamp);
+    _setMarketClockForTest(() => new Date(clock));
+    const labels: string[] = [];
+    _setModelCallerForTest(async args => {
+        labels.push(args.label ?? '');
+        await new Promise(resolve => setImmediate(resolve));
+        throw Error('offline failure');
+    });
+    try {
+        const run = () => N.generateRotationInsight(H.rotationCurrent(contextFromCore(POST, 'ko'), clock));
+        const [first, second] = await Promise.all([run(), run()]);
+        assert.equal(first, second);
+        assert.deepEqual(labels, ['Guardian/ROTATION_TRI', 'Guardian/ROTATION_ko']);
+    } finally {
+        Date.now = real; _setMarketClockForTest(null); _setModelCallerForTest(null);
+    }
 });

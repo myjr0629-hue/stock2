@@ -16,6 +16,7 @@ import { NextResponse } from 'next/server';
 import { fetchMassive } from '@/services/massiveClient';
 import { getFromCache } from '@/services/redisClient';
 import { fmpEtToIso } from '@/lib/fmpTime';
+import { inputDigest } from '@/lib/ai/generation';
 import { pacingKnobs, BASELINE_KNOBS } from '@/lib/ai/creditPacing';
 import { isFreshTierSkipped } from '@/lib/ai/freshTier';
 import { normLocale, isSpam, invokeJSON, ucCardsGate, langName, cleanImage, enforceLanguage, serveSWR, publicBase, type NewsItem, type Locale } from '../shared';
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
   const sim = simInputsFrom(new URL(request.url));
 
   // SWR: normal requests serve cache instantly (stale ok); client triggers refresh=1.
-  const generate = async () => {
+  const generate = async (previous: any = null) => {
     // 1) macro news (FMP general) + OUR market-wide money context, in parallel.
     //    Indices · futures · 10Y come from ONE session-labeled backdrop: the 10Y is the SIGNUM
     //    dashboard's own value (getMacroSnapshotSSOT), not /api/live/treasury (FRED/UST daily, T+1).
@@ -128,6 +129,7 @@ export async function GET(request: Request) {
     const facts = factsBlock(backdrop, { fed, fearGreed: { score: context.fearGreed, rating: context.fearGreedRating } });
 
     // 2) AI: macroRead + per-story market-impact cards (single call)
+    let inputId: string | undefined;
     let macroRead: string | null = null;
     let aiCards: any[] = [];
     let timeGuard: 'ok' | 'rewritten' | 'fallback' | 'no-ai' = 'ok';
@@ -159,6 +161,18 @@ ${facts}
 STORIES:
 ${JSON.stringify(stories.map((s, i) => ({ n: i + 1, headline: s.title, summary: s.description })))}`;
 
+      // Outside live sessions the polling minute isn't evidence. Keep all source dates,
+      // release times, story order and the full session label. Never promote a fallback.
+      if (!sim && !backdrop.cash.live && !backdrop.futures.live && !backdrop.us10y?.live) {
+        inputId = inputDigest(backdrop.calKey, system, user.replace(/^(CLOCK: [^\n]+?, )\d\d:\d\d ET\./m, '$1ET.'), stories, context);
+        if (previous?._inputId === inputId && previous.success && previous.macroRead
+            && !/\b\d{1,2}:\d{2}\b/.test(JSON.stringify([previous.macroRead, previous.cards]))
+            && ['ok', 'rewritten'].includes(previous.timeGuard) && !timeLabelViolation(previous.macroRead, backdrop, loc)
+            && Array.isArray(previous.cards) && previous.cards.length === stories.length
+            && previous.cards.every((c: any) => c?.plainTitle && c.whyItMatters && c.impactNote)) {
+          return { ...previous, context, backdrop };
+        }
+      }
       try {
         const parsed = await invokeJSON(system, user, 4096, { purpose: 'UC', locale: loc, validate: ucCardsGate(loc, stories.length) });
         macroRead = typeof parsed?.macroRead === 'string' ? parsed.macroRead : null;
@@ -220,7 +234,7 @@ ${JSON.stringify(stories.map((s, i) => ({ n: i + 1, headline: s.title, summary: 
       }
     }
 
-    return { success: true, locale: loc, context, backdrop, macroRead, timeGuard, count: cards.length, cards };
+    return { success: true, locale: loc, context, backdrop, macroRead, timeGuard, count: cards.length, cards, _inputId: inputId };
   };
 
   if (sim) {
@@ -236,7 +250,7 @@ ${JSON.stringify(stories.map((s, i) => ({ n: i + 1, headline: s.title, summary: 
   try {
     const res = await serveSWR({ key: cacheKey, freshSec: knobs.ucMacroFreshSec, baselineFreshSec: TTL_SEC, refresh: skipCache, generate });
     if (!res) return NextResponse.json({ success: false, error: 'unavailable' }, { status: 503 });
-    const body: any = res.body;
+    const { _inputId, ...body } = res.body;
     // An edition is written for ONE session. Across a boundary (open, close, ET midnight, futures
     // reopen/close) its words can turn false — «today» becomes yesterday — so it never goes out as-is:
     // current backdrop + the deterministic sentence, flagged stale so the client regenerates.

@@ -16,6 +16,7 @@ const terra = 'gpt-6.1-terra';
 const modelsByPurpose: Record<string, string[]> = {
     UC: [luna, haiku],
     Guardian: [haiku, luna],
+    FuturesShock: [haiku, luna],
     DeepAnalysis: ['claude-sonnet-5-5', haiku, luna],
     MorningBriefing: [haiku, 'gpt-5.4-mini'],
     CrossSector: [haiku, 'gpt-6.1-sol'],

@@ -13,6 +13,8 @@
 import { gammaFacts, gammaPromptRule, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { NextResponse } from 'next/server';
+import { inputDigest, singleFlight } from '@/lib/ai/generation';
+import { etDateOf } from '@/lib/marketCalendar';
 import { callBedrock } from '@/services/bedrockClient';
 import { jsonKeysGate } from '@/lib/ai/ladderGates';
 import { intelMaxTokens, parseIntelAnalyses, splitIntelBatches } from '@/lib/ai/intelBatch';
@@ -70,7 +72,7 @@ function buildDataBlock(stocks: StockData[], factsMap: Record<string, AiqFacts |
             : 'N/A';
         const sign = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}`;
         return `${s.ticker} ${na(s.price, (n) => `$${n.toFixed(2)}`)} (${na(s.changePct, (n) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`)})
-  GEX: ${na(s.gex, (n) => `${(n / 1e6).toFixed(1)}M`)} | Gamma: ${JSON.stringify(gammaFacts(s.gex, s.gammaFlipLevel, s.flipDirection))} ${gammaPromptRule} | PCR: ${na(s.pcr, (n) => n.toFixed(2))}
+  GEX: ${na(s.gex, (n) => `${(n / 1e6).toFixed(1)}M`)} | Gamma: ${JSON.stringify(gammaFacts(s.gex, s.gammaFlipLevel, s.flipDirection))} | PCR: ${na(s.pcr, (n) => n.toFixed(2))}
   Squeeze: ${na(s.squeezeScore, (n) => `${n}%`)} | NetPremium: ${na(s.netPremium, (n) => `$${(n / 1e6).toFixed(1)}M`)}
   CallWall: ${na(lvl(s.callWall), (n) => `$${formatLevelPrice(n)}`)} | PutFloor: ${na(lvl(s.putFloor), (n) => `$${formatLevelPrice(n)}`)} | MaxPain: ${na(lvl(s.maxPain), (n) => `$${formatLevelPrice(n)}`)} (${mpDist})
   Whale: ${s.whaleIndex ?? 'N/A'} | DarkPool: ${na(s.darkPoolPct, (n) => `${n}%`)} | IVSkew: ${na(s.ivSkew, sign)}${s.ivSkew == null ? '' : '%'}
@@ -193,6 +195,8 @@ const RULE4_OLD = /4\. CONCLUSION: Always end with an actionable environment ass
 const RULE4_NEW = `4. CONCLUSION: End with the WATCH point — one observable level, expiry date or data release a reader can check later, stated as a condition ("a close below the Put Floor $X would change this structure"). Never a prediction, a target, or advice.\n`;
 const SYSTEM_PROMPT_AIQ = `${SYSTEM_PROMPT.replace(RULE4_OLD, RULE4_NEW)}\n\n${AIQ_DISCIPLINE}\n${AIQ_INTEL_EXTRA}`;
 
+const pendingBatch = singleFlight<Awaited<ReturnType<typeof callBedrock>>>();
+
 export async function POST(req: Request) {
     try {
         if (!hasModelCredentials()) {
@@ -208,7 +212,11 @@ export async function POST(req: Request) {
         const cached: Record<string, { ko: string; en: string; ja: string }> = {};
         const needsFetch: StockData[] = [];
 
+        const seen = new Set<string>();
         for (const s of stocks) {
+            const id = JSON.stringify(s);
+            if (seen.has(id)) continue;
+            seen.add(id);
             try {
                 const key = `cache:intel-analysis:v8:g${GAMMA_MODEL_VERSION}:${s.ticker}`;
                 const entry = await getFromCache<{ ko: string; en: string; ja: string; basePrice: number }>(key);
@@ -281,6 +289,7 @@ export async function POST(req: Request) {
                 const userPrompt = `Analyze these ${batch.length} stocks using the provided indicators AND recent news.
 
 INDICATOR DATA:
+${gammaPromptRule}
 ${dataBlock}
 
 RECENT NEWS (from Polygon API):
@@ -297,7 +306,8 @@ CRITICAL:
                 const systemUsed = batchHasFacts ? SYSTEM_PROMPT_AIQ : SYSTEM_PROMPT;
 
                 // Call Bedrock Claude (with retry + fallback)
-                const bedrockResult = await callBedrock({
+                const batchKey = inputDigest(etDateOf(Date.now()), aiqIsOff, systemUsed, userPrompt);
+                const bedrockResult = await pendingBatch(batchKey, () => callBedrock({
                     system: systemUsed,
                     userPrompt,
                     maxTokens: intelMaxTokens(batch.length),
@@ -309,7 +319,7 @@ CRITICAL:
                     expectJson: true,   // ★2026-10-10 사다리 출구 가드
                     locale: 'multi',
                     validate: aiqIsOff ? jsonKeysGate(['analyses']) : intelAnalysesGate(batch.map(s => s.ticker), userPrompt),
-                });
+                }));
                 if (bedrockResult.truncated) truncatedBatches++;
 
                 // 잘린 응답은 «닫힌 항목만» 쓴다 — 잘린 문장이 화면에 나가지 않는다(parseIntelAnalyses)

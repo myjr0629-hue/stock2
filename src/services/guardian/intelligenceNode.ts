@@ -1,3 +1,4 @@
+import { inputDigest, sharePublication, singleFlight } from '@/lib/ai/generation';
 import { gammaFacts, gammaPromptRule, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import { readPromptVariant, type PromptVariant } from '@/lib/ai/promptVariant';
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
@@ -23,6 +24,7 @@ import { forecastHits, stripForecastSentences, checkComparisons, checkRanges } f
 // Supported locales
 type Locale = 'ko' | 'en' | 'ja';
 /** 새 생성의 INDEX_FACTS 근거와 저장본 NEXT 일정 검사에 쓰는 현재 프롬프트. */
+type InsightPrompt = (locale: Locale | 'multi') => string;
 type TacticalPrompts = (locale: Locale) => string;
 
 /**
@@ -198,7 +200,7 @@ const RETRY_BUDGET_MS = 25 * 1000;
 const TRANSLATE_BUDGET_MS = 35 * 1000;
 
 /** text = 자리표가 남은 정리본(저장·번역 원본) · basis = 그 글을 만들 때 프롬프트에 들어간 화면 숫자(2026-10-04) */
-interface CachedInsight { text: string; at: number; basis?: GNums | null; session?: TacticalSession; /** Tactical: 생성 재료에 종가 이후 선물 사실이 있었나(T2) */ futures?: boolean; futuresPct?: TacticalFuturesPct; /** Tactical: 생성 당시 재료 스냅샷(tacticalDriverSnapshot) — 저장본 지표 대조 기준(관문 10311033) */ drivers?: string }
+interface CachedInsight { inputId?: string; text: string; at: number; basis?: GNums | null; session?: TacticalSession; /** Tactical: 생성 재료에 종가 이후 선물 사실이 있었나(T2) */ futures?: boolean; futuresPct?: TacticalFuturesPct; /** Tactical: 생성 당시 재료 스냅샷(tacticalDriverSnapshot) — 저장본 지표 대조 기준(관문 10311033) */ drivers?: string }
 /** 생성기·복구가 돌려주는 단위 — tpl 은 자리표가 남은 글, 화면 글은 출구에서 화면 값으로 채운다 */
 export interface InsightOut { tpl: string; basis: GNums | null; session?: TacticalSession; /** Tactical 새 생성·신선 캐시만: 생성 재료에 선물 사실이 있었나(복구 글은 없음, T2) */ futures?: boolean; futuresPct?: TacticalFuturesPct; /** Tactical 새 생성: 생성 당시 재료 스냅샷 */ drivers?: string }
 const emptyByLocale = <T,>(v: T): Record<Locale, T> => ({ ko: v, en: v, ja: v });
@@ -442,7 +444,7 @@ async function readStoredInsight(type: InsightType, locale: Locale, nums?: GNums
     if (!redis) return null;
     const key = opts.previousKey ? `guardian:gemini:v2:reality:${locale}` : getRedisKey(type, locale);
     try {
-        const data = await redis.get(key) as { text?: string; updatedAt?: string; basis?: GNums | null; session?: TacticalSession; futures?: boolean; futuresPct?: TacticalFuturesPct; drivers?: string } | null;
+        const data = await redis.get(key) as { inputId?: string; text?: string; updatedAt?: string; basis?: GNums | null; session?: TacticalSession; futures?: boolean; futuresPct?: TacticalFuturesPct; drivers?: string } | null;
         if (!data?.text) return null;
         const at = data.updatedAt ? Date.parse(data.updatedAt) : 0;
         // ★2026-10-24 밤 검토 ① — 신선한 캐시로 쓸 때만 세션 일치를 본다(09:29 PRE 글이 09:31 REG 에서 «지금 개장 전» 그대로 나갔다). 복구는 세션 무관(글 보존).
@@ -455,7 +457,7 @@ async function readStoredInsight(type: InsightType, locale: Locale, nums?: GNums
             return null;
         }
         if (isPlaceholder(g.text)) return null;
-        return { text: g.tpl, at: Number.isFinite(at) ? at : 0, basis, session: data.session, ...(typeof data.futures === 'boolean' ? { futures: data.futures } : {}), futuresPct: data.futuresPct, ...(drivers ? { drivers } : {}) };
+        return { inputId: data.inputId, text: g.tpl, at: Number.isFinite(at) ? at : 0, basis, session: data.session, ...(typeof data.futures === 'boolean' ? { futures: data.futures } : {}), futuresPct: data.futuresPct, ...(drivers ? { drivers } : {}) };
     } catch (e) {
         console.warn("[IntelligenceNode] Redis load error:", e);
         return null;
@@ -463,13 +465,13 @@ async function readStoredInsight(type: InsightType, locale: Locale, nums?: GNums
 }
 
 /** Redis 에 쓰기 — 호출자는 반드시 gateText 를 통과한(그리고 대기 문구가 아닌) 글만 넘긴다. 나쁜 글로 좋은 캐시를 덮지 않는다. */
-async function writeStoredInsight(type: InsightType, locale: Locale, text: string, basis?: GNums | null, session?: TacticalSession, ttlSec = REDIS_TTL_SEC, futures?: boolean, futuresPct?: TacticalFuturesPct, drivers?: string): Promise<void> {
+async function writeStoredInsight(type: InsightType, locale: Locale, text: string, basis?: GNums | null, session?: TacticalSession, ttlSec = REDIS_TTL_SEC, futures?: boolean, futuresPct?: TacticalFuturesPct, drivers?: string, inputId?: string): Promise<void> {
     await archiveInsight(type, locale, text, basis, session, drivers);   // 완료 세션 보관본(EC2) — Upstash 저장본과 별개로
     const redis = getRedis();
     if (!redis) return;
     const key = getRedisKey(type, locale);
     try {
-        await redis.set(key, JSON.stringify({ text, basis: basis ?? null, updatedAt: new Date(Date.now()).toISOString(), ...(type === 'reality' ? { session: session ?? tacticalSessionAt(Date.now()), ...(typeof futures === 'boolean' ? { futures } : {}), ...(futuresPct ? { futuresPct } : {}), ...(drivers ? { drivers } : {}) } : {}) }), { ex: ttlSec });
+        await redis.set(key, JSON.stringify({ inputId, text, basis: basis ?? null, updatedAt: new Date(Date.now()).toISOString(), ...(type === 'reality' ? { session: session ?? tacticalSessionAt(Date.now()), ...(typeof futures === 'boolean' ? { futures } : {}), ...(futuresPct ? { futuresPct } : {}), ...(drivers ? { drivers } : {}) } : {}) }), { ex: ttlSec });
         console.log(`[IntelligenceNode] Saved ${key} to Redis (${text.length} chars)`);
     } catch (e) {
         console.warn("[IntelligenceNode] Redis save error:", e);
@@ -551,6 +553,7 @@ export function _setModelCallerForTest(fn: typeof callBedrock | null): void {
 }
 /** 테스트 전용 — 메모리 캐시·생성 실패 쿨다운 초기화 */
 export function _resetInsightStateForTest(): void {
+    _steady = { on: false, at: 0 };
     for (const type of Object.keys(_mem) as InsightType[]) {
         for (const locale of Object.keys(_mem[type]) as Locale[]) {
             _mem[type][locale] = null;
@@ -614,6 +617,19 @@ const TRI_SYSTEM = [
     'Response mode: these rules and the user message do not conflict. Do not explain these rules, refuse, ask questions or apologize; output the JSON object directly.',
 ].join('\n');
 
+function triPrompt(type: InsightType, nums: GNums, buildPrompt: InsightPrompt): string {
+    const locales: Locale[] = ['ko', 'en', 'ja'];
+    const shared = type !== 'gamma' && process.env.GUARDIAN_COMPACT === '1';
+    const blocks = locales.map(l => `=== ${LOCALE_NAMES[l].toUpperCase()} (${l}) INSTRUCTIONS ===\n${shared ? '' : buildPrompt(l)}${tokenRulesFor(type, l, nums)}`).join('\n\n');
+    const lead = shared ? buildPrompt('multi') : "Write the analysis once, in three languages, following each language's own instruction block below. All three must carry the same facts and the same placeholders. Return the JSON object only.";
+    return `${lead}\n\n${blocks}`;
+}
+
+function triInputId(type: InsightType, nums: GNums, user: string, now: number): string {
+    return inputDigest(type, etDateOf(now), tacticalSessionAt(now), nums, TRI_SYSTEM,
+        user.replace(/^AS_OF: [0-9T:.Z-]+$/gm, ''));
+}
+
 const TRI_CORRECTIVE = (reasons: Partial<Record<Locale, string[]>>) =>
     `\n\n[Rewrite request] The previous JSON failed these automatic checks — ${(['ko', 'en', 'ja'] as Locale[]).filter((l) => reasons[l]?.length).map((l) => `${l}: ${reasons[l]!.slice(0, 4).join(', ')}`).join(' | ')}. Rewrite the whole JSON object: use the placeholders exactly as defined (never type those numbers), no predictions or future tense, every above/below/미만/以上 statement must be true for the data, the same facts in all three languages, plain text only.${triHints(Object.values(reasons).flat() as string[])}`;
 /** 새 검사(claimChecks·절대 날짜) 사유 → 고쳐 쓰는 방법 한 줄씩(사유 코드만으로는 모델이 무엇을 고칠지 모른다) */
@@ -643,7 +659,7 @@ const TRI_RETRY_BUDGET_MS = 20 * 1000;
 const TRI_FALLBACK_MAX_ELAPSED_MS = 24 * 1000;
 
 /** 같은 프로세스에서 같은 종류를 동시에 요청하면(세 언어 스냅샷이 동시에 계산된다) 한 번만 생성한다 */
-const _triInflight = new Map<string, Promise<TriOutcome>>();
+const shareTri = singleFlight<TriOutcome>();
 
 /** 인스턴스 간 중복 생성 막기 — guardian:steady:on(재배포 없이 끄고 켠다, 기본 꺼짐). 읽기 실패는 «꺼짐»(예전 그대로) */
 const STEADY_ROTATION_TTL_MS = 10 * 60 * 1000;
@@ -724,7 +740,7 @@ function rotationCurrent(ctx: IntelligenceContext, now = Date.now()): Intelligen
     const session = tacticalSessionAt(now);
     return { ...ctx, asOf: new Date(now).toISOString(), session, ...(ctx.indexBasis ? { indexFacts: buildIndexFacts(ctx.indexBasis, session, now) } : {}) };
 }
-function rotationPromptFor(ctx: IntelligenceContext, locale: Locale): string {
+function rotationPromptFor(ctx: IntelligenceContext, locale: Locale | 'multi'): string {
     return buildRotationPrompt(ctx as RotationContext, locale);
 }
 
@@ -889,6 +905,17 @@ const LOCALE_NAMES: Record<Locale, string> = { ko: 'Korean', en: 'English', ja: 
 /** 번역 원본으로 먼저 볼 언어 순서 */
 const TRANSLATE_SOURCES: Record<Locale, Locale[]> = { ko: ['en', 'ja'], en: ['ko', 'ja'], ja: ['ko', 'en'] };
 
+// Concurrent callers can leave the same failed trilingual job together.
+// Share the raw response only. Each caller still validates against its current evidence.
+const pendingRecovery = singleFlight<Awaited<ReturnType<typeof callBedrock>>>();
+function callRecovery(args: Parameters<typeof callBedrock>[0]) {
+    const now = Date.now();
+    const key = inputDigest(etDateOf(now), tacticalSessionAt(now), {
+        ...args, userPrompt: args.userPrompt.replace(/^AS_OF: [0-9T:.Z-]+$/gm, ''),
+    });
+    return pendingRecovery(key, () => _modelCaller(args));
+}
+
 async function translateInsight(sourceText: string, from: Locale, to: Locale, type: InsightType): Promise<string | null> {
     try {
         const pairs = (n: number) => SECTION_LABELS[type][from].slice(0, n)
@@ -909,7 +936,7 @@ Output ONLY the ${LOCALE_NAMES[to]} translation as plain text: no preamble, no n
 ${LOCALE_NAMES[from]} text:
 ${sourceText}`;
 
-        const result = await _modelCaller({
+        const result = await callRecovery({
             modelId: MODELS.HAIKU_35,
             system: `You are an expert financial translator. You answer only with the translation, written entirely in ${LOCALE_NAMES[to]}.`,
             userPrompt: prompt,
@@ -939,7 +966,7 @@ ${sourceText}`;
 /** 모델 호출 — 실패하면 null(예전처럼 «Insight generation failed…» 글자를 돌려주지 않는다: 그 글자가 화면에 나갔다). */
 async function callInsightModel(prompt: string, locale: Locale, label: string, retry = false): Promise<string | null> {
     try {
-        const result = await _modelCaller({
+        const result = await callRecovery({
             modelId: MODELS.HAIKU_35,
             system: SYSTEM_PROMPTS[locale],
             userPrompt: prompt,
@@ -1076,7 +1103,7 @@ export class IntelligenceNode {
         const nums = guardianNumsFromAiContext(current);
         if (guardianMaterialIssues(nums).length) return { text: null };
         const variant = opts.regen === false ? 'a' : await readPromptVariant('tactical:prompt:b');
-        const prompts = (l: Locale) => buildTacticalPrompt(current, l, variant);
+        const prompts: InsightPrompt = l => buildTacticalPrompt(current, l, variant);
         const pct = promptFuturesPct(prompts(locale));
         // 재생성은 지금 선물 사실이 있어야 한다. 채택(regen=false)은 선물 휴식(17~18 ET) 중에도 더 새 저장본이면 쓴다.
         if (!pct && opts.regen !== false) return { text: null };
@@ -1118,7 +1145,7 @@ export class IntelligenceNode {
     }
 
     static async generateGammaInsight(ctx: IntelligenceContext): Promise<string> {
-        return IntelligenceNode.produceInsight('gamma', ctx, (locale) => `${gammaPromptRule} ${JSON.stringify(gammaFacts(ctx.netGex, ctx.gammaFlipPoint, ctx.flipDirection))}\n${GAMMA_PROMPTS[locale](ctx)}`);
+        return IntelligenceNode.produceInsight('gamma', ctx, (locale) => `${gammaPromptRule} ${JSON.stringify(gammaFacts(ctx.netGex, ctx.gammaFlipPoint, ctx.flipDirection))}\n${GAMMA_PROMPTS[locale === 'multi' ? 'en' : locale](ctx)}`);
     }
 
     /**
@@ -1130,7 +1157,7 @@ export class IntelligenceNode {
      * ★2026-10-04 숫자: 프롬프트에 자리표 규칙을 붙이고(guardianTokenRules), 저장은 자리표 글 + basis(이 ctx 의 값),
      *   돌려주는 글은 이 ctx 의 값으로 채운 화면 글이다. 원본·기준은 numbersFor 로 꺼내 판정(verdict.num)에 저장한다.
      */
-    private static async produceInsight(type: InsightType, ctx: IntelligenceContext, buildPrompt: (locale: Locale) => string): Promise<string> {
+    private static async produceInsight(type: InsightType, ctx: IntelligenceContext, buildPrompt: InsightPrompt): Promise<string> {
         const locale: Locale = ctx.locale || 'ko';
         const nums = guardianNumsFromAiContext(ctx);
         const out = await IntelligenceNode.produceInsightOut(type, locale, nums, buildPrompt);
@@ -1141,24 +1168,35 @@ export class IntelligenceNode {
      * 한 호출로 ko·en·ja 를 쓴다(JSON). 언어별로 검사(strict: 예측어 포함)해 통과한 것은 메모리·Redis 에 저장하고 돌려준다.
      * 실패 언어가 있으면 사유를 담은 교정 지시로 한 번 더(시간 여유가 있을 때). parsed=false 는 «모델 응답·파싱 실패»(호출자가 옛 방식으로).
      */
-    private static async generateTrilingual(type: InsightType, nums: GNums, buildPrompt: (locale: Locale) => string, opts: { ttlSec?: number; postFuturesDrift?: boolean } = {}): Promise<TriOutcome> {
-        // 요청마다 달라지는 확인 시각은 공유 키에서 뺀다. 뉴스·일정이 바뀌면 별도 생성하고,
-        // 공유 결과도 아래 호출자의 현재 근거로 재검사한다(언어별 중복 모델 호출 방지).
-        const material = type === 'reality' ? buildPrompt('en').replace(/^AS_OF: .*$/m, '').replace(/"asOf":"[^"]*",?/, '') : '';
-        const key = `${type}:${opts.postFuturesDrift ? "post-drift:" : ""}${JSON.stringify(nums)}:${material}`;
-        const inflight = _triInflight.get(key);
-        if (inflight) return inflight;
-        const job = IntelligenceNode.generateTrilingualOnce(type, nums, buildPrompt, opts).finally(() => { _triInflight.delete(key); });
-        _triInflight.set(key, job);
-        return job;
+    private static async generateTrilingual(type: InsightType, nums: GNums, buildPrompt: InsightPrompt, opts: { ttlSec?: number; postFuturesDrift?: boolean } = {}): Promise<TriOutcome> {
+        const user = triPrompt(type, nums, buildPrompt);
+        const now = Date.now();
+        // Only omit the request clock. Retain source timestamps, date, session, variant,
+        // numbers and filtered events (including events which have just elapsed).
+        const inputId = triInputId(type, nums, user, now);
+        const generate = () => IntelligenceNode.generateTrilingualOnce(type, nums, buildPrompt, { ...opts, user, inputId, startedAt: now });
+        if (opts.postFuturesDrift || opts.ttlSec || process.env.GUARDIAN_REUSE_OFF === '1' || await steadyOn()) {
+            return shareTri(`${inputId}:${opts.postFuturesDrift ? 'drift' : opts.ttlSec ?? 'normal'}`, generate);
+        }
+        return shareTri(inputId, async () => {
+            const read = async (): Promise<TriOutcome | null> => {
+                const out: TriOutcome['out'] = {};
+                await Promise.all((['ko', 'en', 'ja'] as const).map(async l => {
+                    const row = await readStoredInsight(type, l, nums, type === 'gamma' ? undefined : buildPrompt);
+                    if (!row || row.inputId !== inputId || Date.now() - row.at >= STEADY_MAX_AGE_MS) return;
+                    out[l] = { tpl: row.text, basis: row.basis ?? null, session: row.session, futures: row.futures, futuresPct: row.futuresPct, drivers: row.drivers };
+                }));
+                return out.ko && out.en && out.ja ? { parsed: true, out } : null;
+            };
+            return sharePublication(getRedis(), `guardian:tri:${inputId}`, read, generate);
+        });
     }
 
-    private static async generateTrilingualOnce(type: InsightType, nums: GNums, buildPrompt: (locale: Locale) => string, opts: { ttlSec?: number; postFuturesDrift?: boolean; dryRows?: Record<Locale, TacticalDryRow> } = {}): Promise<TriOutcome> {
-        const started = Date.now();
+    private static async generateTrilingualOnce(type: InsightType, nums: GNums, buildPrompt: InsightPrompt, opts: { ttlSec?: number; postFuturesDrift?: boolean; user?: string; inputId?: string; startedAt?: number; dryRows?: Record<Locale, TacticalDryRow> } = {}): Promise<TriOutcome> {
+        const started = opts.startedAt ?? Date.now();
         const dryRows = opts.dryRows;
         const locales: Locale[] = ['ko', 'en', 'ja'];
-        const blocks = locales.map((l) => `=== ${LOCALE_NAMES[l].toUpperCase()} (${l}) INSTRUCTIONS ===\n${buildPrompt(l) + tokenRulesFor(type, l, nums)}`).join('\n\n');
-        const user = `Write the analysis once, in three languages, following each language's own instruction block below. All three must carry the same facts and the same placeholders. Return the JSON object only.\n\n${blocks}`;
+        const user = opts.user ?? triPrompt(type, nums, buildPrompt);
         const triGate = triLangGate();
         const call = async (extra: string, retry: boolean): Promise<Partial<Record<Locale, string>> | null> => {
             const reservedAt = Date.now();
@@ -1257,13 +1295,13 @@ export class IntelligenceNode {
             const o = out[l];
             if (!o) continue;
             rememberInsight(type, l, o.tpl, now, nums, o.session, o.futures, o.futuresPct, o.drivers);
-            await writeStoredInsight(type, l, o.tpl, nums, o.session, opts.ttlSec, o.futures, o.futuresPct, o.drivers);
+            await writeStoredInsight(type, l, o.tpl, nums, o.session, opts.ttlSec, o.futures, o.futuresPct, o.drivers, opts.inputId);
         }
         console.log(`[IntelligenceNode] trilingual ${type}: ${Object.keys(out).join(',') || '없음'} 통과 (${Date.now() - started}ms)`);
         return { parsed: true, out };
     }
 
-    private static async produceInsightOut(type: InsightType, locale: Locale, nums: GNums, buildPrompt: (locale: Locale) => string): Promise<InsightOut> {
+    private static async produceInsightOut(type: InsightType, locale: Locale, nums: GNums, buildPrompt: InsightPrompt): Promise<InsightOut> {
         // 새 생성 검사에 쓰는 현재 프롬프트 — Tactical(INDEX_FACTS·일정)과 순환매 v3(INDEX_FACTS·보도·섹터 재료). 저장본 검사에서 순환매는 쓰지 않는다(gateText).
         const tacticalPrompts = type !== 'gamma' ? buildPrompt : undefined;
         const now = Date.now();
@@ -1278,7 +1316,10 @@ export class IntelligenceNode {
         const stored = await readStoredInsight(type, locale, nums, tacticalPrompts);
         if (stored) {
             if (!mem || stored.at >= mem.at) rememberInsight(type, locale, stored.text, stored.at, stored.basis, stored.session, stored.futures, stored.futuresPct, stored.drivers);
-            if (now - stored.at < ttl && !lacksFuturesNow(type, stored.futures, tacticalPrompts?.(locale))) {
+            const age = now - stored.at;
+            const sameInput = age >= ttl && age < STEADY_MAX_AGE_MS && stored.inputId && process.env.GUARDIAN_REUSE_OFF !== '1'
+                && stored.inputId === triInputId(type, nums, triPrompt(type, nums, buildPrompt), now);
+            if ((age < ttl || sameInput) && !lacksFuturesNow(type, stored.futures, tacticalPrompts?.(locale))) {
                 console.log(`[IntelligenceNode] Redis cache hit for ${type}/${locale} (age: ${((now - stored.at) / 1000).toFixed(0)}s, TTL: ${ttl / 1000}s)`);
                 return { tpl: stored.text, basis: stored.basis ?? null, futures: stored.futures, futuresPct: stored.futuresPct, drivers: stored.drivers };
             }
@@ -1612,4 +1653,4 @@ export class IntelligenceNode {
 }
 
 /** 비교·시험 전용(scripts/rotation-v3-compare.cjs·tests/rotationV3.test.ts) — 운영 경로와 같은 함수를 그대로 노출한다(동작 변경 없음) */
-export const _rotationCompareHooks = { gateText, tokenizeInsight, rotationCurrent, rotationPromptFor, tokenRulesFor, TRI_SYSTEM, parseTriJson, restoreSectorLabels };
+export const _rotationCompareHooks = { triPrompt, gateText, tokenizeInsight, rotationCurrent, rotationPromptFor, tokenRulesFor, TRI_SYSTEM, parseTriJson, restoreSectorLabels };

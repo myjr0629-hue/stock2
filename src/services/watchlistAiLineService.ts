@@ -341,7 +341,7 @@ export async function readWatchlistEvidence(tickers: string[], whySymbols: strin
  * 여러 종목 생성 — 잠금·쉬기·하루 상한·«같은 지형이면 그대로»를 지난 종목만 AI 를 부른다.
  * opts.force = 같은 지형이어도 다시(점검용 — 크론 ?force=1 에서만).
  */
-export async function generateLines(tickers: string[], opts: { deadline?: number; force?: boolean; detail?: boolean; cachedContextOnly?: string[]; whyTickers?: string[]; loc?: AiLineLocale } = {}): Promise<GenSummary> {
+export async function generateLines(tickers: string[], opts: { deadline?: number; force?: boolean; detail?: boolean; cachedContextOnly?: string[]; whyTickers?: string[]; publicOnly?: boolean; loc?: AiLineLocale } = {}): Promise<GenSummary> {
     const t0 = Date.now();
     const deadline = opts.deadline ?? t0 + 45_000;
     const out: Record<string, GenOutcome> = {};
@@ -353,7 +353,9 @@ export async function generateLines(tickers: string[], opts: { deadline?: number
     const uniq = [...new Set([...legacy, ...whyRequested])];
     if (aiLineOff()) { uniq.forEach((t) => { out[t] = 'off'; }); return { asked: uniq.length, out, reasons, ms: 0 }; }
 
-    const { lines, failed, off, shadows, moveUntil } = await readLines(uniq, whyRequested.size ? opts.loc ?? 'ko' : undefined, t0);
+    const { lines, failed, off, shadows, moveUntil, whyOn } = await readLines(uniq, whyRequested.size ? opts.loc ?? 'ko' : undefined, t0);
+    // A disabled Why experiment has no reader. Move has independent readers and its own switch.
+    if (opts.publicOnly && !whyOn && !moveUntil) whyRequested.clear();
     const whyDue = new Set([...whyRequested].filter(t => moveUntil ? moveUntil[t] <= t0 : !(shadows[t] && shadows[t]!.retryAt > t0)));
     if (off) { uniq.forEach((t) => { out[t] = 'off'; }); return { asked: uniq.length, out, reasons, ms: Date.now() - t0 }; }
     const whyLock = (t: string) => 'wl-ai:lock:' + t;

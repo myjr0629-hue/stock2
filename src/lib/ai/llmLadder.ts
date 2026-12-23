@@ -6,7 +6,7 @@ import { bedrockFallbackAllowed } from './bedrockPolicy';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { signV4 } from '@/lib/ai/awsSigV4';
 import {
-    classifyHttpFailure, normalizeJsonText, parseMessageResponse, shapeH55Body,
+    cacheAnalysisPrefix, classifyHttpFailure, normalizeJsonText, parseMessageResponse, shapeH55Body,
     type Effort, type FailKind, type ParsedMessage,
 } from '@/lib/ai/llmRequest';
 import { costOf, type PriceModel, type TokenUsage } from '@/lib/ai/llmPricing';
@@ -701,6 +701,9 @@ async function tryRung(
         effort: sonnet ? (sonnet.effort ?? 'low') : cfg.effort, thinking: sonnet ? sonnet.thinking : cfg.thinking,
     });
 
+    if (id === 'a55' && !req.dryRun && process.env.AI_PREFIX_CACHE_OFF !== '1') {
+        cacheAnalysisPrefix(body, req.purpose, req.userPrompt);
+    }
     let r: RungResult;
     try {
         r = (id === 'a55' || id === 'a55s')

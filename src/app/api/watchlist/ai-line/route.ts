@@ -56,12 +56,12 @@ export async function GET(request: Request) {
     const whyDue = tickers.filter(t => {
         const shadow = read.shadows[t];
         if (read.whyOn && (shadow?.status === 'ai' || shadow?.status === 'rule') && shadow.line && shadow.line.until > now) why[t] = shadow.line;
-        return read.moveUntil ? read.moveUntil[t] <= now : !shadow || shadow.retryAt <= now;
+        return read.moveUntil ? read.moveUntil[t] <= now : read.whyOn && (!shadow || shadow.retryAt <= now);
     }).slice(0, MAX_BG);
     if (bg.length || whyDue.length) {
         after(async () => {
             try {
-                const r = await generateLines(bg, { whyTickers: whyDue, loc, deadline: Date.now() + 45_000, cachedContextOnly: bg.filter(t => !staleHint.has(t)) });
+                const r = await generateLines(bg, { publicOnly: true, whyTickers: whyDue, loc, deadline: Date.now() + 45_000, cachedContextOnly: bg.filter(t => !staleHint.has(t)) });
                 console.log(`[watchlist/ai-line] 뒤에서 생성 ${bg.length}종목 ${r.ms}ms ${JSON.stringify(r.out)}`);
             } catch (e) { console.warn('[watchlist/ai-line] 생성 실패:', (e as Error)?.message); }
         });
