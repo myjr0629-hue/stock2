@@ -65,21 +65,22 @@ export function selectMyInsightCard(lines: Record<string, StoredLine | null>, ti
   return null;
 }
 
-// 12/22 실측(270px·12.5px·낱말 단위 줄바꿈): 종목 이름 몫과 줄 끝 빈칸을 빼면 한국어는 이 폭까지 두 줄
-const KO_TWO_LINES_EM = 40.6;
+// 움직인 이유는 세 줄까지 쓴다(270px·12.5px). 종목 이름 몫과 줄 끝 빈칸을 뺀 폭 — 두 줄 제한에서는 쉬운 이유가 빠지고 옵션 용어가 대신 나갔다.
+const MOVE_EM = { ko: 60, ja: 57 } as const;
+const EN_MOVE = 105;
 const FINISH: Record<'ko' | 'ja', [RegExp, string]> = {
   ko: [/(하락했|상승했|급락했|급등했|반등했|내렸|올랐|떨어졌)(?:고|으며)$/, '습니다.'],
   ja: [/((?:下落|上昇|急落|急騰|続落|続伸|反落|反発)し)$/, 'ました。'],
 };
 
-/** 이유 글을 카드 두 줄에 맞춘다. 앞 절만 남기면 «하락했고»·«下落し»처럼 말이 끊긴다 — 끝맺을 수 있는 말만 끝맺고 아니면 쓰지 않는다. */
+/** 이유 글을 카드 세 줄에 맞춘다. 앞 절만 남기면 «하락했고»·«下落し»처럼 말이 끊긴다 — 끝맺을 수 있는 말만 끝맺고 아니면 쓰지 않는다. */
 export function fitMoveLine(text: string, loc: Loc): string | null {
   if (loc === 'en') {
     // «…a bill; Nvidia dropped with the group.» — 쌍반점 앞은 그 자체로 온전한 문장이다
-    const head = text.length > EN_TWO_LINES ? text.split('; ')[0] : text;
-    return fitTwoLines(head, loc);
+    const head = text.length > EN_MOVE ? text.split('; ')[0] : text;
+    return head.length <= EN_MOVE ? head : fitTwoLines(head, loc);
   }
-  const max = loc === 'ko' ? KO_TWO_LINES_EM : JA_TWO_LINES_EM;
+  const max = MOVE_EM[loc];
   if (lineWidthEm(text) <= max) return text;
   const head = text.slice(0, Math.max(text.lastIndexOf(loc === 'ko' ? ', ' : '、'), 0));
   const [end, tail] = FINISH[loc];
@@ -87,7 +88,7 @@ export function fitMoveLine(text: string, loc: Loc): string | null {
   return why && lineWidthEm(why) <= max ? why : null;
 }
 
-/** 본인 종목이 오늘 움직인 이유 — 확인된 글이 있으면 레벨 해석보다 먼저. 카드 글은 두 줄에 맞는 만큼만(넘치면 첫 절). */
+/** 본인 종목이 오늘 움직인 이유 — 확인된 글이 있으면 레벨 해석보다 먼저. 카드 글은 세 줄에 맞는 만큼만(넘치면 첫 절). */
 export function selectMyMoveCard(moves: Record<string, PublicMove>, tickers: readonly string[], loc: Loc, now = Date.now()): GateValue | null {
   for (const ticker of tickers) {
     const m = moves[ticker];
