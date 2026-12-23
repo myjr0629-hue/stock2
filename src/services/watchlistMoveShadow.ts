@@ -154,7 +154,7 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
 }
 
 interface Pulse { items?: { headline?: string; summaryEN?: string; publishedAt: string; source: string }[] }
-interface Brief { date: string; guard?: { ok: boolean }; reportEvidence?: { news?: MoveArticle[] } }
+interface Brief { date: string; guard?: { ok: boolean }; reportEvidence?: { news?: (MoveArticle & { id?: string })[] } }
 interface Calendar { rows?: EarningsRow[]; generatedAt?: string }
 type Actuals = Record<string, number>;
 
@@ -188,6 +188,8 @@ export async function prepareMoveBatch(ts: string[], rows: Record<string, any>, 
         .map(a => ({ title: a.headline || a.summaryEN || '', publishedAt: a.publishedAt, source: a.source, via: 'pulse' }));
     if (report?.date === day && report.guard?.ok === true) {
         for (const a of report.reportEvidence?.news ?? []) {
+            // 마감 리포트로 보낸 인용을 다음 왜 회차의 새 기사로 되먹이지 않는다.
+            if (/^move-\d+$/.test(a.id ?? '')) continue;
             common.push({ title: a.title, publishedAt: a.publishedAt, source: a.source, via: 'close' });
         }
     }

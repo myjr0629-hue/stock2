@@ -7,6 +7,6 @@
     "@aws-sdk/client-bedrock-runtime": "^3.500.0"
   },
   "scripts": {
-    "prepare": "esbuild ../../src/lib/ai/llmLadder.ts --bundle --platform=node --target=node20 --format=cjs --external:@aws-sdk/client-bedrock-runtime --outfile=ladder.generated.cjs"
+    "prepare": "esbuild ladder.generated=../../src/lib/ai/llmLadder.ts closingMoves.generated=../../src/lib/ai/closingMoves.ts --bundle --platform=node --target=node20 --format=cjs --external:@aws-sdk/client-bedrock-runtime --outdir=. --out-extension:.js=.cjs"
   }
 }

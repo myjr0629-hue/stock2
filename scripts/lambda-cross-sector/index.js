@@ -4,6 +4,7 @@ const https = require('https');
 const KEYLEVELS = require('./keyLevels');
 const INDEXLEVELS = require('./indexLevels');
 const CLOSING = require('./closingReport');
+const { readClosingMoves } = require('./closingMoves.generated.cjs');
 
 const SECTOR_IDS = [
     'm7', 'physical_ai', 'silicon_core', 'power_matrix', 'bio_pulse',
@@ -59,6 +60,16 @@ async function redisGet(key) {
     } catch {
         return null;
     }
+}
+
+// Optional evidence from the same cache as the move writer. A miss never triggers generation.
+async function readMoveBatch(keys) {
+    if (!EC2_PROXY_KEY) return [];
+    const res = await fetch(`${EC2_PROXY_URL}/mget?keys=${keys.map(encodeURIComponent).join(',')}`, {
+        headers: { Authorization: `Bearer ${EC2_PROXY_KEY}` },
+        signal: AbortSignal.timeout(2500),
+    });
+    return res.ok ? (await res.json()).results : [];
 }
 
 async function redisSet(key, value, ttlSeconds) {
@@ -284,7 +295,10 @@ exports.handler = async (event, context) => {
         const readings = { btc: redisBtc, fearGreed: redisFng, vix: redisVix, vix3m: redisVix3m, us10y: redisTnx, dollar: redisDxy,
             usdkrw: redisUsdkrw, usdjpy: redisUsdjpy, gold: redisGold, oil: redisOil, tlt: redisTlt,
             futures: { es: redisSpx, nq: redisNq, rty: redisRut } };
-        const reportEvidence = { sessionDate: todayDate, readings, regularClose: cashCloses, news: [...marketNews, ...sectorSummaries.flatMap(s => s.news)], events: upcomingEvents };
+        const moves = await readClosingMoves(readMoveBatch, validSnapshots, todayDate, now, closeMinutes, { spx: idxSpx, nasdaq: idxNasdaq });
+        const moveNews = CLOSING.newsEvidence(moves, todayDate, now, closeMinutes, 'move');
+        const reportEvidence = { sessionDate: todayDate, readings, regularClose: cashCloses,
+            news: [...moveNews, ...marketNews, ...sectorSummaries.flatMap(s => s.news)], events: upcomingEvents };
         const prompt = CLOSING.buildClosingPrompt({ sessionDate: todayDate, macroStr, levelsSection: INDEXLEVELS.levelsPromptSection(levelsBlock.block),
             evidence: reportEvidence, sectorSummaries, keyLevelsSchema: KEYLEVELS.SCHEMA_EXAMPLE, keyLevelsRequirement: KEYLEVELS.REQUIREMENT });
 

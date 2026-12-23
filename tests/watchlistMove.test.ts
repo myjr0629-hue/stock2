@@ -84,6 +84,10 @@ test('12/22 pre-market: overnight report, coordinated subjects and the archived 
     const orig = Date.now;
     Date.now = () => now;
     try {
+        cache.set('postmarket:cross-brief-v4:' + date, { date, guard: { ok: true }, reportEvidence: { news: [
+            { ...joint, id: 'move-1', title: 'Chip stocks fall after a new export vote' },
+            { ...joint, id: 'market-1', title: 'Chip stocks slide after the export bill passes' },
+        ] } });
         cache.set('newsarchive:v1:' + date, { items: [{ summaryEN: 'Chip stocks fall after House passes bill tightening AI export controls', source: 'CNBC', publishedAt: date + 'T09:26:00Z' }] });
         // One company title is required before a group headline may explain the move.
         cache.set(moveNewsKey('NVDA'), [{ ...joint, ref: 'r1', fetchedAt: now }]);
@@ -91,7 +95,9 @@ test('12/22 pre-market: overnight report, coordinated subjects and the archived 
         await run('NVDA');
         const titles = cache.get(moveKey('NVDA', date)).facts.articles.map((a: MoveArticle) => a.title);
         assert.ok(titles.includes('Chip stocks fall after House passes bill tightening AI export controls'));
-        assert.equal(titles.length, 2);
+        assert.ok(titles.includes('Chip stocks slide after the export bill passes'));
+        assert.ok(!titles.includes('Chip stocks fall after a new export vote'));
+        assert.equal(titles.length, 3);
     } finally { Date.now = orig; }
 });
 

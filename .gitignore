@@ -100,3 +100,4 @@ harvest_lambda.zip
 .agent/hud/
 .agent/marketing/.heartbeat
 /scripts/lambda-cross-sector/ladder.generated.cjs
+/scripts/lambda-cross-sector/closingMoves.generated.cjs

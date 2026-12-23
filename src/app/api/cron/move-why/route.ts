@@ -1,7 +1,7 @@
 // 크론 — «왜 움직였나» 예열. 인기 종목과 그날 크게 움직인 종목의 이유를 30분마다 확인한다.
 // 같은 기사·같은 방향이면 모델을 다시 부르지 않는다(watchlistMoveShadow). 화면은 저장본만 읽는다.
 import { NextRequest, NextResponse } from 'next/server';
-import { PREWARM_TICKERS } from '@/lib/ai/creditPacing';
+import { MOVE_TICKERS } from '@/lib/ai/moveEvidence';
 import { etDateOf, isNonTradingDay } from '@/lib/marketCalendar';
 import { generateLines } from '@/services/watchlistAiLineService';
 import { loadMovers } from '@/services/todayPicksService';
@@ -10,9 +10,6 @@ import { readWhyMarket } from '@/services/whyMarketService';
 import { readWhyFeed } from '@/services/whyPageService';
 import { getFromCache, mgetFromCache, setInCache } from '@/services/redisClient';
 import { INDEXNOW_HOST, submitIndexNow } from '@/lib/seo/indexNow';
-
-// 많이 담지만 인기 목록에 없는 종목 — 빠지면 장전 글에 머문다
-const ALSO_HELD = ['MRVL', 'SNDK', 'RKLB', 'ASTS', 'IONQ', 'RGTI', 'OKLO', 'VST', 'NVO'];
 
 const CHUNK = 50;
 
@@ -54,7 +51,7 @@ export async function GET(req: NextRequest) {
     if (isNonTradingDay(etDateOf(t0))) return NextResponse.json({ success: true, skipped: 'non-trading-day' });
     const movers = await loadMovers(t0).then(m => m.rows.map(r => r.ticker)).catch(() => [] as string[]);
     // 크게 움직인 종목부터 — 시간이 모자라면 뒤쪽 인기 종목이 다음 회차로 밀린다.
-    const targets = [...new Set([...movers.slice(0, 25), ...ALSO_HELD, ...PREWARM_TICKERS])];
+    const targets = [...new Set([...movers.slice(0, 25), ...MOVE_TICKERS])];
     // 저장소는 한 번에 읽는 키 수가 제한된다 — 100종목을 넘기면 읽기가 통째로 비어 아무것도 갱신되지 않는다
     for (let i = 0; i < targets.length && Date.now() < t0 + 235_000; i += CHUNK) {
         await generateLines([], { whyTickers: targets.slice(i, i + CHUNK), loc: 'en', deadline: t0 + 270_000 });

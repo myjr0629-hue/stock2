@@ -22,7 +22,7 @@ assert.throws(() => options(['--variant', 'c']));
 const gammaB = archivedInput(record, options(['--variant', 'b']).variant);
 assert.equal(archivedInput(record, 'a').prompt, input.prompt);
 assert.equal(createHash('sha256').update(input.prompt).digest('hex'),
-    '2ebca5da56a8c140ca127011e2ec71584f8f59c316de272abc9e143142fde74e'); // 수정 전 빌더의 동일 입력
+    '79ae55be09447a5623aa15ef1a839b09a2aab46fce83e0ffb0ec8e1b145e45de'); // 감마 v3 지시 포함, 왜 사건이 없는 기본 프롬프트
 const gammaRule = gammaB.prompt.match(/\nFor gammaOptions\.insight,[^\n]+/)[0];
 for (const concept of ['measured universe first', 'signed GEX', 'hedge responses', 'next same-universe GEX', 'PCR', 'SPY level to M7', 'investor intent']) assert.ok(gammaRule.includes(concept));
 assert.deepEqual({ ...gammaB, prompt: gammaB.prompt.replace(gammaRule, '') }, input);

@@ -6,9 +6,8 @@ import type { MoveLine } from '@/lib/ai/watchlistMoveGuard';
 import { etDateOf, isNonTradingDay, prevTradingDate, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { etClock, etWallTimeToMs, shiftDate } from '@/lib/marketSession';
 import { mgetFromCache } from './redisClient';
-
-// 읽기 경로가 생성 모델 모듈을 불러오지 않도록 저장 키를 여기서 공유한다.
-export const moveKey = (ticker: string, date: string) => 'wl-ai:move:v2:' + date + ':' + ticker;
+import { moveKey } from '@/lib/ai/moveEvidence';
+export { moveKey };
 
 export const MOVE_PUBLIC_SWITCH = 'wl-ai:move-public:v1';
 export interface PublicMove {

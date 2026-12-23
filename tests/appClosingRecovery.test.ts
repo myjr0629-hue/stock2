@@ -30,7 +30,7 @@ function harness(locale: string, fetch: (url: string, options: any) => Promise<a
     const routes: string[] = [];
     const timers = new Map<number, () => void>();
     let timerId = 0;
-    const setters = Object.fromEntries(['CrossBriefError', 'CrossBriefLoading', 'ClosingDate', 'ClosingReports', 'GlobalReportLoading', 'ExpandedReport', 'CrossBrief', 'CrossMacro', 'VixTerm', 'CrossBriefGeneratedAt', 'IntelTab'].map(key => [`set${key}`, (value: any) => { state[key] = value; }]));
+    const setters = Object.fromEntries(['CrossBriefError', 'CrossBriefLoading', 'ClosingDate', 'ClosingReports', 'GlobalReportLoading', 'ExpandedReport', 'CrossBrief', 'CrossMacro', 'CrossEvents', 'VixTerm', 'CrossBriefGeneratedAt', 'IntelTab'].map(key => [`set${key}`, (value: any) => { state[key] = value; }]));
     const deps = { ...setters, reportDate, crossBriefUrl, locale, AbortController,
         router: { replace: (url: string, options: any) => { assert.deepEqual(options, { scroll: false }); routes.push(url); } },
         window: { setTimeout: (fn: () => void, ms: number) => { assert.equal(ms, 12000); timers.set(++timerId, fn); return timerId; }, clearTimeout: (id: number) => timers.delete(id) },
@@ -56,6 +56,7 @@ async function main() {
         const h = harness(locale, async url => { calls.push(url); return url.includes('date=') ? response({}, 404) : success(LATEST); });
         const cancel = h.start(DAY);
         assert.equal(h.state.CrossBriefLoading, true);
+        assert.deepEqual(h.state.CrossEvents, []);
         assert.match(h.render(DAY), /LOADING_MARKER/);
         await flush();
         assert.equal(h.state.CrossBriefError, true);

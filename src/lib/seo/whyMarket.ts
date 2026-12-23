@@ -1,3 +1,4 @@
+import { moveEventKeys } from '@/lib/ai/moveEvidence';
 import type { Loc } from '@/lib/earningsWeek';
 import { SECTOR_ETF_KO, SECTOR_NAME_EN, SECTOR_NAME_JA } from '@/lib/ai/sectorLabels';
 import { moveLanguageFits } from '@/lib/ai/watchlistMoveGuard';
@@ -99,16 +100,6 @@ export function publishable(text: Text, change: number) {
   return EP_LOCALES.every(l => text[l]?.trim() && moveLanguageFits(text[l], change) && !jargon.test(text[l].normalize('NFKC')));
 }
 
-// 검증 단계에서 같은 사건으로 판정한 인용 기사끼리만 묶는다. 매체가 다르면
-// 등락 표현을 뺀 원인 절 전체가 일치해야 한다. 주제 낱말 일부만으로는 합치지 않는다.
-function eventKeys(m: WhyMove) {
-  const normalize = (s: string) => s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
-  const keys = m.sources.map(a => 'article/' + normalize(a.title));
-  const clause = normalize(m.text.en).match(/\b(?:after|because|following|as) (.+?)(?:[.;]$|; |, (?:and |dragging |weighing |lifting ))/u)?.[1];
-  if (m.sector && clause && clause.split(' ').length >= 5) keys.push('cause/' + clause);
-  return keys;
-}
-
 // 그 업종이 오늘 지수와 같은 방향으로 11개 업종 가운데 가장 크게 움직였는가
 function leads(symbol: string | undefined, sectors: Fund[], direction: ReturnType<typeof marketDirection>) {
   if (direction !== 'up' && direction !== 'down') return false;
@@ -122,7 +113,7 @@ export function sectorReason(stocks: MarketStock[], direction: ReturnType<typeof
   const groups = new Map<string, Map<string, WhyMove>>();
   for (const { move: m, change } of stocks) {
     if (m.cause !== 'sector' || (direction !== 'mixed' && direction !== (change > 0 ? 'up' : 'down'))) continue;
-    for (const key of eventKeys(m)) {
+    for (const key of moveEventKeys(m.sources, m.text.en, !!m.sector)) {
       const id = [m.date, m.session, Math.sign(change), m.sector?.symbol, key].join('/');
       const group = groups.get(id) ?? new Map<string, WhyMove>();
       group.set(m.ticker, m);

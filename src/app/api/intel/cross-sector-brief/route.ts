@@ -11,7 +11,8 @@ import { readPromptVariant } from '@/lib/ai/promptVariant';
 import { dryClock, replaySnapshotAllowed } from '@/lib/ai/crossBriefDryClock';
 import { NextResponse } from 'next/server';
 import { getLatestSnapshot, getSnapshotByDate } from '@/lib/supabase/snapshot';
-import { getFromCache, setInCache } from '@/services/redisClient';
+import { getFromCache, mgetFromCacheStrict, setInCache } from '@/services/redisClient';
+import { readClosingMoves } from '@/lib/ai/closingMoves';
 import { callBedrock } from '@/services/bedrockClient';
 import { multiLangJsonGate, collectLocaleStrings, scriptPurityReasons } from '@/lib/ai/ladderGates';
 import { restoreCommonTermsDeep } from '@/lib/ai/commonTerms';
@@ -396,7 +397,10 @@ export async function POST(req: Request) {
         const readings = { btc: redisBtc, fearGreed: redisFng, vix: redisVix, vix3m: redisVix3m, us10y: redisTnx, dollar: redisDxy,
             usdkrw: redisUsdkrw, usdjpy: redisUsdjpy, gold: redisGold, oil: redisOil, tlt: redisTlt,
             futures: { es: redisSpx, nq: redisNq, rty: redisRut } };
-        const reportEvidence = { sessionDate: todayDate, readings, regularClose: cashCloses, news: [...marketNews, ...sectorSummaries.flatMap(s => s.news)], events: upcomingEvents };
+        const moves = await readClosingMoves(mgetFromCacheStrict, validSnapshots, todayDate, now, closeMinutes, { spx: idxSpx, nasdaq: idxNasdaq });
+        const moveNews = CLOSING.newsEvidence(moves, todayDate, now, closeMinutes, 'move');
+        const reportEvidence = { sessionDate: todayDate, readings, regularClose: cashCloses,
+            news: [...moveNews, ...marketNews, ...sectorSummaries.flatMap(s => s.news)], events: upcomingEvents };
         const prompt = CLOSING.buildClosingPrompt({ gammaVariant: await readPromptVariant('close:gamma:b'), sessionDate: todayDate, macroStr, levelsSection: levelsPromptSection(levelsBlock.block),
             evidence: reportEvidence, sectorSummaries, keyLevelsSchema: KEYLEVELS_SCHEMA_EXAMPLE, keyLevelsRequirement: KEYLEVELS_REQUIREMENT });
 
