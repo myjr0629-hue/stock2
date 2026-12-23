@@ -4,20 +4,21 @@
 // ReviewPromptMoments — 스토어 평점 요청 «순간» 세 곳을 앱 레이아웃에 «하나만» 건다
 // ----------------------------------------------------------------------------
 // 화면에 아무것도 그리지 않는다(null). 판단은 전부 lib/app/reviewMoments.ts — 이유·근거·광고 겹침 점검은 거기 있다.
-//   ① 앱 세션 3·10번째 — 웹뷰 세션당 1회(sessionStorage 표식), 시작 2.5초 뒤
+//   ① 앱 세션 횟수 — 웹뷰 세션당 1회 세기만. 사용일·실행 횟수 요청은 «종목·분석을 읽고 대시보드로 돌아온 뒤»에 (12/23)
 //   ② 내 종목 담기 2번째 — starActions.addStar 성공 끝의 'sg:watchlist-added' 를 받아서, 3초 뒤
 //   ③ ✦AI 한 줄을 눌러 종목 화면으로 간 2번째 — 오늘 볼 것 카드·전체 페이지·내 종목 행이 쏘는 'sg:ai-line-opened' 를 받아서, 3.5초 뒤 (10/13)
 // 요청은 기존 useReviewPrompt «그대로»(OS 제공 시트만 · 네이티브에서만). 웹에서는 아무 일도 하지 않는다.
 // ============================================================================
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { usePathname } from 'next/navigation';
 import { useReviewPrompt } from '@/hooks/useReviewPrompt';
-import { promptRatingMoment } from '@/lib/native/capacitorBridge';
+import { maybePromptReview, promptRatingMoment } from '@/lib/native/capacitorBridge';
 import {
   isBenignWindowError, markRatingError, proMomentEligible, PRO_ACTIVATED_EVENT, PRO_MOMENT_DELAY_MS, RATING_MOMENT_PRO, whenNoModal,
 } from '@/lib/app/ratingMoments';
 import {
-  AI_LINE_REVIEW, APP_SESSION_REVIEW, WATCH_ADD_REVIEW, runSessionMoment, subscribeAiLineMoment, subscribeWatchAddMoment,
+  AI_LINE_REVIEW, APP_SESSION_REVIEW, WATCH_ADD_REVIEW, hasReadValue, isDashScreen, noteScreenLeft, runSessionMoment, subscribeAiLineMoment, subscribeWatchAddMoment,
 } from '@/lib/app/reviewMoments';
 import { reportReviewCapability } from '@/lib/app/reviewBeacon';
 
@@ -46,6 +47,19 @@ export function ReviewPromptMoments() {
   useEffect(() => {
     runSessionMoment(window, askOnSession);
   }, [askOnSession]);
+
+  // ①-2 화면을 옮길 때 떠난 화면의 체류를 본다. 읽고 대시보드로 돌아온 순간이 «사용일·실행 횟수» 요청 자리다.
+  const pathname = usePathname();
+  const screen = useRef<{ path: string | null; at: number }>({ path: null, at: 0 });
+  useEffect(() => {
+    const left = screen.current;
+    if (left.path === pathname) return;
+    screen.current = { path: pathname, at: Date.now() };
+    try {
+      if (left.path) noteScreenLeft(sessionStorage, left.path, Date.now() - left.at);
+      if (left.path && isDashScreen(pathname) && hasReadValue(sessionStorage)) maybePromptReview();
+    } catch { /* storage unavailable */ }
+  }, [pathname]);
 
   // ④ PRO 결제·체험 성공 — 표식이 남아 있으면 «세션 시작»에도(첫 실행에 성공한 사람의 다음 실행) 한 번 시도한다.
   //   ①의 세션 카운트가 먼저 돌아야 «첫 실행 아님»을 바르게 읽는다 → 이 effect 는 ① 뒤에 둔다(effect 는 선언 순서대로 돈다).

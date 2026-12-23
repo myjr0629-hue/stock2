@@ -303,7 +303,7 @@
     },
     {
       "path": "/api/cron/signal-alerts?phase=why",
-      "schedule": "20 1 * * 2-6"
+      "schedule": "40 0 * * 2-6"
     },
     {
       "path": "/api/cron/signal-alerts",

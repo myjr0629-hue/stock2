@@ -7,7 +7,7 @@
 // 왜 두 곳을 더했나(10/7 실측): 평점 수 미국 2 · 한국 4 · 일본 0. 평점 수는 스토어 검색 순위·전환율의 입력값인데
 //   앱 안의 요청 순간이 Intel 열람(2·7번째)과 하트 담기(3·12번째, 9/30)뿐이라 대부분의 사용자는 한 번도 못 받는다.
 //
-//   ① 앱 세션  signum.appSessions  [3, 10]  — 웹뷰 세션당 1회(sessionStorage 표식) · 시작 2.5초 뒤
+//   ① 앱 세션  signum.appSessions  — 웹뷰 세션당 1회 «세기만»(12/23 부터 요청하지 않는다 — 아래 VALUE_READ)
 //   ② 담기 성공 signum.watchAdds    [2]      — 담기 성공 «뒤» · 토스트(2.5초)가 사라진 뒤(3초)
 //   ③ ✦AI 한 줄 열람 signum.aiLineTaps [2]    — ✦AI 한 줄(오늘 볼 것 전체 페이지·내 종목 행)을 눌러 종목 화면으로 간 2번째 순간 · 3.5초 뒤 (10/13)
 //      근거: ✦AI 해설은 이 앱이 «가치를 준 순간»이다 — 한 번 눌러 보고 다시 누른 사람은 쓸모를 본 사람이다. 평점 수는 미국 2·한국 5·일본 0(10/13 애플 lookup).
@@ -51,8 +51,9 @@ export interface ReviewMomentConfig {
 }
 
 // ⚠️ 모듈 상수로 둔다 — 훅의 useCallback 의존성이 milestones 배열 «참조»라, 렌더마다 새 배열이면 콜백이 매번 바뀐다.
-/** ① 앱 세션 — 3·10번째 세션. 첫 화면이 그려진 뒤(2.5초) 뜨게 한다. */
-export const APP_SESSION_REVIEW: ReviewMomentConfig = { storageKey: 'signum.appSessions', milestones: [3, 10], delayMs: 2500, retryOnModal: true };
+/** ① 앱 세션 횟수 */
+// ★12/23 여기서는 «세기만» 한다(다른 순간들이 이 횟수를 «첫 실행이 아니다»의 근거로 읽는다). 요청은 아래 VALUE_READ 뒤에 capacitorBridge 가 한다.
+export const APP_SESSION_REVIEW: ReviewMomentConfig = { storageKey: 'signum.appSessions', milestones: [], delayMs: 2500, retryOnModal: true };
 /** ② 내 종목 담기 성공 — 2번째 담기. 담기 토스트(2.5초)가 사라진 뒤(3초)에 뜬다(토스트의 «보기»를 가리지 않게). */
 export const WATCH_ADD_REVIEW: ReviewMomentConfig = { storageKey: 'signum.watchAdds', milestones: [2], delayMs: 3000 };
 
@@ -69,6 +70,24 @@ export const WATCHLIST_ADDED_EVENT = 'sg:watchlist-added';
 export const AI_LINE_OPENED_EVENT = 'sg:ai-line-opened';
 
 type StoreLike = Pick<Storage, 'getItem' | 'setItem'>;
+
+// ── ★12/23 «읽고 돌아온 뒤»에만 묻는다 ────────────────────────────────────────────────
+// 왜: 요청 대부분이 앱을 켠 직후(아무것도 보기 전)에 나갔다. OS 는 한 사람에게 1년에 세 번까지만 보여 주므로 그 기회를 가장 나쁜 때 썼다.
+// 무엇: 종목·분석 화면을 15초 넘게 본 뒤 대시보드로 돌아온 순간. 이번 실행에 그런 순간이 없으면 묻지 않고 다음 실행으로 넘긴다(기회 소비 없음).
+export const VALUE_READ_KEY = 'signum.review.valueRead';
+export const VALUE_READ_MS = 15_000;
+const VALUE_SCREEN = /\/app-view\/(?:cmd|flow|intel|guardian|earnings|today)(?:\/|$)/;
+const DASH_SCREEN = /\/app-view\/dash(?:\/|$)/;
+export const isDashScreen = (path: string | null | undefined): boolean => DASH_SCREEN.test(path ?? '');
+
+/** 떠나는 화면이 가치 화면이고 충분히 봤으면 이번 실행에 표식을 남긴다 */
+export function noteScreenLeft(store: StoreLike | null | undefined, path: string | null | undefined, dwellMs: number): boolean {
+  if (!VALUE_SCREEN.test(path ?? '') || !(dwellMs >= VALUE_READ_MS)) return false;
+  try { store?.setItem(VALUE_READ_KEY, '1'); return !!store; } catch { return false; }
+}
+export function hasReadValue(store: StoreLike | null | undefined): boolean {
+  try { return store?.getItem(VALUE_READ_KEY) === '1'; } catch { return false; }
+}
 
 /** window 에서 이 파일이 만지는 부분만 — 시험에서 가짜를 꽂는다(진짜 window 는 그대로 넘기면 된다) */
 export interface MomentsWindow {

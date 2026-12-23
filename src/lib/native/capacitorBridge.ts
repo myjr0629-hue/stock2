@@ -6,6 +6,7 @@
 'use client';
 
 import { attemptReview, reviewAskedToday, reviewAttempts } from '@/hooks/useReviewPrompt';
+import { hasReadValue } from '@/lib/app/reviewMoments';
 
 // ---------------------------------------------------------------------------
 // Platform Detection
@@ -312,6 +313,11 @@ export function maybePromptReview(delayMs = 2500): void {
         sessionStorage.setItem(REVIEW_SESSIONS_KEY, '1');
       }
     } catch { /* sessionStorage 불가 → 세션 경로만 건너뛴다 */ }
+
+    // ★12/23 켜자마자 묻지 않는다 — 이번 실행에서 종목·분석을 읽고 돌아온 뒤에만(lib/app/reviewMoments VALUE_READ). SIGNUM 앱 화면만.
+    let session: Storage | null = null;
+    try { session = sessionStorage; } catch { /* 접근 불가 → 읽은 적 없음으로 본다 */ }
+    if (/\/app-view(?:\/|$)/.test(window.location.pathname) && !hasReadValue(session)) return;
 
     const prompted: number[] = JSON.parse(localStorage.getItem(REVIEW_DONE_KEY) || '[]');
 

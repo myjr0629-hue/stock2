@@ -203,6 +203,8 @@ test('trading windows, DST, early close, cron offsets and briefing exclusion', a
     for (const [time, phase] of [['08:59', null], ['09:00', 'pre'], ['14:30', 'reg'], ['21:00', 'closed']] as const)
         assert.equal(moveSession(utc(time)), phase);
     assert.equal(moveSession(utc('01:00', '2026-12-23')), null);
+    // 아침 두 번째 회차 — 미국 저녁 8시 전이어야 보낸다
+    assert.equal(moveSession(utc('00:40', '2026-12-23')), 'closed');
     assert.equal(moveSession(utc('18:00', '2026-12-24')), 'closed');
     assert.equal(moveSession(utc('16:20', '2026-12-25')), null);
     assert.equal(moveSession(utc('23:20', '2026-10-13')), 'closed');
@@ -214,7 +216,7 @@ test('trading windows, DST, early close, cron offsets and briefing exclusion', a
     await morning.run();
     assert.equal(morning.sender.calls, 0);
     const crons = JSON.parse(readFileSync('vercel.json', 'utf8')).crons.filter((c: { path: string }) => c.path === '/api/cron/signal-alerts?phase=why');
-    assert.deepEqual(crons.map((c: { schedule: string }) => c.schedule), ['20 9-11,14-20 * * 1-5', '50 9-10,13-20 * * 1-5', '27 21 * * 1-5', '20 23 * * 1-5', '20 1 * * 2-6']);
+    assert.deepEqual(crons.map((c: { schedule: string }) => c.schedule), ['20 9-11,14-20 * * 1-5', '50 9-10,13-20 * * 1-5', '27 21 * * 1-5', '20 23 * * 1-5', '40 0 * * 2-6']);
 });
 
 test('three languages, complete sentences with no advice, predictions, truncation or jargon', () => {

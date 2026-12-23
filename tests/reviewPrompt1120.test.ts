@@ -88,6 +88,7 @@ let timers: Array<{ id: number; fn: () => void; ms: number }> = [];
 let nextId = 1;
 const local = new Mem();
 let session = new Mem();
+session.setItem('signum.review.valueRead', '1');   // 12/23: 종목·분석을 읽고 돌아온 뒤의 순간만 요청 자리다
 const beacons: string[] = [];
 let modalOpen = false;
 const plugin = { requestReview: () => { requests++; return Promise.resolve(); } };
@@ -105,7 +106,7 @@ const flush = () => { const q = timers.splice(0); q.forEach(x => x.fn()); return
 const flushAll = (max = 400) => { let k = 0; while (timers.length && k < max) { flush(); k++; } };
 const yesterday = '2000-01-01';
 const resetDay = () => { local.setItem('signumhq.review.lastAsked', yesterday); local.setItem('signum.review.lastAnyDay', yesterday); };
-const newLaunch = () => { session = new Mem(); (globalThis as any).sessionStorage = session; };
+const newLaunch = (read = true) => { session = new Mem(); if (read) session.setItem('signum.review.valueRead', '1'); (globalThis as any).sessionStorage = session; };
 
 try {
   setReviewBeaconSender((st, s) => { beacons.push(`${st}:${s}`); });
@@ -132,6 +133,25 @@ try {
     assert.deepEqual(JSON.parse(local.getItem('signumhq.review.prompted')!), [2]);
     bridge.maybePromptReview(2500); flushAll();
     assert.equal(requests, 1, '같은 날 두 번 묻지 않는다');
+  });
+
+  t('12/23 켜자마자는 요청도 막힘 계측도 없고 기회도 쓰지 않는다 — 읽고 돌아오면 같은 실행에서 요청', () => {
+    local.setItem('signumhq.review.prompted', '[]');
+    local.setItem('signumhq.review.prompted.attempt.2', '0');
+    resetDay(); newLaunch(false); hook.resetReviewModalRetries(); timers = []; beacons.length = 0;
+    const before = requests;
+    bridge.maybePromptReview(2500); flushAll();
+    assert.equal(requests, before); assert.deepEqual(beacons, []);
+    assert.equal(session.getItem('signumhq.review.prompted.attempt.2'), null);
+    session.setItem('signum.review.valueRead', '1');
+    bridge.maybePromptReview(2500); flushAll();
+    assert.equal(requests, before + 1); assert.deepEqual(beacons, ['rv_ask:rv_day']);
+    // 다른 앱 화면(WIM 등)은 예전 그대로
+    local.setItem('signumhq.review.prompted', '[]'); local.setItem('signumhq.review.prompted.attempt.2', '0');
+    resetDay(); newLaunch(false); win.location.pathname = '/ko/wim';
+    bridge.maybePromptReview(2500); flushAll();
+    assert.equal(requests, before + 2);
+    win.location.pathname = '/ko/app-view/dash';
   });
 
   t('재시도는 실행당 최대 3번 — 시트가 계속 바뀌어도 무한히 붙잡지 않는다', () => {
@@ -216,7 +236,7 @@ try {
     const bridgeSrc = fs.readFileSync('src/lib/native/capacitorBridge.ts', 'utf8');
     assert.match(bridgeSrc, /\}, \{ retryOnModal: true \}\);\n  \} catch \{ \/\* storage unavailable → skip \*\/ \}/);
     const moments = fs.readFileSync('src/lib/app/reviewMoments.ts', 'utf8');
-    assert.match(moments, /APP_SESSION_REVIEW: ReviewMomentConfig = \{ storageKey: 'signum\.appSessions', milestones: \[3, 10\], delayMs: 2500, retryOnModal: true \}/);
+    assert.match(moments, /APP_SESSION_REVIEW: ReviewMomentConfig = \{ storageKey: 'signum\.appSessions', milestones: \[\], delayMs: 2500, retryOnModal: true \}/);
     const layout = fs.readFileSync('src/app/[locale]/app-view/layout.tsx', 'utf8');
     assert.match(layout, /countRatingPush\(type, localStorage, sessionStorage\) >= RATING_PUSH_MIN/);
     assert.match(layout, /promptRatingMoment\(RATING_MOMENT_PUSH, 3000, \(\) => ratingSessionEligible\(localStorage, sessionStorage\), \{ retryOnModal: true \}\)/);

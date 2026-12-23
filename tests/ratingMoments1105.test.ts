@@ -90,6 +90,7 @@ let timers: Array<{ id: number; fn: () => void }> = [];
 let nextId = 1;
 const local = new Mem();
 const session = new Mem();
+session.setItem('signum.review.valueRead', '1');   // 12/23: 읽고 돌아온 뒤의 순간
 (globalThis as any).localStorage = local;
 (globalThis as any).sessionStorage = session;
 (globalThis as any).window = {

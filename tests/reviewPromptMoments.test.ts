@@ -80,9 +80,9 @@ function grab(cfg: ReviewMomentConfig): () => void {
 
 async function main() {
   console.log('━━━ 1. 설정값(대표 지시 그대로) ━━━');
-  t('앱 세션: signum.appSessions · [3,10] · 2.5초 안팎', () => {
+  t('앱 세션: signum.appSessions · 세기만(12/23)', () => {
     assert.equal(APP_SESSION_REVIEW.storageKey, 'signum.appSessions');
-    assert.deepEqual(APP_SESSION_REVIEW.milestones, [3, 10]);
+    assert.deepEqual(APP_SESSION_REVIEW.milestones, []);
     assert.ok(APP_SESSION_REVIEW.delayMs >= 2000 && APP_SESSION_REVIEW.delayMs <= 3000, `delayMs=${APP_SESSION_REVIEW.delayMs}`);
   });
   t('담기 성공: signum.watchAdds · [2] · 담기 토스트(2.5초)가 사라진 뒤', () => {
@@ -131,7 +131,7 @@ async function main() {
   });
 
   console.log('━━━ 3. 앱 세션 — 실제 훅으로 15번 켜 본다 ━━━');
-  t('15번 켜면 3번째·10번째에만 요청(2.5초 뒤) · 같은 세션 재진입은 한 번 · 누적은 15', () => {
+  t('15번 켜도 켜는 것만으로는 요청하지 않는다(12/23) · 같은 세션 재진입은 한 번 · 누적은 15', () => {
     const env = new Env();
     const ask = grab(APP_SESSION_REVIEW);
     const askedAt: number[] = [];
@@ -146,8 +146,8 @@ async function main() {
       if (env.reviews > before) { askedAt.push(launch); delays.push(d); }
     }
     uninstall();
-    assert.deepEqual(askedAt, [3, 10]);
-    assert.deepEqual(delays, [[2500], [2500]]);
+    assert.deepEqual(askedAt, []);
+    assert.deepEqual(delays, []);
     assert.equal(env.local.getItem('signum.appSessions'), '15');
   });
   t('sessionStorage 가 막힌 환경 — 아무것도 세지 않고 요청도 없다', () => {
@@ -561,7 +561,7 @@ async function main() {
   });
   t('대시보드도 차단 후 다음 세션에 재시도하고 요청 뒤에만 완료한다', () => {
     const env = new Env(); let w = makeWindow(env); install(env, w);
-    (globalThis as any).sessionStorage = w.sessionStorage;
+    (globalThis as any).sessionStorage = w.sessionStorage; w.sessionStorage.setItem('signum.review.valueRead', '1');
     const Module = require('node:module'); const originalLoad = Module._load;
     Module._load = function (name: string, ...args: unknown[]) {
       if (name === '@capacitor/core') return { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' } };
@@ -582,7 +582,7 @@ async function main() {
     bridge.maybePromptReview();
     assert.equal(env.local.getItem('signumhq.review.prompted.attempt.2'), null);
     delete (globalThis as any).document;
-    w = makeWindow(env); install(env, w); (globalThis as any).sessionStorage = w.sessionStorage;
+    w = makeWindow(env); install(env, w); (globalThis as any).sessionStorage = w.sessionStorage; w.sessionStorage.setItem('signum.review.valueRead', '1');
     bridge.maybePromptReview();
     assert.equal(env.local.getItem('signumhq.review.prompted'), null);
     flush(env);
