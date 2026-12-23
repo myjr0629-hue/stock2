@@ -42,6 +42,56 @@ function shouldReconstruct(isHoliday: boolean, S: any): boolean {
 
 export const dynamic = 'force-dynamic'; // No caching allowed
 
+type QuoteRow = { ticker: string; snapshot: any; error: string | null };
+
+/**
+ * [2026-12-24] 정규장 공급사 조회의 마감 시간 — 공급사가 느려 6~58초를 기다리던 것을 끊는다.
+ *   PREPARE 까지 안 오면 허브 체결 + 확인된 전일 종가로 행을 준비하고, 전 종목이 준비되면 ANSWER 에, 일부만이면 ANSWER_PARTIAL 에 답한다.
+ *   하나도 못 만들면 예전처럼 공급사를 기다린다. 31개 이상(벌크 파일 경로)은 콜드 읽기가 커서 2초씩 더 준다.
+ */
+const PREPARE_MS = 2500;
+const ANSWER_MS = 4000;
+const ANSWER_PARTIAL_MS = 6000;
+const BULK_EXTRA_MS = 2000;
+
+async function loadRegularRows(tickers: string[], loadRows: () => Promise<QuoteRow[]>): Promise<QuoteRow[]> {
+    const startedAt = Date.now();
+    const extra = tickers.length >= HUB_OVERLAY_MIN_SYMBOLS ? BULK_EXTRA_MS : 0;
+    const vendor = loadRows();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<QuoteRow[]>((resolve) => {
+        timer = setTimeout(async () => {
+            try {
+                const { lateRows } = await import('@/services/regularRescue');
+                const made = await lateRows(tickers, Date.now());
+                if (!made) return;
+                const answerAt = startedAt + extra + (made.complete ? ANSWER_MS : ANSWER_PARTIAL_MS);
+                timer = setTimeout(() => resolve(made.rows), Math.max(0, answerAt - Date.now()));
+            } catch { /* 준비 실패 = 예전처럼 공급사를 기다린다 */ }
+        }, PREPARE_MS + extra);
+    });
+    let rows: QuoteRow[];
+    let isLate = false;
+    try {
+        rows = await Promise.race([vendor, late.then((r) => { isLate = true; return r; })]);
+    } finally {
+        clearTimeout(timer);
+    }
+    if (isLate) {
+        // 이미 나간 조회는 응답 뒤에 끝내 공용 저장본을 채운다(다음 요청이 읽는다)
+        try { after(() => vendor.then(() => undefined, () => undefined)); } catch { /* 요청 범위 밖 */ }
+        return rows;
+    }
+    // 제때 왔지만 실시간이 실패한 종목(저장본·일봉으로 채운 행)만 고친다
+    if (rows.some(({ snapshot: S }) => !S?._eodDate && (!S?.lastTrade?.p || S._rtStale || S.lastTrade.basis === 'eod_close'))) {
+        try {
+            const { repairFailedRows } = await import('@/services/regularRescue');
+            return await repairFailedRows(rows, Date.now());
+        } catch { /* 고치지 못하면 받은 그대로 */ }
+    }
+    return rows;
+}
+
 // ── 시간외 «종가» 인스턴스 메모리 캐시 — 60초 ──
 // 확정된 종가는 그날 안에 바뀌지 않는다. 폴링(2~15초)마다 Redis 를 치지 않게 한다.
 // ★ [2026-09-25] 예전엔 여기서 날짜 없는 flow:extended(24h)를 읽었다 — 어제 PRE·POST 와
@@ -71,8 +121,8 @@ export async function GET(request: Request) {
         // Now: Single batch call to /v2/snapshot/locale/us/markets/stocks/tickers?tickers=NVDA,TSLA,...
         // All downstream logic (session-aware price, changePct) is unchanged.
         const tickerString = tickers.join(',');
-        let results: { ticker: string; snapshot: any; error: string | null }[] = [];
-
+        const loadRows = async (): Promise<QuoteRow[]> => {
+        let results: QuoteRow[] = [];
         try {
             const batchRes = await fetchMassive(
                 `/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${tickerString}`,
@@ -113,6 +163,11 @@ export async function GET(request: Request) {
                 })
             );
         }
+        return results;
+        };
+        let results = session === 'regular' && tickers.length <= HUB_OVERLAY_MAX_SYMBOLS
+            ? await loadRegularRows(tickers, loadRows)
+            : await loadRows();
 
         // ── 31개 이상 한 요청(벌크 경로) — 정규장 밖에선 day.c 가 시간외 호가 중간값이다 → 마지막 정규장 종가로 바로잡는다(src/lib/bulkQuoteClose.ts · 벤더 호출 0) ──
         //   (Intel 섹터 화면이 90여 종목을 한 요청으로 묻는다 — 10/13 NVDA 224.54(실제 종가 226.32))
@@ -202,6 +257,8 @@ export async function GET(request: Request) {
         }
 
         results.forEach(({ ticker, snapshot: S, error }) => {
+            // 정규장 값을 확인하지 못한 종목은 싣지 않는다 — 0 이나 어제 등락을 만들면 화면이 그대로 그린다
+            if (error === 'unverified_regular_price') return;
             if (error || !S) {
                 data[ticker] = { price: 0, changePercent: 0, extendedMissing: true, error };
                 return;
@@ -397,7 +454,7 @@ export async function GET(request: Request) {
                 priceTime: session === 'regular' ? (S.priceTime ?? lastTradeMs) : null,
                 extendedBasis: outExtPrice > 0 ? (recon ? 'session_close' : extendedBasis) : null,
                 extendedSource: outExtPrice > 0 && !recon ? extendedSource : null,
-                volume: S.day?.v || 0,
+                volume: S.day?.v || (S._rescued ? null : 0),   // 허브 체결로 만든 행은 거래량을 모른다
                 session,
                 lastUpdate: Date.now()
             };

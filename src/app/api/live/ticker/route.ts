@@ -508,7 +508,91 @@ function tickerPayloadForResponse(payload: any, noChain: boolean): any {
     return { ...payload, flow };
 }
 
+/**
+ * [2026-12-24] 정규장 응답 마감 시간 — 공급사가 느리면 새 계산이 함수 시간 초과까지 끝나지 않아, 끝난 뒤에만 쓰이던 마지막 정상본이 소용없었다.
+ *   PREPARE 까지 안 끝나면 정상본에 오늘 체결을 얹어 준비하고 ANSWER 에 답한다. 새 계산은 응답 뒤에 끝나 캐시에 들어간다.
+ *   쓸 정상본이 없으면(lateResponse null) 예전처럼 새 계산을 기다린다.
+ */
+const PREPARE_MS = 4500;
+const ANSWER_MS = 7000;
+
+/** 마지막 정상본의 «가격»이 오늘 정규장 것인가 — 계산 시각과 체결 시각을 둘 다 본다(병합본은 세션·날짜 필드만 오늘일 수 있다) */
+function isTodayRegularPayload(p: any, nowMs: number): boolean {
+    const today = shownRegularSessionDate(nowMs);   // 정규장 중에는 오늘(ET)이다
+    const goodAt = Number(p?._goodAt || 0);
+    const m = /^(\d{2})\/(\d{2})\/(\d{4}), (\d{2}):(\d{2})$/.exec(String(p?.timestampET ?? ''));
+    return p?.session === 'REG' && goodAt > 0 && shownRegularSessionDate(goodAt) === today && cashSessionPhaseAt(goodAt) === 'regular'
+        && !!m && `${m[3]}-${m[1]}-${m[2]}` === today && Number(m[4]) * 60 + Number(m[5]) >= 570;
+}
+
+/** 다른 날·다른 세션 정상본에서 가격에 매인 값을 덜어 낸다. 날짜가 붙은 VWAP·옵션 레벨·회사 이름은 남는다. */
+function withoutPrices(p: any): any {
+    const blank = (o: any) => Object.fromEntries(Object.keys(o || {}).map((k) => [k, null]));   // 응답 모양은 지킨다
+    return { ...p, price: null, changePct: null, prevClose: null, timestampET: null, quote: null, calc: blank(p.calc), baseline: blank(p.baseline),
+        display: blank(p.display), changesFrac: blank(p.changesFrac), changesPct: blank(p.changesPct), prices: blank(p.prices), extended: blank(p.extended) };
+}
+
+async function lateResponse(req: NextRequest): Promise<Response | null> {
+    const ticker = req.nextUrl.searchParams.get('t')?.toUpperCase();
+    if (!ticker) return null;
+    const skipAlpha = req.nextUrl.searchParams.get('skip_alpha') === '1';
+    const noChain = req.nextUrl.searchParams.get('chain') !== 'full';
+    const nowMs = Date.now();
+    if (cashSessionPhaseAt(nowMs) !== 'regular') return null;
+    const today = shownRegularSessionDate(nowMs);
+    const { readRegularEvidence, lateTickerPayload } = await import('@/services/regularRescue');
+    const pre = prefetchLevelsWithKeys([ticker], [lastGoodKey(ticker, skipAlpha, noChain)]);
+    const [[lastGood], evidence, [preFinal], [preRecalled]] = await Promise.all([
+        pre.extras, readRegularEvidence([ticker], nowMs),
+        peekExtendedSessionCloses([ticker], today, 'pre'), recallProvisionalPreCloses([ticker], today),
+    ]);
+    if (!lastGood || !isUsableTickerCache(lastGood).ok) return null;
+    let payload = lateTickerPayload(lastGood, evidence.get(ticker), {
+        sameDay: isTodayRegularPayload(lastGood, nowMs), nowMs,
+        pre: pickRegularPreClose({ today, final: preFinal, recalled: preRecalled }),
+    });
+    if (!payload) return null;
+    // 저장본의 날짜 규칙은 응답 캐시와 같다 — VWAP 은 날짜로, RSI 는 계산일로 다시 검사한다
+    payload = dropStaleLiveVwap(payload);
+    if (!payload.display?.rsi14Date || !isCurrentDailyRsiDate(payload.display.rsi14Date, dailyRsiWindow().to)) {
+        payload = { ...payload, display: { ...payload.display, rsi14: null, rsi14Date: null } };
+    }
+    const r = await resolveTargetSessionVwap(ticker, nowMs, true);
+    if (r && (payload.vwap == null || r.date >= payload.vwapDate)) payload = { ...payload, vwap: r.vwap, vwapDate: r.date };
+    return new Response(JSON.stringify(tickerPayloadForResponse(await withExitLevels(payload, pre.finish, ticker, undefined, !skipAlpha), noChain)), {
+        status: 200,
+        headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store, max-age=0, must-revalidate',
+            'X-Cache': 'STALE'
+        }
+    });
+}
+
 export async function GET(req: NextRequest) {
+    const startedAt = Date.now();
+    const work = computeResponse(req);
+    if (cashSessionPhaseAt(startedAt) !== 'regular') return work;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<Response>((resolve) => {
+        timer = setTimeout(async () => {
+            try {
+                const res = await lateResponse(req);
+                if (res) timer = setTimeout(() => resolve(res), Math.max(0, startedAt + ANSWER_MS - Date.now()));
+            } catch { /* 준비 실패 = 예전처럼 새 계산을 기다린다 */ }
+        }, PREPARE_MS);
+    });
+    try {
+        return await Promise.race([work, late.then((res) => {
+            afterResponse(() => work.then(() => undefined, () => undefined));
+            return res;
+        })]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function computeResponse(req: NextRequest): Promise<Response> {
     const t = req.nextUrl.searchParams.get('t');
     if (!t) {
         return new Response(JSON.stringify({ error: "Missing ticker" }), {
@@ -671,7 +755,14 @@ export async function GET(req: NextRequest) {
     }
 
     // [PERF] Phase 1 results - extract snapshot data immediately
-    const S = snapshotRes.data?.ticker || {};
+    let S = snapshotRes.data?.ticker || {};
+    // [2026-12-24] 정규장인데 실시간이 실패해 저장본·일봉으로 채운 스냅샷 — 어제 체결·어제 등락이 오늘 값으로 나가고 캐시에 앉지 않게 한다
+    if (session === "REG" && (!S.lastTrade?.p || S._rtStale || S.lastTrade.basis === 'eod_close')) {
+        try {
+            const { repairTickerSnapshot } = await import('@/services/regularRescue');
+            S = await repairTickerSnapshot(ticker, S, Date.now());
+        } catch { /* 고치지 못하면 받은 그대로 */ }
+    }
     // 목표 정규장 날짜의 차트·분봉·보관본만 사용한다. 모두 없으면 잠금 아래 같은 날짜를 직접 확보한다.
     const chartVwapP = resolveTargetSessionVwap(ticker, serverTs);
 
@@ -1380,8 +1471,9 @@ export async function GET(req: NextRequest) {
             prevChangePct: fracToPct(prevChangePctFrac), // [New] Pct format (e.g. 1.25)
             regularCloseToday,
             regularDate: snapRegDate || (historicalResults[0]?.t ? aggDateOf(historicalResults[0]) : null),
-            high: S.day?.h || OC.high || S.prevDay?.h || null,
-            low: S.day?.l || OC.low || S.prevDay?.l || null,
+            // 허브 체결로 만든 스냅샷은 오늘 고저를 모른다 — OC·전일 값(어제 고저일 수 있다)으로 메우지 않는다
+            high: S.day?.h || (S._rescued ? null : OC.high || S.prevDay?.h) || null,
+            low: S.day?.l || (S._rescued ? null : OC.low || S.prevDay?.l) || null,
         },
 
         // ── NBBO 실호가 ──────────────────────────────────────────
@@ -1617,6 +1709,8 @@ export async function GET(req: NextRequest) {
     let lastGood: any = null;
     try { lastGood = await getFromCache<any>(lastGoodKey(ticker, skipAlpha, noChain)); } catch { lastGood = null; }
     const lastGoodOk = !!(lastGood && isUsableTickerCache(lastGood).ok);
+    // [2026-12-24] 정규장에 이번 가격을 공급사에서 못 얻었는데 정상본이 오늘 정규장 것이 아니면 가격은 빼고 깐다 — 다른 날 가격이 오늘 실시간으로 나가지 않게 한다
+    if (lastGoodOk && session === "REG" && (!freshVerdict.ok || S._rescued) && !isTodayRegularPayload(lastGood, Date.now())) lastGood = withoutPrices(lastGood);
     if (lastGoodOk) {
         // 시간외 칸은 옛 값에서 가져오지 않는다(keepSessionScopedFresh 주석 참조)
         finalPayload = keepSessionScopedFresh(mergeFreshOverStale(lastGood, response), response);

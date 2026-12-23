@@ -57,7 +57,7 @@ test('L9: all ticker response paths still pass through the tested output boundar
         ts.forEachChild(node, visit);
     }
     visit(ast);
-    assert.equal(calls.length, 2, 'cache hit and final (fresh/last-good merged) response');
-    assert.equal(calls[1].arguments[0].getText(ast), 'finalPayload');
+    assert.equal(calls.length, 3, 'deadline(last-good), cache hit and final (fresh/last-good merged) response');
+    assert.equal(calls[2].arguments[0].getText(ast), 'finalPayload');
     assert.ok(source.includes('mergeFreshOverStale(lastGood, response)'), 'last-good joins the final response path');
 });
