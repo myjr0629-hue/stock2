@@ -6,6 +6,11 @@
 'use client';
 
 import { attemptReview, reviewAskedToday, reviewAttempts } from '@/hooks/useReviewPrompt';
+import { isAppInForeground } from './appActivity';
+import { RATING_MOMENT_PUSH } from '@/lib/app/ratingMoments';
+import { paymentSheetPending } from '@/lib/app/paymentSheetActivity';
+import { gateSheetRequestPending } from '@/lib/app/trialAnnounce';
+import { anyPaywallMounted } from '@/lib/app/paywallPresence';
 import { hasReadValue } from '@/lib/app/reviewMoments';
 
 // ---------------------------------------------------------------------------
@@ -356,6 +361,11 @@ export function maybePromptReview(delayMs = 2500): void {
 const localDay = (d = new Date()): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+// 네이티브 탭이 app:resume·visibilitychange보다 먼저 도착할 수 있다.
+// 결제 요청 직후에는 시트가 아직 DOM에 없어도 기다린다.
+const pushReviewReady = () => isAppInForeground() && !paymentSheetPending()
+  && !gateSheetRequestPending() && !anyPaywallMounted();
+
 /**
  * ★11/5 새 «좋은 순간»(실적 화면 범위 안 반응 행 · 알림 탭 3번째+ 세션) — 기존 마일스톤(사용일 2·7, 실행 0)과 «따로» 판정한다.
  *   관문 11050112 ①: maybePromptReview 를 그대로 부르면 마일스톤을 다 쓴 사용자는 hit 가 없어 영영 요청이 안 갔다.
@@ -368,6 +378,22 @@ export function promptRatingMoment(moment: number, delayMs: number, eligible: ()
   const noop = () => {};
   if (!canRequestReview()) return noop;
   try {
+    if (moment === RATING_MOMENT_PUSH && !pushReviewReady()) {
+      const deadline = Date.now() + 30_000;
+      let tries = 0;
+      let cancel = noop;
+      const wait = () => {
+        if (++tries > 60 || Date.now() > deadline) return;
+        if (pushReviewReady()) {
+          cancel = promptRatingMoment(moment, delayMs, eligible, opts);
+          return;
+        }
+        const id = window.setTimeout(wait, 500);
+        cancel = () => window.clearTimeout(id);
+      };
+      wait();
+      return () => cancel();
+    }
     if (!eligible()) return noop;
     const today = localDay();
     if (localStorage.getItem(REVIEW_LAST_KEY) === today || reviewAskedToday()) return noop;
@@ -380,7 +406,7 @@ export function promptRatingMoment(moment: number, delayMs: number, eligible: ()
     }, () => {
       // 실행 시점: 같은 날 다른 경로가 이미 물었으면 건너뛴다
       try { if (localStorage.getItem(REVIEW_LAST_KEY) === localDay() || reviewAskedToday()) return false; } catch { return false; }
-      return eligible();
+      return (moment !== RATING_MOMENT_PUSH || pushReviewReady()) && eligible();
     }, opts);
   } catch { return noop; }
 }

@@ -1,3 +1,5 @@
+import { currentWhy, createNewbieMoveReader, newbieWhy, whyGuard, type ReadMoves } from './newbieWhy';
+import type { PublicMove } from '@/services/watchlistMovePublic';
 import type { Redis } from '@upstash/redis';
 import { trialSwitchOn } from '@/lib/app/trialReminder';
 import { PA_KEYS, paDevKey } from '@/lib/proAlerts/core';
@@ -24,7 +26,7 @@ const DAY = 86400;
 /** D+1 을 받은 지 20시간이 안 됐으면 다음 저녁으로 넘긴다(같은 날 두 통 금지). */
 const D1_GAP_S = 20 * 3600;
 
-// KEYS 1–5·8–11 읽기만. 이 캠페인의 표식(6)·시도 수(7)만 발송 전에 원자적으로 쓴다.
+// 캠페인 표식(6)·시도 수(7)와 등락 이유일 때 신호 수(4)·ET·현지 하루 표식을 함께 잡는다.
 // 8 = 공지·실적 전날 7일 기록(값 'earn' = 실적 전날 · 그 밖은 오늘 자리 잡은 것만 막는다) · 9 = D+1 표식(보낸 내용) · 10 = 넓힌 실적 전날 하루 표식.
 const CHECK = `
 if ARGV[1] == 'live' and redis.call('GET', KEYS[1]) ~= '1' then return 'switch_off' end
@@ -47,11 +49,10 @@ const CLAIM = `
 if not redis.call('SET', KEYS[6], ARGV[9], 'NX', 'EX', ARGV[5]) then return 'already_sent' end
 redis.call('INCR', KEYS[7])
 redis.call('EXPIRE', KEYS[7], 172800)
-return 'ready'
 `;
 
 type WideData = ReturnType<typeof createWideData>;
-type Picked = { content: NewbieContent; item: SignalPushItem };
+type Picked = { content: NewbieContent; item: SignalPushItem; why?: PublicMove };
 
 function asD2(kind: NewbieKind, item: SignalPushItem): Picked {
   const { type: _type, src: _src, ...payload } = item.data;
@@ -62,13 +63,15 @@ function asD2(kind: NewbieKind, item: SignalPushItem): Picked {
 }
 
 /**
- * 내용 고르기 — D+1 엔진 그대로: ① 내 종목 실적 옵션 예상 변동폭 ② 내 종목 오늘 움직임·AI 한 줄 ③ 장마감 리포트 한 줄.
+ * 저장된 내 종목 등락 이유가 없으면 실적 예상폭·종목 요약·마감 리포트·다음 실적 순서로 고른다.
  * 각 후보는 D+1 에 보낸 것과 종목 또는 종류가 달라야 한다(differsFromD1).
  */
 export async function newbieD2Item(device: NewbieD2Device, events: EarningsEvent[] | null, data: WideData, now: number,
-  d1: NewbieContent | 'unknown' | null, next?: () => Promise<NextEarnings>): Promise<Picked | null> {
+  d1: NewbieContent | 'unknown' | null, next?: () => Promise<NextEarnings>, moves?: ReadMoves): Promise<Picked | null> {
   const has = device.tickers.length > 0;
   const allowed = (kind: NewbieKind) => device.tickers.filter(ticker => differsFromD1({ kind, ticker }, d1, has));
+  const reason = await newbieWhy({ ...device, tickers: allowed('move') }, moves, now);
+  if (reason) return { ...asD2('move', reason.item), why: reason.why };
   if (events?.length) {
     const tickers = allowed('earn');
     const item = tickers.length ? newbieItem({ ...device, tickers }, events) : null;
@@ -98,9 +101,9 @@ const runtime = {
   card: loadNextEarnings,
   send: async (item: SignalPushItem) => (await (await import('./sendSignal')).sendSignalPushes([item])).get(item.id),
 };
-type Deps = Omit<typeof runtime, 'card'> & { card?: typeof loadNextEarnings; wideData?: typeof createWideData; until?: number };
+type Deps = Omit<typeof runtime, 'card'> & { moves?: ReadMoves; card?: typeof loadNextEarnings; wideData?: typeof createWideData; until?: number };
 
-export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = runtime) {
+export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = { ...runtime, moves: createNewbieMoveReader() }) {
   const skipped: Record<string, number> = {};
   const skip = (reason: string) => { skipped[reason] = (skipped[reason] || 0) + 1; };
   const preview: Array<{ locale: string; kind: string; ticker: string; title: string }> = [];
@@ -110,6 +113,7 @@ export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = runti
 
   const start = deps.now();
   const day = etDateOf(start);
+  const moves = deps.moves;
   if (inPushBlackout(start)) { skip('blackout'); return result; }
   const data = (deps.wideData ?? createWideData)(day);
   let events: EarningsEvent[] | null | undefined;
@@ -146,18 +150,26 @@ export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = runti
       if (late()) { skip('time_up'); return result; }
       if (events === undefined) events = await deps.events(start, false, 'd2').catch(() => null);
       const d1 = d1Content(d1Raw);
-      const picked = await newbieD2Item(device, events, data, deps.now(), d1, next).catch(() => null);
+      const picked = await newbieD2Item(device, events, data, deps.now(), d1, next, moves).catch(() => null);
       if (!picked) { skip(d1 ? 'no_new_content' : 'no_data'); continue; }
       const { token, dev } = device;
       const keys = [NEWBIE_D2_SWITCH, ANN_KEYS.token(token), TRIAL_PUSH_OWNER_KEY(token), SIG_KEYS.cap(day, dev), FLASH_KEYS.cap(day, dev),
         NEWBIE_D2_SENT_KEY(dev), NEWBIE_D2_ATTEMPTS_KEY(day), ANN_KEYS.dev(dev), `push:newbie:d1:sent:${dev}`, wideDayKey(day, dev), NEWBIE_D2_SKIP_KEY(dev)];
+      const claimAt = deps.now();
+      if (picked.why) {
+        const eligible = newbieD2Device(token, raw, claimAt);
+        if (typeof eligible === 'string') { skip(eligible); continue; }
+        if (etDateOf(claimAt) !== day || !currentWhy(picked.why, claimAt)) { skip('no_data'); continue; }
+      }
+      const guard = picked.why && whyGuard(keys, device, claimAt);
+      const check = CHECK + (guard?.check ?? '');
       const registration = typeof raw === 'string' ? raw : JSON.stringify(raw);
       const mark = `${picked.content.kind}:${picked.content.ticker}`;
       const args = [dry ? 'dry' : 'live', registration, dry ? result.wouldSend : 0, DAY_CAP, NEWBIE_LIFETIME,
         (ANN_DEV_TTL_S - DAY) * 1000, (NEWBIE_LIFETIME - D1_GAP_S) * 1000, d1Raw == null ? '' : String(d1Raw), mark];
       const reason = dry
-        ? await redis.evalRo<(string | number)[], string>(CHECK + "return 'ready'", keys, args)
-        : await redis.eval<(string | number)[], string>(CHECK + CLAIM, keys, args);
+        ? await redis.evalRo<(string | number)[], string>(check + "return 'ready'", keys, args)
+        : await redis.eval<(string | number)[], string>(check + CLAIM + (guard?.claim ?? '') + "return 'ready'", keys, args);
       if (reason !== 'ready') { skip(reason); continue; }
       result.wouldSend++;
       if (dry) {

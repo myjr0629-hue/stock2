@@ -232,6 +232,31 @@ try {
     assert.equal(timers.length, 0);
   });
 
+  t('알림 탭이 포그라운드보다 빠르면 복귀와 결제 준비 종료 뒤 한 번만 요청한다', () => {
+    const { beginPaymentSheetRequest } = require('../src/lib/app/paymentSheetActivity');
+    resetDay(); newLaunch(); timers = []; beacons.length = 0;
+    local.setItem('signumhq.review.prompted', '[]');
+    local.setItem('signum.appSessions', '2');
+    local.setItem(`signumhq.review.prompted.attempt.${rm.RATING_MOMENT_PUSH}`, '0');
+    const ask = () => bridge.promptRatingMoment(rm.RATING_MOMENT_PUSH, 3000, () => rm.ratingSessionEligible(local, session), { retryOnModal: true });
+    const before = requests;
+    const doc = (globalThis as any).document;
+    doc.visibilityState = 'hidden';
+    ask();
+    flush();
+    assert.equal(requests, before);
+    const finish = beginPaymentSheetRequest();
+    doc.visibilityState = 'visible';
+    flush(); flush();
+    assert.equal(requests, before);
+    finish();
+    flushAll();
+    assert.equal(requests, before + 1);
+    assert.ok(beacons.includes('rv_ask:rv_push'));
+    ask(); flushAll();
+    assert.equal(requests, before + 1);
+  });
+
   t('배선(정적) — 대시 시작·세션 순간·알림 탭에 재시도 옵션 · 레이아웃이 rv_cap 을 부른다', () => {
     const bridgeSrc = fs.readFileSync('src/lib/native/capacitorBridge.ts', 'utf8');
     assert.match(bridgeSrc, /\}, \{ retryOnModal: true \}\);\n  \} catch \{ \/\* storage unavailable → skip \*\/ \}/);

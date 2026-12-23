@@ -34,7 +34,7 @@ function fixture(count = 1) {
       if (op === 'GET') return kv.get(k) ?? false;
       if (op === 'EXISTS') return Number(kv.has(k));
       assert.ok(!readOnly);
-      assert.ok(k === counter || k.startsWith('push:newbie:d1:sent:'));
+      assert.ok(k.startsWith("push:sig:why:") || k.startsWith("push:sig:cap:") || k === counter || k.startsWith('push:newbie:d1:sent:'));
       if (op === 'SET') {
         assert.equal(args[1], 'NX');
         assert.equal(args[2], 'EX');
@@ -319,5 +319,51 @@ test('앞 묶음의 4순위 100대가 뒤 묶음의 1순위를 밀어내지 않�
     await runNewbieD1(f.redis as unknown as Redis, false, deps);
     assert.deepEqual(f.sent.filter(i => !i.data.src).map(i => i.token), f.tokens.slice(100));
     assert.equal(f.sent.length, wide ? 10 : 2);
+  }
+});
+
+const whyText = {
+  ko: '분기 매출이 시장 예상을 웃돌면서 주가가 올랐습니다.',
+  en: 'Shares rose after quarterly sales beat Wall Street estimates.',
+  ja: '四半期売上高が市場予想を上回り、株価が上昇しました。',
+};
+test('D+1 확장은 내 종목의 유효한 이유를 실적보다 먼저 고르고 Command로 연다', async () => {
+  const { newbieTap } = await import('../src/lib/app/signalTap');
+  for (const locale of ['ko', 'en', 'ja'] as const) {
+    const f = fixture();
+    f.register({ locale });
+    f.kv.set('newbie-d1-wide:on', '1');
+    const deps = { ...f.deps, moves: async () => ({
+      MU: { ticker: 'MU', session: 'reg' as const, date: day, at: now, until: now + 60_000,
+        change: 2, text: whyText, cause: 'company' as const, sources: [{ title: "Micron shares rose after quarterly sales beat estimates.", source: 'News', publishedAt: new Date(now).toISOString() }] },
+    }) };
+    const run = (dry = false) => runNewbieD1(f.redis as unknown as Redis, dry, deps);
+    await run(true);
+    assert.equal(f.sent.length + f.ttl.size, 0);
+    await run();
+    assert.equal(f.sent[0]?.body, '✦ ' + whyText[locale]);
+    assert.equal(newbieTap(f.sent[0].data, locale)?.target, '/' + locale + '/app-view/cmd?t=MU');
+    assert.equal(f.kv.get(SIG_KEYS.whyDay(day, devKey(f.tokens[0]))), '1');
+    assert.equal(f.kv.get(SIG_KEYS.whyLocal(day, devKey(f.tokens[0]))), '1');
+  }
+});
+
+test('신규 이유도 기존 현지·ET 하루 표식과 예약 직전 만료를 지킨다', async () => {
+  for (const block of ['local', 'et', 'expired']) {
+    const f = fixture();
+    f.kv.set('newbie-d1-wide:on', '1');
+    const dev = devKey(f.tokens[0]);
+    if (block === 'local') f.kv.set(SIG_KEYS.whyLocal(day, dev), '1');
+    if (block === 'et') f.kv.set(SIG_KEYS.whyDay(day, dev), '1');
+    let clock = now;
+    const result = await runNewbieD1(f.redis as unknown as Redis, false, {
+      ...f.deps, now: () => clock, moves: async () => {
+        if (block === 'expired') clock += 60_000;
+        return { MU: { ticker: 'MU', session: 'reg', date: day, at: now, until: now + 60_000,
+          change: 2, text: whyText, cause: 'company', sources: [{ title: 'Micron shares rose after quarterly sales beat estimates.', source: 'News', publishedAt: new Date(now).toISOString() }] } };
+      },
+    });
+    assert.equal(result.skipped[block === 'expired' ? 'no_data' : 'why_cap'], 1);
+    assert.equal(f.sent.length + f.ttl.size, 0);
   }
 });

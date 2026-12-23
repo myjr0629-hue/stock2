@@ -45,7 +45,7 @@ function fixture(count = 1, etDay = day) {
       if (op === 'EXISTS') return Number(kv.has(k));
       if (op === 'PTTL') return kv.has(k) ? (pttl.get(k) ?? -1) : -2;
       assert.ok(!readOnly, op + ' ' + k);
-      assert.ok(k === 'push:newbie:d2:attempts:' + etDay || k.startsWith('push:newbie:d2:sent:')
+      assert.ok(k.startsWith("push:sig:why:") || k.startsWith("push:sig:cap:") || k === 'push:newbie:d2:attempts:' + etDay || k.startsWith('push:newbie:d2:sent:')
         || k === 'push:newbie:d1:attempts:' + day || k.startsWith('push:newbie:d1:sent:'), k);
       if (op === 'SET') {
         assert.deepEqual([a[1], a[2]], ['NX', 'EX']);
@@ -379,4 +379,26 @@ test('퍼널 — 탭 합계 push_newbie_d2 · 탭 뒤 같은 실행의 관문 �
   assert.equal(writes.get('fxp:hg_trial_start:push_newbie_d2:android:' + day), 1);
   assert.equal(writes.get('fxp:open:hard_gate_all:android:' + day), 1);
   assert.ok(![...writes.keys()].some(k => k.includes('push_newbie_d2:web')));
+});
+
+test('D+2는 저장된 내 종목 이유만 사용하고 날짜·방향·만료·중복이 맞지 않으면 실적을 유지한다', async () => {
+  const text = { ko: '분기 매출이 시장 예상을 웃돌면서 주가가 올랐습니다.',
+    en: 'Shares rose after quarterly sales beat Wall Street estimates.', ja: '四半期売上高が市場予想を上回り、株価が上昇しました。' };
+  const move = { ticker: 'MU', date: day, session: 'pre' as const, at: now, until: now + 60_000, change: 2, text,
+    cause: 'company' as const, sources: [{ title: "Micron shares rose after quarterly sales beat estimates.", source: 'News', publishedAt: new Date(now).toISOString() }] };
+  for (const patch of [{}, { ticker: 'NVDA' }, { date: '2026-12-09' }, { until: now }, { at: now + 1 },
+    { change: 0 }, { change: -2 }, { sources: [] }, { text: { ...text, ko: '' } }, { session: 'reg' }, { duplicate: true }]) {
+    const f = fixture();
+    f.register({ platform: 'android' });
+    if ('duplicate' in patch) f.kv.set(d1Key(f.tokens[0]), 'r3:MU');
+    const deps = { ...f.deps, moves: async () => ({ MU: { ...move, ...patch } as typeof move }) };
+    await runNewbieD2(f.redis as unknown as Redis, false, deps);
+    const item = f.sent[0];
+    if (Object.keys(patch).length) assert.equal(item?.data.src, 'push_newbie_d2_earn', JSON.stringify(patch));
+    else {
+      assert.equal(item?.body, '✦ ' + text.ko);
+      assert.equal(newbieTap(item.data, 'ko')?.target, '/ko/app-view/cmd?t=MU');
+      assert.equal(item.data.src, 'push_newbie_d2_move');
+    }
+  }
 });

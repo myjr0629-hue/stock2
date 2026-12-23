@@ -1,3 +1,5 @@
+import { currentWhy, createNewbieMoveReader, newbieWhy, whyGuard, type ReadMoves } from './newbieWhy';
+import type { PublicMove } from '@/services/watchlistMovePublic';
 import type { Redis } from '@upstash/redis';
 import { trialSwitchOn } from '@/lib/app/trialReminder';
 import { etDateOf } from '@/lib/signals/calendar';
@@ -18,8 +20,7 @@ const DAY_CAP = 30;
 // 기기당 평생 1회 — 등록 해제·재등록으로 firstSeenAt 이 새로 생겨도 다시 보내지 않게 표식을 길게 둔다(관문 12100216 ①).
 export const NEWBIE_LIFETIME = 400 * 86400;
 
-// KEYS 1–5 and 8–10 are read only. Only this campaign's
-// marker and attempts counter (6–7) are written, atomically, before delivery.
+// 등락 이유일 때만 신호 수(4)와 ET·현지 하루 표식도 함께 잡는다.
 // The marker value records what was sent (`r{rank}:{ticker}`) so the D+2 push can pick different content.
 const CHECK = `
 if ARGV[1] == 'live' and redis.call('GET', KEYS[1]) ~= '1' then return 'switch_off' end
@@ -37,7 +38,6 @@ const CLAIM = `
 if not redis.call('SET', KEYS[6], ARGV[6], 'NX', 'EX', ARGV[5]) then return 'already_sent' end
 redis.call('INCR', KEYS[7])
 redis.call('EXPIRE', KEYS[7], 172800)
-return 'ready'
 `;
 
 export async function loadEvents(now: number, wide: boolean, campaign: 'd1' | 'd2' = 'd1') {
@@ -69,7 +69,11 @@ const runtime = {
   send: async (item: SignalPushItem) => (await (await import('./sendSignal')).sendSignalPushes([item])).get(item.id),
 };
 
-export async function runNewbieD1(redis: Redis, dry: boolean, deps: Omit<typeof runtime, 'card'> & { card?: typeof loadNextEarnings; wideData?: typeof createWideData } = runtime) {
+type Deps = Omit<typeof runtime, 'card'> & {
+  moves?: ReadMoves; card?: typeof loadNextEarnings; wideData?: typeof createWideData;
+};
+
+export async function runNewbieD1(redis: Redis, dry: boolean, deps: Deps = { ...runtime, moves: createNewbieMoveReader() }) {
   const skipped: Record<string, number> = {};
   const skip = (reason: string) => { skipped[reason] = (skipped[reason] || 0) + 1; };
   const preview: Array<{ locale: string; ticker: string; title: string }> = [];
@@ -79,26 +83,29 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: Omit<typeof 
 
   const start = deps.now();
   const day = etDateOf(start);
+  const moves = deps.moves;
   const wide = trialSwitchOn(await redis.get(WIDE_SWITCH).catch(() => null));
   const data = wide ? (deps.wideData ?? createWideData)(day) : null;
   const dayCap = wide ? 60 : DAY_CAP;
   const [events, tokens] = await Promise.all([deps.events(start, wide), redis.smembers<string[]>('push:token_list')]);
   const statsKey = `push:stats:newbie:${day}`;
   let next: Promise<NextEarnings> | undefined;
-  type Candidate = { device: SignalDevice & { closing: boolean }; raw: unknown; item: SignalPushItem; rank: number };
+  type Candidate = { device: SignalDevice & { closing: boolean }; raw: unknown; item: SignalPushItem; rank: number; why?: PublicMove };
   const ranked: Candidate[] = [];
-  async function deliver({ device, raw, item, rank }: Candidate) {
+  async function deliver({ device, raw, item, rank, why }: Candidate) {
     if (result.wouldSend >= RUN_CAP) { skip('run_cap'); return; }
     const { token } = device;
+    let claimAt = start;
     if (wide) {
       // 전체 후보를 판정하는 동안 체결·AI 해석 또는 기기의 발송 가능 시간이 지날 수 있다.
-      if (rank === 3 && data) {
+      if (rank === 3 && !why && data) {
         const fresh = await wideItem(device, [], data, deps.now()).catch(() => null);
         if (!fresh) { skip('no_data'); return; }
         item = fresh.item;
         rank = fresh.rank;
       }
-      const claimAt = deps.now();
+      claimAt = deps.now();
+      if (why && !currentWhy(why, claimAt)) { skip('no_data'); return; }
       if (etDateOf(claimAt) !== day) { skip('day_changed'); return; }
       const eligible = newbieDevice(token, raw, claimAt, true);
       if (typeof eligible === 'string') { skip(eligible); return; }
@@ -111,10 +118,12 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: Omit<typeof 
       guardKeys.push(WIDE_SWITCH);
       check = "if redis.call('GET', KEYS[10]) ~= '1' then return 'wide_off' end\n" + check;
     }
+    const guard = why && whyGuard(guardKeys, device, claimAt);
+    check += guard?.check ?? '';
     const registration = typeof raw === 'string' ? raw : JSON.stringify(raw);
     const reason = dry
       ? await redis.evalRo<(string | number)[], string>(check + "return 'ready'", guardKeys, ['dry', registration, result.wouldSend, dayCap])
-      : await redis.eval<(string | number)[], string>(check + CLAIM, guardKeys, ['live', registration, 0, dayCap, NEWBIE_LIFETIME, newbieD1Mark(rank, item.data.t)]);
+      : await redis.eval<(string | number)[], string>(check + CLAIM + (guard?.claim ?? '') + "return 'ready'", guardKeys, ['live', registration, 0, dayCap, NEWBIE_LIFETIME, newbieD1Mark(rank, item.data.t)]);
     if (reason !== 'ready') { skip(reason); return; }
     result.wouldSend++;
     if (dry) {
@@ -140,8 +149,9 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: Omit<typeof 
       const device = newbieDevice(token, raw, now, wide);
       if (typeof device === 'string') { skip(device); continue; }
       result.candidates++;
-      let item: SignalPushItem | null = newbieItem(device, events ?? []);
-      let rank = 1;
+      const reason = wide ? await newbieWhy(device, moves, now) : null;
+      let item: SignalPushItem | null = reason?.item ?? newbieItem(device, events ?? []);
+      let rank = reason ? 3 : 1;
       if (!item && data && (events || !device.tickers.length)) {
         const fallback = await wideItem(device, events ?? [], data, now).catch(() => null);
         if (fallback) { item = fallback.item; rank = fallback.rank; }
@@ -152,7 +162,7 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: Omit<typeof 
         rank = 5;
       }
       if (!item) { skip('no_data'); continue; }
-      const candidate = { device, raw, rank, item };
+      const candidate = { device, raw, rank, item, why: reason?.why };
       if (wide) ranked.push(candidate);
       else await deliver(candidate);
     }
