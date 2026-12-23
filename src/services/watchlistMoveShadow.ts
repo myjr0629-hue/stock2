@@ -1,12 +1,13 @@
 import { moveKey } from './watchlistMovePublic';
 import { createHash } from 'node:crypto';
-import { etDateOf, prevTradingDate } from '@/lib/marketCalendar';
+import { etDateOf, prevTradingDate, sessionCloseMinutes } from '@/lib/marketCalendar';
+import { etWallTimeToMs } from '@/lib/marketSession';
 import { FreshTierSkipped, withFreshTier } from '@/lib/ai/freshTier';
 import { LADDER_PURPOSES, runLadder, type LadderDeps } from '@/lib/ai/llmLadder';
 import { upstashStore, type LlmStore } from '@/lib/ai/llmStore';
 import { tickerName } from '@/lib/app/tickerNames';
 import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, moveGroupLabel, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle, inWindow, moveDirection } from '@/lib/ai/watchlistMove';
-import { checkMove, publisher, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
+import { alreadyReported, checkMove, publisher, relatedEarlier, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
 import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
 import { claimAiRegenSlot, mgetFromCacheStrict, setInCache } from './redisClient';
 import { articleRef, mergeMoveNews, moveNewsKey, refreshMoveNews } from './watchlistMoveNews';
@@ -54,7 +55,7 @@ const RECHECK = 'Check the stated headline ids for a specific event linked to th
 const CAUSE_WORD = /\b(?:as|after|on|amid|following|due to|because)\b/i;
 function statedCauses(f: MoveFacts) {
     return f.articles.flatMap((a, i) => inWindow(a, f) && CAUSE_WORD.test(a.title) && (['company', 'sector'] as const).some(c =>
-        (c === 'sector' || isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, c)) ? [i + 1] : []).slice(0, 8);
+        (c === 'sector' || isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, c, f.date)) ? [i + 1] : []).slice(0, 8);
 }
 type Answer = { raw: string } & Partial<Awaited<ReturnType<typeof callMoveModel>>>;
 type Audit = { writer: Answer | null; review: Answer | null; cited: MoveArticle[] };
@@ -83,8 +84,13 @@ function reuse(saved: Decision, f: MoveFacts): Decision {
     return checked.ok ? { ...audit, status: 'ai', line: checked.line } : none(checked.reason, audit);
 }
 
+function previousClose(date: string) {
+    const prev = prevTradingDate(date);
+    return etWallTimeToMs(prev, sessionCloseMinutes(prev));
+}
+
 export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmStore, 'incrByFloat'>,
-    claim: typeof claimAiRegenSlot, model: (system: string, input: object) => Promise<Answer>) {
+    claim: typeof claimAiRegenSlot, model: (system: string, input: object) => Promise<Answer>, earlier: MoveArticle[] = []) {
     if (isMoveEtf(facts.ticker)) return none('etf');
     if (!Number.isFinite(facts.change) || Math.abs(facts.change) < 0.7) return none('small');
     if (!facts.articles.length) return none('no-title');
@@ -137,7 +143,7 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
             if (limit) return none(limit, audit);
             const { en, ko, ja } = draft.line;
             const cost = audit.review?.cost ?? 0;
-            try { const r = await model(REVIEW_SYSTEM, { measured: { stock: `${facts.ticker} ${facts.change > 0 ? 'rose' : 'fell'}`, session: facts.session, group: facts.sector && `${moveGroupLabel(facts.ticker) ?? 'its group'}, which ${facts.ticker} belongs to, ${facts.sector.change > 0 ? 'rose' : 'fell'}` }, cause: draft.line.cause, titles: draft.cited.map(a => a.title), en, ko, ja }); audit.review = { ...r, cost: cost + (r.cost ?? 0) }; }
+            try { const r = await model(REVIEW_SYSTEM, { measured: { stock: `${facts.ticker} ${facts.change > 0 ? 'rose' : 'fell'}`, session: facts.session, group: facts.sector && `${moveGroupLabel(facts.ticker) ?? 'its group'}, which ${facts.ticker} belongs to, ${facts.sector.change > 0 ? 'rose' : 'fell'}` }, cause: draft.line.cause, session_date: facts.date, previous_close: new Date(previousClose(facts.date)), titles: draft.cited.map(a => a.title), earlier: relatedEarlier(draft.cited[0], earlier, facts.ticker).map(({ title, publishedAt }) => ({ title, publishedAt })), en, ko, ja }); audit.review = { ...r, cost: cost + (r.cost ?? 0) }; }
             catch { return none('review-unavailable', audit); }
             const reason = reviewFailure(audit.review.raw);
             return reason ? none(reason, audit) : { ...audit, status: 'ai', line: draft.line };
@@ -195,13 +201,19 @@ async function readReleases(calendar: Calendar | null, at: number, day: string, 
 export async function prepareMoveBatch(ts: string[], rows: Record<string, any>, at: number, digest: Pulse | null,
     calendar: Calendar | null, news: Map<string, WhyTickerNews | null>) {
     const day = etDateOf(at), prev = prevTradingDate(day);
-    const keys = ['newsarchive:v1:' + day, 'postmarket:cross-brief-v4:' + day, releaseKey(prev), releaseKey(day), ...ts.map(moveNewsKey)];
+    const keys = ['newsarchive:v1:' + day, 'postmarket:cross-brief-v4:' + day, releaseKey(prev), releaseKey(day), ...ts.map(moveNewsKey),
+        'newsarchive:v1:' + prev, ...ts.map(t => moveKey(t, prev))];
     const docs = await mgetFromCacheStrict<unknown>(keys).catch(() => null);
     const archive = docs?.[0] as Pulse | null;
     const report = docs?.[1] as Brief | null;
     const releases = await readReleases(docs ? calendar : null, at, day, prev, (docs?.[2] ?? {}) as Actuals, (docs?.[3] ?? {}) as Actuals);
-    const common: MoveArticle[] = [archive, digest].flatMap(p => Array.isArray(p?.items) ? p.items : [])
+    const pulse = (...ps: (Pulse | null | undefined)[]): MoveArticle[] => ps.flatMap(p => Array.isArray(p?.items) ? p.items : [])
         .map(a => ({ title: a.headline || a.summaryEN || '', publishedAt: a.publishedAt, source: a.source, via: 'pulse' }));
+    const common = pulse(archive, digest);
+    // What was already public when the previous session closed: yesterday's digest, yesterday's candidates for this stock and its own archive.
+    const closedAt = previousClose(day), before = pulse(docs?.[4 + ts.length] as Pulse | null);
+    const earlierFor = (i: number, own: MoveArticle[]) => [...before, ...((docs?.[5 + ts.length + i] as { facts?: MoveFacts } | null)?.facts?.articles ?? []), ...own]
+        .filter(a => { const ms = Date.parse(a?.publishedAt); return typeof a?.title === 'string' && ms < closedAt && ms >= closedAt - 5 * 86400_000; });
     if (report?.date === day && report.guard?.ok === true) {
         for (const a of report.reportEvidence?.news ?? []) {
             // 마감 리포트로 보낸 인용을 다음 왜 회차의 새 기사로 되먹이지 않는다.
@@ -236,8 +248,10 @@ export async function prepareMoveBatch(ts: string[], rows: Record<string, any>, 
                 }) : [];
                 try {
                     const own = await refreshMoveNews(ticker, Array.isArray(old) ? old : [], at);
-                    facts = buildMoveFacts(f, at, [...mergeMoveNews(fresh, own, at), ...common], releases(ticker));
-                    result = await decideMove(facts, at, upstashStore, claimAiRegenSlot, callMoveModel);
+                    const merged = mergeMoveNews(fresh, own, at);
+                    const earlier = earlierFor(ts.indexOf(ticker), merged);
+                    facts = buildMoveFacts(f, at, [...merged, ...common].filter(a => !alreadyReported(a, earlier, ticker)), releases(ticker));
+                    result = await decideMove(facts, at, upstashStore, claimAiRegenSlot, callMoveModel, earlier);
                 } catch { result = none('storage'); }
             }
         }
@@ -249,7 +263,9 @@ export async function prepareMoveBatch(ts: string[], rows: Record<string, any>, 
         // but an empty or rejected retry must not erase one that still matches today's price.
         if (result.status === 'none' && facts && f) {
             const [prev] = await mgetFromCacheStrict<Decision & { facts: MoveFacts; prompts?: string }>([moveKey(ticker, day)]).catch(() => [null]);
-            if (prev?.status === 'ai' && prev.facts?.date === facts.date && prev.facts.session === facts.session
+            // A sentence written under older instructions does not outlive an actual answer to the current ones.
+            const overruled = !!result.writer && !UNASKED.has(result.reason) && !result.reason.endsWith('-unavailable') && prev?.prompts !== PROMPTS;
+            if (!overruled && prev?.status === 'ai' && prev.facts?.date === facts.date && prev.facts.session === facts.session
                 && Math.sign(prev.facts.change) === Math.sign(facts.change) && Math.abs(facts.change) >= 0.7) {
                 const cited = prev.cited.filter(a => !facts!.articles.some(x => evidenceId(a) === evidenceId(x)));
                 const merged = { ...facts, articles: [...cited, ...facts.articles] };

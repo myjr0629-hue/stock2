@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, beforeEach } from 'node:test';
 import { memoryStore } from '../src/lib/ai/llmStore';
 import { buildMoveFacts, movePeer, moveDirection, releaseTime, MOVE_SYSTEM, REVIEW_SYSTEM, type MoveArticle } from '../src/lib/ai/watchlistMove';
-import { checkMove, reviewFailure, publisher } from '../src/lib/ai/watchlistMoveGuard';
+import { alreadyReported, checkMove, relatedEarlier, reviewFailure, publisher } from '../src/lib/ai/watchlistMoveGuard';
 import { buildWhyFacts } from '../src/lib/ai/watchlistWhy';
 
 const cache = new Map<string, any>(), claims = new Set<string>();
@@ -25,7 +25,7 @@ const line = { cause: 'company', evidence: [1],
     en: 'Nvidia shares rose after the company won a supply contract with Zenith.',
     ko: '엔비디아는 제니스와 공급 계약을 맺은 뒤 주가가 올랐습니다.',
     ja: 'エヌビディアはゼニスとの供給契約を受けて株価が上昇しました。' };
-const review = { supported: true, one_event: true, direction_ok: true, same_meaning: true, ko_natural: true, ja_natural: true, reason: '일치' };
+const review = { supported: true, one_event: true, today: true, fresh: true, direction_ok: true, same_meaning: true, ko_natural: true, ja_natural: true, reason: '일치' };
 function reason(f: ReturnType<typeof make>, patch: object = {}) {
     const r = checkMove(JSON.stringify({ ...line, ...patch }), f);
     return r.ok ? 'pass' : r.reason;
@@ -128,7 +128,7 @@ test('a form failure gets exactly one rewrite; an empty answer is asked once mor
         cache.clear();
         const inputs: any[] = [];
         const r = await decideMove(f, at, memoryStore(), async () => true, async (system, input) => {
-            if (system !== MOVE_SYSTEM) return { raw: JSON.stringify({ supported: true, one_event: true, direction_ok: true, same_meaning: true, ko_natural: true, ja_natural: true, reason: '일치' }) };
+            if (system !== MOVE_SYSTEM) return { raw: JSON.stringify({ supported: true, one_event: true, today: true, fresh: true, direction_ok: true, same_meaning: true, ko_natural: true, ja_natural: true, reason: '일치' }) };
             inputs.push(input);
             return { raw: answers[inputs.length - 1], cost: 0.001 };
         });
@@ -153,7 +153,7 @@ test('a verified reason survives an empty retry in the same session, not a rever
         const own = { ...news, publishedAt: day + 'T15:00:00Z', ref: 'n1', fetchedAt: now };
         const f = buildWhyFacts('NVDA', rows(2).NVDA, null, [], null, movePeer('NVDA'), rows(2), now)!;
         const facts = buildMoveFacts(f, now, [own]);
-        const good = { at: now - 60_000, facts, status: 'ai', line, writer: { raw: '{}' }, review: { raw: '{}' }, cited: facts.articles };
+        const good = { at: now - 60_000, facts, prompts: PROMPTS, status: 'ai', line, writer: { raw: '{}' }, review: { raw: '{}' }, cited: facts.articles };
         const other = { ...article('Nvidia opens new office', 'Reuters', day + 'T15:30:00Z'), ref: 'n2', fetchedAt: now };
         cache.set(moveNewsKey('NVDA'), [other]);
         for (const [change, prev, kept] of [[2, good, true], [-2, good, false], [0.3, good, false], [2, { ...good, facts: { ...facts, session: 'pre' } }, false], [2, { ...good, facts: { ...facts, date: '2026-12-18' } }, false]] as const) {
@@ -352,7 +352,7 @@ test('single owner, two charged calls, no leakage to reviewer, stable on magnitu
     const calls: string[] = [];
     const model = async (system: string, input: any) => {
         calls.push(system);
-        if (system === REVIEW_SYSTEM) assert.deepEqual(input, { measured: { stock: 'NVDA rose', session: 'reg', group: 'chip and semiconductor stocks, which NVDA belongs to, rose' }, cause: 'company', titles: [news.title], en: line.en, ko: line.ko, ja: line.ja });
+        if (system === REVIEW_SYSTEM) assert.deepEqual(input, { measured: { stock: 'NVDA rose', session: 'reg', group: 'chip and semiconductor stocks, which NVDA belongs to, rose' }, cause: 'company', session_date: day, previous_close: new Date('2026-12-18T21:00:00Z'), titles: [news.title], earlier: [], en: line.en, ko: line.ko, ja: line.ja });
         else {
             assert.equal(system, MOVE_SYSTEM);
             assert.equal(input.headlines[0].id, 1);
@@ -656,4 +656,108 @@ test('an event the stock moved against is not a cause, and Korean stays free of 
     let names: any;
     await decideMove(make(), at, memoryStore(), claim, async (_, input: any) => { names ??= input.names; return { raw: JSON.stringify(line) }; });
     assert.equal(names.ko, '엔비디아');
+});
+
+// ── 당일 이유로 인정하는 기준 ──
+test('a move over a month or on another weekday is not this session; today’s moves next to such words stay', () => {
+    const d = '2026-12-23';   // Wednesday
+    const spcx = "‘The Landlord of the AI Buildout,' Says Dan Ives of SpaceX. SPCX Has Surged 20% in a Month, and Starship's First Full Recovery Drove His Target Up to $250";
+    for (const [t, title, change, ok] of [
+        ['SPCX', spcx, 5.4, false],
+        ['NVDA', 'Nvidia stock soars 187% this year on AI demand', 3, false],
+        ['NVDA', 'Nvidia shares are up about 40% over the past six months as orders grow', 3, false],
+        ['NVDA', 'Nvidia stock has jumped 11% in 7 trading days as regulators circle', 3, false],
+        ['NVDA', 'Nvidia shares gain 30% year to date after record orders', 3, false],
+        ['NVDA', 'Nvidia and AMD stocks plunged Tuesday after export vote', -3, false],
+        ['NVDA', 'Nvidia shares fell on Tuesday after export vote', -3, false],
+        ['NVDA', 'Nvidia shares fell Wednesday after export vote', -3, true],
+        ['NVDA', 'Nvidia shares rise after Tuesday supply contract with Zenith', 3, true],
+        ['NVDA', 'Nvidia stock falls after soaring 187% this year', -3, true],
+        ['NVDA', 'Nvidia shares fall to lowest in two years after export vote', -3, true],
+        ['NVDA', 'Nvidia shares fall for a second day as export curbs widen', -3, true],
+        ['NVDA', 'Nvidia shares drop 4% on weak forecast for this quarter', -4, true],
+    ] as const) assert.equal(moveDirection(t, title, change, 'company', d), ok, title);
+    assert.equal(moveDirection('NVDA', 'Chip stocks have rallied 30% this quarter on AI spending', 3, 'sector', d), false);
+    assert.equal(moveDirection('NVDA', 'Chip stocks rally after China lifts export limits', 3, 'sector', d), true);
+});
+
+test('five kinds of reason: month-long gain fails; same-day target raise, results after the close and a sector event pass', async () => {
+    const run = async (title: string, patch: object, change = 3, ticker = 'NVDA', releases: number[] = [], extra: MoveArticle[] = []) => {
+        cache.clear(); claims.clear();
+        const f = make([article(title), ...extra], change, ticker, at, releases);
+        const r = await decideMove(f, at, memoryStore(), async () => true, async system => ({ raw: JSON.stringify(system === MOVE_SYSTEM ? { ...line, ...patch } : review) }));
+        return r.status === 'ai' ? 'pass' : r.reason;
+    };
+    const raised = { en: 'Nvidia rose after Morgan Stanley raised its price target on the stock.', ko: '엔비디아는 모건스탠리가 목표가를 올린 뒤 주가가 상승했습니다.', ja: 'エヌビディアは、モルガン・スタンレーが目標株価を引き上げた後に上昇しました。' };
+    assert.equal(await run('SpaceX (NASDAQ: SPCX) praised by Dan Ives. SPCX Has Surged 20% in a Month, and Starship Recovery Drove His Target Up',
+        { en: 'SpaceX rose after analyst Dan Ives raised his target, citing the Starship recovery.', ko: '스페이스X는 댄 아이브스가 스타십 회수를 이유로 목표가를 올린 뒤 상승했습니다.', ja: 'スペースXは、ダン・アイブス氏がスターシップの回収を理由に目標株価を引き上げた後に上昇しました。' }, 5.4, 'SPCX'), 'subject-direction');
+    assert.equal(await run('Nvidia has gained 40% this year as Morgan Stanley raises price target', raised), 'subject-direction');
+    assert.equal(await run('Nvidia shares rise after Morgan Stanley raises price target', raised), 'pass');
+    assert.equal(await run('Nvidia shares rise after quarterly earnings beat estimates', { en: 'Nvidia rose after its quarterly earnings beat analyst estimates.', ko: '엔비디아는 분기 실적이 추정치를 웃돈 뒤 상승했습니다.', ja: 'エヌビディアは、四半期決算が予想を上回った後に上昇しました。' },
+        3, 'NVDA', [Date.parse('2026-12-18T21:15:00Z')]), 'pass');
+    assert.equal(await run('Chip stocks fall after House passes export controls bill', { cause: 'sector', en: 'Nvidia fell with chip stocks after the House passed an export controls bill.', ko: '엔비디아는 하원이 수출 통제 법안을 통과시킨 뒤 반도체주와 함께 하락했습니다.', ja: 'エヌビディアは、下院が輸出規制法案を可決した後、半導体株とともに下落しました。' },
+        -3, 'NVDA', [], [article('Nvidia hosts investor meeting')]), 'pass');
+});
+
+test('news from before the previous close: repeats are dropped by rule, look-alikes reach the reviewer, and its verdict is final', async () => {
+    const lead = article('Nvidia shares rise after Morgan Stanley raises price target on data center orders');
+    const old = (title: string, publishedAt = '2026-12-18T15:00:00Z') => article(title, 'CNBC', publishedAt);
+    const same = old('Morgan Stanley raises Nvidia price target, cites data center orders');
+    assert.equal(alreadyReported(lead, [same], 'NVDA'), true);
+    // A vote that was only scheduled, or a new figure, is a new stage and not a repeat.
+    assert.equal(alreadyReported(article('House passes export controls bill, Nvidia falls'), [old('House to vote on export controls bill')], 'NVDA'), false);
+    assert.equal(alreadyReported(article('Morgan Stanley raises Nvidia price target to $300 on orders'), [old('Morgan Stanley raises Nvidia price target to $250 on orders')], 'NVDA'), false);
+    assert.equal(alreadyReported(news, [old('Nvidia shares rise')], 'NVDA'), false);
+    const near = old('Analysts at Morgan Stanley lift target for Nvidia before holiday');
+    assert.deepEqual(relatedEarlier(lead, [old('Nvidia opens new office'), near], 'NVDA').map(a => a.title), [near.title]);
+
+    let asked: any, reviews = 0;
+    const stale = await decideMove(make([lead]), at, memoryStore(), async () => true, async (system, input: any) => {
+        if (system === MOVE_SYSTEM) return { raw: JSON.stringify(input.fix ? { cause: 'none', evidence: [], en: '', ko: '', ja: '' }
+            : { ...line, en: 'Nvidia rose after Morgan Stanley raised its price target on the stock.', ko: '엔비디아는 모건스탠리가 목표가를 올린 뒤 상승했습니다.', ja: 'エヌビディアは、モルガン・スタンレーが目標株価を引き上げた後に上昇しました。' }) };
+        asked = input; reviews++;
+        return { raw: JSON.stringify({ ...review, fresh: false, reason: '전날 이미 보도됨' }) };
+    }, [near]);
+    assert.deepEqual([stale.status, (stale as { reason?: string }).reason, reviews], ['none', 'review-fresh', 1]);
+    assert.deepEqual(asked.earlier, [{ title: near.title, publishedAt: near.publishedAt }]);
+    assert.equal(new Date(asked.previous_close).toISOString(), '2026-12-18T21:00:00.000Z');
+    assert.equal(reviewFailure(JSON.stringify({ ...review, today: false })), 'review-today');
+
+    // The batch reads yesterday's digest, yesterday's candidates and the stock's own archive as "already public".
+    const orig = Date.now; Date.now = () => at;
+    try {
+        for (const place of ['digest', 'candidates', 'archive', 'after-close']) {
+            cache.clear(); claims.clear();
+            const own = [{ ...lead, ref: 'r1', fetchedAt: at }];
+            if (place === 'digest') cache.set('newsarchive:v1:2026-12-18', { items: [{ headline: same.title, source: 'CNBC', publishedAt: same.publishedAt }] });
+            if (place === 'candidates') cache.set(moveKey('NVDA', '2026-12-18'), { facts: { articles: [same] } });
+            if (place === 'archive') own.push({ ...same, ref: 'r2', fetchedAt: at });
+            if (place === 'after-close') cache.set('newsarchive:v1:2026-12-18', { items: [{ headline: same.title, source: 'CNBC', publishedAt: '2026-12-18T21:30:00Z' }] });
+            cache.set(moveNewsKey('NVDA'), own);
+            cache.set('postmarket:cross-brief-v4:' + day, { date: day, guard: { ok: true }, reportEvidence: { news: [{ id: 'broken' }] } });
+            await (await prepareMoveBatch(['NVDA'], { NVDA: row(2), SPY: row(0.5), SMH: row(1) }, at, null, null, new Map()))('NVDA');
+            assert.notEqual(cache.get(moveKey('NVDA', day)).reason, 'storage');
+            assert.equal(cache.get(moveKey('NVDA', day)).facts.articles.length, place === 'after-close' ? 1 : 0, place);
+        }
+    } finally { Date.now = orig; }
+});
+
+test('a sentence written under older instructions is replaced once the current ones have answered', async () => {
+    const orig = Date.now; Date.now = () => at;
+    try {
+        const own = { ...news, ref: 'n1', fetchedAt: at };
+        const facts = make([own]);
+        const saved = { at: at - 60_000, facts, prompts: 'older', status: 'ai', line, writer: { raw: '{}' }, review: { raw: '{}' }, cited: facts.articles };
+        cache.set(moveNewsKey('NVDA'), [own]);
+        cache.set(moveKey('NVDA', day), saved);
+        // The model cannot be reached here, so there is no new answer and the old sentence stays.
+        await (await prepareMoveBatch(['NVDA'], { NVDA: row(2), SPY: row(0.5), SMH: row(1) }, at, null, null, new Map()))('NVDA');
+        assert.equal(cache.get(moveKey('NVDA', day)).status, 'ai');
+        // The current instructions already answered "none" for the same input.
+        const key = [...cache.keys()].find(k => k.startsWith('wl-ai:move-result:v2:'))!;
+        cache.set(key, { status: 'none', reason: 'review-today', writer: { raw: '{}' }, review: { raw: '{}' }, cited: facts.articles });
+        cache.set(moveKey('NVDA', day), saved);
+        await (await prepareMoveBatch(['NVDA'], { NVDA: row(2), SPY: row(0.5), SMH: row(1) }, at, null, null, new Map()))('NVDA');
+        assert.equal(cache.get(moveKey('NVDA', day)).status, 'none');
+    } finally { Date.now = orig; }
 });

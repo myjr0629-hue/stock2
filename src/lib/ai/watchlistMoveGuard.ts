@@ -41,6 +41,29 @@ function sourceFailure(cited: MoveArticle[], t: string) {
     return null;
 }
 
+// Titles the market had before the previous close, those sharing the rarest event words first.
+// The reviewer compares the event with them.
+export function relatedEarlier(lead: MoveArticle, earlier: MoveArticle[], ticker: string, limit = 5) {
+    const words = eventWords(lead.title, ticker), seen = new Map<string, number>();
+    const titles = [...new Map(earlier.map(a => [a.title.toLowerCase().trim(), a])).values()];
+    const shared = titles.map(a => [...eventWords(a.title, ticker)].filter(w => words.has(w)));
+    for (const w of shared.flat()) seen.set(w, (seen.get(w) ?? 0) + 1);
+    return titles.map((a, i) => ({ a, n: shared[i].length, score: shared[i].reduce((sum, w) => sum + 1 / seen.get(w)!, shared[i].length) }))
+        .filter(x => x.n >= 2).sort((x, y) => y.score - x.score || Date.parse(x.a.publishedAt) - Date.parse(y.a.publishedAt))
+        .slice(0, limit).map(x => x.a);
+}
+// The same report again: every event word and number of the title already stood in one earlier title.
+// A changed verb or figure may be a new stage of the story, so anything less than that is left to the reviewer.
+const figures = (title: string): string[] => title.match(/\d+(?:[.,]\d+)*/g) ?? [];
+export function alreadyReported(a: MoveArticle, earlier: MoveArticle[], ticker: string) {
+    if (typeof a?.title !== 'string') return false;   // malformed rows are rejected where the facts are built
+    const words = [...eventWords(a.title, ticker)];
+    return words.length >= 4 && earlier.some(b => {
+        const seen = eventWords(b.title, ticker), known = figures(b.title);
+        return words.every(w => seen.has(w)) && figures(a.title).every(n => known.includes(n));
+    });
+}
+
 const strong = /급등|급락|폭등|폭락|가파르|가파른|큰\s*폭|크게\s*(?:올|오르|내|떨|상승|하락)|치솟|곤두박질|急騰|急落|暴騰|暴落|急伸|大幅|大きく|急上昇|急降下|\b(?:(?:soar|jump|skyrocket|plummet|crash|slump)(?:s|ed|ing)?|(?:surg|plung|tumbl)(?:es?|ed|ing)|sharply|steeply|dramatically)\b/i;
 const results = /\b(?:earnings|eps|quarterly results|results|profit[s]?|quarter|q[1-4](?:fy\d+)?|revenue (?:beat|miss)\w*)\b|실적|순이익|영업이익|決算|業績発表|四半期|純利益/i;
 const banned = /감마|콜\s*월|풋\s*월|맥스페인|매수|매도|사세요|파세요|사야|팔아야|사십시오|파십시오|전망|예측|것으로\s*보|ガンマ|コールウォール|プットウォール|買って|売って|買[いう](?:時|べき|推奨|なさい)|売[りる](?:時|べき|推奨|なさい)|見通し|予測|でしょう|\b(?:gamma|(?:call|put)[ -]?wall|max pain|forecast\w*|outlook|predict\w*|will|likely to|expected to|should|recommend\w*|sell|buy)\b/i;
@@ -102,7 +125,7 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     // The writer may list the confirming report first or call a group-wide event a company one.
     // Anchor on the first citation that itself states the move, and label the cause by that sentence.
     const causeOf = (a: MoveArticle) => ([v.cause, v.cause === 'company' ? 'sector' : 'company'] as const).find(c =>
-        (c !== 'company' || isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, c));
+        (c !== 'company' || isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, c, f.date));
     const lead = cited.findIndex(a => causeOf(a));
     if (lead > 0) { cited.unshift(...cited.splice(lead, 1)); v.evidence.unshift(...v.evidence.splice(lead, 1)); }
     if (lead >= 0) v.cause = causeOf(cited[0]);
@@ -115,7 +138,7 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     if (Math.abs(f.change) < 5 && strong.test(sentences)) return fail('magnitude');
     if (cited.some((a, i) => results.test(a.title + (i ? '' : '\n' + sentences)) &&
         (f.releaseAt == null || f.releaseAt > Date.parse(a.publishedAt)))) return fail('earnings');
-    if ((v.cause === 'company' && !isCompanyTitle(f.ticker, title)) || !moveDirection(f.ticker, title, f.change, v.cause)) return fail('subject-direction');
+    if ((v.cause === 'company' && !isCompanyTitle(f.ticker, title)) || !moveDirection(f.ticker, title, f.change, v.cause, f.date)) return fail('subject-direction');
     if (!grounded(line, title, sentences) || !eventNumbersGrounded(line.en, title)
         || !amountsOk(title, line.ko, 'ko') || !amountsOk(title, line.ja, 'ja')) return fail('number');
     // The stock's own move goes stale even when a headline gives it: the sentence outlives the number.
@@ -138,7 +161,7 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     return { ok: true, line, cited };
 }
 
-const reviewFields = ['supported', 'one_event', 'direction_ok', 'same_meaning', 'ko_natural', 'ja_natural'];
+const reviewFields = ['supported', 'one_event', 'today', 'fresh', 'direction_ok', 'same_meaning', 'ko_natural', 'ja_natural'];
 export function reviewFailure(raw: string) {
     let v;
     try { v = JSON.parse(raw); } catch { return 'review-json'; }
