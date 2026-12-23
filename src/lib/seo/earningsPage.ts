@@ -399,6 +399,15 @@ export function pageSlot(r: { ticker: string; date: string; hour: string; etTime
   if (s.confirmed && !s.etTime && CONFIRMED_HOUR.get(`${r.ticker.toUpperCase()}|${r.date}`) !== s.hour) return null;
   return slotUpcoming(s, nowMs) ? s : null;
 }
+/** 회사가 날짜와 장전·장후(또는 시각)를 함께 공지한 발표만 현지 시각을 낸다 — 예정일의 시간대는 공급사 값이라 쓰지 않는다 */
+export function confirmedLocalWhen(r: Parameters<typeof pageSlot>[0], loc: Loc, nowMs: number): string | null {
+  return pageSlot(r, nowMs)?.confirmed ? localWhenText(r, loc) : null;
+}
+/** 날짜순 발표일의 앞 두 달 — 2027年1月・2月(해가 바뀌면 둘째 달에도 연도) */
+export function monthsJa(dates: readonly string[]): string {
+  const months = [...new Set(dates.map((d) => d.slice(0, 7)))].slice(0, 2);
+  return months.map((m, i) => `${i && m.slice(0, 4) === months[0].slice(0, 4) ? '' : `${m.slice(0, 4)}年`}${Number(m.slice(5))}月`).join('・');
+}
 /** 'HH:MM' → 오전 6시 20분 · 午前6時20分 · 6:20 AM (정각이면 분 생략 — 오후 9시 · 午後9時 · 9:00 PM) */
 export function clock12(hhmm: string, loc: Loc): string {
   const h = Number(hhmm.slice(0, 2)), m = Number(hhmm.slice(3, 5));
@@ -501,6 +510,8 @@ export interface EpCopy {
   slotDescTail: (d: { last: ScorecardRow | null }) => string;
   // 허브
   hubTitle: string;
+  /** 다가오는 발표가 있는 달을 넣은 허브 제목 — 없으면 hubTitle 그대로 */
+  hubMonthTitle?: (months: string, hasLocalTime: boolean) => string;
   hubH1: string;
   hubLead: string;
   hubUpcomingT: string;
@@ -720,6 +731,7 @@ const JA: EpCopy = {
     '発表前のオプション予想と発表後の実際の終値変動を並べて記録します。',
   ].join(''),
   hubTitle: '米国株 決算発表日・予想変動幅 — 銘柄別 決算採点表 | SIGNUM HQ',
+  hubMonthTitle: (months, hasLocalTime) => `米国株 決算カレンダー ${months} — 発表日${hasLocalTime ? '・日本時間' : ''}・予想変動幅 | SIGNUM HQ`,
   hubH1: '米国株 決算発表日・予想変動幅 採点表',
   hubLead: '今週・来週の米国株の決算発表予定(日本時間つき)と、決算発表でオプションの予想変動幅どおりに株価が動いたかを銘柄ごとに記録します。',
   hubUpcomingT: '今後の発表・予想変動幅',

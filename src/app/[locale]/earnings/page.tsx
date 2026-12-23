@@ -8,7 +8,7 @@ import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import {
   EARNINGS_PAGE_TICKERS, EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, companyNames, earningsPath, earningsStickyHref, expectedText,
-  localWhenText, md, nameWithTicker, recentConfirmedThisWeek, toLoc, weekWindows, type EpCalendarRow,
+  confirmedLocalWhen, localWhenText, md, monthsJa, nameWithTicker, recentConfirmedThisWeek, toLoc, weekWindows, type EpCalendarRow,
 } from '@/lib/seo/earningsPage';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import EarningsAppBar from '@/components/seo/EarningsAppBar';
@@ -38,7 +38,10 @@ async function load(locale: string) {
       return row ? [{ ticker: v.ticker, row, pct: v.implied && v.next?.date === row.date ? v.implied.pct : null }] : [];
     })
     .sort((a, b) => a.row.date.localeCompare(b.row.date) || (b.pct ?? 0) - (a.pct ?? 0) || a.ticker.localeCompare(b.ticker));
-  return { l: toLoc(locale), snap, views, upcoming, graded, thisWeek: inWin(thisWeek), nextWeek: inWin(nextWeek), pastDays: thisWeek[0] < today };
+  const l = toLoc(locale), c = EP_COPY[l];
+  const title = snap.calendarOk && upcoming.length && c.hubMonthTitle
+    ? c.hubMonthTitle(monthsJa(upcoming.map((v) => v.next!.date)), upcoming.some((v) => confirmedLocalWhen(v.next!, l, nowMs))) : c.hubTitle;
+  return { l, title, nowMs, snap, views, upcoming, graded, thisWeek: inWin(thisWeek), nextWeek: inWin(nextWeek), pastDays: thisWeek[0] < today };
 }
 
 /** 설명 앞머리용 «엔비디아 11/17» 몇 개 — 예상 변동폭이 큰 순(검색에서 많이 찾는 종목이 앞에 오도록 값 기준, 임의 선택 없음) */
@@ -50,7 +53,7 @@ function soonItems(list: WeekItem[], l: ReturnType<typeof toLoc>, estTag: string
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { l, snap, views, thisWeek, nextWeek } = await load((await params).locale);
+  const { l, title, snap, views, thisWeek, nextWeek } = await load((await params).locale);
   const c = EP_COPY[l];
   const base = publicBase();
   const url = `${base}${earningsPath(l)}`;
@@ -58,14 +61,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const soon = snap.calendarOk ? soonItems([...thisWeek, ...nextWeek], l, c.estTag) : [];
   const description = soon.length ? `${c.hubSoonDesc(soon)} ${c.hubMetaDesc}` : c.hubMetaDesc;
   return {
-    title: c.hubTitle, description,
+    title, description,
     robots: any ? { index: true, follow: true } : { index: false, follow: true },
     alternates: {
       canonical: url,
       languages: { ...Object.fromEntries(EP_LOCALES.map((x) => [x, `${base}${earningsPath(x)}`])), 'x-default': `${base}${earningsPath('en')}` },
     },
-    openGraph: { title: c.hubTitle, description, url, type: 'website', siteName: 'SIGNUM HQ' },
-    twitter: { card: 'summary', title: c.hubTitle, description },
+    openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ' },
+    twitter: { card: 'summary', title, description },
   };
 }
 
@@ -101,13 +104,13 @@ const CSS = `
 `;
 
 export default async function EarningsHubPage({ params }: Props) {
-  const { l, snap, upcoming, graded, thisWeek, nextWeek, pastDays } = await load((await params).locale);
+  const { l, title, nowMs, snap, upcoming, graded, thisWeek, nextWeek, pastDays } = await load((await params).locale);
   const c = EP_COPY[l];
   const base = publicBase();
   const url = `${base}${earningsPath(l)}`;
   const weekList = snap.calendarOk ? [...thisWeek, ...nextWeek] : [];
   const ld = {
-    '@context': 'https://schema.org', '@type': 'CollectionPage', name: c.hubTitle, description: c.hubMetaDesc, url, inLanguage: l,
+    '@context': 'https://schema.org', '@type': 'CollectionPage', name: title, description: c.hubMetaDesc, url, inLanguage: l,
     isPartOf: { '@type': 'WebSite', name: 'SIGNUM HQ', url: base }, isAccessibleForFree: true,
     dateModified: new Date(snap.at).toISOString(),
     ...(weekList.length ? {
@@ -155,13 +158,16 @@ export default async function EarningsHubPage({ params }: Props) {
       <h2>{c.hubUpcomingT}</h2>
       {upcoming.length ? (
         <ul className="eh-list">
-          {upcoming.map((v) => (
-            <li key={v.ticker}><a href={earningsPath(l, v.ticker)}>
-              <b>{v.ticker}</b>
-              <span className="n">{nameWithTicker(v.ticker, l) === v.ticker ? '' : `${nameWithTicker(v.ticker, l)} · `}{md(v.next!.date, l)}</span>
-              <span className="v">{expectedText(v.implied!.pct)}</span>
-            </a></li>
-          ))}
+          {upcoming.map((v) => {
+            const local = l === 'ja' ? confirmedLocalWhen(v.next!, l, nowMs) : null;
+            return (
+              <li key={v.ticker}><a href={earningsPath(l, v.ticker)}>
+                <b>{v.ticker}</b>
+                <span className="n">{nameWithTicker(v.ticker, l) === v.ticker ? '' : `${nameWithTicker(v.ticker, l)} · `}{l === 'ja' ? '米国' : ''}{md(v.next!.date, l)}{l === 'ja' && v.next!.dateStatus !== 'confirmed' ? c.estTag : ''}{local ? ` · ${local}` : ''}</span>
+                <span className="v">{expectedText(v.implied!.pct)}</span>
+              </a></li>
+            );
+          })}
         </ul>
       ) : <p className="eh-empty">{!snap.calendarOk ? c.nextUnknown : snap.packAt == null ? c.moveUnknown : c.hubEmpty}</p>}
 
