@@ -22,6 +22,10 @@ const nextDefault = createRequire(import.meta.url)('next/dist/shared/lib/router/
 assert.ok(re.source.includes(nextDefault.source), 'Next 기본 목록을 통째로 품어야 한다(링크 미리보기 봇 보호)');
 
 const BOTS = {
+  '카카오 스크랩': 'kakaotalk-scrap/1.0',
+  'LINE': 'Line-poker/1.0',
+  'Apple': 'Applebot/0.1',
+  'WhatsApp': 'WhatsApp/2.0',
   'Googlebot 스마트폰': 'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.6668.89 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
   'Googlebot 데스크톱': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Googlebot/2.1; +http://www.google.com/bot.html) Chrome/129.0.6668.89 Safari/537.36',
   'Googlebot 옛 UA': 'Googlebot/2.1 (+http://www.google.com/bot.html)',

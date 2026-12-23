@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
+import { isPreviewBot } from '@/lib/marketing/clickHuman';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import { normalizeGiftRef } from '@/lib/gift/gift';
 import { noteSender } from '@/lib/invite/metrics';
@@ -58,7 +59,8 @@ export async function POST(req: NextRequest) {
   const s = q.get('s') || '';
   const v = q.get('v') || 'na';
   const ua = req.headers.get('user-agent') || '';
-  if ((EVENTS.has(e) || (s === 'gift_pop' && POP_EVENTS.has(e))) && SURFACES.has(s) && VIAS.has(v) && !PREVIEW_BOT_RE.test(ua) && originOk(req)) {
+  const preview = s === 'ticker' ? isPreviewBot(ua) : PREVIEW_BOT_RE.test(ua);
+  if ((EVENTS.has(e) || (s === 'gift_pop' && POP_EVENTS.has(e))) && SURFACES.has(s) && VIAS.has(v) && !preview && originOk(req)) {
     const ns = process.env.VERCEL_ENV === 'production' ? 'share' : 'share:probe';
     after(async () => {
       try { await bump(`${ns}:${e}:${s}:${v}:${etDate()}`); } catch { /* 집계 실패는 삼킨다 */ }

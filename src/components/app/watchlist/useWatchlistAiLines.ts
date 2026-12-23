@@ -10,7 +10,8 @@
 
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { textIntegrityReasons } from '@/lib/ai/textIntegrity';
-import type { AiLineEntry, AiLineLocale, WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
+import { SHARE_ORIGIN, type ShareVia } from '@/lib/share/share';
+import { whyFits, type AiLineEntry, type AiLineLocale, type WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
 
 export const AI_LINES_TTL_MS = 15 * 60_000;
 const FOLLOW_UPS_MS = [6_000, 18_000];
@@ -30,6 +31,16 @@ const subscribe = (l: () => void) => { subs.add(l); return () => { subs.delete(l
 const getV = () => version;
 const getServerV = () => 0;
 const mk = (loc: string, t: string) => `${loc}:${t}`;
+
+// 클릭 시점의 히어로 캐시만 읽는다. 공유 시트를 열기 전에는 비동기 작업을 하지 않는다.
+export function tickerWhyShare(ticker: string, loc: AiLineLocale, session: string, pct: number | null, via: ShareVia, now = Date.now()) {
+  const slot = mem.get(mk(loc, ticker));
+  const w = slot?.why;
+  if (!slot || now - slot.at >= AI_LINES_TTL_MS || pct == null || !Number.isFinite(pct) ||
+      !whyFits(w, session, pct, now) || w.shareUntil == null || !Number.isFinite(w.shareUntil) || w.shareUntil <= now || !w.why.trim()) return null;
+  const title = ticker + ' ' + (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
+  return { title, text: title + '\n' + w.why, url: `${SHARE_ORIGIN}/${loc}/why/${ticker}?from=share_why&via=${via}` };
+}
 
 function isEntry(x: any): x is AiLineEntry {
   return !!x && typeof x === 'object' && typeof x.text === 'string' && !textIntegrityReasons(x.text).length && (x.insight == null || (typeof x.insight === 'string' && !textIntegrityReasons(x.insight).length)) && (x.insightUntil == null || typeof x.insightUntil === 'number') && typeof x.chain === 'string' && !!x.lv && typeof x.lv === 'object' && !!x.sides && typeof x.sides === 'object';

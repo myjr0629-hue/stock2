@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { buildShareUrl, shareBeacon, shareOrCopy, shareVia, type ShareOutcome, type ShareSurface } from '@/lib/share/share';
+import { buildShareUrl, shareBeacon, shareOrCopy, shareVia, type ShareOutcome, type ShareSurface, type ShareVia } from '@/lib/share/share';
 
 import { usePreparedGift } from '@/lib/giftShare/usePreparedGift';
 import { giftFunnel, giftPayloadMetric, giftOutcomeMetric } from '@/lib/giftShare/funnelClient';
@@ -41,6 +41,7 @@ export interface ShareButtonProps {
   path: string;
   /** 경로에 덧붙일 쿼리(from·via 는 자동) — 예: `{ open: 'NVDA' }` */
   params?: Record<string, string>;
+  tickerShare?: (via: ShareVia) => { title: string; text: string; url: string } | null;
   title?: string;
   text?: string;
   className?: string;
@@ -54,7 +55,7 @@ export interface ShareButtonProps {
 }
 
 export function ShareButton({
-  surface, locale, path, params, title, text, className, style, iconSize = 18, color, children, label: labelProp,
+  surface, locale, path, params, tickerShare, title, text, className, style, iconSize = 18, color, children, label: labelProp,
 }: ShareButtonProps) {
   const gift = usePreparedGift(surface === 'ticker' || surface === 'rank');
   const [toast, setToast] = useState(false);
@@ -73,7 +74,7 @@ export function ShareButton({
     if (giftEligible) giftFunnel('tap', surface, via);
     let out: ShareOutcome = 'failed';
     try {
-      const original = { title, text, url: buildShareUrl(path, params, via) };
+      const original = (surface === 'ticker' && tickerShare?.(via)) || { title, text, url: buildShareUrl(path, params, via) };
       const payload = surface === 'ticker' || surface === 'rank' ? gift.payload(original, locale, via) : original;
       const payloadKind = giftEligible ? giftPayloadMetric(payload, surface, via, gift.gateReason()) : '';
       out = await shareOrCopy(payload);

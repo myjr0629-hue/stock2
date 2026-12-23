@@ -10,6 +10,7 @@ import { useTranslations } from 'next-intl';
 import { MobileAppFooter } from '@/components/mobile/MobileAppFooter';
 import { AdBanner } from '@/components/app/AdBanner';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
+import { tickerWhyShare } from '@/components/app/watchlist/useWatchlistAiLines';
 import { MoveWhyHero } from '@/components/app/MoveWhyLine';
 import { AiBadge } from '@/components/app/AiBadge';
 import { GuruLensChip, GuruLensWhy, useTickerLens } from '@/components/app/GuruLens';
@@ -3269,6 +3270,9 @@ function CmdDetail({ ticker }: { ticker: string }) {
   const isPrePost = effectiveSession === 'PRE' || effectiveSession === 'POST';
 
   const hasExt = badge.activeExtPrice > 0 && badge.activeExtLabel;
+  const whyLoc = locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en';
+  const whySession = isOpen ? 'reg' : effectiveSession === 'PRE' && hasExt ? 'pre' : 'closed';
+  const whyChange = whySession === 'pre' ? (badge.activeExtPctKnown ? badge.activeExtPct : null) : displayChangePct;
   // ★ [2026-10-05] 애프터 첫 체결 전에 잇는 오늘 PRE CLOSE(badge.activeExtCarry)는 «지금 움직이는 값»이 아니다 — 닫힌 칸 모양으로
   const extIsLive = isPrePost && !badge.activeExtCarry;
   const extCardClassName = [
@@ -3307,14 +3311,14 @@ function CmdDetail({ ticker }: { ticker: string }) {
           <AiBadge locale={locale} />
         </div>
         {/* 공유(2026-09-29 공유 루프) — 가운데 티커 캡슐 «자체»가 공유 버튼이다(끝에 작은 공유 표시).
-            받는 사람은 이 종목의 공개 수급 페이지(/flow/티커: 다크풀·맥스페인·콜월·풋플로어 + 앱 CTA)를 본다.
-            숫자는 문구에 넣지 않는다 — 미리보기 제목이 그 페이지의 숫자를 보여 주므로 둘이 어긋날 일이 없다.
+            확인된 이유가 없거나 만료됐으면 원래 수급 스냅샷을 공유한다.
             ⚠️ 헤더 좌우는 꽉 찼다(9/30 통합 실측, 375px): 캡슐이 `calc(100% - 220px)` 로 양쪽 110px 를 비워 두는데
                오른쪽 하트+검색이 108px 를 쓴다 → 44px 버튼을 하나 더 두면 캡슐과 13px 겹친다. 왼쪽(뒤로·AI 옆)은
                360px 폰에서 5글자 티커와 닿는다. 그래서 캡슐 폭만 19px 늘린다(중앙 그대로, 360px 에서도 좌우 13px 이상 여유). */}
         <ShareButton
           className={`${s.headerCapsule} ${s.headerCapsuleShare}`}
           surface="ticker"
+          tickerShare={via => hasQuote ? tickerWhyShare(data.ticker, whyLoc, whySession, whyChange, via) : null}
           locale={locale}
           path={`/${locale}/flow/${data.ticker}`}
           label={locale === 'ko' ? `${data.ticker} 공유` : locale === 'ja' ? `${data.ticker} を共有` : `Share ${data.ticker}`}
@@ -3475,9 +3479,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
         </div>
 
         {/* 왜 움직였나 — 확인된 이유가 있을 때만 가격 바로 아래 한 줄 */}
-        <MoveWhyHero ticker={data.ticker} loc={locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en'}
-          session={isOpen ? 'reg' : effectiveSession === 'PRE' && hasExt ? 'pre' : 'closed'}
-          changePct={!isOpen && effectiveSession === 'PRE' && hasExt ? (badge.activeExtPctKnown ? badge.activeExtPct : null) : displayChangePct} />
+        <MoveWhyHero ticker={data.ticker} loc={whyLoc} session={whySession} changePct={whyChange} />
 
         {/* ── 8-K disclosure badge: renders ONLY when a high-impact filing exists
                within 7 days (empty-space insert — no layout impact otherwise) ── */}

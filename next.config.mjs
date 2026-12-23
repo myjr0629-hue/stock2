@@ -24,7 +24,7 @@ function headMetadataBots() {
     try {
         nextDefault = createRequire(import.meta.url)('next/dist/shared/lib/router/utils/html-bots').HTML_LIMITED_BOT_UA_RE.source;
     } catch { /* 사본으로 — 링크 미리보기 봇(트위터·슬랙 등)이 head 를 잃지 않게 */ }
-    return new RegExp(`Googlebot|${nextDefault}`, 'i');
+    return new RegExp(`Googlebot|Applebot|kakaotalk-scrap|line-?poker|${nextDefault}`, 'i');
 }
 
 /**

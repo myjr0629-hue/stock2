@@ -141,6 +141,8 @@ export function liveInsight(e: Pick<AiLineEntry, 'insight' | 'insightUntil'> | n
 
 /** 사용자 응답에는 현재 세션 문장만 싣고, 근거 자료와 탈락 사유는 관리자에게만 준다. */
 export interface WatchlistWhyLine {
+  /** 공개 페이지에 인용 근거가 있는 글만 공유 가능 */
+  shareUntil?: number;
   why: string;
   next: string | null;
   until: number;

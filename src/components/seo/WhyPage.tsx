@@ -35,8 +35,8 @@ const css = `
 `;
 
 export type Questions = [string, string][];
-export function WhyPage({ l, ticker, heading, modified, published, faq = [], children }: {
-  l: Loc; ticker?: string; heading: Heading; modified: number | null; /** 지금 보여 주는 이유가 확인된 시각 — 있을 때만 글(Article)로 표시한다 */ published?: number | null; faq?: Questions; children: ReactNode;
+export function WhyPage({ l, ticker, shareVia, heading, modified, published, faq = [], children }: {
+  l: Loc; ticker?: string; shareVia?: 'ios' | 'android' | 'web' | 'na'; heading: Heading; modified: number | null; /** 지금 보여 주는 이유가 확인된 시각 — 있을 때만 글(Article)로 표시한다 */ published?: number | null; faq?: Questions; children: ReactNode;
 }) {
   const c = WHY_COPY[l];
   const url = publicBase() + whyPath(l, ticker);
@@ -60,7 +60,7 @@ export function WhyPage({ l, ticker, heading, modified, published, faq = [], chi
     {children}
     {faq.length > 0 && <section><h2>{c.faq}</h2><dl>{faq.map(([q, a]) =>
       <div key={q}><dt>{q}</dt><dd>{a}</dd></div>)}</dl></section>}
-    <nav aria-label="Language">{EP_LOCALES.map(x => <a key={x} href={whyPath(x, ticker)} hrefLang={x}
+    <nav aria-label="Language">{EP_LOCALES.map(x => <a key={x} href={whyPath(x, ticker) + (shareVia ? '?from=share_why&via=' + shareVia : '')} hrefLang={x}
       aria-current={x === l ? 'page' : undefined}>{{ ko: '한국어', en: 'English', ja: '日本語' }[x]}</a>)}</nav>
     <footer>{c.note}</footer>
   </main>;

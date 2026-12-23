@@ -282,7 +282,7 @@ export async function GET(request: NextRequest) {
   //   그 밖(소진·조회 실패·설정 없음·봇)은 아래 예전 동작 그대로(Play 302 · 앱 안 브라우저 안내 화면). 배정·하루 상한·IP 상한은 배정 API 그대로.
   //   살아 있는 애플 코드 링크(아이폰·안드)와 PC 는 조회하지 않고 예전 그대로.
   //   ★2026-12-22 «왜 움직였나» 페이지와 뉴스 피드(from=why_*·rss_*·smartnews_*), 검색 종목·실적 페이지(seo_*)는 예외 — «내 종목의 이유 보기»를 누른 사람에게 쿠폰 화면을 끼우지 않고 바로 스토어로 보낸다.
-  const androidCouponPage = hitPlatform === 'android' && !/^(?:why|rss|smartnews|seo)_/.test(fromTag ?? '') && !(code && isLivePromoCode(code)) && androidCouponLive()
+  const androidCouponPage = hitPlatform === 'android' && fromTag !== 'share_why' && !/^(?:why|rss|smartnews|seo)_/.test(fromTag ?? '') && !(code && isLivePromoCode(code)) && androidCouponLive()
     && !UA_BOT_RE.test(ua) && !isPreviewBot(ua)
     && await playCouponScreenEligible({ claimed: request.cookies.get(COUPON_CLAIMED_COOKIE)?.value === '1', ip: clientIp(request.headers) });
 

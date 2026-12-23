@@ -9,6 +9,7 @@
 // ============================================================================
 import { NextResponse, after } from 'next/server';
 import { aiLineOff, entryOf, generateLines, insightRecheckDue, readLines, WL_AI_REGEN_MIN_AGE_MS } from '@/services/watchlistAiLineService';
+import { whyShareUntil } from '@/services/whyPageService';
 import { readMoves, whyLineOf } from '@/services/watchlistMovePublic';
 import type { AiLineEntry, AiLineLocale, WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
 
@@ -52,7 +53,9 @@ export async function GET(request: Request) {
     }
     const bg = need.slice(0, MAX_BG);
     const why: Record<string, WatchlistWhyLine> = {};
-    for (const [t, m] of Object.entries(moves)) why[t] = whyLineOf(m, loc);
+    for (const [t, m] of Object.entries(moves)) {
+        why[t] = { ...whyLineOf(m, loc), shareUntil: whyShareUntil(t, m, now) };
+    }
     const whyDue = tickers.filter(t => {
         const shadow = read.shadows[t];
         if (read.whyOn && (shadow?.status === 'ai' || shadow?.status === 'rule') && shadow.line && shadow.line.until > now) why[t] = shadow.line;

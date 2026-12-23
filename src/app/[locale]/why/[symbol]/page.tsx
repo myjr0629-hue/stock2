@@ -1,4 +1,5 @@
 import { notFound, permanentRedirect } from 'next/navigation';
+import { WhyShareCta } from '@/components/share/WhyShareCta';
 import { WhyPage, type Questions } from '@/components/seo/WhyPage';
 import { toLoc, type Loc } from '@/lib/earningsWeek';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -11,7 +12,7 @@ import { isWhyTicker, readWhyPage, type WhyMove } from '@/services/whyPageServic
 export const dynamic = 'force-dynamic';
 type Props = {
   params: Promise<{ locale: string; symbol: string }>;
-  searchParams: Promise<{ from?: string | string[] }>;
+  searchParams: Promise<{ from?: string | string[]; via?: string | string[] }>;
 };
 
 async function load({ params }: Props) {
@@ -48,7 +49,10 @@ export default async function WhyTickerPage(props: Props) {
   const { current: m, history, quote, ticker, now } = view;
   await markPageView('why_ticker', l);
   const c = WHY_COPY[l], t = earningsSymbol(ticker);
-  const { from } = await props.searchParams;
+  const { from, via } = await props.searchParams;
+  const shared = from === 'share_why';
+  const sender = via === 'ios' || via === 'android' || via === 'web' ? via : 'na';
+  const label = <>{c.app} →<small>{c.appSub}</small></>;
   const appFrom = from === 'rss_' + l || (l !== 'ko' && from === 'smartnews_' + l)
     ? from : 'why_' + ticker.toLowerCase().replace('.', '_') + '_' + l;
   const next = await nextEarnings(t, l, now);
@@ -66,7 +70,7 @@ export default async function WhyTickerPage(props: Props) {
   if (comparison && m) questions.push([c.peerQ, comparison + ' · ' + timeET(m.at, l)]);
   if (next) questions.push([c.earningsQ, next]);
 
-  return <WhyPage l={l} ticker={ticker} heading={heading} modified={view.modified} published={m?.at} faq={questions.length >= 2 ? questions : []}>
+  return <WhyPage l={l} ticker={ticker} shareVia={shared ? sender : undefined} heading={heading} modified={view.modified} published={m?.at} faq={questions.length >= 2 ? questions : []}>
     {change != null && <section className="quote">
       <small>{stamp}</small>
       <div className="number">{price}{percent(change)}</div>
@@ -74,7 +78,8 @@ export default async function WhyTickerPage(props: Props) {
       {comparison && <p>{comparison}</p>}
       {m && <small>{c.asOf} · {timeET(m.at, l)}</small>}
     </section>}
-    <a className="cta" href={'/app?from=' + appFrom} rel="nofollow">{c.app} →<small>{c.appSub}</small></a>
+    {shared ? <WhyShareCta locale={l} via={sender}>{label}</WhyShareCta>
+      : <a className="cta" href={'/app?from=' + appFrom} rel="nofollow">{label}</a>}
     {m && <section><h2>{c.sources}</h2><ul>{sources(m, l)}</ul></section>}
     {history.length > 0 && <section>
       <h2>{c.history}</h2>

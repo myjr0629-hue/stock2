@@ -43,15 +43,26 @@ export function whySession(date: string, now: number): Quote['session'] {
   return clock.minutes < 570 ? 'pre' : 'reg';
 }
 
+function citedMove(m: PublicMove, ticker: string) {
+  return m.ticker === ticker && Number.isFinite(m.at) && Number.isFinite(m.change) && m.change !== 0 &&
+    m.sources.length > 0 && m.sources.every(a => typeof a?.title === 'string' && a.title.trim() &&
+      typeof a.source === 'string' && a.source.trim() && Date.parse(a.publishedAt) <= m.at) &&
+    moveDay(m.at) === m.date && whySession(m.date, m.at) === m.session &&
+    Object.values(m.text).every(s => s.trim());
+}
+
+// 읽은 뒤에도 세션 종료와 장중 글의 유효 기간 중 먼저 오는 시각에 공유를 멈춘다.
+export function whyShareUntil(ticker: string, m: PublicMove, now: number) {
+  if (!isWhyTicker(ticker) || !citedMove(m, ticker) || m.date !== moveDay(now) ||
+      m.at > now || m.session !== whySession(m.date, now)) return;
+  return m.session === 'closed' ? m.until : Math.min(m.until, m.at + 2 * 3600_000);
+}
+
 // 이전 거래일은 작성 당시 세션을 명시한다. 오늘의 만료된 글은 이력으로 되살리지 않는다.
 function project(doc: Doc | null, ticker: string, date: string, now: number, current: boolean): WhyMove | null {
-  if (!doc?.facts || doc.facts.ticker !== ticker || !Number.isFinite(doc.at) || doc.at > now ||
-      !Number.isFinite(doc.facts.change) || !doc.facts.change || !Array.isArray(doc.cited) || !doc.cited.length ||
-      !doc.cited.every(a => typeof a?.title === 'string' && a.title.trim() && typeof a.source === 'string' &&
-        a.source.trim() && Date.parse(a.publishedAt) <= doc.at)) return null;
+  if (!doc?.facts || doc.at > now || !Array.isArray(doc.cited) || doc.cited.some(a => !a)) return null;
   const move = publicMove(doc, date, current ? now : doc.at);
-  if (!move || moveDay(doc.at) !== date || whySession(date, doc.at) !== move.session ||
-      Object.values(move.text).some(s => !s.trim())) return null;
+  if (!move || !citedMove(move, ticker)) return null;
   const { sector, market } = doc.facts;
   const articles = doc.cited;
   return { ...move, sector: sector && isFlowTicker(sector.symbol) && Number.isFinite(sector.change) ? sector : null,
