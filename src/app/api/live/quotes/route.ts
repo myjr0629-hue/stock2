@@ -192,6 +192,7 @@ export async function GET(request: Request) {
         //   pre·post 진행 중엔 스냅샷의 마지막 체결을 «시각»으로 걸러 쓴다(아래).
         const nowMs = Date.now();
         const todayET = etDateOf(nowMs);
+        const previousSession = session === 'regular' ? etLastClosedSessionDate(nowMs) : null;
         const shownDate = shownRegularSessionDate(nowMs);
         const closeKind: 'pre' | 'post' | null = session === 'regular' ? 'pre' : session === 'closed' ? 'post' : null;
         const closeDate = closeKind === 'pre' ? todayET : shownDate;
@@ -260,26 +261,22 @@ export async function GET(request: Request) {
             // 정규장 값을 확인하지 못한 종목은 싣지 않는다 — 0 이나 어제 등락을 만들면 화면이 그대로 그린다
             if (error === 'unverified_regular_price') return;
             if (error || !S) {
-                data[ticker] = { price: 0, changePercent: 0, extendedMissing: true, error };
+                const missing = session === 'regular' ? null : 0;
+                data[ticker] = { price: missing, changePercent: missing, extendedMissing: true, error };
                 return;
             }
 
             const liveLast = S.lastTrade?.p || 0;
             const dayClose = S.day?.c || 0;
-            const prevDayClose = S.prevDay?.c || 0;
+            // 벌크 EOD도 한 거래일 이상 밀릴 수 있다.
+            const staleBase = previousSession && S._eodDate && S._eodDate !== previousSession;
+            const prevDayClose = staleBase ? 0 : S.prevDay?.c || 0;
             const prevClose = prevDayClose;
 
-            const todaysChangePerc = S.todaysChangePerc || 0;
-
-            // REG: Always use manual calc — Polygon todaysChangePerc uses inconsistent base for some tickers
-            // PRE/POST/CLOSED: Calculate from day.c vs prevDay.c (regular session close)
-            // [FIX V3] Polygon todaysChangePerc completely removed for REG — manual calc matches SSR formula exactly
-            let changePercent: number | null = 0;
-            const manualCalc = (liveLast > 0 && prevDayClose > 0) ? ((liveLast - prevDayClose) / prevDayClose) * 100 : 0;
-
+            let changePercent: number | null;
             if (session === 'regular') {
-                // Always use (lastTrade - prevDayClose) / prevDayClose — same as Yahoo/Google/SSR
-                changePercent = manualCalc !== 0 ? manualCalc : todaysChangePerc;
+                const current = liveLast || dayClose;
+                changePercent = current > 0 && prevDayClose > 0 ? ((current - prevDayClose) / prevDayClose) * 100 : null;
             } else {
                 // PRE / POST / CLOSED
                 // [FIX 2026-07-31] `dayClose !== prevDayClose` 조건을 제거했다.
@@ -420,7 +417,7 @@ export async function GET(request: Request) {
             // the last real session instead of collapsing to prevClose / 0.00% / a mirror.
             const recon = (session === 'closed' && shouldReconstruct(marketStatus.isHoliday, S)) ? reconMap[ticker] : undefined;
             const outPrice = recon ? recon.regClose : price;
-            const outPrevClose = recon ? recon.prevClose : prevClose;
+            const outPrevClose = recon ? recon.prevClose : session === 'regular' && !prevClose ? null : prevClose;
             const outChangePct = recon ? recon.changePct : changePercent;
             const outExtPrice = recon
                 ? recon.postPrice
@@ -436,7 +433,7 @@ export async function GET(request: Request) {
                 price: outPrice,
                 previousClose: outPrevClose,
                 prevClose: outPrevClose,
-                change: outPrice - outPrevClose,
+                change: outPrevClose == null ? null : outPrice - outPrevClose,
                 changePercent: outChangePct,
                 regChangePct: outChangePct,
                 extendedPrice: outExtPrice,

@@ -17,7 +17,7 @@ import { getFromCache, setInCache } from "./redisClient";
 import { observationMonthsAgo } from "@/lib/economicSeries";
 // 휴장 달력은 «단 하나의» 정본을 본다. 예전엔 이 파일 안에만 있어서
 // 다른 서비스가 물어볼 수 없었고, 각자 «값»으로 추측하다 버그가 났다.
-import { US_MARKET_HOLIDAYS, EARLY_CLOSE_DATES, etDateOf as etDateOfEpochMs, sessionCloseMinutes } from "@/lib/marketCalendar";
+import { US_MARKET_HOLIDAYS, EARLY_CLOSE_DATES, etDateOf as etDateOfEpochMs, prevTradingDate, sessionCloseMinutes } from "@/lib/marketCalendar";
 import { after } from "next/server";
 // 구조 판본 사전 갱신(cron/structure-warm) 전용 관문 — 그 흐름 안에서 시작된 호출만 본다(사용자 경로는 저장소가 없어 그대로).
 import { warmGateStore } from "@/lib/intrinioWarmGate";
@@ -598,7 +598,7 @@ function etSessionNow(): "PRE" | "REG" | "POST" | "CLOSED" {
  *
  * [올바른 규칙]  추측하지 않고 **날짜로** 판정한다.
  *   · 정규장 밖        → 마지막 완료 세션이 곧 「본장」.  bars[0] vs bars[1]
- *   · 정규장 중        → 오늘 봉은 아직 완료가 아니다.  실시간 vs bars[0]
+ *   · 정규장 중        → 실시간 vs 직전 거래일과 날짜가 같은 일봉 또는 EOD
  *   · 마감 직후(게시 전) → 방금 끝난 정규장 체결이 «오늘»이면 그것으로 메운다
  *                        (월요일 프리마켓과 구분하려고 체결 시각의 ET 날짜를 본다)
  *
@@ -611,6 +611,7 @@ export interface SessionPriceInput {
     session: "PRE" | "REG" | "POST" | "CLOSED";
     /** 현재 ET 거래일 (주말이면 직전 금요일) */
     todayEt: string;
+    previousTradingDate: string;
     eodClosePrice: number | null;
     eodCloseDate: string;
     /** 정규장 마지막 체결가 (시간외 제외) */
@@ -643,14 +644,11 @@ export function resolveSessionPrices(i: SessionPriceInput): SessionPriceResult {
     let basis: SessionPriceResult["basis"] = b0 ? "bars" : i.eodClosePrice != null ? "eod-only" : "none";
 
     if (i.session === "REG") {
-        // 진행 중 — 오늘 봉은 «완료»가 아니다. 실시간이 오늘, 마지막 완료 봉이 전일.
-        if (d0 && d0 === i.todayEt) {
-            // 벤더가 진행 중 봉을 이미 올린 경우: 그 자리를 실시간으로, 전일은 bars[1]
-            regularClose = i.regularLastPrice ?? regularClose;
-        } else {
-            regularClose = i.regularLastPrice ?? regularClose;
-            prevClose = n(b0?.close) ?? i.eodClosePrice ?? prevClose;
-        }
+        // 오늘 봉 유무와 무관하게, 빠진 거래일을 더 오래된 봉으로 대체하지 않는다.
+        const date = i.previousTradingDate;
+        const prior = i.bars.find(b => b?.date === date && Number(b.close) > 0 && Number.isFinite(Number(b.close)));
+        prevClose = n(prior?.close) ?? (i.eodCloseDate === date && Number(i.eodClosePrice) > 0 ? n(i.eodClosePrice) : null);
+        regularClose = i.regularLastPrice ?? regularClose;
         regularDate = i.todayEt;
         basis = "live-intraday";
     } else if (d0 && d0 < i.todayEt) {
@@ -872,10 +870,12 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
     }
 
     const session = etSessionNow();
+    const todayEt = currentEtTradingDate();
+    const previousTradingDate = prevTradingDate(todayEt);
     const resolved = resolveSessionPrices({
         bars,
         session,
-        todayEt: currentEtTradingDate(),
+        todayEt, previousTradingDate,
         eodClosePrice: num(rt?.eod_close_price),
         eodCloseDate: String(rt?.eod_close_date || ""),
         regularLastPrice: num(rt?.normal_market_hours_last_price) ?? num(rt?.qualified_last_price) ?? null,
@@ -885,7 +885,7 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
 
     // ★ [2026-10-13] 마지막 정상값(Redis)으로 답하는 중이고 그게 SNAP_STALE_EXT_TRUST_MS 보다 오래됐다 — 정규장 밖에서는 그 «마지막 체결»이 옛 시간외 체결이다.
     //   시간외 체결은 «없음»으로 두고(hasExtendedTrade false) 마지막 가격은 정규장 종가로 — 선택된 정규장 값·출처·시각은 그대로 쓴다.
-    const dropStaleExt = staleExtTradeUntrusted(session, rtStaleMs, currentEtTradingDate());
+    const dropStaleExt = staleExtTradeUntrusted(session, rtStaleMs, todayEt);
 
     // 마지막 체결(시간외 포함)
     const last = (dropStaleExt ? null : num(rt?.last_price)) ?? regularClose ?? prevClose ?? 0;
@@ -902,8 +902,10 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
     const lastBasis = lastFromRt || fallbackFromRt ? (lastSource === 'equities_edge' ? 'fair_value' : 'trade') : 'eod_close';
     const lastPriceMs = lastFromRt ? toMs(rt?.last_time) : fallbackFromRt ? toMs(rt?.normal_market_hours_last_time) : 0;
 
-    // 등락률은 **정규장 기준** (마지막 완료 정규장 종가 vs 그 직전 종가)
-    const change = regularClose != null && prevClose ? regularClose - prevClose : 0;
+    // 정규장에는 화면의 마지막 체결과 같은 가격으로 계산한다.
+    const missingBase = session === "REG" && prevClose == null;
+    const changePrice = session === "REG" && lastFromRt ? last : regularClose;
+    const change = changePrice != null && prevClose ? changePrice - prevClose : 0;
     const changePerc = prevClose ? (change / prevClose) * 100 : 0;
 
     // ── 시간외 판정 ───────────────────────────────────────────────
@@ -934,12 +936,9 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
     const isPostSession = session === "POST" || session === "CLOSED";
 
     // 전일 바 — close 는 위에서 날짜로 판정한 prevClose 를 그대로 쓴다.
-    // ⚠️ 예전에는 `bars.find(b => b.close === prevClose)` 로 원본 행을 되찾았는데,
-    //   prevClose 자체가 틀려 있었으므로(오늘 종가) 오늘 봉을 «전일»로 집어왔다.
-    //   이제는 인덱스로 고른다 — 값 비교로 행을 찾지 않는다.
-    const prevSrc = bars.find((b: any) => num(b?.close) === prevClose && String(b?.date || "") !== regularDate)
-        || prevBar
-        || null;
+    const prevSrc = session === "REG"
+        ? bars.find(b => b?.date === previousTradingDate && num(b.close) === prevClose)
+        : bars.find(b => num(b?.close) === prevClose && String(b?.date || "") !== regularDate) || prevBar;
     const prevDayBar = prevSrc
         ? bar(prevSrc.open, prevSrc.high, prevSrc.low, prevClose ?? 0, prevSrc.volume)
         : bar(0, 0, 0, prevClose ?? 0, 0);
@@ -949,8 +948,8 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
         request_id: `intrinio-${sym}-${Date.now()}`,
         ticker: {
             ticker: sym,
-            todaysChange: Math.round(change * 10000) / 10000,
-            todaysChangePerc: Math.round(changePerc * 10000) / 10000,
+            todaysChange: missingBase ? null : Math.round(change * 10000) / 10000,
+            todaysChangePerc: missingBase ? null : Math.round(changePerc * 10000) / 10000,
             updated: toMs(rt?.updated_on || rt?.last_time) * 1e6, // Massive 는 ns
             // ── 다크풀 대체 지표 (Massive 에 없던 것) ──────────────
             // NBBO 호가에서 스프레드 → 유동성 점수. 측정 불가면 null.
@@ -962,7 +961,7 @@ export async function getTickerSnapshot(ticker: string): Promise<any> {
             bidSize: num(rt?.bid_size),
             askSize: num(rt?.ask_size),
             day: dayBar,
-            prevDay: prevDayBar,
+            prevDay: missingBase ? { ...prevDayBar, c: null } : prevDayBar,
             // Massive 스냅샷과 동일한 시간외 필드.
             // 소비처(live/ticker)가 S.preMarket / S.afterHours 를 읽는다.
             preMarket: isPreSession && extendedPrice ? extendedPrice : undefined,

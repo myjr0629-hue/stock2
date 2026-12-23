@@ -153,27 +153,42 @@ export async function loadRegularSnapshots(tickers: string[], loads: Promise<any
         (snapshot) => { rows[i] = { ticker: tickers[i], snapshot: snapshot ?? null, error: null }; },
         () => { rows[i] = { ticker: tickers[i], snapshot: null, error: 'vendor_failed' }; },
     )));
+    const bad = (r: Row) => r.error === PENDING || vendorRealtimeFailed(r.snapshot);
+    const rescued = new Map<string, Row>();
+    const available = () => rows.map((r) => {
+        if (!bad(r)) return r;
+        const fixed = rescued.get(r.ticker);
+        if (fixed) return fixed;
+        return isTodayRegularTrade(Number(r.snapshot?.lastTrade?.t) / 1e6, Date.now()) ? r : { ticker: r.ticker, snapshot: null, error: UNVERIFIED };
+    });
+    let prepare: ReturnType<typeof setTimeout> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let done = false;
     const late = new Promise<Row[]>((resolve) => {
-        timer = setTimeout(async () => {
-            const bad = (r: Row) => r.error === PENDING || vendorRealtimeFailed(r.snapshot);
+        // 연관 종목은 보조 조회까지 포함해 같은 시각에 마감한다.
+        if (answerMs === partialMs) timer = setTimeout(() => resolve(available()), answerMs);
+        prepare = setTimeout(async () => {
             const made = await lateRows(rows.filter(bad).map((r) => r.ticker), Date.now()).catch(() => null);
-            const rescued = new Map((made?.rows ?? []).filter((r) => r.snapshot).map((r) => [r.ticker, r]));
-            timer = setTimeout(() => resolve(rows.map((r) => {
-                if (!bad(r)) return r;
-                if (rescued.has(r.ticker)) return rescued.get(r.ticker)!;
-                return isTodayRegularTrade(Number(r.snapshot?.lastTrade?.t) / 1e6, Date.now()) ? r : { ticker: r.ticker, snapshot: null, error: UNVERIFIED };
-            })), Math.max(0, startedAt + (made?.complete ? answerMs : partialMs) - Date.now()));
+            if (done) return;
+            for (const r of made?.rows ?? []) if (r.snapshot) rescued.set(r.ticker, r);
+            if (answerMs !== partialMs) timer = setTimeout(() => resolve(available()),
+                Math.max(0, startedAt + (made?.complete ? answerMs : partialMs) - Date.now()));
         }, prepareMs);
     });
     let isLate = false;
     let got: Row[];
     try {
-        got = await Promise.race([pending.then(() => rows), late.then((r) => { isLate = true; return r; })]);
+        const ready = pending.then(() => {
+            clearTimeout(prepare);
+            return answerMs === partialMs && !done ? repairFailedRows(rows, Date.now()).catch(() => rows) : rows;
+        });
+        got = await Promise.race([ready, late.then((r) => { isLate = true; return r; })]);
     } finally {
+        done = true;
+        clearTimeout(prepare);
         clearTimeout(timer);
     }
-    if (!isLate) got = await repairFailedRows(got, Date.now()).catch(() => got);
+    if (!isLate && answerMs !== partialMs) got = await repairFailedRows(got, Date.now()).catch(() => got);
     const map: Record<string, any> = {};
     for (const r of got) if (r.snapshot) map[r.ticker] = r.snapshot;
     return { map, late: isLate, unverified: tickers.filter((t) => !map[t]), pending };

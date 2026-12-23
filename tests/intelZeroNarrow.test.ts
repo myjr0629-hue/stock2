@@ -211,6 +211,24 @@ t('관문 3 재현: 배치 병합 뒤 prevClose 를 덮지 않는다 → WS 102 
     const [o] = overlayWith(new Map([['TEST', { price: 102 }]]))([{ ...m, price: 101.5 }]);
     assert.equal(o.prevClose, 100); assert.equal(o.changePct, 2);
 });
+t('REG 폴링은 장전 분모를 잇지 않고 새 기준가와 실제 보합을 쓴다', () => {
+    const pre = { ...existing, session: 'PRE', prevClose: 90, price: 100 };
+    const [flat] = pollWith({ TEST: { session: 'regular', price: 100, prevClose: 100 } })([pre]);
+    assert.equal(flat.changePct, 0);
+    assert.equal(flat.prevClose, 100);
+    const [missing] = pollWith({ TEST: { session: 'regular', price: 101, prevClose: null } })([pre]);
+    assert.equal(measuredOrNull(missing, 'changePct'), null);
+    assert.equal(missing.price, 101);
+});
+t('REG fast·batch의 새 가격에 어제 등락을 붙이지 않는다', () => {
+    const pre = { ...existing, session: 'PRE', prevClose: 90, price: 100 };
+    const next = { ...existing, prevClose: 0, changePct: 0, missingFields: ['changePct'] };
+    for (const [q] of [H.mergeFastIntoFull([pre], [next]), H.mergeWatchlistBatchIntoQuotes([pre], [{ ticker: 'TEST', realtime: next }])]) {
+        assert.equal(q.price, 102);
+        assert.equal(measuredOrNull(q, 'changePct'), null);
+        assert.ok(!q.prevClose);
+    }
+});
 t('WS·폴링이 등락을 «쟀으면» 결측 표식을 끈다 · 못 쟀으면 그대로', () => {
     const missingQ = { ...existing, changePct: 0, missingFields: ['changePct'] };
     const [o] = overlayWith(new Map([['TEST', { price: 101 }]]))([missingQ]);

@@ -20,6 +20,7 @@ import { MobileAppFooter } from '@/components/mobile/MobileAppFooter';
 import { useIntelSharedDataForApp, type IntelQuote } from '@/hooks/useIntelSharedData';
 import { FlashPrice } from '@/components/ui/PriceDisplay';
 import { extBadgeFromQuote } from '@/utils/calcPriceDisplay';
+import { useLiveQuotes } from '@/hooks/useLiveQuotes';
 import { useMarketStatus } from '@/hooks/useMarketStatus';
 import { useReviewPrompt } from '@/hooks/useReviewPrompt';
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
@@ -29,7 +30,7 @@ import { taggedImpliedMovePct, impliedMoveSessionNote } from '@/lib/impliedMove'
 import { MetricInfo } from '@/components/app/MetricInfo';
 import { DisclosureBadge } from '@/components/app/DisclosureBadge';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
-import { daysBetweenYmd, etDateOf, shownRegularSessionDate } from '@/lib/marketCalendar';
+import { cashSessionPhaseAt, daysBetweenYmd, etDateOf, shownRegularSessionDate } from '@/lib/marketCalendar';
 import { AppClosingMacroTiles, MacroIcon } from '@/components/intel/AppClosingMacroTiles';
 import s from '../dash/dash.module.css';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
@@ -39,7 +40,7 @@ import { APP_SECTOR_STOCKS, SECTOR_ID_TO_HOOK_KEY } from '@/lib/app/intelSectorL
 import { applySectorBrief } from '@/lib/app/intelSectorBrief';
 import { getStockAnalyticalBrief } from '@/lib/app/intelStockBrief';
 import { averageMeasured, isFieldMissing, measuredOrNull, missingSignature } from '@/lib/app/intelMissing';
-import { sessionChangeOrNull, coverageTitle } from '@/lib/app/intelSessionChange';
+import { sessionChangeOrNull, coverageTitle, hasRegularChange, regularIntelRow } from '@/lib/app/intelSessionChange';
 import { snapshotChangeOrNull } from '@/lib/app/intelSnapshotChange';
 import { snapshotScoreOrNull } from '@/lib/app/intelSnapshotScore';
 import { SessionErrorMark } from '@/components/app/SessionErrorMark';
@@ -1532,7 +1533,17 @@ function AppIntelContent() {
   // Initialize shared data hook
   // ★ [2026-10-07 정확성 2차] optionsBasis: GEX·P/C 는 수집 Lambda DynamoDB 최신 행 한 곳(35일 이내 전 만기) · sectorBasis 'config': 수치도 카드 칩과 같은 «설정 목록»으로
   const sessionDate = shownRegularSessionDate();
-  const sharedData = useIntelSharedDataForApp({ optionsBasis: true, sectorBasis: 'config' });
+  const sectorData = useIntelSharedDataForApp({ optionsBasis: true, sectorBasis: 'config' });
+  const regular = cashSessionPhaseAt(Date.now()) === 'regular';
+  const missing = regular ? Object.values(SECTOR_ID_TO_HOOK_KEY).flatMap(key =>
+    sectorData[key].filter(q => !hasRegularChange(q, sessionDate)).map(q => q.ticker)) : [];
+  const { quotes: fallback } = useLiveQuotes(missing);
+  const sharedData = { ...sectorData };
+  if (missing.length) {
+    for (const key of Object.values(SECTOR_ID_TO_HOOK_KEY)) {
+      sharedData[key] = sectorData[key].map(q => regularIntelRow(q, sessionDate, fallback[q.ticker]));
+    }
+  }
   // ★ [3차] 선택 섹터 시세 행의 «값 지문» — sharedData 는 렌더마다 새 객체라(훅이 매번 새 객체를 돌려준다) 그 자체를 의존성으로 쓰면 reportData 가 매 렌더 새 객체가 된다.
   //   reportData 는 아래 effect 들(실적일·종목 AI 분석·시세 병합)의 의존성이라, 새 객체가 되면 setState → 렌더 → 새 객체 … 요청 폭주가 난다(미리보기 실측: ERR_INSUFFICIENT_RESOURCES 14,807건).
   //   값이 바뀔 때만 새로 만든다(예전 alignReportToConfig 가 «같으면 원본 그대로»를 돌려주던 것과 같은 안정성).
@@ -1542,9 +1553,12 @@ function AppIntelContent() {
   const reportData = useMemo<SectorReportData | null>(() => {
     if (!reportRaw || !selectedSector) return reportRaw;
     // 행 = 설정 목록 · 글(판정·촉매·헤드라인…) = 그 행에서 만든 관찰 문장(서버 스냅샷 글은 앱에 쓰지 않는다)
-    return viewReportForApp(reportRaw, selectedSector, selectedSectorQuotes, appLocale, sessionDate);
+    const report = viewReportForApp(reportRaw, selectedSector, selectedSectorQuotes, appLocale, sessionDate);
+    if (!regular) return report;
+    return { ...report, keyStocksData: report.keyStocksData.map(stock =>
+      stock.changePctSourceDate && stock.changePctSourceDate !== sessionDate ? { ...stock, changePct: null } : stock) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportRaw, selectedSector, selectedQuotesSig, appLocale, sessionDate]);
+  }, [reportRaw, selectedSector, selectedQuotesSig, appLocale, sessionDate, regular]);
   const { status: marketStatus } = useMarketStatus();
   const isMarketLive = marketStatus.session === 'regular' || marketStatus.session === 'pre' || marketStatus.session === 'post';
 

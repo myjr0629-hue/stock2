@@ -1795,14 +1795,14 @@ function RelatedPeersLive({ tickers, currentPrice, locale }: { tickers: any[]; c
           const wsPrice = relatedSessionContext(Date.now()).regular ? relatedWsTick(wsGetPrice(r.ticker), r, Date.now()) : undefined;
           const serverPrice = r.price || 0;
           const displayPrice = wsPrice?.price && wsPrice.price > 0 ? wsPrice.price : serverPrice;
-          let displayChange = r.change ?? 0;
+          let displayChange = serverPrice > 0 ? r.change : null;
           const validWsPrice = wsPrice?.price || 0;
           const validPrevClose = relatedLivePrevClose(r, Date.now());
           if (validWsPrice > 0 && validPrevClose > 0) {
             displayChange = Number((((validWsPrice - validPrevClose) / validPrevClose) * 100).toFixed(2));
           } else {
             const wsChangePct = wsPrice?.changePct;
-            if (wsChangePct !== undefined && Math.abs(wsChangePct) > 0 && Math.abs(wsChangePct) < 20) {
+            if (displayChange != null && wsChangePct !== undefined && Math.abs(wsChangePct) > 0 && Math.abs(wsChangePct) < 20) {
               displayChange = Number(wsChangePct.toFixed(2));
             }
           }
@@ -1821,7 +1821,7 @@ function RelatedPeersLive({ tickers, currentPrice, locale }: { tickers: any[]; c
                 {displayPrice > 0 ? `$${displayPrice < 10 ? displayPrice.toFixed(2) : displayPrice < 1000 ? displayPrice.toFixed(1) : Math.round(displayPrice)}` : '—'}
               </span>
               <span className={s.peerChange} style={{ color: displayChange > 0 ? 'var(--green)' : displayChange < 0 ? 'var(--red)' : 'var(--text-muted)' }}>
-                {displayPrice > 0 ? `${displayChange > 0 ? '+' : ''}${displayChange.toFixed(2)}%` : '—'}
+                {displayPrice > 0 && displayChange != null ? `${displayChange > 0 ? '+' : ''}${displayChange.toFixed(2)}%` : '—'}
               </span>
             </button>
           );

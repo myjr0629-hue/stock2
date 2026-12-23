@@ -12,7 +12,11 @@ export const revalidate = 0;
 // [V10] Calculate changePct from Polygon snapshot — NEVER trust todaysChangePerc
 // Uses prevDay.c (yesterday's close) and current price to calculate accurate change
 // [FIX 2026-05-06] PRE-market에서도 change 계산 — 해당 세션의 정확한 등락률 반환
-function calcChangeFromSnapshot(tickerData: any): { price: number; change: number, prevClose: number } {
+function missingRelated(ticker: string) {
+    return { ticker, price: null, change: null, logo: null, prevClose: null };
+}
+
+function calcChangeFromSnapshot(tickerData: any) {
     const currentPrice = tickerData?.lastTrade?.p || tickerData?.day?.c || 0;
     const prevClose = tickerData?.prevDay?.c || 0;
 
@@ -25,7 +29,7 @@ function calcChangeFromSnapshot(tickerData: any): { price: number; change: numbe
         };
     }
 
-    return { price: Math.round(currentPrice * 100) / 100, change: 0, prevClose };
+    return { price: Math.round(currentPrice * 100) / 100, change: null, prevClose: prevClose || null };
 }
 
 // 정규장 밖에는 스냅샷이 이미 실어 온 «본장 종가 한 쌍»(_intrinio.regularClose·prevClose — 공식 일봉 기준, regularDate 의 정규장)을 쓴다.
@@ -103,18 +107,19 @@ export async function GET(req: NextRequest) {
         const SNAPSHOT_ALIAS: Record<string, string> = { 'GOOG': 'GOOGL' };
         const top4 = relatedTickers.slice(0, 4);
         const snapshotOf = (relT: string) => fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers/${SNAPSHOT_ALIAS[relT] || relT}`, {}, true);
-        // 정규장: 3~4초 안에 «온 종목은 공급사 값, 안 온 종목은 허브 체결 + 확인된 전일 종가»(services/regularRescue).
-        //   확인 못 한 종목은 가격 0 실패 행 — 화면은 이전 행을 지키거나 «—»로 그린다. 일봉 폴백은 어제 등락이 될 수 있어 정규장엔 쓰지 않는다.
-        const regular = cashSessionPhaseAt(Date.now()) === 'regular' ? await import('@/services/regularRescue').catch(() => null) : null;
+        // 정규장: 3초 안에 «온 종목은 공급사 값, 안 온 종목은 허브 체결 + 확인된 전일 종가»(services/regularRescue).
+        //   확인 못 한 종목은 결측 행 — 화면은 이전 행을 지키거나 «—»로 그린다. 일봉 폴백은 어제 등락이 될 수 있어 정규장엔 쓰지 않는다.
+        const isRegular = cashSessionPhaseAt(Date.now()) === 'regular';
+        const regular = isRegular ? await import('@/services/regularRescue').catch(() => null) : null;
         if (regular) {
             const symbols = top4.map((relT: string) => SNAPSHOT_ALIAS[relT] || relT);
             const got = await regular.loadRegularSnapshots(symbols, top4.map((relT: string) => snapshotOf(relT).then((snap: any) => snap?.ticker ?? null)),
-                { prepareMs: 1500, answerMs: 3000, partialMs: 4000 });
+                { prepareMs: 1500, answerMs: 3000, partialMs: 3000 });
             if (got.late) try { after(() => got.pending); } catch { /* 요청 범위 밖 */ }
             const topRelated = top4.map((relT: string, i: number) => {
                 const S = got.map[symbols[i]];
                 const { price, change, prevClose } = calcChangeFromSnapshot(S);
-                if (!(price > 0)) return { ticker: relT, price: 0, change: 0, logo: null, prevClose: 0 };
+                if (!(price > 0)) return missingRelated(relT);
                 const rd = S._intrinio?.regularDate;
                 return { ticker: relT, price, change, logo: null, prevClose,
                     session: typeof rd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rd) ? rd : null,
@@ -134,6 +139,7 @@ export async function GET(req: NextRequest) {
                         ?? (regularPair ? sourceTimeMs(Date.parse(snap?.ticker?._intrinio?.regularLastTime || '')) : null)
                         ?? sourceTimeMs(snap?.ticker?.updated);
                     if (price > 0) return { ticker: relT, price, change, logo: null, prevClose, session, asOf };
+                    if (isRegular) return missingRelated(relT);
                     // [V11] Snapshot failed (weekend/after-hours) — fallback to v2/aggs 2-day bar
                     try {
                         const today = new Date();
@@ -148,21 +154,21 @@ export async function GET(req: NextRequest) {
                             const prevBar = aggs.results[1];
                             const aggChange = prevBar.c > 0
                                 ? Math.round(((lastBar.c - prevBar.c) / prevBar.c) * 10000) / 100
-                                : 0;
+                                : null;
                             return { ticker: relT, price: Math.round(lastBar.c * 100) / 100, change: aggChange, logo: null, prevClose: prevBar.c, session: null, asOf: sourceTimeMs(lastBar.t) };
                         }
                     } catch {}
-                    return { ticker: relT, price: 0, change: 0, logo: null, prevClose: 0 };
+                    return missingRelated(relT);
                 })
-                .catch(() => ({ ticker: relT, price: 0, change: 0, logo: null, prevClose: 0 }));
+                .catch(() => missingRelated(relT));
         });
 
-        const fetched = await Promise.race([
-            Promise.all(snapPromises),
-            new Promise<{ ticker: string; price: number; change: number; logo: null; prevClose?: number }[]>(
-                r => setTimeout(() => r(top4.map((relT: string) => ({ ticker: relT, price: 0, change: 0, logo: null, prevClose: 0 }))), 3000)
-            )
-        ]);
+        // 느린 종목만 결측으로 남긴다. 먼저 도착한 다른 종목을 함께 버리지 않는다.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 3000); });
+        const fetched = await Promise.all(snapPromises.map(async (p, i) =>
+            (await Promise.race([p, timeout])) ?? missingRelated(top4[i])));
+        clearTimeout(timer);
         // 정규장 밖에는 시간외 체결도 직전 정규장 공식 종가 한 쌍으로 맞춘다.
         // unified 출구·SSR 과 같은 함수/저장본 읽기(벤더 호출 추가 0). 정규장 값은 그대로.
         const topRelated = ((await officialCloseRelated({ topRelated: fetched }, Date.now(), 1000).catch(() => null)) ?? { topRelated: fetched }).topRelated;

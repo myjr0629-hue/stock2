@@ -235,7 +235,7 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
     const [activeInsightTab, setActiveInsightTab] = useState<'gex' | 'levels' | 'ivskew' | '13f' | 'insider'>('gex');
     // [INSIDER] Insider trading data (SEC Form 4) — fetched independently, zero coupling
     const [insiderData, setInsiderData] = useState<{ net30d: number; buyCount: number; sellCount: number; sentiment: string; latest: { name: string; title: string; code: string; value: number; date: string; is10b5: boolean } | null } | null>(null);
-    const [relatedData, setRelatedData] = useState<{ count: number; topRelated: { ticker: string; price: number; change: number; logo: string | null; prevClose?: number }[] } | null>(() => {
+    const [relatedData, setRelatedData] = useState<{ count: number; topRelated: { ticker: string; price: number | null; change: number | null; logo: string | null; prevClose?: number | null }[] } | null>(() => {
         if (!initialUnifiedData?.related) return null;
         return { count: initialUnifiedData.related.count || 0, topRelated: initialUnifiedData.related.topRelated || [] };
     });
@@ -1541,7 +1541,7 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                         </div>
                                         {(() => {
                                             // [V11] Show Live Absolute Price AND Server Percentage to prevent Pre-Market Confusion
-                                            const serverChange = item.change ?? 0;
+                                            const serverChange = item.change;
                                             const serverPrice = item.price ?? 0;
                                             const wsPrice = isRelatedRegularSession && relWsConnected ? relatedWsTick(relWsGetPrice(item.ticker), item, Date.now()) : undefined;
                                             
@@ -1552,7 +1552,7 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                             // [ABSOLUTE FIX] EC2 WebSocket is broadcasting massively corrupted changePct (+4.40% for GOOG).
                                             // We NEVER trust ANY external changePct (not from Polygon, not from WebSocket) if we have the true prevClose.
                                             // The backend now passes `item.prevClose` from the snapshot. We strictly calculate ((price - prevClose) / prevClose) * 100.
-                                            let displayChange = serverChange !== 0 ? serverChange : 0;
+                                            let displayChange = serverPrice > 0 ? serverChange : null;
                                             
                                             // STRICT MATH OVERRIDE
                                             const validWsPrice = wsPrice?.price || 0;
@@ -1564,7 +1564,7 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                             } else {
                                                 const wsChangePct = wsPrice?.changePct;
                                                 const hasLiveWsPct = wsChangePct !== undefined && Math.abs(wsChangePct) > 0 && Math.abs(wsChangePct) < 20;
-                                                if (hasLiveWsPct) {
+                                                if (displayChange != null && hasLiveWsPct) {
                                                     displayChange = Number(wsChangePct.toFixed(2));
                                                 }
                                             }
@@ -1576,8 +1576,8 @@ export function LiveTickerDashboard({ ticker, initialStockData, initialNews, ran
                                                             ${displayPrice < 10 ? displayPrice.toFixed(2) : displayPrice < 1000 ? displayPrice.toFixed(1) : Math.round(displayPrice)}
                                                         </span>
                                                     )}
-                                                    <span className={`text-[12px] font-jakarta font-bold tabular-nums ml-1 px-1 py-px rounded bg-slate-900/40 ${displayChange > 0 ? 'text-emerald-400' : displayChange < 0 ? 'text-rose-400' : 'text-slate-400'}`}>
-                                                        {displayChange > 0 ? '+' : ''}{displayChange.toFixed(2)}%
+                                                    <span className={`text-[12px] font-jakarta font-bold tabular-nums ml-1 px-1 py-px rounded bg-slate-900/40 ${displayChange == null ? 'text-slate-400' : displayChange > 0 ? 'text-emerald-400' : displayChange < 0 ? 'text-rose-400' : 'text-slate-400'}`}>
+                                                        {displayChange == null ? '—' : `${displayChange > 0 ? '+' : ''}${displayChange.toFixed(2)}%`}
                                                     </span>
                                                 </div>
                                             );

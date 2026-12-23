@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import * as gammaModel from '../src/lib/gammaModel';
 
 const root = path.resolve(__dirname, '..');
 const quiet = { log() {}, warn() {}, error() {} };
@@ -43,7 +44,7 @@ const json = { json: (data: any) => ({ json: async () => data }) };
 (async () => {
     // ── M7 섹터 스냅샷 ───────────────────────────────────────────
     const snapshotData = () => ({
-        meta: { snapshot_timestamp: '2026-10-22T21:30:00.000Z', sector: 'm7', locked_until: '2026-10-23T21:00:00.000Z' },
+        meta: { modelVersion: gammaModel.GAMMA_MODEL_VERSION, snapshot_timestamp: '2026-10-22T21:30:00.000Z', sector: 'm7', locked_until: '2026-10-23T21:00:00.000Z' },
         tickers: [
             { ticker: 'MSFT', close_price: 521.62, change_pct: -2.13, call_wall: 540, put_floor: 520, gamma_regime: 'LONG', alpha_score: 40 },
             { ticker: 'AAPL', close_price: 348.32, change_pct: 1.26, call_wall: 350, put_floor: 330, gamma_regime: 'LONG', alpha_score: 60 },
@@ -53,11 +54,12 @@ const json = { json: (data: any) => ({ json: async () => data }) };
     });
     const official = { 'MSFT:2026-10-22:2026-10-21': { close: 521.08, prevClose: 532.95 }, 'AAPL:2026-10-22:2026-10-21': { close: 348.22, prevClose: 343.99 } };
     async function snapshotGet(data: any, svc: any) {
-        const cache: Record<string, any> = { 'snapshot:m7:latest': { data_json: data, snapshot_date: '2026-10-22', created_at: data.meta.snapshot_timestamp } };
+        const cache: Record<string, any> = { [`snapshot:g${gammaModel.GAMMA_MODEL_VERSION}:m7:latest`]: { data_json: data, snapshot_date: '2026-10-22', created_at: data.meta.snapshot_timestamp } };
         const route = load('src/app/api/intel/snapshot/route.ts', {
             'next/server': { NextResponse: json }, '@/lib/app/reportLink': { reportDate: (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null) }, '@/lib/supabase/snapshot': {}, '@/services/newsHubProvider': {}, '@/services/bedrockClient': {},
             '@/lib/ai/ladderGates': {}, '@/lib/ai/commonTerms': {}, '@/services/yahooFinanceHub': { YAHOO_CACHE_KEYS: {} }, '@/lib/net/publicBase': {},
             '@/services/timezoneUtils': require('../src/services/timezoneUtils'),
+            '@/lib/gammaModel': gammaModel,
             '@/lib/snapshotClosePrice': require('../src/lib/snapshotClosePrice'),
             '@/lib/ai/bedrockPolicy': { hasModelCredentials: () => false },
             '@/services/redisClient': { getFromCache: async (k: string) => cache[k] ?? null, setInCache: async () => true },

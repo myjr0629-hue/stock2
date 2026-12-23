@@ -343,7 +343,7 @@ t('applySectorBrief 는 멱등 — 화면용 리포트를 다시 입혀도 같�
 t('페이지: reportData 는 «값 지문»(selectedQuotesSig)으로만 새로 만든다 — sharedData 객체를 의존성에 두지 않는다(요청 폭주 방지: 미리보기 실측 ERR_INSUFFICIENT_RESOURCES 14,807건)', () => {
   const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src/app/[locale]/app-view/intel/page.tsx'), 'utf8') as string;
   assert.ok(/const selectedQuotesSig = selectedSectorQuotes\.map\(quoteValueSignature\)\.join\('\|'\);/.test(page));
-  assert.ok(/viewReportForApp\(reportRaw, selectedSector, selectedSectorQuotes, appLocale, sessionDate\);[\s\S]{0,120}\}, \[reportRaw, selectedSector, selectedQuotesSig, appLocale, sessionDate\]\);/.test(page));
+  assert.ok(/viewReportForApp\(reportRaw, selectedSector, selectedSectorQuotes, appLocale, sessionDate\);[\s\S]*?if \(!regular\) return report;[\s\S]*?\}, \[reportRaw, selectedSector, selectedQuotesSig, appLocale, sessionDate, regular\]\);/.test(page));
   assert.ok(!/\}, \[reportRaw, selectedSector, sharedData[,\]]/.test(page), 'reportData 메모가 sharedData 객체에 의존하면 매 렌더 새 객체가 된다');
   // 실시간 상세 행에는 지금 시세를 입힌다. 날짜 고정 마감 탭은 별도 저장 행을 사용한다.
   assert.ok(/const merged: SectorReportData = \{ \.\.\.report, keyStocksData: report\.keyStocksData\.map\(stock => mergeStockWithQuote\(stock, quoteMap\.get\(stock\.sym\)\)\) \};\s+const aligned = alignReportToConfig\(merged, sectorId, quotes, sessionDate\);/.test(page));

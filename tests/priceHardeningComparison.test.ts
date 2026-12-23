@@ -136,6 +136,7 @@ function sipHarness(source: string, date: string, time: string, tradeTime = '18:
         eod_close_price: 220, eod_close_date: clock.prevTradingDay(date) };
     const dependencies = {
         '@/lib/economicSeries': economicSeries,
+        '@/lib/vendorTime': require('../src/lib/vendorTime'),
         './redisClient': { getFromCache: async (k: string) => get(k), setInCache: async (k: string, v: any, ttl: number) => set(k, v, ttl) },
         '@/lib/marketCalendar': calendar, 'next/server': { after: (fn: () => Promise<any>) => queue.push(fn) },
         '@/lib/intrinioWarmGate': { warmGateStore: { getStore: () => undefined } },

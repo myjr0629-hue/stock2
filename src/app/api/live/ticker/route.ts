@@ -25,7 +25,7 @@ import { getMacroSnapshotSSOT } from '@/services/macroHubProvider'; // [V3 PIPEL
 import { getFromCache, setInCache } from '@/services/redisClient';
 import { sanitizeMaxPain } from '@/services/centralDataHub'; // [PERF] Redis caching
 import { getExtendedSessionCloseWithin, isTradeInExtSession, keepSessionScopedFresh, peekExtendedSessionCloses, pickRegularPreClose, recallProvisionalPreCloses, rememberProvisionalPreClose, type ExtSessionClose, type ProvisionalPreStored } from '@/services/extendedSessionClose'; // ★ 시간외 종가 = 통합 체결 테이프(2026-09-25) · 전환 구간 잠정값(2026-10-05)
-import { shownRegularSessionDate, etLastClosedSessionDate, etMinutesOf, cashSessionPhaseAt } from '@/lib/marketCalendar';
+import { shownRegularSessionDate, etLastClosedSessionDate, etMinutesOf, cashSessionPhaseAt, prevTradingDate } from '@/lib/marketCalendar';
 import { volumePutCallFromChain } from '@/lib/putCall'; // ★ P/C 정의 한 곳(2026-10-07) — 풋÷콜, 기준(거래량/미결제약정)은 필드 이름에
 import { priceAsOfET } from '@/lib/quoteBasis';
 import { repairVendorEpochMs } from '@/lib/vendorTime'; // ★ 11/2 벤더 «2083년» 시각 복구
@@ -804,9 +804,12 @@ async function computeResponse(req: NextRequest): Promise<Response> {
         baselineDateET = prevRow ? aggDateOf(prevRow) : null;
     } else {
         // 표시 중인 세션과 같은 날짜 행은 기준선이 될 수 없다
-        const baseIdx = snapRegDate
-            ? historicalResults.findIndex((r: any) => r?.c && aggDateOf(r) !== snapRegDate)
-            : 0;
+        const previousDate = session === "REG" ? prevTradingDate(todayStr) : null;
+        const baseIdx = previousDate
+            ? historicalResults.findIndex((r: any) => r?.c > 0 && aggDateOf(r) === previousDate)
+            : snapRegDate
+                ? historicalResults.findIndex((r: any) => r?.c && aggDateOf(r) !== snapRegDate)
+                : 0;
         const baseRow = baseIdx >= 0 ? historicalResults[baseIdx] : null;
         if (baseRow?.c) {
             prevRegularClose = baseRow.c;
@@ -1714,6 +1717,17 @@ async function computeResponse(req: NextRequest): Promise<Response> {
     if (lastGoodOk) {
         // 시간외 칸은 옛 값에서 가져오지 않는다(keepSessionScopedFresh 주석 참조)
         finalPayload = keepSessionScopedFresh(mergeFreshOverStale(lastGood, response), response);
+        // 새 체결의 등락은 가격과 한 묶음이다. 병합기가 건너뛴 결측·보합도 그대로 전달한다.
+        if (session === "REG" && liveLast > 0) {
+            finalPayload.changePct = response.changePct;
+            finalPayload.prevClose = response.prevClose;
+            finalPayload.display = response.display;
+            finalPayload.baseline = response.baseline;
+            finalPayload.calc = response.calc;
+            finalPayload.prices.prevRegularClose = response.prices.prevRegularClose;
+            finalPayload.changesPct.REG = response.changesPct.REG;
+            finalPayload.changesFrac.REG = response.changesFrac.REG;
+        }
         const goodAt = freshVerdict.ok ? Date.now() : Number(lastGood._goodAt || 0);
         finalPayload._goodAt = goodAt;
         finalPayload._stale = !freshVerdict.ok;

@@ -223,15 +223,26 @@ const M7 = ['AAPL', 'NVDA', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA'];
             assert.deepEqual(await run(now), await run(old), p);
         }
     });
-    await test('일부만 느림: 온 종목은 공급사 값, 안 온 종목은 허브 값, 확인 못 하면 가격 0 실패 행(화면은 이전 행)', async () => {
+    await test('일부만 느림: 온 종목은 공급사 값, 안 온 종목은 허브 값, 확인 못 하면 3초에 결측', async () => {
         vendor = vendorOf(['NVDA', 'MU', 'GOOGL', 'AMD'].map((t) => row(t)), { MU: 30_000, GOOGL: 30_000 }); known('MU'); hub = { MU: 95, GOOGL: 90 };
-        const r = await related(); within(r.ms, 3900, 5600); near(r.rows.NVDA.price, 105); near(r.rows.MU.change, -5); assert.equal(r.rows.MU.session, TODAY); assert.ok(r.rows.MU.asOf > NOW - 5000);
-        assert.deepEqual(r.rows.GOOG, { ticker: 'GOOG', price: 0, change: 0, logo: null, prevClose: 0 });
+        const r = await related(); within(r.ms, 2900, 3900); near(r.rows.NVDA.price, 105); near(r.rows.MU.change, -5); assert.equal(r.rows.MU.session, TODAY); assert.ok(r.rows.MU.asOf > NOW - 5000);
+        assert.deepEqual(r.rows.GOOG, { ticker: 'GOOG', price: null, change: null, logo: null, prevClose: null });
         reset(); vendor = vendorOf(['NVDA', 'MU', 'GOOGL', 'AMD'].map((t) => row(t)), { MU: 30_000 }); assert.equal((await related(old)).rows.NVDA.price, 0, '수리 전: 하나가 늦으면 넷 다 0');
     });
     await test('어제 저장본·일봉으로 어제 등락을 만들지 않는다', async () => {
         vendor = vendorOf([yesterdayRow('NVDA'), row('MU'), row('GOOGL')]);
-        const r = await related(); assert.equal(r.rows.NVDA.price, 0); assert.equal(r.rows.AMD.price, 0); near(r.rows.MU.price, 105); assert.ok(!vendorCalls.some((u) => u.includes('/v2/aggs/')));
+        const r = await related(); assert.equal(r.rows.NVDA.price, null); assert.equal(r.rows.AMD.price, null); near(r.rows.MU.price, 105); assert.ok(!vendorCalls.some((u) => u.includes('/v2/aggs/')));
+    });
+
+    await test('정규장 기준가 누락과 보합, 장외 일부 시간 초과도 종목별로 구별한다', async () => {
+        const rows = [row('NVDA', { prevDay: { c: null }, todaysChangePerc: null }), row('MU', { prevDay: { c: 105 } }), row('GOOGL'), row('AMD')];
+        vendor = vendorOf(rows);
+        const r = await related();
+        assert.equal(r.rows.NVDA.price, 105); assert.equal(r.rows.NVDA.change, null); assert.equal(r.rows.MU.change, 0);
+        reset(T('2026-12-23T22:00:00Z'), 'post');
+        vendor = vendorOf(rows, { AMD: 30000 });
+        const x = await related();
+        near(x.rows.MU.price, 105); assert.equal(x.rows.AMD.price, null); assert.equal(x.rows.AMD.change, null);
     });
 
     log('━━━ 대기열·공급사 시간 계측(실제 intrinioClient) ━━━');

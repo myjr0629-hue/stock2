@@ -59,6 +59,7 @@ export interface IntelQuote {
     extendedChangePct: number;
     extendedLabel: string;
     session: string;
+    regularPriceDate?: string;
     alphaScore: number;
     grade: string;
     maxPain: number;
@@ -199,12 +200,14 @@ export function useIntelSharedData(
 
             const mergeOrSet = (res: any, setter: React.Dispatch<React.SetStateAction<IntelQuote[]>>) => {
                 if (res?.data?.length > 0) {
+                    const date = shownRegularSessionDate(res.meta?.computedAt || Date.now());
+                    const rows = res.data.map((q: IntelQuote) => normalizeSession(q.session) === 'REG' ? { ...q, regularPriceDate: date } : q);
                     setter(prev => {
                         if (hasFullData.current && prev.length > 0) {
-                            return mergeFastIntoFull(prev, res.data, appBasis);
+                            return mergeFastIntoFull(prev, rows, appBasis);
                         }
                         // 새 응답이 가격을 못 쟀으면(price 0) 같은 세션의 이전 행을 잇는다 — 0 으로 덮지 않는다(2026-12-24)
-                        return res.data.map((q: IntelQuote) => {
+                        return rows.map((q: IntelQuote) => {
                             const old = q.price > 0 ? undefined : prev.find(p => p.ticker === q.ticker && p.price > 0 && String(p.session).toUpperCase() === String(q.session).toUpperCase());
                             return old ? mergeFastIntoFull([old], [q], appBasis)[0] : q;
                         });
@@ -243,7 +246,10 @@ export function useIntelSharedData(
 
         try {
             const mergeIfPresent = (batch: any, setter: React.Dispatch<React.SetStateAction<IntelQuote[]>>) => {
-                if (batch?.results) setter(prev => mergeWatchlistBatchIntoQuotes(prev, batch.results, appBasis));
+                if (batch?.results) {
+                    const date = shownRegularSessionDate();
+                    setter(prev => mergeWatchlistBatchIntoQuotes(prev, batch.results, appBasis, date));
+                }
             };
 
             const batchJobs: Array<{ url: string; setter: React.Dispatch<React.SetStateAction<IntelQuote[]>> }> = [
@@ -296,6 +302,10 @@ export function useIntelSharedData(
             if (!res?.data) return;
 
             const priceMap = res.data as Record<string, any>;
+            const date = shownRegularSessionDate(res.timestamp || Date.now());
+            for (const p of Object.values(priceMap)) {
+                if (normalizeSession(p?.session) === 'REG') p.regularPriceDate = date;
+            }
 
             const toSession = (s: string): MarketSession => {
                 if (!s) return 'CLOSED';
@@ -314,7 +324,10 @@ export function useIntelSharedData(
                     if (!p || !p.price) return q;
 
                     const session = toSession(p.session);
-                    const prevCl = q.prevClose || p.prevClose || 0;
+                    const sameRegular = toSession(q.session) === 'REG' && q.regularPriceDate === p.regularPriceDate;
+                    const prevCl = session === 'REG'
+                        ? p.prevClose || p.previousClose || (sameRegular ? q.prevClose : 0)
+                        : q.prevClose || p.prevClose || 0;
 
                     // [ONE-PIPE] regularCloseToday: 최초 설정 후 유지
                     // ★ [2026-09-25] 마감 세션(POST·CLOSED)의 quotes.price 만 «정규장 종가»다. PRE·REG 에선 비운다
@@ -345,14 +358,16 @@ export function useIntelSharedData(
                     // [10/19] 이번 폴링이 등락을 «쟀으면» 결측 표식을 끈다 — 정규장 = 실시간 가격 ÷ 전일 종가, 그 밖(PRE·POST·CLOSED) = 받은 등락률이 있을 때만.
                     //   장 마감 뒤 가격은 본장 종가가 없으면 전일 종가로 채워질 수 있어 «전일 종가가 있다»만으로는 잰 보합이 아니다(관문 10190811). 못 쟀으면 기존 표식 그대로
                     const changeMeasured = !keptOldChange && (session === 'REG' ? prevCl > 0 : hasIncomingRegularChange);
-                    const nextMissing = changeMeasured ? setMissingField(q.missingFields, 'changePct', false) : q.missingFields;
+                    const nextMissing = changeMeasured || session === 'REG'
+                        ? setMissingField(q.missingFields, 'changePct', !changeMeasured) : q.missingFields;
 
                     // Skip if price unchanged
                     // ★ [2026-09-25] 시간외 값도 비교한다 — 프리마켓엔 메인 가격(직전 종가)이 고정이라
                     //   메인만 보면 PRE 가격이 처음 값에서 영영 갱신되지 않았다.
                     const nextExtPrice = pipe.extPrice ?? 0;
                     const nextExtLabel = pipe.extLabel || '';
-                    if (pipe.price === q.price && nextChangePct === q.changePct
+                    if (session === toSession(q.session) && q.regularPriceDate === p.regularPriceDate && prevCl === q.prevClose
+                        && pipe.price === q.price && nextChangePct === q.changePct
                         && nextExtPrice === (q.extendedPrice || 0) && nextExtLabel === (q.extendedLabel || '')
                         && sameMissingFields(nextMissing, q.missingFields)) return q;
 
@@ -365,7 +380,8 @@ export function useIntelSharedData(
                         price: pipe.price,
                         changePct: nextChangePct,
                         missingFields: nextMissing,
-                        prevClose: pipe.prevClose || q.prevClose,
+                        prevClose: session === 'REG' ? prevCl : pipe.prevClose || q.prevClose,
+                        regularPriceDate: p.regularPriceDate,
                         volume: p.volume ?? q.volume,
                         regularCloseToday: regCloseToday,
                         // ★ [2026-09-25] 시간외 칸은 이번 폴링(quotes — 세션·날짜로 이미 고른 값)이 정답이다.
@@ -536,7 +552,8 @@ export function useIntelSharedDataForApp(options?: IntelAppOptions): IntelShared
             const next = res.results
                 .map((r: any) => quoteFromBatchResult(r, true))
                 .filter((q: IntelQuote | null): q is IntelQuote => q !== null && q.price > 0);
-            if (next.length > 0) setExtras(next);
+            const date = shownRegularSessionDate();
+            if (next.length > 0) setExtras(next.map((q: IntelQuote) => normalizeSession(q.session) === 'REG' ? { ...q, regularPriceDate: date } : q));
         };
         const loadOptions = async () => {
             const res = await safeFetch(`/api/app/options-latest?tickers=${missing.join(',')}`);
@@ -585,7 +602,7 @@ export function useIntelSharedDataForApp(options?: IntelAppOptions): IntelShared
                     if (ref > 0 && Math.abs(wsPrice - ref) / ref > 0.02) wsPrice = null;
                 }
 
-                if (wsPrice == null) return q;
+                if (wsPrice == null || (normalizeSession(q.session) === 'REG' && !(q.prevClose > 0))) return q;
                 const pipe = computeOnePipe({
                     session: normalizeSession(q.session),
                     pollPrice: q.price,
@@ -727,12 +744,15 @@ function mergeFastIntoFull(full: IntelQuote[], fast: IntelQuote[], appBasis = fa
         // ★ [10/19 N2] 등락 «실제 0»(보합)을 기존 값으로 되돌리지 않는다 — 예전 `updated.changePct || existing.changePct`.
         //   새 응답이 등락을 못 쟀으면(가격 없음·missingFields) 기존 값과 그 표식을 그대로 둔다(src/lib/app/intelMissing.ts).
         const changeOk = fresh && !isFieldMissing(updated, 'changePct');
+        const newRegular = fresh && normalizeSession(sess) === 'REG'
+            && (normalizeSession(existingSess) !== 'REG' || updated.regularPriceDate !== existing.regularPriceDate);
         return {
             ...existing,
             price: updated.price > 0 ? updated.price : existing.price,
-            changePct: changeOk ? updated.changePct : existing.changePct,
-            missingFields: setMissingField(existing.missingFields, 'changePct', changeOk ? false : isFieldMissing(existing, 'changePct')),
-            prevClose: updated.prevClose || existing.prevClose,
+            changePct: changeOk ? updated.changePct : newRegular ? 0 : existing.changePct,
+            missingFields: setMissingField(existing.missingFields, 'changePct', !changeOk && (newRegular || isFieldMissing(existing, 'changePct'))),
+            prevClose: updated.prevClose || (newRegular ? 0 : existing.prevClose),
+            regularPriceDate: fresh ? updated.regularPriceDate : existing.regularPriceDate,
             volume: updated.volume || existing.volume,
             regularCloseToday: regCloseToday,
             extendedPrice: fresh ? (updated.extendedPrice || 0) : existing.extendedPrice,
@@ -762,7 +782,7 @@ export { M7_TICKERS, PHYSICAL_AI_TICKERS, SILICON_CORE_TICKERS, POWER_MATRIX_TIC
  * Merge watchlist/batch results (alpha + options) into existing Phase 1 quotes.
  * Preserves Phase 1 prices while enriching with options/alpha data.
  */
-function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResults: any[], appBasis = false): IntelQuote[] {
+function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResults: any[], appBasis = false, date?: string): IntelQuote[] {
     const batchMap = new Map<string, any>();
     batchResults.forEach((r: any) => {
         if (r.ticker && !r.error) batchMap.set(r.ticker, r);
@@ -771,7 +791,8 @@ function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResult
     if (existingQuotes.length === 0) {
         return batchResults
             .map((r) => quoteFromBatchResult(r, appBasis))
-            .filter((quote): quote is IntelQuote => quote !== null);
+            .filter((quote): quote is IntelQuote => quote !== null)
+            .map(q => normalizeSession(q.session) === 'REG' ? { ...q, regularPriceDate: date } : q);
     }
 
     return existingQuotes.map(existing => {
@@ -785,11 +806,13 @@ function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResult
         // ★ [10/19 N2] 배치가 시세 스냅샷이 없어 가격·등락을 0 으로 채웠으면(realtime.missingFields) 그 0 으로 기존 시세를 덮지 않는다.
         //   배치가 못 잰 칸은 기존 값과 그 표식을 그대로 둔다(예전과 같은 «없으면 기존 값») — 잰 값은 0 이어도 쓴다.
         const rtMarked: string[] = Array.isArray(rt.missingFields) ? rt.missingFields : [];
-        const priceFromBatch = !rtMarked.includes('price');
+        const priceFromBatch = rt.price > 0 && !rtMarked.includes('price');
+        const regular = normalizeSession(rt.session) === 'REG';
+        const newRegular = priceFromBatch && regular && (normalizeSession(existing.session) !== 'REG' || date !== existing.regularPriceDate);
         const changeFromBatch = !rtMarked.includes('changePct') && typeof rt.changePct === 'number' && Number.isFinite(rt.changePct);
         const has = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
         let missingFields = existing.missingFields;
-        if (changeFromBatch) missingFields = setMissingField(missingFields, 'changePct', false);
+        if (changeFromBatch || newRegular) missingFields = setMissingField(missingFields, 'changePct', !changeFromBatch);
         if (has(alpha.score)) missingFields = setMissingField(missingFields, 'alphaScore', false);
         if (has(rt.netPremium)) missingFields = setMissingField(missingFields, 'netPremium', false);
         // 기존 스퀴즈가 null(빠른 응답의 «못 잼»)이면 아래 `|| 0` 이 0 을 만든다 — 그 0 은 결측으로 표시한다
@@ -799,8 +822,9 @@ function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResult
             ...existing,
             missingFields,
             price: priceFromBatch ? pickFiniteNumber(rt.price, existing.price) : existing.price,
-            changePct: changeFromBatch ? rt.changePct : existing.changePct,
-            prevClose: pickFiniteNumber(rt.prevClose, existing.prevClose),
+            changePct: changeFromBatch ? rt.changePct : newRegular ? 0 : existing.changePct,
+            prevClose: rt.prevClose > 0 ? rt.prevClose : newRegular ? 0 : existing.prevClose,
+            regularPriceDate: priceFromBatch ? (regular ? date : undefined) : existing.regularPriceDate,
             volume: pickFiniteNumber(rt.volume, existing.volume),
             regularCloseToday: pickFiniteNumber(rt.regularCloseToday, existing.regularCloseToday ?? 0) || existing.regularCloseToday,
             extendedPrice: pickFiniteNumber(rt.extendedPrice, existing.extendedPrice),

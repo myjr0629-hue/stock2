@@ -135,6 +135,10 @@ const goodYesterday = (over: any = {}) => good({ session: 'CLOSED', timestampET:
         vendor = batch([row('NVDA'), row('MU')]);
         const a = await call('quotes', 'symbols=NVDA,MU,NONE'); setNow(NOW);
         const b = await call('quotes', 'symbols=NVDA,MU,NONE', old);
+        assert.equal(a.body.data.NONE.error, b.body.data.NONE.error);
+        assert.equal(a.body.data.NONE.price, null);
+        assert.equal(a.body.data.NONE.changePercent, null);
+        delete a.body.data.NONE; delete b.body.data.NONE;
         assert.deepEqual(strip(a.body), strip(b.body)); near(a.body.data.NVDA.changePercent, 5); assert.equal(hubCalls, 0);
     });
     await test('느린 공급사(30초): 약 4초에 허브 체결 + 확인된 전일 종가로 답한다', async () => {
@@ -177,6 +181,36 @@ const goodYesterday = (over: any = {}) => good({ session: 'CLOSED', timestampET:
             reset(T(at)); phase = p; vendor = slow(9000, [row('NVDA')]); hub = hubWith({ NVDA: 107 }); cache.set('snap:NVDA', savedRt());
             const r = await call('quotes', 'symbols=NVDA'); assert.ok(r.ms >= 8900, p); assert.equal(hubCalls, 0);
         }
+    });
+
+    await test('정규장 quotes: 기준가 없음·오래된 벌크 EOD·보합 구분', async () => {
+        vendor = batch([row('NVDA', { prevDay: { c: null }, todaysChangePerc: null }),
+            row('MU', { _eodDate: PREV2, _eodClose: 100 }), row('AMD', { prevDay: { c: 105 } })]);
+        const { data } = (await call('quotes', 'symbols=NVDA,MU,AMD')).body;
+        for (const r of [data.NVDA, data.MU]) {
+            assert.equal(r.price, 105);
+            assert.deepEqual([r.previousClose, r.prevClose, r.changePercent, r.regChangePct, r.change], [null, null, null, null, null]);
+        }
+        assert.equal(data.AMD.changePercent, 0);
+    });
+    await test('정규장 ticker: 스냅샷 기준가가 없고 집계에도 그저께 봉만 있으면 결측', async () => {
+        cache.set(LG, good());
+        const load = tickerVendor([row('NVDA', { _intrinio: { regularDate: TODAY, prevClose: null }, prevDay: { c: null }, todaysChangePerc: null })]);
+        vendor = async url => url.includes('/v2/aggs/') ? { results: [{ t: T(PREV2), c: 98 }] } : load(url);
+        const r = (await call('ticker', 't=NVDA')).body;
+        assert.equal(r.price, 105);
+        assert.equal(r.display.changePctPct, null);
+        assert.equal(r.changePct, null);
+        assert.equal(r.changesPct.REG, null);
+    });
+    await test('정규장 ticker: 보합이면 캐시 등락을 되살리지 않는다', async () => {
+        cache.set(LG, good());
+        vendor = tickerVendor([row('NVDA', { lastTrade: { p: 100, t: NOW * 1e6 }, day: { c: 100 }, todaysChangePerc: 0 })]);
+        const r = (await call('ticker', 't=NVDA')).body;
+        assert.equal(r.price, 100);
+        assert.equal(r.display.changePctPct, 0);
+        assert.equal(r.changePct, 0);
+        assert.equal(r.changesPct.REG, 0);
     });
 
     console.log('━━━ live/ticker ━━━');

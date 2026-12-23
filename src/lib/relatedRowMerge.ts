@@ -15,9 +15,9 @@
 import { cashSessionPhaseAt, etDateOf, etLastClosedSessionDate, prevTradingDate } from './marketCalendar';
 
 interface RelatedRow {
-    price: number;
-    change: number;
-    prevClose?: number;
+    price: number | null;
+    change: number | null;
+    prevClose?: number | null;
     asOf?: number | null;
     session?: string | null;
     closeSession?: string | null;
@@ -92,7 +92,10 @@ export function mergeRelatedRow<T extends RelatedRow>(oldItem: T | null | undefi
     if (!oldItem || !oldRank) return newItem;
     const newRank = rank(newItem, ctx);
     // 가격 0 실패 행 — 이전 행의 가격·등락·분모·시각·기준을 그대로 지킨다(시각이 없어도 비교 기준을 잃지 않는다, 관문 1010).
-    if (!newRank) return keepOld(oldItem, newItem);
+    if (!newRank) {
+        if (newItem.price == null && ctx.regular && mergeBasisDate(oldItem, ctx) !== ctx.date) return newItem;
+        return keepOld(oldItem, newItem);
+    }
     const order = compareRank(newRank, oldRank);
     if (order < 0) return keepOld(oldItem, newItem);
     // 같은 기준 — 두 원천 시각이 모두 있을 때만 비교한다(한쪽이 없으면 기존 도착 순서·분모 보충, 관문 10250519).
@@ -100,12 +103,16 @@ export function mergeRelatedRow<T extends RelatedRow>(oldItem: T | null | undefi
     const oldBasis = mergeBasisDate(oldItem, ctx), newBasis = mergeBasisDate(newItem, ctx);
     const sameBasis = !oldBasis || !newBasis || oldBasis === newBasis;
     // 분모·공식 표식 없는 0 은 «등락 모름»(수확본·분모 없는 스냅샷) — 같은 기준의 이전 등락을 유지(옛 V2 규칙).
+    if (newItem.change == null && ctx.regular && oldBasis === ctx.date && newBasis === ctx.date && Number(oldItem.prevClose) > 0) {
+        const prevClose = Number(oldItem.prevClose);
+        return { ...newItem, prevClose, change: Math.round((Number(newItem.price) / prevClose - 1) * 10000) / 100 };
+    }
     const unknownChange = newItem.change === 0 && !(Number(newItem.prevClose) > 0) && !ymd(newItem.closeSession);
     return {
         ...newItem,
         change: unknownChange && sameBasis ? oldItem.change : newItem.change,
         // 분모 보충은 같은 기준(또는 기준 모름)일 때만 — 다른 정규장의 분모를 섞지 않는다.
-        prevClose: newItem.prevClose || (sameBasis ? oldItem.prevClose : newItem.prevClose),
+        prevClose: newItem.change == null ? newItem.prevClose : newItem.prevClose || (sameBasis ? oldItem.prevClose : newItem.prevClose),
     };
 }
 
@@ -120,7 +127,7 @@ export function relatedLivePrevClose(row: RelatedRow | null | undefined, nowMs: 
     if (!row) return 0;
     const today = etDateOf(nowMs);
     const close = ymd(row.closeSession);
-    if (close) return close === prevTradingDate(today) && Number(row.price) > 0 ? row.price : 0;
+    if (close) return close === prevTradingDate(today) && Number(row.price) > 0 ? Number(row.price) : 0;
     const session = ymd(row.session);
     if (session && session !== today) return 0;
     return Number(row.prevClose) > 0 ? Number(row.prevClose) : 0;

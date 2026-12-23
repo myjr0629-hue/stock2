@@ -1707,7 +1707,8 @@ async function tryDynamoFast(ticker: string): Promise<any | null> {
                 // GOOG→GOOGL alias: Polygon snapshot for GOOG has broken prevDay.c
                 // [V11] Weekend/after-hours fallback: if snapshot returns price=0, use v2/aggs 2-day bar
                 const SNAPSHOT_ALIAS: Record<string, string> = { 'GOOG': 'GOOGL' };
-                let topRelated = top4.map((t: string) => ({ ticker: t, price: 0, change: 0, logo: null }));
+                const missingRelated = (ticker: string) => ({ ticker, price: null, change: null, logo: null });
+                let topRelated: { ticker: string; price: number | null; change: number | null; logo: null }[] = top4.map(missingRelated);
                 try {
                     const snapResults = await Promise.race([
                         Promise.all(top4.map((t: string) => {
@@ -1729,11 +1730,12 @@ async function tryDynamoFast(ticker: string): Promise<any | null> {
                                     if (livePrice > 0 && cashSessionPhaseAt(Date.now()) === 'regular') {
                                         const rd = td?._intrinio?.regularDate;
                                         return { ticker: t, price: Math.round(livePrice * 100) / 100, logo: null,
-                                            change: prevClose > 0 ? Math.round(((livePrice - prevClose) / prevClose) * 10000) / 100 : 0,
-                                            prevClose: prevClose || undefined,
+                                            change: prevClose > 0 ? Math.round(((livePrice - prevClose) / prevClose) * 10000) / 100 : null,
+                                            prevClose: prevClose || null,
                                             session: typeof rd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rd) ? rd : null,
                                             asOf: (td?.lastTrade?.p > 0 ? relatedSourceTimeMs(td?.lastTrade?.t) : null) ?? relatedSourceTimeMs(td?.updated) };
                                     }
+                                    if (cashSessionPhaseAt(Date.now()) === 'regular') return missingRelated(t);
                                     if (currentPrice > 0) return { ticker: t, price: Math.round(currentPrice * 100) / 100, change, logo: null };
                                     // [V11] Snapshot failed — fallback to v2/aggs 2-day bar
                                     try {
@@ -1753,9 +1755,9 @@ async function tryDynamoFast(ticker: string): Promise<any | null> {
                                             return { ticker: t, price: Math.round(lastBar.c * 100) / 100, change: aggChange, logo: null };
                                         }
                                     } catch {}
-                                    return { ticker: t, price: 0, change: 0, logo: null };
+                                    return missingRelated(t);
                                 })
-                                .catch(() => ({ ticker: t, price: 0, change: 0, logo: null }));
+                                .catch(() => missingRelated(t));
                         })),
                         new Promise<typeof topRelated>(r => setTimeout(() => r(topRelated), 4000))
                     ]);

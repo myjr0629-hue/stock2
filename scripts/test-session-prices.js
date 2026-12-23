@@ -18,58 +18,10 @@
  * 사용: node scripts/test-session-prices.js
  */
 
-// 컴파일 없이 테스트하려고 순수 함수를 그대로 옮겨 둔다.
-// ⚠️ src/services/intrinioClient.ts 의 resolveSessionPrices 와 **같아야 한다.**
-//    갈리면 이 테스트가 거짓 안심을 준다.
-function etDateOf(iso) {
-    if (!iso) return "";
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "";
-    const et = new Date(d.toLocaleString("en-US", { timeZone: "America/New_York" }));
-    const p = (n) => String(n).padStart(2, "0");
-    return `${et.getFullYear()}-${p(et.getMonth() + 1)}-${p(et.getDate())}`;
-}
-
-function resolveSessionPrices(i) {
-    const n = (v) => { const x = Number(v); return Number.isFinite(x) && x !== 0 ? x : null; };
-    const b0 = i.bars?.[0] || null;
-    const b1 = i.bars?.[1] || null;
-    const d0 = String(b0?.date || "");
-
-    let regularClose = n(b0?.close) ?? i.eodClosePrice ?? null;
-    let prevClose = n(b1?.close) ?? null;
-    let regularDate = d0 || i.eodCloseDate || "";
-    let basis = b0 ? "bars" : i.eodClosePrice != null ? "eod-only" : "none";
-
-    if (i.session === "REG") {
-        if (d0 && d0 === i.todayEt) {
-            regularClose = i.regularLastPrice ?? regularClose;
-        } else {
-            regularClose = i.regularLastPrice ?? regularClose;
-            prevClose = n(b0?.close) ?? i.eodClosePrice ?? prevClose;
-        }
-        regularDate = i.todayEt;
-        basis = "live-intraday";
-    } else if (d0 && d0 < i.todayEt) {
-        const regTradeDate = etDateOf(i.regularLastTime);
-        if (regTradeDate === i.todayEt && i.regularLastPrice != null) {
-            prevClose = n(b0?.close) ?? prevClose;
-            regularClose = i.regularLastPrice;
-            regularDate = i.todayEt;
-            basis = "post-before-publish";
-        }
-    } else if (!d0 && i.eodClosePrice != null && i.eodCloseDate && i.eodCloseDate < i.todayEt) {
-        // [2026-10-13] 일봉이 비었는데 벤더 EOD 가 아직 «오늘»을 못 따라왔다 — 오늘 정규장 체결로 오늘 종가, EOD 는 직전 종가
-        const regTradeDate = etDateOf(i.regularLastTime);
-        if (regTradeDate === i.todayEt && i.regularLastPrice != null) {
-            prevClose = i.eodClosePrice;
-            regularClose = i.regularLastPrice;
-            regularDate = i.todayEt;
-            basis = "post-before-publish";
-        }
-    }
-    return { regularClose, prevClose, regularDate, basis };
-}
+require('./offline-test-preload.cjs');
+require('./offline-test-typescript.cjs');
+const { resolveSessionPrices } = require('../src/services/intrinioClient');
+const { prevTradingDate } = require('../src/lib/marketCalendar');
 
 // ── 실측 고정값 ──────────────────────────────────────────────────
 const NVDA_BARS = [
@@ -77,7 +29,7 @@ const NVDA_BARS = [
     { date: "2026-08-27", close: 227.98 },
     { date: "2026-08-26", close: 209.66 },
 ];
-const pct = (a, b) => (b ? ((a - b) / b) * 100 : 0);
+const pct = (a, b) => (b ? ((a - b) / b) * 100 : null);
 
 let pass = 0, fail = 0;
 function check(name, got, want, tol = 0.005) {
@@ -96,7 +48,7 @@ console.log("═".repeat(78));
 console.log("\n▌① CLOSED · 토요일 (금요일 봉 게시됨)  ← 대표가 본 화면");
 {
     const r = resolveSessionPrices({
-        bars: NVDA_BARS, session: "CLOSED", todayEt: "2026-08-28",
+        bars: NVDA_BARS, session: "CLOSED", todayEt: "2026-08-28", previousTradingDate: prevTradingDate("2026-08-28"),
         eodClosePrice: 217.55, eodCloseDate: "2026-08-28",
         regularLastPrice: 217.58, regularLastTime: "2026-08-28T19:59:59.827Z",
     });
@@ -113,7 +65,7 @@ console.log("\n▌① CLOSED · 토요일 (금요일 봉 게시됨)  ← 대표�
 console.log("\n▌② POST · 금요일 16:30 ET (오늘 봉 아직 없음)");
 {
     const r = resolveSessionPrices({
-        bars: NVDA_BARS.slice(1), session: "POST", todayEt: "2026-08-28",
+        bars: NVDA_BARS.slice(1), session: "POST", todayEt: "2026-08-28", previousTradingDate: prevTradingDate("2026-08-28"),
         eodClosePrice: 227.98, eodCloseDate: "2026-08-27",
         regularLastPrice: 217.58, regularLastTime: "2026-08-28T19:59:59.827Z",
     });
@@ -127,7 +79,7 @@ console.log("\n▌② POST · 금요일 16:30 ET (오늘 봉 아직 없음)");
 console.log("\n▌③ PRE · 월요일 07:00 ET (마지막 체결은 금요일)");
 {
     const r = resolveSessionPrices({
-        bars: NVDA_BARS, session: "PRE", todayEt: "2026-08-31",
+        bars: NVDA_BARS, session: "PRE", todayEt: "2026-08-31", previousTradingDate: prevTradingDate("2026-08-31"),
         eodClosePrice: 217.55, eodCloseDate: "2026-08-28",
         regularLastPrice: 217.58, regularLastTime: "2026-08-28T19:59:59.827Z",
     });
@@ -142,7 +94,7 @@ console.log("\n▌③ PRE · 월요일 07:00 ET (마지막 체결은 금요일)"
 console.log("\n▌④ REG · 월요일 11:00 ET (오늘 봉 없음, 실시간 220.10)");
 {
     const r = resolveSessionPrices({
-        bars: NVDA_BARS, session: "REG", todayEt: "2026-08-31",
+        bars: NVDA_BARS, session: "REG", todayEt: "2026-08-31", previousTradingDate: prevTradingDate("2026-08-31"),
         eodClosePrice: 217.55, eodCloseDate: "2026-08-28",
         regularLastPrice: 220.10, regularLastTime: "2026-08-31T15:00:00.000Z",
     });
@@ -156,7 +108,7 @@ console.log("\n▌④ REG · 월요일 11:00 ET (오늘 봉 없음, 실시간 22
 console.log("\n▌⑤ REG · 벤더가 오늘 봉을 이미 게시 (진행 중 값)");
 {
     const r = resolveSessionPrices({
-        bars: [{ date: "2026-08-31", close: 219.0 }, ...NVDA_BARS], session: "REG", todayEt: "2026-08-31",
+        bars: [{ date: "2026-08-31", close: 219.0 }, ...NVDA_BARS], session: "REG", todayEt: "2026-08-31", previousTradingDate: prevTradingDate("2026-08-31"),
         eodClosePrice: 217.55, eodCloseDate: "2026-08-28",
         regularLastPrice: 220.10, regularLastTime: "2026-08-31T15:00:00.000Z",
     });
@@ -169,7 +121,7 @@ console.log("\n▌⑤ REG · 벤더가 오늘 봉을 이미 게시 (진행 중 �
 console.log("\n▌⑥ 회귀 방지 — «eod_close_price 를 전일로» 쓰면 안 된다");
 {
     const r = resolveSessionPrices({
-        bars: NVDA_BARS, session: "CLOSED", todayEt: "2026-08-28",
+        bars: NVDA_BARS, session: "CLOSED", todayEt: "2026-08-28", previousTradingDate: prevTradingDate("2026-08-28"),
         eodClosePrice: 217.55, eodCloseDate: "2026-08-28",
         regularLastPrice: 217.58, regularLastTime: "2026-08-28T19:59:59.827Z",
     });
@@ -181,7 +133,7 @@ console.log("\n▌⑥ 회귀 방지 — «eod_close_price 를 전일로» 쓰면
 console.log("\n▌⑦ 일봉이 하나뿐 — 등락률을 만들지 않는다");
 {
     const r = resolveSessionPrices({
-        bars: [{ date: "2026-08-28", close: 217.55 }], session: "CLOSED", todayEt: "2026-08-28",
+        bars: [{ date: "2026-08-28", close: 217.55 }], session: "CLOSED", todayEt: "2026-08-28", previousTradingDate: prevTradingDate("2026-08-28"),
         eodClosePrice: 217.55, eodCloseDate: "2026-08-28",
         regularLastPrice: 217.58, regularLastTime: "2026-08-28T19:59:59.827Z",
     });
@@ -193,7 +145,7 @@ console.log("\n▌⑦ 일봉이 하나뿐 — 등락률을 만들지 않는다")
 console.log("\n▌⑧ POST · 월요일 19:18 ET · 일봉 429(bars 없음) · 벤더 EOD 는 금요일 154.34");
 {
     const r = resolveSessionPrices({
-        bars: [], session: "POST", todayEt: "2026-10-12",
+        bars: [], session: "POST", todayEt: "2026-10-12", previousTradingDate: prevTradingDate("2026-10-12"),
         eodClosePrice: 154.34, eodCloseDate: "2026-10-09",
         regularLastPrice: 152.68, regularLastTime: "2026-10-12T19:59:59.000Z",
     });

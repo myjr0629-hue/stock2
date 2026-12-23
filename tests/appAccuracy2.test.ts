@@ -321,7 +321,7 @@ t('Intel 섹터 상세: 종목 목록·집계도 설정 목록으로 — reportR
 
 t('Intel 날짜 혼합 회귀: 상세·캐시 리포트가 화면 세션 날짜를 전달하고 날짜 전환 시 집계를 갱신한다', () => {
   const page = read('src/app/[locale]/app-view/intel/page.tsx');
-  assert.ok(/\}, \[reportRaw, selectedSector, selectedQuotesSig, appLocale, sessionDate\]\);/.test(page), '세션 전환 시 상세 리포트 재계산');
+  assert.ok(/\}, \[reportRaw, selectedSector, selectedQuotesSig, appLocale, sessionDate, regular\]\);/.test(page), '세션 전환 시 상세 리포트 재계산');
   assert.ok(/viewReportForApp\(cachedRaw, sec\.id, quotes, appLocale, sessionDate\)/.test(page), '캐시 리포트도 화면 날짜 사용');
   assert.ok(/closingReportForApp\(raw, sec\.id, appLocale, closingDate\)/.test(page), '리포트 탭은 저장본 날짜 사용');
   assert.ok(/const aligned = alignReportToConfig\(\{ \.\.\.report, keyStocksData: \[\.\.\.report\.keyStocksData, \.\.\.missing\] \}, sectorId, \[\], date\)/.test(page), '설정 종목 결측 행 보충 후 같은 날짜로 정렬, 최신 시세 병합 없음');

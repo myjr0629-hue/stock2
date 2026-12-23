@@ -82,6 +82,33 @@ function setNow(ms: number) {
         assert.equal(calls.filter((c) => /realtime/.test(c)).length, 2, '기본 1 + 실시간 1');
         assert.ok(calls.some((c) => /source=equities_edge/.test(c)));
     });
+    await t('정규장 스냅샷은 직전 거래일만 쓰고, 기준가 결측과 실제 보합을 구별한다', async () => {
+        setNow(RealDate.parse('2026-12-28T16:00Z')); store.clear(); edgeMode = 'ok';
+        const original = HIST.stock_prices;
+        const originalTime = EDGE.last_time;
+        EDGE.last_time = '2026-12-28T15:59:55.000Z';
+        try {
+            for (const close of [null, EDGE.last_price, 750]) {
+                HIST.stock_prices = [{ date: '2026-12-28', close: 771 }, { date: '2026-12-23', close: 700 }];
+                if (close != null) HIST.stock_prices.splice(1, 0, { date: '2026-12-24', close });
+                const s = (await getTickerSnapshot('META')).ticker;
+                assert.equal(s.prevDay.c, close);
+                assert.equal(s._intrinio.prevClose, close);
+                assert.equal(s.lastTrade.p, EDGE.last_price);
+                assert.equal(s.todaysChangePerc, close == null ? null : Math.round((EDGE.last_price / close - 1) * 1e6) / 1e4);
+                if (close == null) assert.equal(s.todaysChange, null);
+            }
+        } finally { HIST.stock_prices = original; EDGE.last_time = originalTime; (globalThis as any).Date = RealDate; }
+    });
+    await t('정규장 체결을 보여줄 때 등락률의 분자도 그 체결을 쓴다', async () => {
+        setNow(NOW); store.clear(); edgeMode = '429';
+        const price = DEF.last_price;
+        try {
+            DEF.last_price = 750;
+            const s = (await getTickerSnapshot('META')).ticker;
+            near(s.todaysChangePerc, (s.lastTrade.p / s.prevDay.c - 1) * 100);
+        } finally { DEF.last_price = price; (globalThis as any).Date = RealDate; }
+    });
     await t('실시간 429 → 기본 값(15분 전)으로 답한다', async () => {
         setNow(NOW); store.clear(); calls = []; edgeMode = '429';
         const snap = (await getTickerSnapshot('META')).ticker;

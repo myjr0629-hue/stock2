@@ -72,7 +72,7 @@ const MSTR_RT_LIVE_1903 = {  // 지연 피드의 지금 값(19:03 체결 $150.50
     const { resolveSessionPrices, getTickerSnapshot, staleExtTradeUntrusted, SNAP_STALE_EXT_TRUST_MS } = require('../src/services/intrinioClient');
 
     head('━━━ 1. resolveSessionPrices — 일봉이 비었을 때 «지난 종가»를 «오늘 종가»로 내지 않는다 ━━━');
-    const base = { bars: [] as any[], eodClosePrice: 154.34, eodCloseDate: FRI, regularLastPrice: 152.68, regularLastTime: '2026-10-12T19:59:59.000Z' };
+    const base = { bars: [] as any[], previousTradingDate: FRI, eodClosePrice: 154.34, eodCloseDate: FRI, regularLastPrice: 152.68, regularLastTime: '2026-10-12T19:59:59.000Z' };
     t('★ 월 마감 뒤(POST) · 일봉 없음 · 벤더 EOD 는 금요일 → 오늘 종가 152.68 · 직전 종가 154.34 (예전: 154.34 · null)', () => {
         const r = resolveSessionPrices({ ...base, session: 'POST', todayEt: MON });
         near(r.regularClose, 152.68); near(r.prevClose, 154.34); assert.equal(r.regularDate, MON);
@@ -95,7 +95,7 @@ const MSTR_RT_LIVE_1903 = {  // 지연 피드의 지금 값(19:03 체결 $150.50
     });
     t('토요일(CLOSED) · 금요일 EOD 미게시(벤더는 목요일) → 금요일 종가 · 직전은 목요일', () => {
         const r = resolveSessionPrices({
-            bars: [], eodClosePrice: 151.47, eodCloseDate: '2026-10-08', regularLastPrice: 154.34,
+            bars: [], previousTradingDate: '2026-10-08', eodClosePrice: 151.47, eodCloseDate: '2026-10-08', regularLastPrice: 154.34,
             regularLastTime: '2026-10-09T19:59:59.000Z', session: 'CLOSED', todayEt: FRI,
         });
         near(r.regularClose, 154.34); near(r.prevClose, 151.47); assert.equal(r.regularDate, FRI);

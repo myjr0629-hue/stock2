@@ -56,7 +56,7 @@ const MON_REG = Date.parse('2026-10-26T14:00:00Z');  // 월 10:00 ET 정규장
 const official = { ticker: 'GOOGL', price: 320.21, change: -1.24, prevClose: 324.22, session: '2026-10-23', closeSession: '2026-10-23' };
 const extendedTick = { price: 321.11, changePct: -0.96 };
 let tickReads = 0, checks = 0;
-function check(calc: Function, regular: boolean, row: any, tick: any, expected: number[], connected = true, nowMs = regular ? MON_REG : SUN) {
+function check(calc: Function, regular: boolean, row: any, tick: any, expected: (number | null)[], connected = true, nowMs = regular ? MON_REG : SUN) {
     const before = tickReads;
     const getPrice = () => { tickReads++; return tick; };
     assert.deepEqual(calc(row, row, getPrice, getPrice, regular, regular, connected, relatedLivePrevClose, { now: () => nowMs }, relatedWsTick), expected);
@@ -90,6 +90,8 @@ const desktopReg = desktopRegular({ session: 'regular', market: 'open', isHolida
 assert.equal(mobileReg, true); assert.equal(desktopReg, true);
 const liveRow = { ticker: 'GOOGL', price: 321, change: 0.25, prevClose: 320.21, session: '2026-10-26' };
 for (const calc of [mobileDisplay, desktopDisplay]) {
+    check(calc, true, { ...liveRow, change: null, prevClose: null }, undefined, [321, null]);
+    check(calc, true, { ...liveRow, change: null, prevClose: null }, { price: 322, changePct: 4 }, [322, null]);
     const before = tickReads;
     // 관문 1305 ① — PRE 에 받은 금요일 공식 행이 그대로 정규장에 들어가도 분모는 금요일 공식 종가 320.21 → +0.28%(−0.96% 아님)
     check(calc, true, official, { ...extendedTick, changePct: 4.4 }, [321.11, 0.28]);
