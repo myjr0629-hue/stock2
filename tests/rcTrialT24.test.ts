@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { normalize, insert } from '@/lib/rcCohort/core';
-import { dailyTrials, readTrials } from '../scripts/rc-trial-t24.mjs';
+import { dailyTrials, readTrials, trialStarts } from '../scripts/rc-trial-t24.mjs';
 import { summarize } from '../scripts/rc-cohort.mjs';
 
 const day = 86400_000, at = Date.UTC(2026, 11, 15);
@@ -64,4 +64,25 @@ test('읽기 명령 제한 · 중복 SCAN · 누락된 이벤트로 T24 산출 �
   assert.deepEqual(commands, ['scan', 'scan', 'mget']);
   assert.deepEqual(data, [item.event]);
   await assert.rejects(readTrials(async ([cmd]: string[]) => cmd === 'scan' ? ['0', [item.key]] : [null]));
+});
+
+test('체험 첫 숫자는 운영 환경의 7일 체험만 · 오퍼·스토어는 참고 칸 · 30일·1년은 따로', () => {
+  let n = 0;
+  const trial = (extra = {}) => record({ original_transaction_id: 'start' + n++, ...extra }).event;
+  const one = trial({ offer_code: null, store: 'APP_STORE' });
+  const owner = trial({ app_user_id: 'owner' });
+  const events = [
+    one, one,                                                             // 같은 구매가 두 번 와도 1건
+    trial({ offer_code: null, store: 'PLAY_STORE' }),
+    trial({ offer_code: 'c', store: 'APP_STORE' }), trial(),              // 코드·미상도 7일이면 센다
+    trial({ expiration_at_ms: at + day * 7 + 3600_000 }),
+    trial({ expiration_at_ms: at + day * 30 }), trial({ expiration_at_ms: at + day * 365 }), trial({ expiration_at_ms: at + day * 3 }),
+    trial({ environment: 'SANDBOX' }), trial({ period_type: 'NORMAL' }), trial({ type: 'RENEWAL' }), owner,
+    trial({ purchased_at_ms: at + day, expiration_at_ms: at + day * 8 }), // 다음 UTC 날
+    { ...trial(), expires: null },
+  ];
+  const [row, next] = trialStarts(events, '2026-12-15', '2026-12-17', [owner.user], at + day * 2);
+  assert.deepEqual(row, { utc: '2026-12-15', trial7: 5, ios: 2, android: 1, storeUnknown: 2, code: 1, no_code: 2, offerUnknown: 2, days30: 1, year1: 1, otherLength: 2 });
+  assert.equal(next.trial7, 1);
+  assert.throws(() => trialStarts([], '2026-02-30', '2026-03-01'));
 });

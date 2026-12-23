@@ -129,6 +129,15 @@ function judgeRc(out, readAtMs) {
     const lastDone = row[n - 2], today = row[n - 1];
     return { status: jp ? 'ok' : 'partial', kind: jp ? '' : 'platform', msg: `${dates[0]}~${dates[n - 1]} · 완결 ${dates[n - 2]} 신규 ${lastDone} · 오늘(부분) ${today}` + (jp ? '' : ' · ⚠ 플랫폼 분리 실패(전체만)') + warn };
 }
+// 다섯 칸이 하나라도 읽힌 가장 최근 개요의 읽은 날(KST). 빈 판독이 남긴 파일은 건너뛴다.
+function lastGoodOverviewDay(work = WORK) {
+    let days = []; try { days = fs.readdirSync(work).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse(); } catch { return null; }
+    for (const day of days) {
+        const r = S.loadRcOverview({ file: path.join(work, day, 'report', 'rc-overview.json') });
+        if (r.state !== 'pending') return S.kstDay(r.readAt);
+    }
+    return null;
+}
 async function runRc() {
     const t0 = now();
     let src; try { src = fs.readFileSync(RC_SCRIPT, 'utf8'); } catch (e) { return { status: 'fail', kind: 'script', msg: 'rc-auto.mjs 를 못 읽음: ' + e.code + ' ' + RC_SCRIPT }; }
@@ -140,7 +149,12 @@ async function runRc() {
     // Overview is independent of chart readiness and the platform-log fallback below.
     const overviewLine = out.split('\n').find((l) => /^RC_OVERVIEW /.test(l));
     const overview = overviewLine ? JSON_AFTER(overviewLine) : null;
-    if (code === 0 && overview && overview.schemaVersion === 1 && overview.metrics && !overview.signin) {
+    const usable = code === 0 && overview && overview.schemaVersion === 1 && overview.metrics && !overview.signin;
+    // 페이지는 열렸는데 다섯 칸이 전부 비면 «정상»이 아니다 — 직전 파일을 덮지 않고, 신규 고객 표는 그대로 저장한 뒤 실패로 끝낸다.
+    const empty = usable && !Object.values(overview.metrics).some((m) => m && Number.isFinite(m.value));
+    const end = (r) => !empty || (r.status !== 'ok' && r.status !== 'partial') ? r
+        : { ...r, status: 'fail', kind: 'overview', msg: `RevenueCat 개요 다섯 칸이 모두 빔 · 마지막 정상 ${lastGoodOverviewDay() || '기록 없음'} · 신규 고객 표는 저장됨(${r.msg})` };
+    if (usable && !empty) {
         const dir = path.join(WORK, S.kstDay(readAt), 'report'); mkdirp(dir);
         const file = path.join(dir, 'rc-overview.json'), tmp = file + '.tmp' + process.pid;
         try {
@@ -160,7 +174,7 @@ async function runRc() {
                 const sameDay = Number.isFinite(prevRead) && utcD(prevRead) === utcD(readAt);
                 if (/^플랫폼별\(ok\)/m.test(prev) && sameDay) {
                     v.file = path.join(dir, 'rc.log').replace(HOME, '~'); v.msg += ' · 직전 정상본(플랫폼 분리 있음) 유지';
-                    return v;
+                    return end(v);
                 }
             } catch { /* 직전 파일이 없으면 이번 판독을 쓴다 */ }
         }
@@ -169,7 +183,7 @@ async function runRc() {
         try { fs.writeFileSync(tmp, body); fs.renameSync(tmp, path.join(dir, 'rc.log')); v.file = path.join(dir, 'rc.log').replace(HOME, '~'); }
         catch (e) { return { status: 'fail', kind: 'write', msg: 'rc.log 쓰기 실패: ' + e.code + ' ' + dir.replace(HOME, '~') }; }
     }
-    return v;
+    return end(v);
 }
 
 // ── ② 애플 광고 ────────────────────────────────────────────────────────────

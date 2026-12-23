@@ -227,6 +227,38 @@ test('Refresh saves Overview even when retaining a previous platform log', (t) =
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(report, 'rc-overview.json'), 'utf8')), overview);
 });
 
+test('다섯 칸이 모두 빈 개요는 파일을 덮지 않고 실패로 끝나며 마지막 정상일을 적는다', (t) => {
+    const root = temporary(t), work = path.join(root, 'work'), io = path.join(root, 'io');
+    const runner = path.join(root, 'runner.sh'), outputFile = path.join(root, 'output.txt'), stateFile = path.join(io, 'state.json');
+    write(runner, 'cat "$HUD_TEST_OUTPUT"\n');
+    const readAt = Date.now(), iso = new Date(readAt).toISOString();
+    const dates = Array.from({ length: 8 }, (_, i) => {
+        const d = new Date(readAt - (7 - i) * 86400e3);
+        return d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }) + ' ' + String(d.getUTCDate()).padStart(2, '0') + " '" + String(d.getUTCFullYear()).slice(2);
+    });
+    const cards = (value) => ({ schemaVersion: 1, readAt: iso, metrics: Object.fromEntries(names.map((name) => [name, { label: null, value, display: null }])) });
+    const today = path.join(work, S.kstDay(readAt), 'report'), day = (n) => path.join(work, S.kstDay(readAt - n * 86400e3), 'report', 'rc-overview.json');
+    write(day(3), { ...cards(4), readAt: new Date(readAt - 3 * 86400e3).toISOString() });
+    write(day(2), { ...cards(null), readAt: new Date(readAt - 2 * 86400e3).toISOString() });
+    const run = (overview) => {
+        write(outputFile, '읽음: ' + iso + '\n플랫폼별(ok): ' + JSON.stringify({ labels: ['New Customers', 'iOS', 'Android'], dates, rows: [1, 1, 0].map((n) => dates.map(() => String(n))) }) + '\nRC_OVERVIEW ' + JSON.stringify(overview));
+        try {
+            execFileSync(process.execPath, [path.join(__dirname, 'refresh.js'), 'run', 'rc'], { encoding: 'utf8', timeout: 10000, env: { ...process.env, HUD_WORK: work, HUD_EGO_IO: io,
+                HUD_REFRESH_STATE: stateFile, HUD_EGO_RUN: runner, HUD_RC_SCRIPT: path.join(__dirname, 'rc-auto.mjs'), HUD_TEST_OUTPUT: outputFile } });
+        } catch (e) { assert.equal(e.status, 1); }
+        return JSON.parse(fs.readFileSync(stateFile, 'utf8')).rc;
+    };
+    const failed = run(cards(null));
+    assert.equal(failed.status, 'fail'); assert.equal(failed.kind, 'overview');
+    assert.ok(failed.msg.includes('마지막 정상 ' + S.kstDay(readAt - 3 * 86400e3)), failed.msg);
+    assert.equal(fs.existsSync(path.join(today, 'rc-overview.json')), false);
+    assert.equal(fs.existsSync(path.join(today, 'rc.log')), true, '신규 고객 표는 그대로 저장한다');
+    // 0 은 빈 칸이 아니다.
+    assert.equal(run(cards(0)).status, 'ok');
+    run(cards(null));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(today, 'rc-overview.json'), 'utf8')).metrics.MRR.value, 0, '직전 정상본을 덮지 않는다');
+});
+
 test('Redeem CLI writes JSON using fake Python counts only', (t) => {
     const root = temporary(t), bin = path.join(root, 'bin'), file = path.join(root, 'summary.json');
     const fake = path.join(root, 'python.mjs');

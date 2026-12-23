@@ -30,7 +30,9 @@ new space creation, login, or write API is used.
   new-customer reporting periods require operational confirmation of the dashboard.
 - Overview is saved independently of chart parsing and the existing platform-log
   fallback. A missing Overview output or login failure preserves the previous file.
-  A successfully read page with missing cards records their nulls, not older values.
+  A successfully read page with some missing cards records their nulls, not older values.
+- When all five cards are empty the file is not written. The run ends as a failure
+  (`kind: overview`) naming the last KST day with any value; `rc.log` is still saved.
 
 `node scripts/hud/redeem-summary.js` invokes only each allocator's `--count`, then
 atomically writes `~/signum-ego-io/redeem-summary.json` and prints the same JSON.
