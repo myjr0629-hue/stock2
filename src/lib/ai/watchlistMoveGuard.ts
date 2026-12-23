@@ -90,6 +90,10 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     if ((v.cause === 'company' && !isCompanyTitle(f.ticker, title)) || !moveDirection(f.ticker, title, f.change, v.cause)) return fail('subject-direction');
     if (!grounded(sentences, title) || !eventNumbersGrounded(line.en, title)
         || !amountsOk(title, line.ko, 'ko') || !amountsOk(title, line.ja, 'ja')) return fail('number');
+    // The stock's own move goes stale even when a headline gives it: the sentence outlives the number.
+    for (const [, n] of sentences.matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent|퍼센트|パーセント)/gi)) {
+        if (Math.abs(Number(n) - Math.abs(f.change)) <= 1.5) return fail('number');
+    }
     // A coordinated party list must not borrow names from another headline.
     const parties = line.en.match(/\b[A-Z][\w.-]*(?: [A-Z][\w.-]*)*(?:, | and | & )[A-Z][\w.-]*/g) ?? [];
     if (cited.length > 1 && parties.some(pair => pair.split(/, | and | & /).some(name =>

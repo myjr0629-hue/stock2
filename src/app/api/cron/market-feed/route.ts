@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { adminAuthorized } from '@/lib/ai/adminAuth';
 import { checkEc2Handoff } from '@/lib/cron/ec2Handoff';
 
 /**
@@ -11,6 +12,7 @@ import { checkEc2Handoff } from '@/lib/cron/ec2Handoff';
  *   · 끄기: Vercel 환경변수 CRON_EC2_JOBS=off → 항상 예전처럼 실행
  */
 export async function GET(request: Request) {
+    if (!adminAuthorized(request.headers)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const handoff = await checkEc2Handoff('market-feed');
     if (handoff.action === 'skip') {
         return NextResponse.json({ skipped: 'ec2', reason: handoff.reason, ec2AgeSec: handoff.ageSec, ts: new Date().toISOString() });

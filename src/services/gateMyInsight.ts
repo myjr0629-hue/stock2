@@ -27,7 +27,7 @@ export function levelsStillHold(s: Pick<StoredLine, 'at' | 'spot' | 'lv' | 'fact
   return AI_LEVEL_KEYS.every(k => {
     const level = s.lv?.[k];
     // 감마 구간을 말하는 글은 Gamma Flip 을 적지 않아도 그 레벨을 건너면 거짓이 된다
-    const used = level && (insight.includes(formatLevelPrice(level)) || (k === 'gf' && /감마|gamma/i.test(insight)));
+    const used = level && (insight.includes(formatLevelPrice(level)) || (k === 'gf' && /감마|ガンマ|gamma/i.test(insight)));
     if (!level || !used) return true;
     return Math.abs(level - s.spot) / s.spot > SAFE_DISTANCE;
   });

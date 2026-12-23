@@ -18,6 +18,7 @@
 //    조용히 넘어간다. 이 라우트가 앱 동작에 영향을 주면 안 된다.
 // ============================================================================
 import { NextResponse } from 'next/server';
+import { adminAuthorized } from '@/lib/ai/adminAuth';
 import { setInCache, getFromCache } from '@/services/redisClient';
 
 export const dynamic = 'force-dynamic';
@@ -131,7 +132,8 @@ async function warm(path: string): Promise<{ path: string; ok: boolean; ms: numb
     }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+    if (!adminAuthorized(request.headers)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const t0 = Date.now();
 
     const paths: string[] = [

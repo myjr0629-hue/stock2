@@ -181,13 +181,22 @@ async function load(tickers: string[], day: string, now: number, mode: Mode, dea
       part.forEach((t, i) => quotes.set(t, intraday(values[i], day, now)));
     });
   }
+  // 지난 거래일의 마감 글은 그날 공식 종가로 다시 본다 — 저장 때는 임시 종가라 방향이 뒤집힌 채 이력에 남을 수 있다
+  const settled = new Map<string, WhyMove>();
+  await Promise.all(dates.slice(1).flatMap(date => tickers.map(async ticker => {
+    const key = moveKey(ticker, date), m = memo.get(key);
+    if (!m) return;
+    const official = m.session === 'closed' ? await closing(ticker, date).catch(() => null) : null;
+    if (!official) settled.set(key, m);
+    else if (whyFits(whyLineOf(m, 'en'), 'closed', official.change, m.at)) settled.set(key, { ...m, change: official.change });
+  })));
   return tickers.map(ticker => {
     const quote = quotes.get(ticker) ?? null;
     const m = memo.get(moveKey(ticker, day));
     const current = m && m.session === phase && m.at <= now && m.until > now &&
       (phase === 'closed' || now - m.at <= 2 * 3600_000) &&
       (quote ? whyFits(whyLineOf(m, 'en'), quote.session, quote.change, now) : phase === 'closed') ? m : null;
-    const history = dates.slice(1).flatMap(date => memo.get(moveKey(ticker, date)) ?? []);
+    const history = dates.slice(1).flatMap(date => settled.get(moveKey(ticker, date)) ?? []);
     return { ticker, day, now, quote, current, history, modified: current?.at ?? history[0]?.at ?? null };
   });
 }
@@ -212,7 +221,8 @@ async function list(mode: 'hub' | 'sitemap' | 'feed', now = Date.now()) {
 
 export async function readWhyFeed(now: number): Promise<WhyMove[]> {
   const rows = await list('feed', now);
-  return rows.flatMap(v => v.current ? [v.current, ...v.history] : v.history);
+  // 장중 글은 작성 시각의 수치와 시각을 함께 싣고, 마감 글은 그날 종가로 맞춘다
+  return rows.flatMap(v => !v.current ? v.history : [v.current.session === 'closed' && v.quote ? { ...v.current, change: v.quote.change } : v.current, ...v.history]);
 }
 
 export const readWhyHub = cache(async () => {

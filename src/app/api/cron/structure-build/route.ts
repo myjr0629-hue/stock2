@@ -1,5 +1,6 @@
 import { GAMMA_MODEL_VERSION, GAMMA_SIGN } from '@/lib/gammaModel';
 import { NextRequest, NextResponse } from 'next/server';
+import { adminAuthorized } from '@/lib/ai/adminAuth';
 import { getStructureData } from '@/services/structureService';
 import { setInCache, getFromCache } from '@/services/redisClient';
 import { sanitizeMaxPain } from '@/services/centralDataHub';
@@ -112,6 +113,7 @@ export type StructRow = {
 };
 
 export async function GET(req: NextRequest) {
+    if (!adminAuthorized(req.headers)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const shardParam = req.nextUrl.searchParams.get('shard');
 
     // ── 팬아웃 모드 ───────────────────────────────────────────────────
@@ -125,7 +127,7 @@ export async function GET(req: NextRequest) {
                 const t0 = Date.now();
                 try {
                     const res = await fetch(`${ORIGIN}/api/cron/structure-build?shard=${i}`, {
-                        cache: 'no-store', signal: AbortSignal.timeout(55000),
+                        cache: 'no-store', signal: AbortSignal.timeout(170_000), headers: { 'x-cron-secret': process.env.CRON_SECRET || '' },
                     });
                     const j: any = await res.json().catch(() => null);
                     return { shard: i, ok: res.ok, ms: Date.now() - t0, rows: j?.rows ?? null, tickers: j?.tickers ?? null };

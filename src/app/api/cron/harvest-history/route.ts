@@ -10,6 +10,7 @@
 
 import { GAMMA_MODEL_VERSION, GAMMA_SIGN, gammaLabel } from '@/lib/gammaModel';
 import { NextResponse } from 'next/server';
+import { adminAuthorized } from '@/lib/ai/adminAuth';
 import {
     saveGexSnapshot, saveRlsiSnapshot, saveBatchSectorDaily, saveBatchAlphaDaily,
     type GexHistoryItem, type RlsiHistoryItem, type SectorDailyItem, type AlphaHistoryItem
@@ -50,6 +51,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
+    if (!adminAuthorized(request.headers)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const start = Date.now();
     const results: Record<string, any> = {};
     const baseUrl = publicBase(request.url.split('/api/')[0]);

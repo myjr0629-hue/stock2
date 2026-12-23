@@ -539,6 +539,7 @@ async function runStructureBuild(getStructureData) {
     let structureError;
     const route = compile(read('src/app/api/cron/structure-build/route.ts'), {
         'next/server': { NextResponse: { json: x => x } },
+        '@/lib/ai/adminAuth': { adminAuthorized: () => true },
         '@/services/structureService': { getStructureData: async (...args) => {
             try { return await getStructureData(...args); }
             catch (e) { structureError = e; throw e; }

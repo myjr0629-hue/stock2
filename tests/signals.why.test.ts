@@ -214,7 +214,7 @@ test('trading windows, DST, early close, cron offsets and briefing exclusion', a
     await morning.run();
     assert.equal(morning.sender.calls, 0);
     const crons = JSON.parse(readFileSync('vercel.json', 'utf8')).crons.filter((c: { path: string }) => c.path === '/api/cron/signal-alerts?phase=why');
-    assert.deepEqual(crons.map((c: { schedule: string }) => c.schedule), ['20 9-11,14-20 * * 1-5', '50 9-10,13-20 * * 1-5', '27 21 * * 1-5', '20 23 * * 1-5']);
+    assert.deepEqual(crons.map((c: { schedule: string }) => c.schedule), ['20 9-11,14-20 * * 1-5', '50 9-10,13-20 * * 1-5', '27 21 * * 1-5', '20 23 * * 1-5', '20 1 * * 2-6']);
 });
 
 test('three languages, complete sentences with no advice, predictions, truncation or jargon', () => {
@@ -280,6 +280,13 @@ test('readMoves and production quote reader with offline cache, hub and official
     saved.set(moveKey('NVDA', day), doc(close));
     assert.equal((await x.run(close, true)).signals.length, 0);
     saved.set('quote:NVDA', { at: close, rt: { eod_close_date: day, eod_close_price: 94, last_price: 107 } });
+    // 공식 종가가 오기 전(아시아 아침 회차) — 마감 직전 마지막 정규장 체결로 확인하고, 마감 전에 멈춘 값은 쓰지 않는다
+    const bell = Date.parse(day + 'T21:00:00Z');
+    const lastTrade = (at: number) => saved.set('quote:TSM', { at: close, rt: { eod_close_date: '2026-12-21', eod_close_price: 100, normal_market_hours_last_price: 97, normal_market_hours_last_time: new Date(at).toISOString() } });
+    lastTrade(bell - 1000);
+    assert.equal((await readMoveQuotes(['TSM'], 'closed', close)).get('TSM')?.change, -3);
+    lastTrade(bell - 180_000);
+    assert.equal((await readMoveQuotes(['TSM'], 'closed', close)).size, 0);
     const results = await readMoveQuotes(['NVDA', 'AMD'], 'closed', close);
     assert.deepEqual([results.get('NVDA')?.change, results.get('AMD')?.change], [-6, -4]);
     assert.equal((await x.run(close, true)).plan[0].copy![0].title, '⚡ NVDA −6.0% · 간밤 마감');

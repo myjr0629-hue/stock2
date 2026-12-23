@@ -82,9 +82,12 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
     const key = inputKey(facts);
     const audit: Audit = { writer: null, review: null, cited: [] };
     const reserve = async () => {
-        const n = await store.incrByFloat('wl-ai:move-count:v2:' + etDateOf(at), 1, TTL);
+        const counter = 'wl-ai:move-count:v2:' + etDateOf(at);
+        const n = await store.incrByFloat(counter, 1, TTL);
         if (n == null || !Number.isInteger(n) || n < 1) return 'budget-unavailable';
-        return n > (facts.session === 'closed' ? MOVE_CAP : MOVE_CAP_OPEN) ? 'cap' : null;
+        if (n <= (facts.session === 'closed' ? MOVE_CAP : MOVE_CAP_OPEN)) return null;
+        await store.incrByFloat(counter, -1, TTL);   // 부르지 않은 요청이 마감 몫을 갉아먹지 않게 되돌린다
+        return 'cap';
     };
     async function run(): Promise<Decision> {
         const stop = await reserve();

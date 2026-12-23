@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { adminAuthorized } from '@/lib/ai/adminAuth';
 import { tryBackgroundLock, releaseBackgroundLock } from '@/lib/cache/staleLock';
 import { runPool } from '@/lib/asyncPool';
 import { governorOff } from '@/lib/intelFastGovernor';
@@ -68,6 +69,7 @@ async function bake(path: string): Promise<{ path: string; ok: boolean; ms: numb
 }
 
 export async function GET(request: Request) {
+    if (!adminAuthorized(request.headers)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const t0 = Date.now();
     // ?ext=1 = EST 시간외 마지막 1시간(19:00~19:59 ET = 화~토 00시 UTC)용 추가 크론(2026-11-02). 그 시각이 ET 평일 04:00~19:59 가
     //   아니면(EDT 의 20시대 ET 등) 아무것도 하지 않는다 — 기존 20분 주기 밖 공급사 호출을 늘리지 않는다.

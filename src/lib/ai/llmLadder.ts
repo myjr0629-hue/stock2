@@ -141,7 +141,8 @@ export const LADDER_PURPOSES: Record<string, LadderConfig> = {
     //   현행 프롬프트 Haiku 9/9 · terra 9/9 · sol 9/9(p50 14s — 시간 초과 위험) · luna 5/9 / «왜» 스토리 프롬프트 terra 14/15 vs Haiku 6/15 · terra p50 8.4s · $0.004(캐시)~$0.018.
     //   급등일 «위험 회피 속 쏠림» 모순 Haiku 2/3 vs terra 0/3. 실패(시간 초과·정책 거절 400·가드)면 ① Haiku 5.5 → Bedrock 순서 그대로. 순환매·감마 글은 예전 순서(① 다음 OpenAI). 근거 RESULT.md(signum-work/2026-11-10/tactical-gpt)
     //   ★관문 11100248: 순환매·감마의 대체 단은 예전 luna·12s 그대로. Tactical terra 상한 13s(실측 p50 8.2s·최대 10.9s) — 시간 초과 뒤 Haiku(~5s)까지 TRI_RETRY_BUDGET 20s 안이라 교정 재생성 기회가 남는다.
-    Guardian: { effort: 'low', thinking: 'disabled', timeoutMs: 14_000, openai: { model: 'gpt-6-luna', effort: 'none', timeoutMs: 12_000, primary: true, primaryWhen: 'Write a SIGNUM Tactical Insight', primaryModel: 'gpt-6.1-terra', primaryTimeoutMs: 13_000 } },
+    //   ★2026-12-23 상한 13s → 18s: 24시간 실측 성공 p50 11.8s·p95 13.0s 라 529회 중 334회(63%)가 상한에 걸려 버려지고 Haiku 를 또 불렀다(합 ~19s).
+    Guardian: { effort: 'low', thinking: 'disabled', timeoutMs: 14_000, openai: { model: 'gpt-6-luna', effort: 'none', timeoutMs: 12_000, primary: true, primaryWhen: 'Write a SIGNUM Tactical Insight', primaryModel: 'gpt-6.1-terra', primaryTimeoutMs: 18_000 } },
     //   가디언 번역 대체(다른 언어의 정상 문구 → 이 언어, 18건: 3종 × 3대상언어 × 2방향): 18/18 vs 18/18 · p50 2.3s vs 3.5s · 호출당 $0.0003 vs $0.0027. ① 8초(p95 3.5초)
     GuardianTranslate: { effort: 'low', thinking: 'disabled', timeoutMs: 8_000, openai: defaultOpenai },
     //   크로스섹터 브리핑(8천 토큰 3개 언어 JSON): 5.5 9/10(언어 규칙 문장 포함) · p50 20s — 현행 Haiku 4.5 는 호출 하나가 54초(라우트 한도 60초 바로 아래)이고 두 번째 호출은 55초 시간 초과 3회로 실패했다.

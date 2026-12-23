@@ -139,7 +139,7 @@ const req = (over: Record<string, unknown> = {}) => ({ purpose: 'CrossSector', s
         const m2 = mk({ allow: LADDER_PURPOSES, a: () => a55ok('{}'), oa: () => oaOk('{}') });
         await runLadder(req({ purpose: 'Guardian', userPrompt: 'Write a SIGNUM Tactical Insight entirely in English.', expectJson: true, timeoutMs: 32_000 }), legacy(m2.calls), m2.deps);
         assert.deepEqual(m2.calls, ['oa']);
-        assert.equal(m2.oaBodies[0].model, 'gpt-6.1-terra'); assert.equal(m2.oaBodies[0].timeoutMs, 13_000);
+        assert.equal(m2.oaBodies[0].model, 'gpt-6.1-terra'); assert.equal(m2.oaBodies[0].timeoutMs, 18_000);
     });
     await t('설정 없는 용도는 예전과 같다(OpenAI 안 부름)', async () => {
         const m = mk({ allow: { FlowAI: {} } });

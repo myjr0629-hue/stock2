@@ -8,7 +8,8 @@ import { readEodCloses } from './eodSnapshot';
 import { peekOfficialSessionClose, SNAP_LAST_GOOD_PREFIX } from './intrinioClient';
 import { mgetFromCacheStrict } from './redisClient';
 
-type Saved = { at: number; rt?: { last_time?: string; last_price?: number; eod_close_date?: string; eod_close_price?: number } };
+type Saved = { at: number; rt?: { last_time?: string; last_price?: number; eod_close_date?: string; eod_close_price?: number;
+    normal_market_hours_last_price?: number; normal_market_hours_last_time?: string } };
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
 export async function readMoveQuotes(tickers: string[], session: MoveSession, now: number): Promise<Map<string, MoveQuote>> {
@@ -37,8 +38,12 @@ export async function readMoveQuotes(tickers: string[], session: MoveSession, no
         const row = saved[i], rt = row?.rt;
         if (!row || !rt || !Number.isFinite(row.at) || row.at > now) return;
         if (session === 'closed') {
-            if (rt.eod_close_date === date && eod?.date === previous)
-                put(t, rt.eod_close_price, eod.rows.get(t)?.c, etWallTimeToMs(date, sessionCloseMinutes(date)));
+            const close = etWallTimeToMs(date, sessionCloseMinutes(date));
+            if (rt.eod_close_date === date && eod?.date === previous) put(t, rt.eod_close_price, eod.rows.get(t)?.c, close);
+            // 공식 종가는 마감 몇 시간 뒤에 온다. 그 전에 도는 아시아 아침 회차는 마감 2분 안의 마지막 정규장 체결로 확인한다.
+            const last = Date.parse(rt.normal_market_hours_last_time ?? '');
+            if (!out.has(t) && rt.eod_close_date === previous && last >= close - 120_000 && last <= close + 60_000)
+                put(t, rt.normal_market_hours_last_price, rt.eod_close_price, close);
             return;
         }
         if (rt.eod_close_date !== previous) return;

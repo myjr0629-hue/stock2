@@ -1069,7 +1069,13 @@ async function getStructureDataImpl(
     const hasOi = new Set<number>(cleanContracts.map((c) => c.k));
     const prevOi = computeOpts.prevStrikes?.expiration === targetExpiry ? new Set(computeOpts.prevStrikes!.withOi) : null;
     const nullStrikes = new Set<number>(nullLive.map(strikeOf));
-    const allPaired = nullStrikes.size >= 5 && Array.from(nullStrikes).every((k) => !hasOi.has(k));
+    const nullSides = new Map<number, Set<string>>();
+    for (const c of relevantContracts) if (c.open_interest === undefined || c.open_interest === null) {
+        const side = String(c.details?.contract_type || c.contract_type || '').toLowerCase();
+        nullSides.set(strikeOf(c), (nullSides.get(strikeOf(c)) ?? new Set<string>()).add(side));
+    }
+    // 두 계약이 «목록에 있고» 둘 다 비어야 쌍이다 — 한쪽만 온 행사가는 잘린 체인일 수 있다
+    const allPaired = nullStrikes.size >= 5 && Array.from(nullStrikes).every((k) => !hasOi.has(k) && nullSides.get(k)?.size === 2);
     const newListed = nullLive.filter((c: any) => !hasOi.has(strikeOf(c)) && (prevOi ? !prevOi.has(strikeOf(c)) : allPaired)).length;
     const judged = liveContracts.length - newListed;
     let options_status: "OK" | "PENDING" | "FAILED" = (judged > 0 && judged >= liveContracts.length * 0.4

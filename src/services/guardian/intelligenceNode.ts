@@ -1319,7 +1319,7 @@ export class IntelligenceNode {
             if (!await claimGeneration(type)) {
                 if (keep) return keep;
                 // 다른 인스턴스가 만드는 중 — 그 글을 잠깐 기다린다. 끝내 없으면 예전처럼 직접 만든다
-                for (let i = 0; i < 2; i++) {
+                for (let i = 0; i < 3; i++) {
                     await new Promise((r) => setTimeout(r, STEADY_WAIT_MS));
                     const made = usable(await readStoredInsight(type, locale, nums, tacticalPrompts));
                     if (made) return made;

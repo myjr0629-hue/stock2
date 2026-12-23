@@ -35,6 +35,7 @@ async function triggerCronIfNeeded(quotes: (YahooQuote | null)[], requestUrl: st
             const baseUrl = publicBase(`${urlObj.protocol}//${urlObj.host}`);
             fetch(`${baseUrl}/api/cron/market-feed`, {
                 headers: {
+                    'x-cron-secret': process.env.CRON_SECRET || '',
                     'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET || '',
                 }
             }).catch(err => {

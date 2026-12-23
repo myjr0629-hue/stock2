@@ -359,10 +359,11 @@ test('이유가 적힌 기사가 있는데 «없음»이면 그 번호를 짚어
 test('한도에 걸려 못 물은 것은 답이 아니다 — 마감 몫은 따로 있고 다음 회차에 다시 묻는다', async () => {
     cache.clear(); claims.clear();
     let used = MOVE_CAP_OPEN, calls = 0;
-    const store = { incrByFloat: async () => ++used };
+    const store = { incrByFloat: async (_: string, by: number) => used += by };
     const model = async (system: string) => { calls++; return { raw: JSON.stringify(system === MOVE_SYSTEM ? line : review) }; };
     const open = { ...make(), session: 'reg' as const };
     assert.equal((await decideMove(open, at, store, claim, model)).reason, 'cap');
+    assert.equal(used, MOVE_CAP_OPEN);   // 거절된 요청은 세지 않는다
     assert.equal((await decideMove({ ...open, session: 'closed' }, at, store, claim, model)).status, 'ai');   // 마감 몫
     assert.equal(calls, 2);
     used = 0;

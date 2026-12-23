@@ -17,8 +17,10 @@
 // ============================================================================
 
 import { NextResponse } from 'next/server';
+import { adminAuthorized } from '@/lib/ai/adminAuth';
 
-export async function GET() {
+export async function GET(request: Request) {
+    if (!adminAuthorized(request.headers)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     return NextResponse.json({
         ok: true,
         deprecated: true,

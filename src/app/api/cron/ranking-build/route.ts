@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { adminAuthorized } from '@/lib/ai/adminAuth';
 
 /**
  * /api/cron/ranking-build — 「평소 대비 이탈」 랭킹의 조각을 굽는다.
@@ -26,6 +27,7 @@ const SHARDS = 8;
 const ORIGIN = 'https://www.signumhq.com';
 
 export async function GET(req: NextRequest) {
+    if (!adminAuthorized(req.headers)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     // Vercel 크론은 헤더로 자기를 밝힌다. 수동 호출도 허용하되 기록은 남긴다.
     const byCron = req.headers.get('user-agent')?.includes('vercel-cron') ?? false;
     const days = Math.min(90, Math.max(10, Number(req.nextUrl.searchParams.get('days')) || 30));

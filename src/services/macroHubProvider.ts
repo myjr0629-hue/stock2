@@ -532,6 +532,7 @@ function triggerCronIfNeeded(yahooData: any) {
             const baseUrl = isDev ? 'http://localhost:3000' : (process.env.NEXT_PUBLIC_APP_URL || 'https://signumhq.com');
             fetch(`${baseUrl}/api/cron/market-feed`, {
                 headers: {
+                    'x-cron-secret': process.env.CRON_SECRET || '',
                     'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET || '',
                 }
             }).catch(err => {

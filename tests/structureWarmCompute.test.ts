@@ -46,6 +46,7 @@ let missingExp: string | null = null; // 이 만기의 체인은 빈 응답으�
 let nullOiStrikes = 0;               // 앞에서부터 이 개수의 행사가는 OI 를 null 로(신규 상장 행사가 모양)
 let deadFarStrikes: number[] = [];
 let activeFarNull: number[] = [];
+let farSides = ['call', 'put'];
 let markOnlyNull: number[] = [];     // 같은 행사가 계약을 OI·거래·종가·호가 없이 EOD mark 만 남긴 모양으로 바꾼다    // 먼 행사가인데 거래·호가가 있고 OI 만 빠진 계약   // 월물의 옛 행사가 모양 — 거래·호가·OI 없이 목록에만 있는 먼 행사가(12/12 NVDA $490~$2,500)
 const intrinioCalls: string[] = [];
 (globalThis as any).fetch = async (url: any) => {
@@ -66,7 +67,7 @@ const intrinioCalls: string[] = [];
       });
     }
     for (const c of chain) if (markOnlyNull.includes(c.option.strike)) c.prices = { date: VENDOR_DATE, close: null, close_bid: null, close_ask: null, mark: 1, volume: null, open: null, high: null, low: null, open_interest: null };
-    for (const k of activeFarNull) for (const type of ['call', 'put']) {
+    for (const k of activeFarNull) for (const type of farSides) {
       chain.push({
         option: { code: `XYZ${exp.replace(/-/g, '')}${type[0].toUpperCase()}${k}`, ticker: 'XYZ', expiration: exp, strike: k, type },
         prices: { date: VENDOR_DATE, close: 0.5, close_bid: 0.4, close_ask: 0.6, mark: 0.5, volume: 5, open: 0.5, high: 0.5, low: 0.5, open_interest: null },
@@ -273,6 +274,14 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
       assert.equal(d.options_status === 'OK', ok, strikes.length + '/' + calls);
     }
     activeFarNull = []; nullOiStrikes = 0;
+  });
+  await t('[12/23 야간 검토] 비교할 판본이 없고 풋만 온 행사가는 새 상장이 아니다 — 잘린 체인일 수 있어 막는다', async () => {
+    mem.clear(); activeFarNull = LISTED; farSides = ['put'];
+    const run: any = withPrev({ prevStrikes: undefined });
+    const d: any = await quiet(() => SS.getStructureData('XYZ', null, SPOT, true, run));
+    assert.notEqual(d.options_status, 'OK');
+    assert.notEqual(run.stored, true);
+    activeFarNull = []; farSides = ['call', 'put'];
   });
   await t('[12/23] 새 행사가가 너무 많아 남은 계약이 40% 미만이면 막는다', async () => {
     mem.clear(); activeFarNull = [101, 102, 103, 104, 106, 107, 108, 109];   // 26 중 16(62%)
