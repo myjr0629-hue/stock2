@@ -86,10 +86,26 @@ t('근거 부족: REG 일봉 실패는 origin/main 계산 전체 유지', () => 
     near(r.price, 100.2); near(r.prevClose, 100.4);
 });
 
-t('근거 부족: 10/12 일봉 누락 — origin/main 계산 전체 유지', () => {
+// 2026-12-23 실측: 12/22 일봉이 null, meta 직전 종가(7318.07)는 맞았다. 12/21 종가로 재면 +0.40%, 실제는 +0.82%.
+const END_1223 = U(2026, 12, 23, 21, 0);
+const daily1223 = (c21: number, c23: number) => [{ ts: U(2026, 12, 21, 14, 30), c: c21 }, { ts: U(2026, 12, 22, 14, 30), c: null }, { ts: U(2026, 12, 23, 14, 30), c: c23 }];
+for (const [name, price, prev, c21, want] of [['^GSPC', 7378.44, 7318.07, 7349.16, 0.825], ['^IXIC', 25028.963, 24745.98, 25017.28, 1.1436], ['^DJI', 50106.46, 49781.23, 49799.83, 0.6533]] as const) {
+    t(`${name} 12/22 일봉이 빈 날 — meta 직전 종가를 쓴다`, () => {
+        const r = reconcileIndexQuote({ metaPrice: price, metaTimeSec: U(2026, 12, 23, 21, 31), metaPrevClose: prev, bars: [{ ts: END_1223, c: price }], regularEndSec: END_1223, daily: daily1223(c21, price) });
+        near(r.prevClose, prev); near(r.price, price);
+        near((r.price / r.prevClose! - 1) * 100, want, 0.001);
+    });
+}
+
+t('직전 일봉이 비었고 meta 직전 종가도 하루 묵었으면(12/21 종가) 새 규칙을 쓰지 않는다', () => {
+    const r = reconcileIndexQuote({ metaPrice: 7378.44, metaTimeSec: U(2026, 12, 23, 21, 31), metaPrevClose: 7349.16, bars: [], regularEndSec: END_1223, daily: daily1223(7349.1602, 7378.44) });
+    assert.equal(r.prevFromDaily, true); near(r.prevClose, 7349.16);
+});
+
+t('10/12 일봉 누락 — 더 오래된 10/9 종가 대신 meta 직전 종가', () => {
     const r = reconcileIndexQuote({ metaPrice: 100.2, metaTimeSec: U(2026, 10, 13, 20, 0), metaPrevClose: 100,
         bars: [], regularEndSec: END_1013, daily: [{ ts: U(2026, 10, 9, 13, 30), c: 100.5 }] });
-    near(r.price, 100.2); near(r.prevClose, 100.5); assert.equal(r.prevFromDaily, true);
+    near(r.price, 100.2); near(r.prevClose, 100);
 });
 
 t('직전 거래일은 주말·노동절을 건너뛰며 일봉 정렬 순서에 기대지 않는다', () => {

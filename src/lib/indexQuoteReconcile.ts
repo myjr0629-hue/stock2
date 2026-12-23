@@ -9,7 +9,7 @@
  *
  * 규칙(순수 함수, 외부 통신 없음)
  *   · 가격: 마지막 정규장 1분봉(ts ≤ 정규장 끝)이 meta.regularMarketTime 보다 10분 넘게 새로우면 그 봉의 종가를 쓴다. 아니면 meta 가격 그대로.
- *   · 직전 종가: 가격 날짜의 달력상 직전 거래일 일봉만 인정. 그 날짜 일봉이 없으면 가격·기준 종가·시각 모두 origin/main 계산 그대로.
+ *   · 직전 종가: 가격 날짜의 달력상 직전 거래일 일봉만 인정. 그 날짜 일봉이 비었으면 meta 직전 종가(더 오래된 종가·오늘 가격과 다를 때만), 그것도 아니면 origin/main 계산 그대로.
  */
 import { etDateOf, prevTradingDate } from '@/lib/marketCalendar';
 
@@ -74,8 +74,25 @@ export function reconcileIndexQuote(i: IndexReconcileInput): IndexReconcileResul
     }
 
     // 날짜 근거가 부족하면 가격만 부분 보정하지 않는다. 호출자의 후속 폴백 여부도 함께 복원한다.
-    if (!prevFromDaily) return baseline;
+    if (!prevFromDaily) {
+        // 직전 거래일 일봉만 비어 있는 날(2026-12-22 분이 12/23 내내 null): 더 오래된 일봉을 쓰면 이틀치 등락이 된다.
+        // meta 직전 종가가 «더 오래된 종가»도 «오늘 가격»도 아니면 비어 있는 바로 그 날의 종가다.
+        if (!priceFromBars && metaTimeKnown && ok(i.metaPrevClose) && metaPrevIsMissingSession(i, etDateOf(i.metaTimeSec! * 1000))) {
+            return { price: i.metaPrice, prevClose: i.metaPrevClose, marketTimeSec: i.metaTimeSec, priceFromBars: false, prevFromDaily: false };
+        }
+        return baseline;
+    }
     return { price, prevClose, marketTimeSec, priceFromBars, prevFromDaily };
+}
+
+/** 두 값이 이 비율 안이면 같은 종가로 본다(야후 meta 와 일봉의 반올림 차이). */
+const SAME_CLOSE = 0.00005;
+
+function metaPrevIsMissingSession(i: IndexReconcileInput, priceDate: string): boolean {
+    const prev = i.metaPrevClose!;
+    if (Math.abs(i.metaPrice - prev) / i.metaPrice < SAME_CLOSE) return false;
+    const older = (i.daily || []).filter((d) => ok(d.c) && d.ts > 0 && etDateOf(d.ts * 1000) < priceDate);
+    return older.length > 0 && !older.some((d) => Math.abs(d.c! - prev) / prev < SAME_CLOSE);
 }
 
 // origin/main 64f5a5f8: 근거가 부족한 입력은 기존 동작 전체로 돌아간다.
