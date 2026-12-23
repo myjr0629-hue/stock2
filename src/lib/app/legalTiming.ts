@@ -30,3 +30,36 @@ export function claimLegalTiming(stage: AndroidLegalStage): LegalTimeBucket | nu
   const elapsed = now - Number(shown);
   return Number.isFinite(elapsed) && elapsed >= 0 ? legalTimeBucket(elapsed) : null;
 }
+
+// 문서 시작부터 동의 버튼이 그려질 기회가 있었고 실제로 터치를 받을 수 있는 시점까지.
+// WebView 안의 Performance 항목만 남긴다. 네이티브 스플래시 시간은 포함하지 않는다.
+export function markLegalReady(button: HTMLButtonElement) {
+  const name = 'signum.android.legal.ready';
+  if (typeof window.requestAnimationFrame !== 'function' || !document.elementFromPoint ||
+      !performance.mark || performance.getEntriesByName(name).length) return;
+  let frame: number;
+  const check = () => {
+    if (document.visibilityState !== 'visible' || !button.isConnected || button.disabled) return;
+    const rect = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    if (hit && button.contains(hit)) {
+      performance.mark(name);
+      stop();
+    }
+  };
+  const schedule = () => {
+    window.cancelAnimationFrame(frame);
+    frame = window.requestAnimationFrame(() => { frame = window.requestAnimationFrame(check); });
+  };
+  function stop() {
+    window.cancelAnimationFrame(frame);
+    document.removeEventListener('visibilitychange', schedule);
+    document.removeEventListener('scroll', schedule, true);
+    window.removeEventListener('resize', schedule);
+  }
+  document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('scroll', schedule, true);
+  window.addEventListener('resize', schedule);
+  schedule();
+  return stop;
+}

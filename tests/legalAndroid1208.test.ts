@@ -131,3 +131,42 @@ test('첫 만짐 국가 행은 ET 12/18 이후 노출만 센다(관문 12180136)
   const rows = await androidLegalRows('fxp', ['2026-12-18', '2026-12-17'], async (keys: string[]) => keys.map(k => data.get(k)), { n: 0 });
   assert.equal(rows[1], '안드 법적 고지 국가 노출→첫 만짐(12/18~): US 10→7');
 });
+
+test('동의 버튼이 그려진 뒤 실제로 누를 수 있을 때만 문서에 한 번 기록한다', t => {
+  const { markLegalReady } = require('../src/lib/app/legalTiming');
+  const frames = new Map<number, () => void>();
+  let id = 0;
+  const button = { isConnected: true, disabled: false,
+    getBoundingClientRect: () => ({ left: 16, top: 500, width: 288, height: 48 }),
+    contains: (hit: unknown) => hit === button };
+  let covered = true;
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible',
+    elementFromPoint(x: number, y: number) {
+      assert.deepEqual([x, y], [160, 524]);
+      return covered ? {} : button;
+    } });
+  const window = Object.assign(new EventTarget(), {
+    requestAnimationFrame(fn: () => void) { frames.set(++id, fn); return id; },
+    cancelAnimationFrame(n: number) { frames.delete(n); },
+  });
+  const frame = () => { for (const [n, fn] of [...frames]) { frames.delete(n); fn(); } };
+  const name = 'signum.android.legal.ready';
+  const marks = () => performance.getEntriesByName(name).length;
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: window });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: document });
+  t.after(() => {
+    performance.clearMarks(name);
+    for (const k of ['document', 'window']) Reflect.deleteProperty(globalThis, k);
+  });
+  markLegalReady(button);
+  frame(); frame();
+  assert.equal(marks(), 0);
+  covered = false;
+  window.dispatchEvent(new Event('resize'));
+  frame();
+  assert.equal(marks(), 0);
+  frame();
+  assert.equal(marks(), 1);
+  markLegalReady(button);
+  assert.equal(frames.size, 0);
+});

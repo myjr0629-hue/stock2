@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useLocale } from 'next-intl';
 import { useTier } from '@/contexts/TierContext';
-import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { cloneElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { usePathname } from '@/i18n/routing';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
@@ -15,7 +15,7 @@ import { return2 } from '@/lib/app/return2';
 import type { S1Outcome } from '@/lib/app/funnelSchema';
 import { observeFunnelPlatform, trackFunnel } from '@/lib/app/funnelBeacon';
 import {
-  ONB_LOCALE_WAIT_MS, ONB_NUMBERED_STEPS, claimOnbShow, clearOnbDraft, isNativeShell, onbLocalePending, onbStepNo, permSrc,
+  androidProgress, pendingAndroidAgreement, saveAndroidProgress, ONB_LOCALE_WAIT_MS, ONB_NUMBERED_STEPS, claimOnbShow, clearOnbDraft, isNativeShell, onbLocalePending, onbStepNo, permSrc,
   readOnbDraftForLocaleSwitch, stepAfterLegal, stepAfterValue, stepSrc, writeOnbDraft,
   type OnbMode, type OnbStep, type PushResult,
 } from '@/lib/app/onboardingConfig';
@@ -25,9 +25,18 @@ import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenB
 import { loadOnbMode, useOnbMode } from './onboardingMode';
 import { anyPaywallMounted } from '@/lib/app/paywallPresence';
 import { gateConfigUnresolved, gateJudgeRemaining, gatePrefetchWanted, newGateBudget, hardGateCohort, hardGateConfig, retryHardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { foregroundSyncState } from '@/lib/app/foregroundProSync';
+import { isAppInForeground } from '@/lib/native/appActivity';
+import { getProSnapshot } from '@/lib/app/proEntitlement';
+import { storeProSignal } from '@/lib/app/gatePaywall';
+import { proPurchaseState } from '@/lib/app/proPurchaseState';
+import { isStoreFlowActive } from '@/services/revenueCat';
+import { fullScreenAds } from '@/services/fullScreenAdSession';
+import { redeemReturnActive } from '@/lib/app/redeem';
+import { coveringSheet } from '@/lib/app/coveringSheet';
 import { prepareScheduledGate } from '@/lib/app/hardGateStore';
-import { createChunkLoader } from '@/lib/app/gateChunk';
-import { createGateRetry, gateRetryBlocked, gateRetryKind, type GateRetryResult } from '@/lib/app/hardGateRetry';
+import { createChunkLoader, onGateIdle } from '@/lib/app/gateChunk';
+import { createGateRetry, createRetryDashboard, gateRetryBlocked, gateRetryKind, type GateRetryResult } from '@/lib/app/hardGateRetry';
 import { hardGateDue, hardGateRuns, openedHardGateRuns, type HardGateRun } from '@/lib/app/hardGateDelay';
 import { flushPreviousGateReach, gateReachBlocker, noteGateBlocker, reportGateUnopened, reportGateDecision, beginGateJudgement, settleGatePhases, timeGatePhase, watchGateReach } from '@/lib/app/hardGateReach';
 import { readGateValue, type GateValue } from '@/lib/app/gateValue';
@@ -43,6 +52,7 @@ import { useDashboardAsk, useOneStockOffer, usePublishedOneStock } from './useOn
 import { useOneStockAutoOpen } from './useOneStockAutoOpen';
 import { useHardGateTier } from './useHardGateTier';
 import type { HardGatePaywall } from './HardGatePaywall';
+import { markLegalReady } from '@/lib/app/legalTiming';
 import { ONB_BACK_EVENT } from '@/lib/app/onbBack';
 import { legalAgreeLabel, legalOneTapOn, shellPlatform } from '@/lib/app/legalOneTap';
 // 가치·알림 단계(카드·시세·레벨·AI 줄)는 이 오버레이를 «이미 마친 기기»(대부분의 사용자)에는 한 바이트도 싣지 않도록 필요할 때만 불러온다 —
@@ -87,6 +97,11 @@ const STORAGE_KEY = 'signumhq.app.onboarding.v1';
 const gateChunk = createChunkLoader(() => import('./HardGatePaywall'));
 // ★12/20 관문 회차의 설정 실패·판정 시간 초과 뒤 같은 세션 1회 재시도(lib/app/hardGateRetry) — 실행(WebView)당 한 번.
 const gateRetry = createGateRetry();
+
+function gateAccessActive() {
+  return storeProSignal.active() || getProSnapshot().isPro ||
+    proPurchaseState.getSnapshot() || isStoreFlowActive() || fullScreenAds.isBusy();
+}
 
 // 같은 회차의 React 재마운트에서도 실패 안전·권한 확인 결과를 유지한다.
 let finishedHardGateRun: HardGateRun | null = null;
@@ -340,9 +355,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   onExistingGateSwitch: (on: boolean) => void;
   onNewGatePaywalls?: (policy: NewGatePaywalls) => void;
 }) {
-  const locale = useLocale();
+  const urlLocale = useLocale();
   const pathname = usePathname();
-  const copy = COPY[locale] ?? COPY.en;
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
   const [notifStock, setNotifStock] = useState<NotifStock | null>(null);
@@ -352,6 +366,9 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // ★11/26 안드 앱만 — 체크 상자 없이 «동의하고 계속» 한 번 누름(lib/app/legalOneTap · 끄기 ANDROID_ONE_TAP_LEGAL). 마운트 때 정해 첫 그림부터 반영.
   //   체크 상자(ackRef)를 그리지 않으므로 고정 체크 줄 판정(measureLegalAckCovered)은 «모름» → 고정 줄도 안 뜬다
   const [oneTap, setOneTap] = useState(false);
+  // 안드에서는 주소가 기기 언어로 교체되기 전에도 같은 번역으로 고지와 링크를 그릴 수 있다.
+  const locale = visible && oneTap ? resolveAppLocale() : urlLocale;
+  const copy = COPY[locale] ?? COPY.en;
   const [oneTapTouched, setOneTapTouched] = useState(false);
   const agreeRef = useRef<HTMLButtonElement | null>(null);
   // ★11/16 첫 실행을 «이번에» 마쳤다(네이티브) → 체험 페이월 판정 1회. 이미 마친 기기·문서 경로는 켜지지 않는다
@@ -412,6 +429,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   // 네이티브 첫 실행: 기기 언어로 바뀌기를 기다리다 시간 상한(ONB_LOCALE_WAIT_MS)이 지났다 → 지금 언어로 법적 고지를 띄운다
   const [localeWaitOver, setLocaleWaitOver] = useState(false);
   const legalDoneCounted = useRef(false);
+  const resumeAgreement = useRef(false);
   // ★11/17 회색 [계속]을 누르면 동의 체크 줄로 데려간다(lib/app/legalNudge) — 패널(스크롤)·체크 줄·붙박이 버튼 줄
   const panelRef = useRef<HTMLElement | null>(null);
   const ackRef = useRef<HTMLLabelElement | null>(null);
@@ -454,6 +472,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       if (marked) {
         const previous = hardGateRuns.current;
         const next = hardGateRuns.enter(localStore(), resume);
+        // 회차를 정한 직후 첫 요청을 시작한다. 아래 효과와 같은 약속을 공유한다.
+        if (platform === 'android' && isAppInForeground()) void hardGateConfig();
         void reverse24.enter(next, localStore(), fresh, platform, () => trackFunnel('reverse24_assign', { src: 'app' }));
         // 첫 회차 객체가 생기기 전에 기록한 표식 실패도 같은 실행의 사유다.
         if (previous && previous !== next) {
@@ -496,12 +516,17 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     setVisible(show);
     // 언어 자가 이동(/en → /ko·/ja)으로 다시 마운트됐으면 직전 언어에서의 진행(동의 체크·단계)을 이어 간다(onboardingConfig 의 draft 주석)
     if (show) {
-      const draft = readOnbDraftForLocaleSwitch(sessionStore(), locale);
+      const android = legalOneTapOn(shellPlatform());
+      const restored = android ? androidProgress(localStore()) : null;
+      const draft = restored ?? (android ? pendingAndroidAgreement(sessionStore()) : null)
+        ?? readOnbDraftForLocaleSwitch(sessionStore(), locale);
+      resumeAgreement.current = android && draft?.awaitingMode === true;
       if (draft) {
         setAccepted(draft.accepted);
         setNotifStock(draft.stock ?? null);
         setStep(draft.step);
-        if (draft.step !== 'legal') legalDoneCounted.current = true;
+        // 이전 실행에서 마친 고지를 언어별 마침으로 다시 세지 않는다.
+        if (!restored && draft.step !== 'legal') legalDoneCounted.current = true;
       }
     }
     return () => {
@@ -510,19 +535,30 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       document.removeEventListener('app:pause', background);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [isDocumentRoute, locale]);
+  }, [isDocumentRoute, urlLocale]);
 
   useEffect(() => {
     if (!run) return;
     let alive = true;
     gateStarted.current = null;
-    void hardGateConfig().then(config => {
-      if (alive && run === hardGateRuns.current) {
-        reverse24.decideGate();
-        setSettings({ run, config });
-      }
-    });
-    return () => { alive = false; };
+    const start = () => {
+      if (run !== hardGateRuns.current || (shellPlatform() === 'android' && !isAppInForeground())) return;
+      stop();
+      void hardGateConfig().then(config => {
+        if (alive && run === hardGateRuns.current) {
+          reverse24.decideGate();
+          setSettings({ run, config });
+        }
+      });
+    };
+    const stop = () => {
+      document.removeEventListener('visibilitychange', start);
+      document.removeEventListener('app:resume', start);
+    };
+    document.addEventListener('visibilitychange', start);
+    document.addEventListener('app:resume', start);
+    start();
+    return () => { alive = false; stop(); };
   }, [run]);
 
   // 네이티브 첫 실행에서 URL 언어(/en)가 아직 기기 언어(/ko·/ja)가 아니면 법적 고지 대신 중립 로딩을 그린다(onbLocalePending 주석)
@@ -534,11 +570,12 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     return () => clearTimeout(timer);
   }, [localePending]);
 
-  // 진행 상태를 적어 둔다 — 언어가 바뀌는 재마운트 뒤 되살린다(같은 언어에서는 되살리지 않는다)
+  // 언어 이동 중에는 세션 초안을 유지한다.
   useEffect(() => {
     if (!mounted || !visible || isDocumentRoute) return;
-    writeOnbDraft(sessionStore(), { accepted, step, loc: locale, stock: step === 'notif' ? notifStock ?? undefined : undefined });
-  }, [mounted, visible, isDocumentRoute, accepted, step, locale, notifStock]);
+    writeOnbDraft(sessionStore(), { accepted, step, loc: locale, stock: step === 'notif' ? notifStock ?? undefined : undefined,
+      ...(oneTap && advancing && step === 'legal' && { awaitingMode: true as const }) });
+  }, [mounted, visible, isDocumentRoute, accepted, step, locale, notifStock, oneTap, advancing]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -623,7 +660,25 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
 
   // 설정은 «보이는 동안만» 읽는다(이미 마친 기기는 요청 0). 동의 체크를 누르면 바로 가치 단계 데이터 미리받기가 시작된다(아래 prefetch)
   const cfgMode: OnbMode | null = useOnbMode(mounted && visible && !isDocumentRoute);
-  const mode: OnbMode = cfgMode ?? 'v2';
+  const mode: OnbMode = step === 'alert' ? 'legacy' : cfgMode ?? 'v2';
+
+  // 모드를 기다리다가 동의를 풀었거나 화면이 내려가면 진행하지 않는다.
+  const onLegalNext = async () => {
+    if (advancing || !acceptedRef.current) return;
+    setAdvancing(true);
+    const m = cfgMode ?? (await loadOnbMode());
+    if (!alive.current) return;
+    setAdvancing(false);
+    if (!acceptedRef.current) return;
+    if (!legalDoneCounted.current) { legalDoneCounted.current = true; trackFunnel('onb_done', { src: 'onb_legal' }); }
+    setStep(stepAfterLegal(m));
+    if (oneTap) saveAndroidProgress(localStore(), { accepted: true, step: stepAfterLegal(m), loc: locale });
+  };
+  useEffect(() => {
+    if (!resumeAgreement.current || !oneTap || !visible || !accepted || step !== 'legal' || isDocumentRoute) return;
+    resumeAgreement.current = false;
+    void onLegalNext();
+  }, [oneTap, visible, accepted, step, isDocumentRoute]);
 
   // ★11/19 고정 체크 줄 판정 — 법적 고지가 그려진 동안만, 그리기 전에(useLayoutEffect · 한 번 띄우면 이 단계 동안 유지 → 다시 재지 않는다)
   const legalOn = mounted && visible && !isDocumentRoute && !localePending && step === 'legal';
@@ -647,6 +702,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
       try { window.removeEventListener('resize', check); panel?.removeEventListener('scroll', check); ro?.disconnect(); } catch { /* 무시 */ }
     };
   }, [legalOn, pinAck]);
+  useEffect(() => {
+    if (legalOn && oneTap && agreeRef.current) return markLegalReady(agreeRef.current);
+  }, [legalOn, oneTap]);
+
   // 계측: 고정 체크 줄이 보였다 — 실행(세션)당 한 번(onb_nudge 와 같은 가드 · 하루 합계 · 식별자 없음)
   useEffect(() => {
     if (!pinAck || pinCounted.current) return;
@@ -827,6 +886,17 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     if (!scheduledGateSwitch && !(judgingS1 && visible)) return;
     void gateChunk.get().catch(() => {});
   }, [run, scheduledGateSwitch, judgingS1, visible, webEntitled, adPass.passed, gateFinished, reverseHold]);
+  // 유예 회차에는 화면 파일만 미리 받는다. 가격·체험 자격은 관문 회차에서만 읽는다.
+  useEffect(() => {
+    if (!run || (run.count !== 1 && run.count !== 2) || shellPlatform() !== 'android' ||
+        !config?.on || due !== 'pass' || !afterOnboarding || visible || isDocumentRoute ||
+        reverseHold || s1 || oneStockTarget || webEntitled || loading || !confirmedFree) return;
+    return onGateIdle(() => {
+      const connection = (window.navigator as (Navigator & { connection?: { saveData?: boolean } }) | undefined)?.connection;
+      if (connection?.saveData || run !== hardGateRuns.current || !isAppInForeground() || adPassGranted(adPassDay()) || gateAccessActive()) return;
+      void gateChunk.get().catch(() => {});
+    });
+  }, [run, config, due, afterOnboarding, visible, isDocumentRoute, reverseHold, s1, oneStockTarget, webEntitled, loading, confirmedFree]);
   const published = afterOnboarding && !s1Pending && !adPass.passed && !webEntitled
     ? (gateActive ? gateSheet?.blockedSession : null) ?? sample?.session ?? null : null;
   usePublishedOneStock(published);
@@ -934,7 +1004,12 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   }, [run, existing, afterOnboarding, oneStockTarget, sampleGate, adPass.passed, gateSwitch, legalDoc, adPass.checkingGrant, tierDecision]);
   useEffect(() => () => noteGateBlocker(run, 'hg_nr_unmount'), [run]);
 
-  const waitBeforeGate = waitingForStore && !gateSheet;
+  // 설정이 도착하기 전에 이미 본문으로 이동했다면 첫 판정도 복귀까지 미룬다.
+  // 이미 열린 시트의 약관 왕복이나 무료 종목의 명시적 잠금에는 적용하지 않는다.
+  const [leavingDashboard, setLeavingDashboard] = useState(false);
+  const deferScheduled = scheduledGateSwitch === true && shellPlatform() === 'android' && !sampleGate && !gateSheet &&
+    !gateRetry.judging(run) && (leavingDashboard || /\/app-view\/cmd\/?$/.test(pathname ?? ''));
+  const waitBeforeGate = (waitingForStore && !gateSheet) || deferScheduled;
   const checkGate = !sampleGate && gateSwitch === true && afterOnboarding && !adPass.passed;
   // ★12/20 같은 세션 1회 재시도 — 이번 회차 판정이 시간 초과로 끝났는지(재시도 예약 조건).
   const [timedOutRun, setTimedOutRun] = useState<HardGateRun | null>(null);
@@ -970,14 +1045,15 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     const androidRun = android ? run : null;
     const { attempt: gateAttempt, end: endJudgement } = beginGateJudgement(androidRun);
     // 재판정·카드 조회 사이에 잠긴 기능을 누르면 화면이 붙기 전부터 광고·결제 흐름이 진행 중이다.
-    const held = () => !sheetOpen.current && (gateRetry.judging(run)
-      ? retryCheck.current() !== null
-      : android && anyPaywallMounted());
+    const retrying = gateRetry.judging(run);
+    const held = () => !sheetOpen.current && (retrying
+      ? !gateRetry.judging(run) || retryCheck.current() !== null
+      : android && (anyPaywallMounted() || gateAccessActive()));
     // 시간 초과 뒤 재시도는 이미 센 판정 결과(hg_timeout 등)를 다시 세지 않는다. 결과는 hg_rt_* 로 센다.
     const quietRetry = () => gateRetry.judging(run) && gateRetry.kind(run) === 'to';
     void withinDeadline(async () => {
       const sheet = timeGatePhase(gateAttempt, 'chunk', gateChunk.get());
-      const { module, verdict } = await prepareScheduledGate(sheet, started, gateAttempt, budget);
+      const { module, verdict } = await prepareScheduledGate(sheet, started, gateAttempt, budget, android && retrying);
       return { Sheet: module.HardGatePaywall, ...verdict };
     }, remaining).then(async result => {
       endJudgement();
@@ -1033,13 +1109,28 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     return () => { alive = false; endJudgement(); };
   }, [run, afterOnboarding, checkGate, gateSwitch, locale, finishGate, webEntitled, adPass.passed, waitBeforeGate]);
 
-  // ★12/20 관문 회차(3회차 이상)에서 설정 실패·저장값 없음 또는 판정 시간 초과면 25초 뒤 한 번 더 판정한다(lib/app/hardGateRetry).
+  // 관문 회차의 설정 실패·시간 초과 후 최소 25초를 기다린다. 안드 시간 초과는 실제 대시보드 복귀도 필요하다.
   //   다른 시트·결제 화면·광고·평점 요청과 겹치면 건너뛴다. 재판정 중에는 로딩 고리로 앱 화면을 가리지 않는다.
+  const retryDashboard = useMemo(() => createRetryDashboard(), [run]);
+  useLayoutEffect(() => {
+    if (!run) return;
+    const stop = retryDashboard.listen(() => setLeavingDashboard(true));
+    return () => {
+      stop();
+      if (gateRetry.kind(run)) gateRetry.settle(run, 'gone');
+    };
+  }, [run, retryDashboard]);
+  useLayoutEffect(() => {
+    setLeavingDashboard(false);
+    retryDashboard.visit(pathname);
+  }, [retryDashboard, pathname]);
   retryCheck.current = () => {
     if (!run || run !== hardGateRuns.current || !alive.current) return 'gone';
     if (!afterOnboarding || visible || reverseHold || gateSheet !== null || autoOpening) return 'busy';
-    if (webEntitled || adPass.passed) return 'off';
-    return gateRetryBlocked(pathname ?? '') ? 'busy' : null;
+    if (webEntitled || adPass.passed || adPassGranted(adPassDay()) || gateAccessActive()) return 'off';
+    if (!isAppInForeground() || loading || !confirmedFree || coveringSheet() || redeemReturnActive() || foregroundSyncState() !== 'idle') return 'busy';
+    if (!retryDashboard.ready() || gateRetryBlocked(pathname ?? '')) return 'busy';
+    return null;
   };
   const retryStart = useRef<(next: Awaited<ReturnType<typeof hardGateConfig>> | null) => void>(() => {});
   retryStart.current = next => {
@@ -1061,7 +1152,8 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   useEffect(() => {
     if (!run || run !== hardGateRuns.current || !afterOnboarding || visible) return;
     const kind = gateRetryKind({ run, platform: shellPlatform(), config, unresolved: retryUnresolved, timedOut: timedOutRun === run });
-    if (!kind) return;
+    if (!kind || gateRetry.used) return;
+    if (kind === 'to' && shellPlatform() === 'android') retryDashboard.requireReturn();
     const target = run;
     const fire = () => {
       const why = retryCheck.current();
@@ -1078,20 +1170,12 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     gateRetry.schedule(target, kind, fire, {
       setTimeout: (fn, ms) => setTimeout(fn, ms),
       clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
-      visible: () => document.visibilityState !== 'hidden',
-      whenVisible: fn => {
-        const back = () => { if (document.visibilityState !== 'hidden') fn(); };
-        document.addEventListener('visibilitychange', back);
-        document.addEventListener('app:resume', back);
-        return () => {
-          document.removeEventListener('visibilitychange', back);
-          document.removeEventListener('app:resume', back);
-        };
-      },
+      visible: retryDashboard.ready,
+      whenVisible: retryDashboard.whenReady,
       current: () => hardGateRuns.current,
       report: src => trackFunnel('fr_judge', { src }),
     });
-  }, [run, config, afterOnboarding, visible, timedOutRun, retryUnresolved]);
+  }, [run, config, afterOnboarding, visible, timedOutRun, retryUnresolved, retryDashboard]);
   const retryJudging = !!run && retryRun === run && gateRetry.judging(run);
 
   // 역체험 중에는 아래 reoffer도 마운트하지 않는다.
@@ -1129,7 +1213,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   if (mounted && gateActive && !adPass.passed) {
     if (webEntitled || (gateSheet?.ask === 'c' && (competingSheet || gateSheet.blockedSession?.ask !== 'c'))) return null;
     // ★12/20 같은 세션 재시도 판정 중에는 로딩 고리로 쓰던 앱 화면을 가리지 않는다(관문이 준비되면 그때 연다).
-    if (retryJudging && !gateSheet) return null;
+    if (deferScheduled || (retryJudging && !gateSheet)) return null;
     const currentAskValue = askValue?.expiresAt != null && askValue.expiresAt <= Date.now() ? null : askValue;
     // 문서는 기존 경로에서 읽고, 돌아오면 같은 구매 화면·선택으로 복귀한다.
     return <div hidden={legalDoc} data-hard-gate={legalDoc ? undefined : ''}>
@@ -1194,6 +1278,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   const markDone = () => {
     reverse24.finishOnboarding();
     clearOnbDraft(sessionStore());
+    if (oneTap) saveAndroidProgress(localStore(), null);
     try {
       const first = window.localStorage.getItem(STORAGE_KEY) !== 'accepted';
       window.localStorage.setItem(STORAGE_KEY, 'accepted');
@@ -1215,23 +1300,11 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
   };
 
   // ── 새 흐름(v2) ──
-  // 법적 고지 [계속] — 끄기 스위치를 아직 못 읽었으면(최대 5초) 읽고 나서 간다. 옛 흐름이면 옛 2/2 알림 단계로.
-  const onLegalNext = async () => {
-    if (advancing) return;
-    setAdvancing(true);
-    const m = cfgMode ?? (await loadOnbMode());
-    if (!alive.current) return;
-    setAdvancing(false);
-    // ★11/17 설정을 기다리는 동안(최대 5초) 동의 체크를 풀었으면 진행하지 않는다 — 동의 없이 다음 단계로 가는 길을 막는다
-    if (!acceptedRef.current) return;
-    // 옛 흐름에서 «이전»으로 돌아왔다가 다시 [계속]을 눌러도 한 번만 센다
-    if (!legalDoneCounted.current) { legalDoneCounted.current = true; trackFunnel('onb_done', { src: 'onb_legal' }); }
-    setStep(stepAfterLegal(m));
-  };
   // 가치 단계가 끝났다(담았거나 건너뛰었다) — 푸시 권한이 있는 네이티브는 알림 단계로, 아니면 끝
   const onValueFinish = (stock: NotifStock | null) => {
     const next = stepAfterValue(isNativeShell());
     if (next === 'done') { markDone(); setVisible(false); openTrialPaywall(); return; }
+    if (oneTap) saveAndroidProgress(localStore(), { accepted: true, step: next, loc: locale, stock: stock ?? undefined });
     setNotifStock(stock);
     setStep(next);
   };
@@ -1390,7 +1463,10 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
               </label>
             )}
             {!legal && (
-              <button type="button" className={styles.ghostButton} onClick={() => setStep('legal')}>
+              <button type="button" className={styles.ghostButton} onClick={() => {
+                if (oneTap) saveAndroidProgress(localStore(), null);
+                setStep('legal');
+              }}>
                 {copy.back}
               </button>
             )}

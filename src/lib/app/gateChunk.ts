@@ -36,3 +36,38 @@ export function createChunkLoader<M>(load: () => Promise<M>) {
     },
   };
 }
+
+// 안내를 마친 뒤 유휴 시간에만 받는다. 백그라운드로 가면 예약을 취소하고 복귀 때 다시 잡는다.
+export function onGateIdle(load: () => void) {
+  let cancel: (() => void) | undefined;
+  let paused = false;
+  const stop = () => { cancel?.(); cancel = undefined; };
+  const run = () => {
+    cleanup();
+    if (!paused && document.visibilityState === 'visible') load();
+  };
+  const schedule = () => {
+    stop();
+    if (paused || document.visibilityState !== 'visible') return;
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(run);
+      cancel = () => window.cancelIdleCallback(id);
+    } else {
+      const timer = setTimeout(run, 3000);
+      cancel = () => clearTimeout(timer);
+    }
+  };
+  const pause = () => { paused = true; stop(); };
+  const resume = () => { paused = false; schedule(); };
+  function cleanup() {
+    stop();
+    document.removeEventListener('app:pause', pause);
+    document.removeEventListener('app:resume', resume);
+    document.removeEventListener('visibilitychange', schedule);
+  }
+  document.addEventListener('app:pause', pause);
+  document.addEventListener('app:resume', resume);
+  document.addEventListener('visibilitychange', schedule);
+  schedule();
+  return cleanup;
+}

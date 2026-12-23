@@ -6,17 +6,17 @@ import { fetchResponseWithDeadline } from '@/lib/app/requestDeadline';
 
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 
-let last: { at: number; result: Promise<0 | AdPassRequired> } | undefined;
+let last: { at: number; result: Promise<0 | AdPassRequired | null> } | undefined;
 function readSwitch() {
   const now = performance.now();
   if (!last || now < last.at || now - last.at >= 10_000) {
     const result = fetchResponseWithDeadline('/api/app/hard-gate-adpass', 2000, { cache: 'no-store' })
-      .then(async (r): Promise<0 | AdPassRequired> => {
-        if (!r.ok) return 0;
+      .then(async (r): Promise<0 | AdPassRequired | null> => {
+        if (!r.ok || r.headers.get('x-ad-pass-read') === 'failed') return null;
         const data = await r.json();
-        if (data?.required === undefined) return data?.on === true ? 1 : 0;
-        return [1, 2, 3].includes(data.required) ? data.required : 0;
-      }).catch(() => 0 as const);
+        if (data?.required === undefined) return data?.on === true ? 1 : data?.on === false ? 0 : null;
+        return [0, 1, 2, 3].includes(data.required) ? data.required : null;
+      }).catch(() => null);
     last = { at: now, result };
   }
   return last.result;
@@ -44,13 +44,15 @@ export function useHardGateAdPass(active: boolean) {
       if (!alive || id !== turn) return;
       clearTimeout(timer);
       const today = adPassDay();
-      required = count;
-      noteAdPassSwitch(count);
+      required = count ?? 0;
+      noteAdPassSwitch(required);
       const offer = count ? { day: today, required: count } : null;
       const src = offer && confirmReducedRequirement(offer);
       if (src) trackFunnel('hg_adpass_ok', { src });
-      setAccess({ offer, passed: !!offer && adPassGranted(today) });
-      if (offer) timer = setTimeout(check, Math.max(1, nextAdPassMidnight(Date.now()) - Date.now()));
+      // 판독 실패 때 새 보상은 제안하지 않고, 이미 받은 당일 이용권은 명시적 off 또는 ET 자정까지 지킨다.
+      const passed = count !== 0 && adPassGranted(today);
+      setAccess({ offer, passed });
+      if (offer || passed) timer = setTimeout(check, Math.max(1, nextAdPassMidnight(Date.now()) - Date.now()));
     };
     const changed = () => {
       if (!required) return;

@@ -1,14 +1,15 @@
 import { hardGateDue, type HardGateRun } from './hardGateDelay';
 import type { FunnelSrc } from './funnelSchema';
 import { anyPaywallMounted } from './paywallPresence';
-import { gateFlowActive, trialAnnounceRouteOk } from './trialAnnounce';
+import { gateFlowActive } from './trialAnnounce';
+import { isDay0Dashboard } from './day0';
 import { reviewBusyAt } from './dailyPaywall';
 import { reviewBlockReason, reviewRequestedAt } from '@/hooks/useReviewPrompt';
 
 // ★12/20 신규 관문 «같은 세션 1회 재시도». 관문 회차(3회차 이상)에서
 //   (cfg) 설정 읽기가 실패했고 24시간 저장값도 없어 관문이 조용히 안 뜬 경우, 또는
 //   (to)  판정이 시간 초과로 끝난 경우
-// 25초 뒤(앱이 앞에 있을 때) 한 번만 다시 판정한다. 1~2회차·횟수 모름은 절대 예약하지 않는다(대표 12/19 «2~3번까지는 광고만»).
+// 최소 25초 뒤 앞에 보이는 대시보드에서 한 번만 다시 판정한다. 1~2회차·횟수 모름은 절대 예약하지 않는다(대표 12/19 «2~3번까지는 광고만»).
 // 저장값 수명(24시간)은 늘리지 않는다 — 비상 끄기가 오래된 on 으로 덮이면 안 된다.
 export const GATE_RETRY_DELAY_MS = 25_000;
 export const GATE_RETRY_MIN_RUN = 3;
@@ -46,7 +47,7 @@ export function gateRetryBlocked(path: string): 'busy' | 'hidden' | null {
   if (why) return 'busy';
   // 평점 요청이 막 예약·표시된 직후(하루 1회 페이월과 같은 조용한 시간)
   try { if (reviewBusyAt(reviewRequestedAt(), Date.now())) return 'busy'; } catch { return 'busy'; }
-  return trialAnnounceRouteOk(path) ? null : 'busy';
+  return isDay0Dashboard(path) ? null : 'busy';
 }
 
 export type GateRetryEnv = {
@@ -107,4 +108,44 @@ export function createGateRetry() {
     },
   };
   return api;
+}
+
+// 타이머와 화면 이동은 독립적이다. 이동 시작부터 경로가 커밋될 때까지도 대시보드를 떠난 상태다.
+export function createRetryDashboard() {
+  let dashboard = false;
+  let paused = false;
+  let waitForReturn = false;
+  let wake: (() => void) | undefined;
+  const ready = () => dashboard && !waitForReturn && !paused && document.visibilityState === 'visible'
+    && isDay0Dashboard(window.location?.pathname ?? null);
+  const check = () => { if (wake && ready()) wake(); };
+  const pause = () => { paused = true; };
+  const resume = () => { paused = false; check(); };
+  return {
+    ready,
+    requireReturn() { waitForReturn = true; },
+    visit(path: string | null) {
+      const next = isDay0Dashboard(path);
+      if (next && !dashboard) waitForReturn = false;
+      dashboard = next;
+      check();
+    },
+    whenReady(fn: () => void) {
+      wake = fn;
+      return () => { wake = undefined; };
+    },
+    listen(onLeave: () => void) {
+      const leave = () => { dashboard = false; onLeave(); };
+      document.addEventListener('app:dashboard-leave', leave);
+      document.addEventListener('app:pause', pause);
+      document.addEventListener('app:resume', resume);
+      document.addEventListener('visibilitychange', check);
+      return () => {
+        document.removeEventListener('app:dashboard-leave', leave);
+        document.removeEventListener('app:pause', pause);
+        document.removeEventListener('app:resume', resume);
+        document.removeEventListener('visibilitychange', check);
+      };
+    },
+  };
 }

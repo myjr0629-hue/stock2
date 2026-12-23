@@ -1,6 +1,7 @@
 import { hardGateDelay, hardGateRuns, hardGateDue } from './hardGateDelay';
 import { trackFunnel } from './funnelBeacon';
 import { LEGAL_SEEN_KEY } from './legalDiag';
+import { shellPlatform } from './legalOneTap';
 import { FIRST_RUN_SHOWN_KEY, ONBOARDED_KEY, type MiniStore } from './trialAnnounce';
 import { fetchResponseWithDeadline, withinDeadline } from './requestDeadline';
 
@@ -119,7 +120,9 @@ async function readGateSettings(run: Run, quiet = false): Promise<GateConfig> {
   async function read(name: 'hard-gate' | 'one-stock-switch'): Promise<SwitchValue | null> {
     const gate = name === 'hard-gate';
     const key = gate ? gateKey : 'signumhq.app.hardGate.config.v1.one-stock-switch';
-    const firstLimit = 2000;
+    // 안드 시작 시 본문까지 도착 중인 GET을 너무 일찍 끊지 않는다. 전체 기한과 종목 스위치는 그대로다.
+    const androidGate = gate && shellPlatform() === 'android';
+    const firstLimit = androidGate ? 3000 : 2000;
     function fail(reason: Failure) {
       report('hg_cfg_fail');
       report(`hg_cfg_${gate ? 'gate' : 'stock'}_${reason}`);
@@ -132,7 +135,9 @@ async function readGateSettings(run: Run, quiet = false): Promise<GateConfig> {
       const noteStatus = (status: number) => { if (status === 503) reason = '503'; };
       try {
         const body = !gate ? await readOneStockSwitch(timeout, noteStatus)
-          : await fetchResponseWithDeadline('/api/app/hard-gate', timeout, { cache: 'no-store' })
+          : await fetchResponseWithDeadline('/api/app/hard-gate', timeout, {
+              cache: 'no-store', ...(androidGate && { priority: 'high' as const }),
+            })
             .then(response => {
               noteStatus(response.status);
               return response.ok ? response.json() : null;

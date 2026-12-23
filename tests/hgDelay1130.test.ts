@@ -2397,6 +2397,90 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     storage.setItem(ONBOARDED_KEY, 'accepted');
     if (count > 0) storage.setItem(HARD_GATE_RUNS_KEY, String(count));
   };
+  await t.test('안드 유휴 예약은 앱 정지 때 취소하고 복귀해도 권한을 다시 확인한다', async t => {
+    await resetInstall();
+    seedCompletedRuns(1);
+    platform = 'android';
+    let idle: (() => void) | undefined;
+    Object.assign(win, {
+      requestIdleCallback(fn: () => void) { idle = fn; return 1; },
+      cancelIdleCallback() { idle = undefined; },
+    });
+    t.after(() => {
+      Reflect.deleteProperty(win, 'requestIdleCallback');
+      Reflect.deleteProperty(win, 'cancelIdleCallback');
+      purchasePending = false;
+    });
+    await renderCold();
+    assert.equal(typeof idle, 'function');
+    await act(async () => doc.dispatchEvent(new Event('app:pause')));
+    assert.equal(typeof idle, 'undefined');
+    await act(async () => doc.dispatchEvent(new Event('app:resume')));
+    assert.equal(typeof idle, 'function');
+    purchasePending = true;
+    await act(async () => idle!());
+    assert.ok(!require.cache[require.resolve('../src/components/app/HardGatePaywall')]?.loaded);
+    assert.equal(checks, 0);
+  });
+  await t.test('안드 설정 대기 중 종목으로 이동하면 대시보드 복귀 때 처음 판정한다', async t => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    platform = 'android';
+    route = '/app-view/dash';
+    let respond!: () => void;
+    configDelay = new Promise(resolve => { respond = resolve; });
+    t.after(() => { configDelay = null; route = '/app-view/dash'; });
+    await renderCold();
+    route = '/app-view/cmd'; await draw();
+    await act(async () => respond());
+    assert.equal(checks, 0);
+    assert.doesNotMatch(container.toString(), /data-hard-gate|aria-busy="true"/);
+    route = '/app-view/dash'; await draw();
+    assert.equal(events.filter(e => e === 'open/hard_gate').length, 1);
+  });
+  await t.test('안드 화면이 뒤에서 시작하면 복귀 전에는 설정 기한을 쓰지 않는다', async t => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    platform = 'android';
+    const before = configReads;
+    doc.visibilityState = 'hidden';
+    t.after(() => { doc.visibilityState = 'visible'; });
+    await renderCold();
+    assert.equal(configReads, before);
+    await backgroundTrip(1000, 'visibility');
+    assert.equal(configReads, before + 1);
+  });
+  await t.test('안드 관문 첫 응답이 2초를 넘겨도 진행 중인 요청을 버리지 않는다', async t => {
+    await resetInstall();
+    seedCompletedRuns(2);
+    platform = 'android';
+    const tick = installClock(t);
+    let respond!: () => void;
+    configDelay = new Promise(resolve => { respond = resolve; });
+    t.after(() => { configDelay = null; respond(); });
+    const before = configReads;
+    await renderCold();
+    await tick(2500);
+    await act(async () => respond());
+    assert.equal(configReads - before, 1);
+    assert.ok(!events.includes('fr_judge/hg_cfg_gate_timeout'));
+    assert.ok(events.includes('open/hard_gate'));
+  });
+  for (const completed of [0, 1]) {
+    await t.test('안드 유예 회차는 유휴 시간에 화면만 준비 · ' + (completed + 1), async t => {
+      await resetInstall();
+      seedCompletedRuns(completed);
+      platform = 'android';
+      const tick = installClock(t);
+      const loaded = () => !!require.cache[require.resolve('../src/components/app/HardGatePaywall')]?.loaded;
+      await renderCold();
+      assert.equal(loaded(), false);
+      await tick(4000);
+      assert.equal(loaded(), true);
+      assert.equal(checks, 0);
+      assert.ok(!events.includes('open/hard_gate'));
+    });
+  }
   for (const platformUnderTest of ['android', 'ios']) {
     await t.test(platformUnderTest + ' 3회차 화면 모듈 대기 중 스토어 판정 병행', async t => {
       await resetInstall();
@@ -2437,9 +2521,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       t.after(() => { configDelay = infoResponse = null; now = before; });
       const reads = configReads;
       await renderCold();
-      await tick(platform === 'android' ? 2500 : 2000);
+      await tick(platform === 'android' ? 3000 : 2000);
       assert.equal(configReads - reads, 2);
-      await tick(platform === 'android' ? 2300 : 2800);
+      await tick(platform === 'android' ? 1800 : 2800);
       await act(async () => releaseConfig());
       assert.ok(events.includes('fr_judge/hg_cfg_gate_timeout'));
       assert.equal(events.includes('open/hard_gate'), false);
@@ -2752,6 +2836,41 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
       assert.equal(events.filter(e => e.startsWith('fr_judge/hg_pf_')).length, 2);
     });
   }
+  for (const scenario of ['종목', '이동 시작', '권한 변경', '광고 이용권', '앱 정지', '판정 중 이동']) {
+    await t.test('안드 시간 초과 후 대시보드 복귀 · ' + scenario, async t => {
+      await resetInstall();
+      seedCompletedRuns(2);
+      platform = 'android';
+      route = '/app-view/dash';
+      const tick = installClock(t);
+      let release!: () => void;
+      infoResponse = new Promise(resolve => { release = resolve; });
+      t.after(() => { infoResponse = null; release(); route = '/app-view/dash'; });
+      await renderCold();
+      await tick(16000);
+      if (scenario === '이동 시작') doc.dispatchEvent(new Event('app:dashboard-leave'));
+      else { route = '/app-view/cmd'; await draw(); }
+      if (scenario !== '판정 중 이동' && scenario !== '앱 정지') await act(async () => release());
+      await tick(25000);
+      assert.equal(checks, 1, '종목을 읽는 동안 재판정하지 않는다');
+      assert.doesNotMatch(container.toString(), /data-hard-gate|aria-busy="true"/);
+      if (scenario === '이동 시작') { route = '/app-view/cmd'; await draw(); }
+      if (scenario === '권한 변경') storeEntitled = true;
+      if (scenario === '광고 이용권') storage.setItem('signumhq.app.hardGate.adPass.granted', require('../src/lib/app/hardGateAdPass').adPassDay());
+      route = '/app-view/dash';
+      await draw();
+      await tick(0);
+      if (scenario === '판정 중 이동' || scenario === '앱 정지') {
+        assert.equal(checks, 2);
+        if (scenario === '앱 정지') doc.dispatchEvent(new Event('app:pause'));
+        else { route = '/app-view/cmd'; await draw(); }
+        await act(async () => release());
+      }
+      const opens = scenario === '종목' || scenario === '이동 시작';
+      assert.equal(events.filter(e => e === 'open/hard_gate').length, opens ? 1 : 0);
+      if (!opens) assert.doesNotMatch(container.toString(), /data-hard-gate|aria-busy="true"/);
+    });
+  }
   await t.test('안드 3회차 판정 시간 초과는 25초 뒤 한 번 재판정 — 기다리는 동안 앱 화면을 가리지 않고, 시간 초과는 한 번만 센다', async t => {
     await resetInstall();
     seedCompletedRuns(2);
@@ -2769,6 +2888,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     assert.deepEqual(retries(), ['fr_judge/hg_rt_to']);
     assert.doesNotMatch(container.toString(), /aria-busy="true"/);
     await tick(25_000);
+    assert.equal(checks, 1, '복귀 전에는 타이머만으로 재판정하지 않는다');
+    route = '/app-view/cmd'; await draw();
+    route = '/app-view/dash'; await draw();
     // 재판정 중(권한 조회 대기) — 로딩 고리 오버레이 없이 앱 화면 그대로
     assert.doesNotMatch(container.toString(), /aria-busy="true"/);
     assert.ok(!events.includes('open/hard_gate'));
@@ -2794,6 +2916,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     await tick(16_000);
     await tick(0);
     await tick(25_000);
+    assert.equal(checks, 1, '복귀 전에는 타이머만으로 재판정하지 않는다');
+    route = '/app-view/cmd'; await draw();
+    route = '/app-view/dash'; await draw();
     assert.deepEqual(retries(), ['fr_judge/hg_rt_to']);
     storeResponse = new Promise(resolve => { releaseStore = resolve; });
     const button = Array.from(container.getElementsByTagName('button') as ArrayLike<Element>).find(b => b.textContent === 'ad-test')!;
@@ -2820,6 +2945,9 @@ test('신규 관문의 첫 체험 안내·콜드 스타트·백그라운드 복�
     await tick(16_000);
     await tick(0);
     await tick(25_000);
+    assert.equal(checks, 1, '복귀 전에는 타이머만으로 재판정하지 않는다');
+    route = '/app-view/cmd'; await draw();
+    route = '/app-view/dash'; await draw();
     const pro = t.mock.method(require('../src/lib/app/proEntitlement'), 'useWatchlistPro', () => ({ isPro: true }));
     await act(async () => releaseInfo());
     await tick(0);

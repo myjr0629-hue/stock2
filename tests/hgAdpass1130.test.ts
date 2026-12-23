@@ -32,6 +32,7 @@ test('독립 Redis GET은 0·누락·오류는 off, 1~3은 지정 편수, 나머
     value = input;
     const r = await GET();
     assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.equal(r.headers.get('x-ad-pass-read'), input instanceof Error || input === 'timeout' ? 'failed' : null);
     assert.deepEqual(await r.json(), { required, on: required === 1 });
   }
   ok = false;
@@ -98,9 +99,13 @@ test(`${platform} ${src} ${required}편 실제 호스트·시트·보상·ET 만
   let now = Date.parse('2026-12-01T04:55:00Z');
   let elapsed = src === 'hard_gate' ? 100_000 : 2_000_000;
   let on = false;
+  let failedRead: 'http' | 'source' | null = null;
   t.mock.method(Date, 'now', () => now);
   t.mock.method(performance, 'now', () => elapsed);
   t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (failedRead && url === '/api/app/hard-gate-adpass') return failedRead === 'http'
+      ? new Response(null, { status: 503 })
+      : Response.json({ required: 0, on: false }, { headers: { 'x-ad-pass-read': 'failed' } });
     if (url === '/api/app/hard-gate-adpass') return Response.json({ required: on ? required : 0, on: on && required === 1 });
     assert.ok(url === '/api/app/hard-gate' || url === '/api/app/hard-gate-all');
     return Response.json({ on: true, delay: 1 });
@@ -200,6 +205,11 @@ test(`${platform} ${src} ${required}편 실제 호스트·시트·보상·ET 만
   assert.doesNotMatch(html(), /data-hard-gate/);
   await unmount(); await render();
   assert.doesNotMatch(html(), /data-hard-gate/);
+  for (const failure of ['http', 'source'] as const) {
+    failedRead = failure; await resume();
+    assert.doesNotMatch(html(), /data-hard-gate/, '이용권이 있으면 설정 읽기 실패를 명시적 off로 간주하지 않는다');
+  }
+  failedRead = null;
   on = false; await resume();
   assert.equal(html(), original, '당일 보상 기기도 스위치 off면 기존 관문 HTML');
   on = true; await resume();

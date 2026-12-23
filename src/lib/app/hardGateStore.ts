@@ -61,7 +61,7 @@ export async function prepareHardGate(started: number, refresh = false, timing: 
   return decide(await readStore(refresh, timing, waitForFree), started, budget);
 }
 
-export async function prepareScheduledGate<M>(sheet: Promise<M>, started: number, timing: GateAttempt | null, budget: number) {
-  const [module, store] = await Promise.all([sheet, readStore(false, timing, false)]);
+export async function prepareScheduledGate<M>(sheet: Promise<M>, started: number, timing: GateAttempt | null, budget: number, refresh = false) {
+  const [module, store] = await Promise.all([sheet, readStore(refresh, timing, false)]);
   return { module, verdict: decide(store, started, budget) };
 }

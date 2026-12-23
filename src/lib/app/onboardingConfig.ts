@@ -99,7 +99,7 @@ export function onbLocalePending(input: { native: boolean; urlLocale: string; de
  * 첫 안내를 마치면(markDone) 지운다.
  */
 export const ONB_DRAFT_SESSION_KEY = 'signumhq.onb.draft.v1';
-export type OnbDraft = { accepted: boolean; step: OnbStep; loc: string; stock?: NotifStock };
+export type OnbDraft = { accepted: boolean; step: OnbStep; loc: string; stock?: NotifStock; awaitingMode?: true };
 type SessionLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const ONB_STEPS: readonly OnbStep[] = ['legal', 'value', 'notif', 'alert'];
 
@@ -114,18 +114,44 @@ export function writeOnbDraft(storage: SessionLike | null | undefined, draft: On
 
 /** 다른 언어에서 저장된 진행 상태가 있으면 돌려준다(같은 언어·형식 오류·저장소 없음이면 null) */
 export function readOnbDraftForLocaleSwitch(storage: SessionLike | null | undefined, currentLoc: string): OnbDraft | null {
+  const draft = readDraft(storage, ONB_DRAFT_SESSION_KEY);
+  return draft && draft.loc !== currentLoc ? draft : null;
+}
+
+// 모드 대기 중 언어 이동은 실제 동의 버튼을 누른 세션에서만 이어간다.
+export function pendingAndroidAgreement(storage: SessionLike | null) {
+  const draft = readDraft(storage, ONB_DRAFT_SESSION_KEY);
+  return draft?.awaitingMode ? draft : null;
+}
+
+// 안드에서 명시적으로 동의하고 넘어간 단계만 재실행에 복원한다. 전체 완료 표식과 분리한다.
+const ANDROID_PROGRESS = 'signumhq.onb.android.progress.v1';
+export function androidProgress(storage: SessionLike | null) {
+  const draft = readDraft(storage, ANDROID_PROGRESS);
+  return draft?.accepted && draft.step !== 'legal' ? draft : null;
+}
+
+export function saveAndroidProgress(storage: SessionLike | null, draft: OnbDraft | null) {
+  try {
+    if (draft?.accepted && draft.step !== 'legal') storage?.setItem(ANDROID_PROGRESS, JSON.stringify(draft));
+    else storage?.removeItem(ANDROID_PROGRESS);
+  } catch { /* 저장할 수 없으면 다음 실행에서 다시 동의를 받는다. */ }
+}
+
+function readDraft(storage: SessionLike | null | undefined, key: string): OnbDraft | null {
   if (!storage) return null;
   try {
-    const raw = storage.getItem(ONB_DRAFT_SESSION_KEY);
+    const raw = storage.getItem(key);
     if (!raw) return null;
     const j = JSON.parse(raw) as Partial<OnbDraft>;
     if (!j || typeof j !== 'object') return null;
-    if (typeof j.loc !== 'string' || j.loc === currentLoc) return null;
+    if (typeof j.loc !== 'string') return null;
     if (typeof j.step !== 'string' || !ONB_STEPS.includes(j.step as OnbStep)) return null;
     const accepted = j.accepted === true;
     // 법적 고지를 넘긴 단계는 동의가 있었을 때만 되살린다(동의 없이 다음 단계로 가는 길을 만들지 않는다)
     if (j.step !== 'legal' && !accepted) return null;
     const draft: OnbDraft = { accepted, step: j.step as OnbStep, loc: j.loc };
+    if (accepted && draft.step === 'legal' && j.awaitingMode === true) draft.awaitingMode = true;
     const stock = j.stock;
     if (draft.step === 'notif' && stock && typeof stock.ticker === 'string' && /^[A-Z][A-Z0-9.-]{0,9}$/.test(stock.ticker)
       && (stock.date === null || (typeof stock.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stock.date)))) {
