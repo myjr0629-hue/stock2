@@ -443,6 +443,17 @@ test('이유가 적힌 기사가 있는데 «없음»이면 그 번호를 짚어
     assert.equal(r.asked.length, 2);
     r = await run([empty], make([article('Nvidia opens new factory')]));   // 등락과 원인을 말한 기사가 없으면 다시 묻지 않는다
     assert.deepEqual([r.d.status, r.asked.length], ['none', 1]);
+    // 등락을 말하지 않는 제목을 골라 떨어지면, 등락과 원인을 함께 말한 기사 번호를 짚어 한 번 더 묻는다
+    const wrong = [article('Erste upgrades Nvidia to Buy on AI chip forecast'), ...make().articles];
+    const at2 = make(wrong), cite = (n: number) => JSON.stringify({ ...line, cause: 'company', evidence: [n] });
+    const other = 1 + at2.articles.findIndex(x => x.title === wrong[0].title);
+    r = await run([cite(other), cite(3 - other), pass], at2);
+    assert.deepEqual([r.d.status, r.asked.map(x => x.kind).join('')], ['ai', 'wwr']);
+    assert.deepEqual(r.asked[1].stated, [3 - other]);
+    r = await run([cite(other), cite(other)], at2);
+    assert.ok(r.d.status === 'none' && r.d.reason === 'subject-direction' && r.asked.length === 2);
+    r = await run([cite(1)], make([wrong[0]]));
+    assert.deepEqual([r.d.status, r.asked.length], ['none', 1]);
     r = await run([good, bad, good, pass]);
     assert.deepEqual([r.d.status, r.asked.map((x: any) => x.kind).join('')], ['ai', 'wrwr']);
     assert.match(r.asked[2].fix, /두 사건을 섞음/);

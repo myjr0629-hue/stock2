@@ -17,7 +17,7 @@ const { whyBoardRows } = require('../src/services/whyBoardService');
 const { GET } = require('../src/app/api/app/why-board/route');
 
 const z = (s: string) => Date.parse(s + ':00Z');
-const now = z('2026-12-23T16:30');   // 11:30 ET 정규장
+const now = z('2026-12-23T15:50');   // 10:50 ET 정규장
 const text = { ko: '이유', en: 'reason', ja: '理由' };
 const move = (ticker: string, change: number, o: any = {}) => ({
   ticker, change, date: '2026-12-23', session: 'reg', at: z('2026-12-23T16:12'), until: z('2026-12-23T21:00'), text, cause: 'company',
@@ -36,6 +36,8 @@ test('오늘 글 먼저(변동 폭순), 직전 거래일은 마감 글만, 같�
   assert.equal(rows[0].until, z('2026-12-23T18:12'), '장중 글은 두 시간');
   assert.ok(rows[2].until > now);
   assert.equal(whyBoardRows([move('X', 2)], 'en', z('2026-12-23T18:12')).length, 0, '두 시간이 지나면 없다');
+  assert.equal(rows[2].until, z('2026-12-23T16:00'));
+  assert.equal(whyBoardRows([closed('MP', 14)], 'en', z('2026-12-23T16:00')).length, 0, '11:00 ET 부터는 어제 이유를 쓰지 않는다');
 });
 
 test('내 종목의 오늘 이유가 먼저, 지난 거래일은 오늘 글이 모자랄 때만', () => {

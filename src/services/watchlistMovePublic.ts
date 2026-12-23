@@ -69,7 +69,7 @@ export async function readClosedMoves(rows: readonly { ticker: string; session: 
     return out;
 }
 export interface LastClose { date: string; until: number; moves: Record<string, Pick<PublicMove, 'change' | 'text'>> }
-const LAST_CLOSE_UNTIL = 660;   // 11:00 ET — 정규장 첫 회차들이 오늘 이유를 쓸 때까지만
+export const LAST_CLOSE_UNTIL = 660;   // 11:00 ET — 정규장 첫 회차들이 오늘 이유를 쓸 때까지만
 /** 프리마켓이 열리면 readMoves 는 오늘 글만 본다. 오늘 글이 나오기 전까지 쓸 직전 정규장의 이유(읽기만). */
 export async function readLastClose(tickers: readonly string[], now = Date.now()): Promise<LastClose | null> {
     const day = etDateOf(now);

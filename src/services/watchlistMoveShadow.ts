@@ -50,6 +50,7 @@ const FOCUS = {
     lead: 'Use only the headline identified by "focus" if it explicitly explains the measured move. Keep the same event. Drop all details from other titles and any inferred effects. If the title is insufficient, answer none.',
 };
 const RECHECK = 'Check the stated headline ids for a specific event linked to the measured move. A matching verb is not proof. If the link is vague, conflicting or unsupported, answer none again.';
+const RESTATE = 'The cited headline does not say this stock or its group moved that way. Check the stated headline ids instead and cite one that links the measured move to a specific event. If the link is vague, conflicting or unsupported, answer none.';
 // Headlines that state this stock's or its group's measured move together with a cause word. The writer sometimes
 // answers none while one of these is in the list; it is asked once more with their ids. Every check still applies.
 const CAUSE_WORD = /\b(?:as|after|on|amid|following|due to|because)\b/i;
@@ -64,7 +65,7 @@ const none = (reason: string, audit: Audit = { writer: null, review: null, cited
     ({ ...audit, status: 'none', reason });
 
 // A reworded instruction is a new question even when the headlines are the same.
-export const PROMPTS = createHash('sha256').update(MOVE_SYSTEM + REVIEW_SYSTEM + JSON.stringify({ REWRITE, FOCUS, RECHECK })).digest('hex').slice(0, 12);
+export const PROMPTS = createHash('sha256').update(MOVE_SYSTEM + REVIEW_SYSTEM + JSON.stringify({ REWRITE, FOCUS, RECHECK, RESTATE })).digest('hex').slice(0, 12);
 function identity(f: MoveFacts) {
     return [PROMPTS, f.date, f.ticker, Math.sign(f.change), f.session === 'closed', f.releaseAt];
 }
@@ -125,8 +126,9 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
                 return true;
             } catch { return false; /* keep the first verdict */ }
         };
-        const stated = !checked.ok && checked.reason === 'writer-none' ? statedCauses(facts) : [];
-        if (stated.length) await rewrite(RECHECK, { stated });
+        const missed = !checked.ok && (checked.reason === 'writer-none' ? RECHECK : checked.reason === 'subject-direction' ? RESTATE : null);
+        const stated = missed ? statedCauses(facts) : [];
+        if (missed && stated.length) await rewrite(missed, { stated });
         // The event was found but the wording broke a form rule: one rewrite with that rule named.
         if (!checked.ok && Object.hasOwn(REWRITE, checked.reason)) {
             const lead = checked.cited[0];
