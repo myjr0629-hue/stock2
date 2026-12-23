@@ -119,6 +119,8 @@ function clauseBounds(src: string): Array<[number, number]> {
         const c = src[i];
         const next = src[i + 1] || '';
         const prev = src[i - 1] || '';
+        // «반도체(SMH, -4.4%)» — 괄호 속 티커와 그 등락 사이의 쉼표는 절 경계가 아니다(맞는 숫자를 «주어 없음»으로 탈락시켰다)
+        if (/[,，、]/.test(c) && /[(（][A-Z][A-Z0-9&.]{0,5}$/.test(src.slice(Math.max(0, i - 7), i)) && /^\s*[-+−±]?\d[\d.,]*\s?%\s*[)）]/.test(src.slice(i + 1, i + 14))) continue;
         const boundary = /[;；。、，!?！？]/.test(c)
             || (c === ',' && !(/\d/.test(prev) && /\d/.test(next)))
             || (c === '.' && !(/\d/.test(prev) && /\d/.test(next)) && (/\s/.test(next) || next === ''));
