@@ -57,11 +57,12 @@ import { confirmedPreDate, nightWindow } from '@/lib/nightQuote';
 import { calcPriceDisplay } from '@/utils/calcPriceDisplay';
 import { buildInsiderSignal } from '@/services/insiderSignal';
 import { computeUnifiedVolatilityRegime } from '@/lib/metrics/volatilityRegime';
-import { formatObservationTime, resolveCommandVolatilityObservation, type CommandVolatilityObservation } from '@/lib/commandVolatilityObservation';
+import { formatObservationTime, isCommandResponseUnavailable, resolveCommandVolatilityObservation, type CommandVolatilityObservation } from '@/lib/commandVolatilityObservation';
 import { buildDeepSnapshot, computeGexStats } from '@/lib/ai/deepSnapshot';
 import { closeLabelOr } from '@/lib/marketSession';
 import { normalizeVwap, vwapDistancePct } from '@/lib/vwap';
 import { SessionErrorMark } from '@/components/app/SessionErrorMark';
+import { createRunOrder, LATE, orLate } from '@/lib/app/runOrder';
 
 /* ═══════════════════════════════════════════
    DEMO DATA — used when API is unreachable
@@ -156,6 +157,8 @@ async function loadChart(ticker: string, range: string): Promise<Candle[] | null
 const CMD_CACHE = new Map<string, { at: number; data: any }>();
 const CMD_CACHE_MAX = 24;
 const CMD_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
+/** 시세(live/ticker)를 기다리는 한계 — 넘으면 먼저 온 자료로 본문을 그린다 */
+const TICKER_WAIT_MS = 4000;
 
 const DEMO = {
   ticker: 'NVDA',
@@ -312,6 +315,7 @@ function CandleChart({ ticker, price, priceSession, vwap, locale = 'en', changeP
     if (loadedKey !== `${ticker}:${range}`) return [];
     if (candles.length === 0) return [];
     const copy = [...candles];
+    if (!(price > 0)) return copy;   // 현재가가 아직 없다 — 마지막 봉을 0 으로 덮지 않는다
     const lastIdx = copy.length - 1;
     const last = copy[lastIdx];
     // ★ [2026-11-04] 현재가는 «같은 세션»의 마지막 봉에만 잇는다.
@@ -337,7 +341,7 @@ function CandleChart({ ticker, price, priceSession, vwap, locale = 'en', changeP
     if (range === '1D' && typeof changePct === 'number' && changePct !== 0) return changePct > 0;
     if (displayCandles.length < 2) return true;
     const firstVal = displayCandles[0].c;
-    return price >= firstVal;
+    return (price > 0 ? price : displayCandles[displayCandles.length - 1].c) >= firstVal;
   }, [range, changePct, displayCandles, price]);
 
   const trendColor = isTrendUp ? '#10b981' : '#ef4444';
@@ -468,7 +472,7 @@ function CandleChart({ ticker, price, priceSession, vwap, locale = 'en', changeP
 
   // Grid lines based on high, low and mid values
   const midPrice = (maxY + minY) / 2;
-  const gridLines = [
+  const gridLines = maxY <= 0 ? [] : [   // 봉도 현재가도 아직 없으면 축은 비운다($0.00 세 줄이 찍혔다)
     { val: maxY, label: maxY.toFixed(2) },
     { val: midPrice, label: midPrice.toFixed(2) },
     { val: minY, label: minY.toFixed(2) }
@@ -700,7 +704,7 @@ function CandleChart({ ticker, price, priceSession, vwap, locale = 'en', changeP
           {showSma20 && <path d={smaPath(sma20)} fill="none" stroke="#8b5cf6" strokeWidth="1.2" opacity="0.7" />}
 
           {/* Real-time current price line and price chip */}
-          <g 
+          {price > 0 && <g 
             transform={`translate(0, ${toY(price)})`} 
             opacity={hoveredIdx !== null ? 0.3 : 1}
             style={{ transition: 'opacity 0.2s ease' }}
@@ -734,7 +738,7 @@ function CandleChart({ ticker, price, priceSession, vwap, locale = 'en', changeP
             >
               ${price.toFixed(2)}
             </text>
-          </g>
+          </g>}
 
           {/* Interactive touch crosshair + dot + Y-axis hover badge */}
           {hoveredIdx !== null && activeCandle && (
@@ -996,6 +1000,7 @@ function AnalystConsensus({
   const sellPct = total > 0 ? Math.round((analyst.sell / total) * 100) : 0;
   const upsidePct = price > 0 ? ((analyst.target - price) / price * 100).toFixed(1) : '0';
   const isUpside = Number(upsidePct) >= 0;
+  const hasUpside = hasTarget && price > 0;   // 현재가가 없으면 괴리는 «+0%» 가 아니라 «—»
 
   const ratingClass = analyst.rating.includes('BUY') ? s.ratingBuy
     : analyst.rating.includes('SELL') ? s.ratingSell : s.ratingHold;
@@ -1078,8 +1083,8 @@ function AnalystConsensus({
             {locale === 'ko' ? '12M 목표가' : locale === 'ja' ? '12M目標株価' : '12M TARGET'}
           </span>
           <span className={s.analystTargetPrice}>{hasTarget ? `$${analyst.target.toFixed(2)}` : '—'}</span>
-          <span className={s.analystTargetUpside} style={{ color: !hasTarget ? 'var(--text-muted)' : isUpside ? 'var(--green)' : 'var(--red)' }}>
-            {hasTarget ? `${isUpside ? '+' : ''}${upsidePct}%` : '—'}
+          <span className={s.analystTargetUpside} style={{ color: !hasUpside ? 'var(--text-muted)' : isUpside ? 'var(--green)' : 'var(--red)' }}>
+            {hasUpside ? `${isUpside ? '+' : ''}${upsidePct}%` : '—'}
           </span>
         </div>
         {analyst.targetHigh > 0 && (
@@ -1624,8 +1629,8 @@ function TechnicalGammaMap({
   const r3 = high + 2 * (pp - low);
   const s3 = low - 2 * (pp - high);
 
-  // Group levels and filter nulls
-  const rawLevels = [
+  // Group levels and filter nulls — 고가·저가를 못 받았으면 피벗은 전부 $0.00 이 되므로 넣지 않는다
+  const rawLevels = !(high > 0 && low > 0) ? [] : [
     { label: 'R3 (Resistance)', val: r3, type: 'pivot', color: 'rgba(239, 68, 68, 0.5)' },
     { label: 'R2 (Resistance)', val: r2, type: 'pivot', color: 'rgba(239, 68, 68, 0.7)' },
     { label: 'R1 (Resistance)', val: r1, type: 'pivot', color: 'rgba(239, 68, 68, 0.95)' },
@@ -1638,7 +1643,7 @@ function TechnicalGammaMap({
   if (callWall) rawLevels.push({ label: 'Call Wall', val: callWall, type: 'gamma', color: '#f43f5e' });
   if (putFloor) rawLevels.push({ label: 'Put Floor', val: putFloor, type: 'gamma', color: '#10b981' });
   if (gammaFlip) rawLevels.push({ label: 'Gamma Flip', val: gammaFlip, type: 'gamma', color: '#f59e0b' });
-  rawLevels.push({ label: 'CURRENT PRICE', val: price, type: 'price', color: '#22d3ee' });
+  if (price > 0) rawLevels.push({ label: 'CURRENT PRICE', val: price, type: 'price', color: '#22d3ee' });
 
   // Sort by value descending
   rawLevels.sort((a, b) => b.val - a.val);
@@ -1690,8 +1695,8 @@ function TechnicalGammaMap({
   }
 
   // Normalize percentages back to safe boundaries [6%, 94%]
-  const newMin = positions[0].pct;
-  const newMax = positions[positions.length - 1].pct;
+  const newMin = positions[0]?.pct ?? 0;
+  const newMax = positions[positions.length - 1]?.pct ?? 0;
   const newRange = newMax - newMin || 1;
   positions = positions.map(p => ({
     ...p,
@@ -2418,6 +2423,21 @@ function CmdDetail({ ticker }: { ticker: string }) {
   const lastConviction = useRef<ConvictionSnapshot | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
+    // ★ [2026-12-24] 느린 시세(live/ticker)가 본문을 붙잡지 않게 — 4초까지만 기다리고, 넘으면 먼저 온 자료로 그린 뒤 늦은 답이 오면 채운다.
+    const order = createRunOrder();   // 늦게 온 옛 회차의 시세가 이미 그려진 새 회차를 덮지 않는다
+    let bodyShown = false;            // 시세 없이라도 본문을 그렸다 — 그 뒤 시세가 끝내 실패해도 본문을 실패 패널로 바꾸지 않는다
+    let priceShown = false;           // 이 종목의 정상 시세가 화면에 있다
+    let flying: Promise<any> | null = null;
+    const requestTicker = () => {
+      // 같은 30초 안의 재시도(8초 간격)는 아직 안 끝난 시세 요청을 나눠 쓴다 — 느린 서버에 같은 요청을 쌓지 않는다
+      if (flying) return flying;
+      // 이 화면은 옵션 체인을 쓰지 않는다 — 800KB 를 받을 이유가 없다
+      const p = fetch(`/api/live/ticker?t=${ticker}&chain=0`, { cache: 'no-store' }).then(r => r.json());
+      flying = p;
+      const done = () => { if (flying === p) flying = null; };
+      p.then(done, done);
+      return p;
+    };
     // 봤던 종목이면 즉시 그린다 — 스켈레톤을 다시 보여줄 이유가 없다.
     const cachedEntry = CMD_CACHE.get(ticker);
     const cacheFresh = cachedEntry && (Date.now() - cachedEntry.at) < CMD_CACHE_MAX_AGE_MS;
@@ -2425,6 +2445,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
       setData(cachedEntry!.data);
       setLoading(false);
       initialLoadRef.current = false;
+      priceShown = true;
       // 재진입: 그려 둔 캐시 화면의 입력 이력도 함께 복원한다 — 다음 회차가 실패해도 직전 실제 값이 이어진다.
       const cd: any = cachedEntry!.data;
       if (lastVolObservation.current?.ticker !== ticker && cd?.volatilityObservation?.ticker === ticker) lastVolObservation.current = cd.volatilityObservation;
@@ -2437,19 +2458,30 @@ function CmdDetail({ ticker }: { ticker: string }) {
     setStaleSince(null);
 
     async function fetchAll() {
+      const run = order.start();
+      const tickerP = requestTicker();
+      const [first, ...rest] = await Promise.allSettled([
+        orLate(tickerP, TICKER_WAIT_MS),
+        fetch(`/api/live/analyst?t=${ticker}`, { cache: 'no-store' }).then(r => r.json()),
+        fetch(`/api/live/fundamentals?t=${ticker}`, { cache: 'no-store' }).then(r => r.json()),
+        fetch(`/api/live/earnings?t=${ticker}`, { cache: 'no-store' }).then(r => r.json()),
+        fetch(`/api/command/unified?t=${ticker}&lang=${locale}`, { cache: 'no-store' }).then(r => r.json()),
+      ] as const);
+      if (cancelled) return;
+      const late = first.status === 'fulfilled' && first.value === LATE;
+      paint(run, first, rest, late);
+      if (!late) return;
+      // 늦은 답은 기다리지 않고 따로 받는다 — 종목을 바꿨으면(cancelled) 버린다
+      void Promise.allSettled([tickerP]).then(([settled]) => { if (!cancelled) paint(run, settled, rest, false); });
+    }
+
+    /** 한 회차를 그린다. tickerPending = 시세가 아직 오는 중(가격 자리는 «—») */
+    function paint(run: number, tickerRes: PromiseSettledResult<any>,
+      [analystRes, fundRes, earningsRes, unifiedRes]: PromiseSettledResult<any>[], tickerPending: boolean) {
+      if (!order.isCurrent('ticker', run)) return;
+      let waiting = false;
       try {
-        const [tickerRes, analystRes, fundRes, earningsRes, unifiedRes] = await Promise.allSettled([
-          // 이 화면은 옵션 체인을 쓰지 않는다 — 800KB 를 받을 이유가 없다
-          fetch(`/api/live/ticker?t=${ticker}&chain=0`, { cache: 'no-store' }).then(r => r.json()),
-          fetch(`/api/live/analyst?t=${ticker}`, { cache: 'no-store' }).then(r => r.json()),
-          fetch(`/api/live/fundamentals?t=${ticker}`, { cache: 'no-store' }).then(r => r.json()),
-          fetch(`/api/live/earnings?t=${ticker}`, { cache: 'no-store' }).then(r => r.json()),
-          fetch(`/api/command/unified?t=${ticker}&lang=${locale}`, { cache: 'no-store' }).then(r => r.json()),
-        ]);
-
-        if (cancelled) return;
-
-        const t = tickerRes.status === 'fulfilled' ? tickerRes.value : null;
+        const t = tickerPending ? null : tickerRes.status === 'fulfilled' ? tickerRes.value : null;
         const a = analystRes.status === 'fulfilled' ? analystRes.value : null;
         const f = fundRes.status === 'fulfilled' ? fundRes.value : null;
         const e = earningsRes.status === 'fulfilled' ? earningsRes.value : null;
@@ -2496,13 +2528,23 @@ function CmdDetail({ ticker }: { ticker: string }) {
         if (!apiPriceOk) {
           const prior = CMD_CACHE.get(ticker);
           if (prior) {
+            if (tickerPending && priceShown) return;   // 조금 전 정상 화면 그대로 — 아직 실패한 것이 아니다
             setData((cur) => (cur && cur.ticker === ticker ? cur : prior.data));
             setStaleSince(prior.at);
             setLoadFailed(false);
+            priceShown = true;
             return;
           }
-          setLoadFailed(true);
+          if (tickerPending) {
+            const arrived = a?.totalAnalysts > 0 || f?.score != null || !!e?.hasData || !isCommandResponseUnavailable(u);
+            if (!arrived && !bodyShown) { waiting = true; return; }   // 그릴 것이 하나도 없다 — 시세를 마저 기다린다
+            bodyShown = true;
+          }
+          if (bodyShown) setLoadFailed(false);
+          else setLoadFailed(true);
         } else {
+          order.take('ticker', run);
+          priceShown = true;
           setLoadFailed(false);
           setStaleSince(null);
         }
@@ -2510,7 +2552,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
         const changePct = t?.display?.changePctPct ?? DEMO.changePct;
         const up = changePct >= 0;
         const session = t?.session ?? DEMO.session;
-        const company = t?.name ?? DEMO.company;
+        const company = t?.name ?? '—';   // 시세가 없을 때 예시 회사명(NVIDIA)을 남의 종목에 붙이지 않는다
 
         const analyst = a?.totalAnalysts > 0 ? {
           rating: a.consensus || DEMO.analyst.rating,
@@ -2626,8 +2668,11 @@ function CmdDetail({ ticker }: { ticker: string }) {
         const high = t?.prices?.high ?? DEMO.high;
         const low = t?.prices?.low ?? DEMO.low;
 
+        // 시세와 함께 온 회차는 예전대로 unified 가 없으면 실패로 다룬다(있던 값을 빈칸으로 덮지 않는다)
+        if (!u && apiPriceOk) throw new Error('command/unified response missing');
         const nextData = {
           ticker,
+          tickerPending,
           company,
           price,
           high,
@@ -2635,7 +2680,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
           change: Math.abs(changeAbs),
           changePct: Math.abs(changePct),
           up,
-          rsi14: u.rsi14 || u.technical?.rsi14 || t?.display?.rsi14 || t?.technical?.rsi14 || 0,
+          rsi14: u?.rsi14 || u?.technical?.rsi14 || t?.display?.rsi14 || t?.technical?.rsi14 || 0,
           vwap: session === 'REG' ? (lastConviction.current?.inputs.vwap ?? null) : normalizeVwap(t?.vwap),
           session,
           analyst,
@@ -2675,10 +2720,10 @@ function CmdDetail({ ticker }: { ticker: string }) {
         if (!cancelled) {
           const prior = CMD_CACHE.get(ticker);
           if (prior) { setData((cur) => (cur && cur.ticker === ticker ? cur : prior.data)); setStaleSince(prior.at); }
-          else setLoadFailed(true);
+          else if (!bodyShown) setLoadFailed(true);
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !waiting) {
           setLoading(false);
           initialLoadRef.current = false;
         }
@@ -2703,7 +2748,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
     }
 
     fetchAllWithRetry();
-    const interval = setInterval(() => { if (!cancelled) fetchAllWithRetry(); }, 30000);
+    const interval = setInterval(() => { flying = null; if (!cancelled) fetchAllWithRetry(); }, 30000);
     return () => { cancelled = true; clearInterval(interval); clearTimeout(partialRetry.current); };
   }, [ticker, retryTick]);
 
@@ -2759,11 +2804,16 @@ function CmdDetail({ ticker }: { ticker: string }) {
 
   const effectiveSession = marketStatus.isHoliday || marketStatus.market === 'closed'
     ? 'CLOSED'
-    : (t?.session || data?.session || 'CLOSED').toUpperCase();
+    : (t?.session || (data && !t ? { pre: 'PRE', regular: 'REG', post: 'POST', closed: 'CLOSED' }[marketStatus.session] : data?.session) || 'CLOSED').toUpperCase();
+
+  const { cache } = useSWRConfig();
+  const polled = cache.get(`/api/live/quotes?symbols=${ticker}`)?.data?.data?.[ticker];
+  // 큰 가격은 시간외에 «정규장 종가»다. 그 종가는 live/ticker 가 주므로, 아직 없을 때 허브의 시간외 체결을 그 자리에 쓰지 않고 폴링의 정규장 값만 쓴다.
+  const extWithoutTicker = !!data && !t && effectiveSession !== 'REG';
 
   const priceInput = {
-    livePrice: wsPrice?.price || livePrice?.price,
-    liveChangePct: wsPrice?.changePct || livePrice?.changePercent,
+    livePrice: extWithoutTicker ? polled?.price : wsPrice?.price || livePrice?.price,
+    liveChangePct: extWithoutTicker ? polled?.changePercent : wsPrice?.changePct || livePrice?.changePercent,
     liveExtPrice: livePrice?.extendedPrice,
     liveExtChangePct: livePrice?.extendedChangePercent,
     liveExtLabel: livePrice?.extendedLabel
@@ -2790,8 +2840,6 @@ function CmdDetail({ ticker }: { ticker: string }) {
   const { displayPrice, displayChangePct, activeExtPrice, activeExtType, activeExtCarry, activeExtPct } = regular;
   // useLivePrice omits the REST trade time when WS supplies the price. Read the
   // already-subscribed response to confirm PRE without another quotes request.
-  const { cache } = useSWRConfig();
-  const polled = cache.get(`/api/live/quotes?symbols=${ticker}`)?.data?.data?.[ticker];
   const now = Date.now();
   const nightSession = nightWindow(now);
   const confirmed = confirmedPreDate(polled, wsPrice, now, nightSession, data?.ticker === ticker ? t?.extended : null);
@@ -2848,6 +2896,8 @@ function CmdDetail({ ticker }: { ticker: string }) {
   const resolvedPrevClose = t?.prices?.prevRegularClose || t?.prevClose || 0;
   const finalChangeAbs = resolvedPrevClose > 0 ? Math.abs(displayPrice - resolvedPrevClose) : Math.abs(t?.display?.changeAbs || data?.change || 0);
   const up = displayChangePct >= 0;
+  // 시세 응답이 없을 때의 0 은 «보합»이 아니라 «모름»이다(기준 종가를 아는 0 만 측정값)
+  const changeKnown = displayPrice > 0 && (!!t || displayChangePct !== 0 || (livePrice?.prevClose ?? 0) > 0);
 
   // ── [GEX→AI] Fetch GEX history stats for AI Deep Analysis ──
   useEffect(() => {
@@ -2876,6 +2926,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
     // holds the previous ticker's numbers, and generating with those poisons
     // the server cache under the NEW ticker (root cause of stale AI panels)
     if (!data || (data as any).ticker !== ticker) return;
+    if ((data as any).tickerPending) return;   // 시세가 아직 오는 중 — 가격 없는 재료로 글을 만들지 않는다
     // ★ [2026-10-07 앱 강화 T5] 재료가 «정착»하기 전에는 부르지 않는다(조기 재료로 생성 금지) — 정착하면 deps 가 바뀌어 이 함수가 다시 불린다.
     if (!(techSettled && insiderSettled && gexSettled && (!macroLoading || macroGrace))) return;
     // the ticker this request is FOR — responses landing after a switch are dropped
@@ -3272,7 +3323,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
   const hasExt = badge.activeExtPrice > 0 && badge.activeExtLabel;
   const whyLoc = locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en';
   const whySession = isOpen ? 'reg' : effectiveSession === 'PRE' && hasExt ? 'pre' : 'closed';
-  const whyChange = whySession === 'pre' ? (badge.activeExtPctKnown ? badge.activeExtPct : null) : displayChangePct;
+  const whyChange = whySession === 'pre' ? (badge.activeExtPctKnown ? badge.activeExtPct : null) : changeKnown ? displayChangePct : null;
   // ★ [2026-10-05] 애프터 첫 체결 전에 잇는 오늘 PRE CLOSE(badge.activeExtCarry)는 «지금 움직이는 값»이 아니다 — 닫힌 칸 모양으로
   const extIsLive = isPrePost && !badge.activeExtCarry;
   const extCardClassName = [
@@ -3458,10 +3509,10 @@ function CmdDetail({ ticker }: { ticker: string }) {
         <div className={s.heroMainRow}>
           <div className={s.heroPriceBlock}>
             <span className={`${s.p2Price} ${flash ? s[`flash-${flash}`] : ''}`}>
-              ${displayPrice.toFixed(2)}
+              {displayPrice > 0 ? `$${displayPrice.toFixed(2)}` : '—'}
             </span>
-            <span className={`${s.p2Chg} ${up ? s.pos : s.neg}`}>
-              {up ? '▲' : '▼'} {up ? '+' : ''}{displayChangePct.toFixed(2)}%
+            <span className={`${s.p2Chg} ${!changeKnown ? '' : up ? s.pos : s.neg}`}>
+              {changeKnown ? <>{up ? '▲' : '▼'} {up ? '+' : ''}{displayChangePct.toFixed(2)}%</> : '—'}
             </span>
           </div>
           {hasExt && (
@@ -3636,7 +3687,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
             <span className={s.heroMetricValue}>
               <LevelValue value={data.premium.maxPain} meta={data.premium.levelMeta} field="maxPain" locale={locale} dash="$—" />
             </span>
-            {data.premium.maxPain > 0 && (() => {
+            {data.premium.maxPain > 0 && displayPrice > 0 && (() => {
               const mpDiff = ((displayPrice - data.premium.maxPain) / data.premium.maxPain) * 100;
               return (
                 <span className={s.heroMetricSub} style={{ color: Math.abs(mpDiff) <= 1.5 ? 'var(--amber)' : mpDiff > 0 ? 'var(--red)' : 'var(--green)' }}>
@@ -3650,7 +3701,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
             <span className={s.heroMetricValue}>
               <LevelValue value={data.premium.gammaFlipRaw} meta={data.premium.levelMeta} field="gammaFlipLevel" locale={locale} dash="$—" />
             </span>
-            {data.premium.gammaFlipRaw > 0 && (() => {
+            {data.premium.gammaFlipRaw > 0 && displayPrice > 0 && (() => {
               const gfDiff = gammaFlipDistancePct(displayPrice, data.premium.gammaFlipRaw) ?? 0;
               return (
                 <span className={s.heroMetricSub} style={{ color: gfDiff >= 0 ? 'var(--green)' : 'var(--red)' }}>
@@ -3702,7 +3753,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
           <div className={s.p2Vital}>
             <div className={`${s.k} ${s.lblAnchor}`}>VWAP<MetricInfo term="vwap" locale={locale} size={10} /></div>
             <div className={s.v}>{data.vwap !== null && data.vwap > 0 ? `$${data.vwap.toFixed(2)}` : '—'}</div>
-            {data.vwap !== null && data.vwap > 0 && (() => {
+            {data.vwap !== null && data.vwap > 0 && displayPrice > 0 && (() => {
               const vwapDiff = ((displayPrice - data.vwap) / data.vwap) * 100;
               const vwapColor = vwapDiff >= 0 ? 'var(--green)' : 'var(--red)';
               return (
