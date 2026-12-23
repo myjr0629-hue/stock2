@@ -62,6 +62,10 @@ const nextConfig = {
             './.next/cache/**',
         ],
     },
+    // 종목별 미리보기 그림이 읽는 글꼴 — 동적 경로라 자동 추적에 안 잡혀 배포본에서 빠졌다
+    outputFileTracingIncludes: {
+        '/**/why/**': ['./src/assets/why/*'],
+    },
     // [PERF] 패키지 import 최적화 — lucide-react tree-shaking 강화
     // [Remotion] Prevent bundling issues with Remotion renderer in Next.js
     serverExternalPackages: ['@remotion/renderer'],
