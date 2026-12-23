@@ -5,6 +5,7 @@ import { getMarketStatusSSOT } from '@/services/marketStatusProvider';
 import { reconstructLastSession, type LastSessionData } from '@/services/lastSession';
 import { peekExtendedSessionClosesAndWarm, isTradeInExtSession, pickRegularPreClose, recallProvisionalPreCloses, rememberProvisionalPreClose, type ExtSessionClose, type ProvisionalPreStored } from '@/services/extendedSessionClose';
 import { etDateOf, etMinutesOf, shownRegularSessionDate, etLastClosedSessionDate } from '@/lib/marketCalendar';
+import type { bulkCloseCache } from '@/services/bulkCloseCache';
 import { correctBulkSnapshot, regularQuoteProvenance } from '@/lib/bulkQuoteClose';
 import { overlayBulkWithHub, HUB_OVERLAY_MIN_SYMBOLS, HUB_OVERLAY_MAX_SYMBOLS } from '@/lib/hubLiveOverlay';
 
@@ -121,6 +122,8 @@ export async function GET(request: Request) {
         // Now: Single batch call to /v2/snapshot/locale/us/markets/stocks/tickers?tickers=NVDA,TSLA,...
         // All downstream logic (session-aware price, changePct) is unchanged.
         const tickerString = tickers.join(',');
+        const ended = session === 'post' || session === 'closed';
+        let savedClose: Awaited<ReturnType<typeof bulkCloseCache>> | undefined;
         const loadRows = async (): Promise<QuoteRow[]> => {
         let results: QuoteRow[] = [];
         try {
@@ -163,18 +166,21 @@ export async function GET(request: Request) {
                 })
             );
         }
+        if (ended && results.some(r => r.snapshot?._eodProvisional)) {
+            const now = Date.now(), last = etLastClosedSessionDate(now);
+            const need = results.filter(r => r.snapshot?._eodProvisional && r.snapshot._eodDate === last);
+            if (need.length) {
+                try {
+                    const { bulkCloseCache } = await import('@/services/bulkCloseCache');
+                    savedClose = await bulkCloseCache(need.map(r => r.ticker), last, now);
+                } catch { /* 저장본이 없으면 캡처 가격을 유지한다. */ }
+            }
+        }
         return results;
         };
         let results = session === 'regular' && tickers.length <= HUB_OVERLAY_MAX_SYMBOLS
             ? await loadRegularRows(tickers, loadRows)
             : await loadRows();
-
-        // ── 31개 이상 한 요청(벌크 경로) — 정규장 밖에선 day.c 가 시간외 호가 중간값이다 → 마지막 정규장 종가로 바로잡는다(src/lib/bulkQuoteClose.ts · 벤더 호출 0) ──
-        //   (Intel 섹터 화면이 90여 종목을 한 요청으로 묻는다 — 10/13 NVDA 224.54(실제 종가 226.32))
-        if (session !== 'regular' && results.some((r) => r.snapshot && r.snapshot._eodDate)) {
-            const lastClosed = etLastClosedSessionDate(Date.now());
-            results = results.map((r) => (r.snapshot && r.snapshot._eodDate ? { ...r, snapshot: correctBulkSnapshot(r.snapshot, lastClosed) } : r));
-        }
 
         // ── 31~100개 한 요청(벌크 경로) 정규장 — 벌크 행의 «지금 가격» 은 벤더 스냅샷 CSV 의 호가 중간값이라 최대 약 20분 묵는다(파일 자체가 15분 늦고 5분 캐시, HOOD 109.52 vs 110.19) ──
         //   가격 허브(실시간 WS)의 마지막 체결로 가격만 덮는다(src/lib/hubLiveOverlay.ts · 벤더 REST 호출 0). 허브가 느리거나 값이 이상하면 덮지 않는다 = 예전 값.
@@ -237,6 +243,13 @@ export async function GET(request: Request) {
             }
         }
 
+        // ── 31개 이상 한 요청(벌크 경로) — 정규장 밖에선 day.c 가 시간외 호가 중간값이다 → 마지막 정규장 종가로 바로잡는다(src/lib/bulkQuoteClose.ts · 벤더 호출 0) ──
+        //   (Intel 섹터 화면이 90여 종목을 한 요청으로 묻는다 — 10/13 NVDA 224.54(실제 종가 226.32))
+        if (session !== 'regular' && results.some((r) => r.snapshot && r.snapshot._eodDate)) {
+            const lastClosed = etLastClosedSessionDate(Date.now());
+            results = results.map((r) => (r.snapshot && r.snapshot._eodDate ? { ...r, snapshot: correctBulkSnapshot(r.snapshot, lastClosed, savedClose?.(r.ticker)) } : r));
+        }
+
         // [HOLIDAY] Reconstruct the last real session — see src/services/lastSession.ts.
         //
         // ★ 2026-09-07(노동절) 실측: 휴장의 지문은 «빈 바» 하나가 아니라 둘이다.
@@ -250,7 +263,7 @@ export async function GET(request: Request) {
         let reconMap: Record<string, LastSessionData> = {};
         if (session === 'closed') {
             const holidayTickers = results
-                .filter(r => r.snapshot && shouldReconstruct(marketStatus.isHoliday, r.snapshot))
+                .filter(r => r.snapshot && !r.snapshot._savedClose && shouldReconstruct(marketStatus.isHoliday, r.snapshot))
                 .map(r => r.ticker);
             if (holidayTickers.length > 0) {
                 reconMap = await reconstructLastSession(holidayTickers);
@@ -428,8 +441,11 @@ export async function GET(request: Request) {
                 : (extendedLabel || undefined);
             const outExtChangePct = recon ? recon.postChangePct : extendedChangePct;
 
+            const provenance = regularQuoteProvenance(S, session, outPrice);
+            const provisional = ended && S._eodProvisional && provenance.regularKind !== 'close';
             data[ticker] = {
-                ...regularQuoteProvenance(S, session, outPrice),
+                ...provenance,
+                ...(provisional && { provisional: true }),
                 price: outPrice,
                 previousClose: outPrevClose,
                 prevClose: outPrevClose,
@@ -446,9 +462,9 @@ export async function GET(request: Request) {
                 extendedKind: recon ? (recon.postPrice > 0 ? 'close' : null) : (outExtPrice > 0 ? extendedKind : null),
                 extendedTime: recon ? null : (outExtPrice > 0 ? extendedTime : null),
                 // 표시 문구와 종가 확정 규칙은 그대로 두고, 가격의 정의·원천시각을 전달한다.
-                priceBasis: session === 'regular' ? (S.priceBasis ?? S.lastTrade?.basis ?? null) : (S._closeCorrected ? 'eod_close' : null),
-                priceSource: session === 'regular' ? (S.priceSource ?? S.lastTrade?.source ?? null) : (S._closeCorrected ? 'intrinio_eod' : null),
-                priceTime: session === 'regular' ? (S.priceTime ?? lastTradeMs) : null,
+                priceBasis: session === 'regular' ? (S.priceBasis ?? S.lastTrade?.basis ?? null) : provisional ? (S._savedClose ? 'trade' : null) : (S._closeCorrected ? 'eod_close' : null),
+                priceSource: session === 'regular' ? (S.priceSource ?? S.lastTrade?.source ?? null) : provisional ? (S._savedClose?.source ?? null) : (S._closeCorrected ? 'intrinio_eod' : null),
+                priceTime: session === 'regular' ? (S.priceTime ?? lastTradeMs) : (S._savedClose?.time || null),
                 extendedBasis: outExtPrice > 0 ? (recon ? 'session_close' : extendedBasis) : null,
                 extendedSource: outExtPrice > 0 && !recon ? extendedSource : null,
                 volume: S.day?.v || (S._rescued ? null : 0),   // 허브 체결로 만든 행은 거래량을 모른다

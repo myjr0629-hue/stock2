@@ -2458,6 +2458,7 @@ async function buildMarketTickers(): Promise<any[]> {
             // 벌크 EOD 의 종가·등락 — 31개 이상 한 요청의 /api/live/quotes 가 마감·프리·애프터에 day.c(호가 중간값)를 정규장 종가로 바로잡을 때 쓴다(src/lib/bulkQuoteClose.ts)
             _eodClose: e.c,
             _eodChg: e.chg,
+            ...(e.provisional && { _eodProvisional: true, _eodPrevMissing: !!e.prevMissing }),
         });
     }
     return out;
