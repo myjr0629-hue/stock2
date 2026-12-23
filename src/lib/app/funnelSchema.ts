@@ -255,6 +255,7 @@ const storefrontCodes = [
   ['IN', 'IND'], ['US', 'USA'], ['KR', 'KOR'], ['JP', 'JPN'], ['ID', 'IDN'], ['PH', 'PHL'],
   ['BR', 'BRA'], ['GB', 'GBR'], ['DE', 'DEU'], ['VN', 'VNM'], ['PK', 'PAK'], ['BD', 'BGD'],
   ['NG', 'NGA'], ['EG', 'EGY'], ['TR', 'TUR'], ['MX', 'MEX'],
+  ['CA', 'CAN'], ['AU', 'AUS'], // 2026-12-24 배포 전 기록은 other 에 섞여 있다
 ] as const;
 
 export function cancelCountry(value: unknown) {

@@ -210,7 +210,7 @@ async function paywallCtaRows(ns, dates, readKeys) {
   return rows;
 }
 
-const CANCEL_COUNTRIES = ['IN', 'US', 'KR', 'JP', 'ID', 'PH', 'BR', 'GB', 'DE', 'VN', 'PK', 'BD', 'NG', 'EG', 'TR', 'MX', 'other', 'xx'];
+const CANCEL_COUNTRIES = ['IN', 'US', 'KR', 'JP', 'ID', 'PH', 'BR', 'GB', 'DE', 'VN', 'PK', 'BD', 'NG', 'EG', 'TR', 'MX', 'CA', 'AU', 'other', 'xx'];
 const PREPAID_REASONS = ['not_in', 'error', 'no_offering', 'no_package', 'mismatch'];
 
 async function androidCancelRows(ns, dates, readKeys, miss) {

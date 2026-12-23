@@ -41,7 +41,7 @@ test('Android 구매 취소는 기존 buy_cancel 을 즉시 보내고 국가는 
     assert.equal(calls, Number(os === 'android'));
   }
   const { trackFunnelOutcome } = require('../src/lib/app/funnel');
-  read = async () => ({ countryCode: 'CA' });
+  read = async () => ({ countryCode: 'CAN' });
   trackFunnelOutcome('buy', cancelled);
   await flush();
   read = async () => { throw Error(); };
@@ -60,7 +60,7 @@ test('Android 구매 취소는 기존 buy_cancel 을 즉시 보내고 국가는 
   await flush();
   finish({ countryCode: 'US' });
   await flush();
-  assert.deepEqual(beacons.filter(q => q.get('st') === 'cancel_country').map(q => q.get('country')), ['other', 'xx', 'xx']);
+  assert.deepEqual(beacons.filter(q => q.get('st') === 'cancel_country').map(q => q.get('country')), ['CA', 'xx', 'xx']);
 });
 
 test('실제 카드 조회에서 사유를 구분하되 오퍼링·패키지·상품 문제는 기존 prepaid_hidden_mismatch 합계를 유지하고 재마운트는 한 번만 센다', async t => {
@@ -163,11 +163,12 @@ test('수집 경로의 닫힌 값만 1일·7일 두 줄에 합산하고 구매 �
   }
   t.mock.timers.tick(86400000);
   const today = etDay();
-  const allowed = 'IN US KR JP ID PH BR GB DE VN PK BD NG EG TR MX'.split(' ');
+  const allowed = 'IN US KR JP ID PH BR GB DE VN PK BD NG EG TR MX CA AU'.split(' ');
   for (const country of allowed) {
     assert.equal(cancelCountry(country.toLowerCase()), country);
     await hit('cancel_country', 'country=' + country);
   }
+  assert.deepEqual(['CAN', 'aus', 'FRA'].map(cancelCountry), ['CA', 'AU', 'other']);
   await hit('cancel_country', 'country=FR');
   await hit('cancel_country'); // No field → xx.
   await hit('buy_cancel', 'country=KR'); // The cancel beacon itself never writes a country.
