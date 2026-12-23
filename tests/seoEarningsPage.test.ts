@@ -35,7 +35,7 @@ let calendar: any = {
   rows: [
     { ticker: T, date: D, hour: 'amc', epsEstimate: 1, revenueEstimate: 1, quarter: 3, year: 2026 },
     { ticker: T, date: addDays(D, 90), hour: 'amc', epsEstimate: 1, revenueEstimate: 1, quarter: 4, year: 2026 },
-    { ticker: N, date: addDays(today, 70), hour: '', epsEstimate: 1, revenueEstimate: 1, quarter: 1, year: 2027 },
+    { ticker: N, date: addDays(today, 70), hour: '', epsEstimate: null, revenueEstimate: null, quarter: 1, year: 2027 },
     { ticker: 'ZZZZ', date: D, hour: 'amc', epsEstimate: 1, revenueEstimate: 1, quarter: 1, year: 2027 },
   ],
 };

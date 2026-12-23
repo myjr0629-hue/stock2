@@ -7,7 +7,7 @@ import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import {
-  EARNINGS_PAGE_TICKERS, EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, companyNames, earningsPath, earningsStickyHref, expectedText,
+  EARNINGS_PAGE_TICKERS, EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, companyNames, earningsPath, earningsStickyHref, expectedText, hubIndexable,
   confirmedLocalWhen, localWhenText, md, monthsJa, nameWithTicker, recentConfirmedThisWeek, toLoc, weekWindows, type EpCalendarRow,
 } from '@/lib/seo/earningsPage';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
@@ -41,7 +41,7 @@ async function load(locale: string) {
   const l = toLoc(locale), c = EP_COPY[l];
   const title = snap.calendarOk && upcoming.length && c.hubMonthTitle
     ? c.hubMonthTitle(monthsJa(upcoming.map((v) => v.next!.date)), upcoming.some((v) => confirmedLocalWhen(v.next!, l, nowMs))) : c.hubTitle;
-  return { l, title, nowMs, snap, views, upcoming, graded, thisWeek: inWin(thisWeek), nextWeek: inWin(nextWeek), pastDays: thisWeek[0] < today };
+  return { l, title, nowMs, snap, upcoming, graded, thisWeek: inWin(thisWeek), nextWeek: inWin(nextWeek), pastDays: thisWeek[0] < today };
 }
 
 /** 설명 앞머리용 «엔비디아 11/17» 몇 개 — 예상 변동폭이 큰 순(검색에서 많이 찾는 종목이 앞에 오도록 값 기준, 임의 선택 없음) */
@@ -53,11 +53,11 @@ function soonItems(list: WeekItem[], l: ReturnType<typeof toLoc>, estTag: string
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { l, title, snap, views, thisWeek, nextWeek } = await load((await params).locale);
+  const { l, title, nowMs, snap, thisWeek, nextWeek } = await load((await params).locale);
   const c = EP_COPY[l];
   const base = publicBase();
   const url = `${base}${earningsPath(l)}`;
-  const any = views.some((v) => v.indexable);
+  const any = hubIndexable(snap, nowMs);
   const soon = snap.calendarOk ? soonItems([...thisWeek, ...nextWeek], l, c.estTag) : [];
   const description = soon.length ? `${c.hubSoonDesc(soon)} ${c.hubMetaDesc}` : c.hubMetaDesc;
   return {

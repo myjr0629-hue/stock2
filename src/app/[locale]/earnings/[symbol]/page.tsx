@@ -213,13 +213,13 @@ export default async function EarningsTickerPage(props: Props) {
               <span className="ep-date">{c.when({ date: next.date, hour: next.hour, etTime: next.etTime })}</span>
               {nextLocal && <p className="ep-local">{nextLocal}</p>}
               <span className={`ep-chip${next.dateStatus === 'confirmed' ? ' ok' : ''}`}>{next.dateStatus === 'confirmed' ? c.statusConfirmed : c.statusEst}</span>
-              {isDatePage(ticker) && (
+              {view.showEstimates && (
                 <p className="ep-sub">
                   {[
-                    next.quarter ? `Q${next.quarter}${next.year ? ` FY${String(next.year).slice(-2)}` : ''}` : '—',
+                    next.quarter ? `Q${next.quarter}${next.year ? ` FY${String(next.year).slice(-2)}` : ''}` : isDatePage(ticker) ? '—' : '',
                     `EPS ${fmtEpsUsd(next.epsEstimate)}`,
                     `${{ ko: '매출', ja: '売上', en: 'Rev' }[l]} ${fmtRevUsd(next.revenueEstimate)}`,
-                  ].join(' · ')}{c.estTag}
+                  ].filter(Boolean).join(' · ')}{c.estTag}
                 </p>
               )}
               {released && <p>{c.phaseDone}</p>}

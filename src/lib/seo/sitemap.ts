@@ -5,7 +5,7 @@ import { isFlowTicker } from './flowTicker';
 import { hasIndexablePicks, buildView } from '@/lib/todayPicks/view';
 import { readPicks } from '@/services/todayPicksService';
 import { CONCEPT_SLUGS } from '@/lib/seo/concepts';
-import { indexableTickers, isDatePage } from '@/lib/seo/earningsPage';
+import { hubIndexable, indexableTickers, isDatePage } from '@/lib/seo/earningsPage';
 import { buildScorecardPage } from '@/lib/seo/earningsScorecardPage';
 
 // Programmatic sitemap. Starts with a curated set of high-search tickers for the
@@ -76,7 +76,7 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
     .then((snap) => {
       const earningsTickers = indexableTickers(snap, now);
       const hubTickers = earningsTickers.filter(t => !isDatePage(t));
-      const hasHub = hubTickers.length > 0;
+      const hasHub = hubIndexable(snap, now);
       const hasScorecard = hasHub && buildScorecardPage(snap, now, hubTickers).indexable;
       return { earningsTickers, hasHub, hasScorecard };
     })

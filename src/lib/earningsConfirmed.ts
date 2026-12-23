@@ -86,6 +86,7 @@ export interface PendingEarnings {
  *   · 지난 발표(11/18~11/25): LOW·CRWD·ZS·SYM·DELL·WDAY·DE — 실적 보도자료(8-K 첨부 99.1) 원문, 시각은 EDGAR 접수 시각(ET)·원문 공개 시각.
  *   · 다가올 발표(12/1~12/17): MDB·MRVL·OKTA·CRM·SNOW·PATH·S·AVGO·PL·MU·NKE — 회사 일정 공지(원문 또는 사본).
  *   · 넣지 않은 것: ORCL(회계 2분기 일정 공지 아직 없음) · AI(C3.ai — IR 원문 403, 기계 판독 사본 못 찾음). 목록이 다시 마르면 /api/cron/earnings-actuals 가 경보를 남긴다(listRunway).
+ * 2026-12-24: ORCL 12/14(일정 공지)·MU 12/17(실적 보도자료 공개 시각) 장 마감 후 확인.
  * 티커 알파벳순으로 둔다(찾기 쉽게). 한 종목 한 항목(다음 분기 공지가 나오면 그 줄을 바꾼다).
  */
 export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
@@ -559,10 +560,10 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: '회사 FAQ Q1 표: Earnings will be released after the stock market closes. 정확한 결과 공개 시각은 공란 유지(통화 시각과 구별).',
   },
   {
-    ticker: 'MU', date: '2026-12-17', hour: '', callEtTime: '16:30', sourceKind: 'company-pr', announcedOn: '2026-11-19', verifiedAt: '2026-11-26T03:20:00Z',
-    sourceUrl: 'https://www.quiverquant.com/news/Micron+Technology+Announces+Date+for+Fiscal+First+Quarter+2026+Earnings+Conference+Call',
-    quote: 'will hold its fiscal first quarter earnings conference call on Thursday, Dec. 17, 2026, at 2:30 p.m. Mountain time',
-    note: 'GlobeNewswire 2026-11-19 사본(원문·IR 은 봇 차단 — 주소의 «2026»은 사본 쪽 오기, 본문은 회계 2027 1분기). 결과 공개 시각 미공지 — 통화 2:30pm MT(=4:30pm ET)뿐이라 hour 는 비운다.',
+    ticker: 'MU', date: '2026-12-17', hour: 'amc', callEtTime: '16:30', sourceKind: 'company-pr', announcedOn: '2026-11-19', verifiedAt: '2026-12-23T16:38:00Z',
+    sourceUrl: 'https://finviz.com/news/434967/micron-technology-inc-reports-record-results-for-the-first-quarter-of-fiscal-2027',
+    quote: 'BOISE, Idaho, Dec. 17, 2026 (GLOBE NEWSWIRE) -- Micron Technology, Inc. (Nasdaq: MU) today announced results for its first quarter of fiscal 2027',
+    note: '실제 실적 보도자료(GlobeNewswire) 사본 — 공개 2026-12-17 4:01 PM ET → 장 마감 후. 일정 공지(11/19)에는 통화 2:30pm MT(=4:30pm ET)만 있었다. IR·EDGAR 원문은 봇 차단.',
   },
   {
     ticker: 'NEE', date: '2026-10-21', hour: 'bmo', sourceKind: 'company-pr', announcedOn: '2026-10-07', verifiedAt: '2026-10-07T16:55:00Z',
@@ -618,6 +619,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     sourceUrl: 'https://finviz.com/news/413169/okta-to-announce-third-quarter-fiscal-year-2027-financial-results-on-december-1-2026',
     quote: 'after the U.S. market close on Tuesday, December 1, 2026',
     note: 'Business Wire 2026-11-02 사본. 통화 5:00pm ET.',
+  },
+  {
+    ticker: 'ORCL', date: '2026-12-14', hour: 'amc', callEtTime: '17:00', sourceKind: 'company-pr', announcedOn: '2026-12-07', verifiedAt: '2026-12-23T16:38:00Z',
+    sourceUrl: 'https://finviz.com/news/430577/oracle-sets-the-date-for-its-second-quarter-fiscal-year-2027-earnings-announcement',
+    quote: 'second quarter fiscal year 2027 results will be released on Monday, December 14th, after the close of the market',
+    note: 'PR Newswire 2026-12-07 사본(IR 원문은 봇 차단). 통화 4:00pm CT(=5:00pm ET). 실적 보도자료 공개 2026-12-14 4:05 PM ET.',
   },
   {
     ticker: 'OXY', date: '2026-11-09', hour: 'amc', sourceKind: 'company-pr', announcedOn: '2026-10-01', verifiedAt: '2026-11-09T00:40:00Z',
@@ -952,7 +959,6 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
  *   NVDA: Wall Street Horizon 은 11/17 «CONFIRMED» 이지만 NVIDIA IR 이벤트 피드에 3분기 일정이 없고(작년엔 10/29 에 공지) 항상 수요일(11/18)에 발표해 FMP 와 갈린다 — 회사 공지 전으로 둔다.
  */
 export const PENDING_EARNINGS: PendingEarnings[] = [
-  { ticker: 'ORCL', checkedAt: '2026-10-07T16:45:00Z', until: '2026-10-22', note: 'IR 피드 최신 9/12 — 회계 2분기 일정 공지 없음' },
 ];
 
 /**

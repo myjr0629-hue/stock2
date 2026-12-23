@@ -69,5 +69,29 @@ const test = async (name: string, run: () => unknown) => { await run(); checks++
     assert.equal((await hub.generateMetadata(at('ja'))).title, EP.EP_COPY.ja.hubTitle);
     calendar = saved; svc._resetEarningsPageMemo();
   });
+  await test('핵심 종목 — 다음 발표일과 EPS·매출 추정이 본문에 있을 때만 색인하고, 날짜뿐이면 닫아 둔다', async () => {
+    const page = require('../src/app/[locale]/earnings/[symbol]/page');
+    for (const [l, sales, est] of [['ko', '매출', '(예정)'], ['en', 'Rev', ' (est.)'], ['ja', '売上', '(予定)']]) {
+      const h = renderToStaticMarkup(await page.default(at(l, 'ORCL')));
+      assert.equal((await page.generateMetadata(at(l, 'ORCL'))).robots.index, true, l);
+      assert.ok(h.includes(`<p class="ep-sub">EPS $2.07 · ${sales} $23.8B${est}</p>`), h.match(/EPS[^<]*/)?.[0]);
+      save('ORCL', l, h);
+      for (const t of ['VKTX', 'AEP', 'AMAT']) assert.equal((await page.generateMetadata(at(l, t))).robots.index, false, t); // 매출 추정 없음·추정 없음·일정 없음
+      // 예상 변동폭이 있는 기존 종목은 화면이 그대로다
+      const msft = renderToStaticMarkup(await page.default(at(l, 'MSFT')));
+      assert.ok(msft.includes('±6.6%') && !msft.includes('EPS $'));
+    }
+    const { buildSitemap } = require('../src/lib/seo/sitemap');
+    const urls = (await buildSitemap()).map((e: any) => new URL(e.url).pathname);
+    for (const l of ['ko', 'en', 'ja']) {
+      assert.ok(urls.includes(`/${l}/earnings/ORCL`));
+      for (const t of ['VKTX', 'AEP', 'AMAT']) assert.ok(!urls.includes(`/${l}/earnings/${t}`));
+    }
+  });
+  await test('ORCL 12/14·MU 12/17 — 회사 자료로 확인한 장 마감 후', () => {
+    const past = EP.pastConfirmedEntries(now);
+    for (const [ticker, date] of [['ORCL', '2026-12-14'], ['MU', '2026-12-17']])
+      assert.ok(past.some((r: any) => r.ticker === ticker && r.date === date && r.hour === 'amc'));
+  });
   console.log(`${checks} checks passed`);
 })().catch(e => { console.error(e); process.exitCode = 1; });

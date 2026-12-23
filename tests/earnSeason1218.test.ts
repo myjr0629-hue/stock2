@@ -187,6 +187,12 @@ async function checkExistingPages() {
   for (const ticker of mainEp.EARNINGS_PAGE_TICKERS) {
     for (const locale of ['ko', 'en', 'ja']) {
       const input = props(locale, ticker);
+      // 예상 변동폭·채점이 없던 종목은 추정치를 본문에 보이고 색인한다(12/24) — 그 밖의 화면은 그대로여야 한다
+      if (ep.buildEarningsPageView(ticker, await snapshots.readEarningsPageSnapshot()).showEstimates) {
+        assert.match(renderToStaticMarkup(await page.default(input)), /data-indexable="1"[\s\S]*<p class="ep-sub">EPS \$/);
+        assert.equal((await page.generateMetadata(input)).robots.index, true);
+        continue;
+      }
       const actual = await page.default(input);
       const before = await mainPage.default(input);
       assert.equal(renderToStaticMarkup(actual), renderToStaticMarkup(before), ticker + ' ' + locale);

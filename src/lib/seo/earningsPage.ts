@@ -10,7 +10,7 @@
 //     impliedForRow 로(실적 캘린더·실적 주간과 같은 문), 채점은 scorecardPairOf(채점표·영수증과 같은 판정) 그대로.
 //   · 새 공급사 호출 0 · AI 생성 0 · Redis 쓰기 0 — 읽기는 services/earningsPageService 한 곳(묶음 공유 메모).
 //   · 문장의 주어는 미국 주식(주가), 옵션은 근거. 방향 예측·매수/매도 권유 없음.
-//   · 기존 종목은 예상 변동폭이나 채점이 있어야 색인한다. 확장 종목에는 날짜 외에 분기·EPS 추정·매출 추정 중 하나가 필요하다.
+//   · 기존 종목은 예상 변동폭·채점, 또는 다음 발표일과 EPS·매출 추정(본문에 표시)이 있어야 색인한다. 확장 종목에는 날짜 외에 분기·EPS 추정·매출 추정 중 하나가 필요하다.
 // 순수 함수만 둔다(서버·시험 공용). 비밀값 금지 — 이 저장소는 공개다.
 // ============================================================================
 
@@ -136,7 +136,8 @@ function epRow(r: any, t: string, d: string): EpCalendarRow {
       year: Number.isInteger(r.year) ? r.year : null,
       epsEstimate: Number.isFinite(r.epsEstimate) ? r.epsEstimate : null,
       revenueEstimate: Number.isFinite(r.revenueEstimate) ? r.revenueEstimate : null,
-    } : {}),
+    } : Number.isFinite(r.epsEstimate) && Number.isFinite(r.revenueEstimate)
+      ? { epsEstimate: r.epsEstimate, revenueEstimate: r.revenueEstimate } : {}),
     ...(etTime ? { etTime } : {}),
     ...(r.dateStatus === 'confirmed' || r.dateStatus === 'est' ? { dateStatus: r.dateStatus } : {}),
   };
@@ -195,8 +196,10 @@ export interface EarningsPageView {
   implied: EpImplied | null;
   /** 완성된 채점(최근 것 먼저) */
   history: ScorecardRow[];
-  /** 색인할 만한가 — 예상 변동폭 또는 채점이 하나라도 있다 */
+  /** 색인할 만한가 — 예상 변동폭·채점이 하나라도 있거나, 다음 발표일과 추정치가 본문에 있다 */
   indexable: boolean;
+  /** 다음 발표 칸에 추정치 줄을 보이는가 — 확장 종목 전부, 기존 종목은 예상 변동폭·채점이 없어 추정치가 색인 근거일 때 */
+  showEstimates: boolean;
   calendarOk: boolean;
   /** 채점 기록을 전부 읽었는가 — 아니면 «기록 없음»이라 말하지 않고 일부만으로 집계하지 않는다 */
   recordsOk: boolean;
@@ -280,16 +283,27 @@ export function buildEarningsPageView(ticker: string, snap: EarningsPageSnapshot
       implied = { pct: split ? v.eventMovePct! : v.pct, basis: split ? 'event-split' : 'straddle', expiry: v.expiry ?? null, session: v.session ?? null, quote: v.basis ?? null };
     }
   }
+  // 날짜 하나만 있는 얇은 페이지는 열지 않는다 — EPS·매출 추정이 둘 다 있어 본문에 보일 때만
+  const estimatesOnly = !dateOnly && !implied && !history.length && snap.calendarOk
+    && Number.isFinite(next?.epsEstimate) && Number.isFinite(next?.revenueEstimate);
   const indexable = dateOnly
     ? snap.calendarOk && !!next && (next.quarter != null || Number.isFinite(next.epsEstimate) || Number.isFinite(next.revenueEstimate))
-    : Boolean(implied) || history.length > 0;
-  return { ticker, next, following, implied, history, indexable, calendarOk: snap.calendarOk,
+    : Boolean(implied) || history.length > 0 || estimatesOnly;
+  return { ticker, next, following, implied, history, indexable, showEstimates: dateOnly || estimatesOnly, calendarOk: snap.calendarOk,
     recordsOk: snap.recordsOk, packOk: dateOnly || (snap.packAt != null && snap.calendarOk) };
 }
 
 /** 사이트맵·허브용 — 색인할 종목 목록(페이지 메타와 같은 판정) */
 export function indexableTickers(snap: EarningsPageSnapshot, nowMs: number = Date.now()): string[] {
   return Array.from(TICKER_SET).filter((t) => buildEarningsPageView(t, snap, nowMs).indexable);
+}
+
+/** 허브를 색인할 만한가 — 허브 목록은 예상 변동폭·채점으로만 채워지므로, 추정치만으로 열린 종목은 세지 않는다 */
+export function hubIndexable(snap: EarningsPageSnapshot, nowMs: number = Date.now()): boolean {
+  return EARNINGS_PAGE_TICKERS.some((t) => {
+    const v = buildEarningsPageView(t, snap, nowMs);
+    return v.implied != null || v.history.length > 0;
+  });
 }
 
 // ── 표기 ─────────────────────────────────────────────────────────────────────
