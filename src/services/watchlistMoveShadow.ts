@@ -12,6 +12,8 @@ import { articleRef, mergeMoveNews, moveNewsKey, refreshMoveNews } from './watch
 import type { EarningsRow } from './earningsCalendarService';
 
 const TTL = 5 * 86400;
+// 확인된 이유는 공개 «왜» 페이지의 지난 이력이 된다 — 5일이면 연휴 한 번에 지워져 검색에 오른 페이지가 비어 버린다
+const VERIFIED_TTL = 35 * 86400;
 export const MOVE_CAP = 1200;
 // 장중에 다 쓰면 가장 많이 읽히는 마감 뒤 이유를 만들지 못한다 — 마감 몫을 남긴다
 export const MOVE_CAP_OPEN = 800;
@@ -241,7 +243,7 @@ export async function prepareMoveBatch(ts: string[], rows: Record<string, any>, 
                 if (kept.status === 'ai') { facts = merged; result = kept; }
             }
         }
-        if (!await setInCache(moveKey(ticker, day), { at, until, facts, prompts: PROMPTS, ...result }, TTL)) throw new Error('move-write');
+        if (!await setInCache(moveKey(ticker, day), { at, until, facts, prompts: PROMPTS, ...result }, result.status === 'ai' ? VERIFIED_TTL : TTL)) throw new Error('move-write');
         await setInCache(moveDueKey(ticker, day), until, 900);
     };
 }

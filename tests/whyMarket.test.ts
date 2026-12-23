@@ -242,9 +242,9 @@ test('검색 통보는 종목이 없어도 세션별 한 번, 실패 후에만 �
   const route = require('node:fs').readFileSync('src/app/api/cron/move-why/route.ts', 'utf8');
   const fn = route.slice(route.indexOf('async function tellSearchEngines'), route.indexOf('export async function GET'));
   const calls: string[][] = [];
-  let ok = true;
+  let ok = true, remembered = 0;
   const tell = require('node:vm').runInNewContext(ts.transpile(fn, { target: ts.ScriptTarget.ES2020 }) + '\ntellSearchEngines', {
-    readWhyMarket, moveDay, readWhyFeed: async () => [], INDEXNOW_HOST: 'local.test',
+    readWhyMarket, moveDay, readWhyFeed: async () => [], rememberWhyPages: async () => { remembered++; throw Error('목록 기록 실패가 통보를 막지 않는다'); }, console: { warn() {} }, INDEXNOW_HOST: 'local.test',
     submitIndexNow: async (urls: string[]) => { calls.push([...urls]); return { ok, status: 500 }; },
     getFromCache: async (key: string) => data.get(key),
     setInCache: async (key: string, value: unknown) => data.set(key, value),
@@ -264,6 +264,7 @@ test('검색 통보는 종목이 없어도 세션별 한 번, 실패 후에만 �
   assert.equal(await tell(now), 1);
   assert.equal(await tell(now), 0);
   assert.equal(calls.length, 3);
+  assert.ok(remembered > 0);
   assert.equal(http, 0);
 });
 

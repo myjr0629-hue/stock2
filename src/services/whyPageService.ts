@@ -9,7 +9,7 @@ import { FLOW_TICKERS } from '@/lib/seo/flowTickers';
 import { isFlowTicker } from '@/lib/seo/flowTicker';
 import { EARNINGS_INDEX_NAMES } from '@/lib/seo/earningsIndex';
 import { EARNINGS_PAGE_TICKERS } from '@/lib/seo/earningsPage';
-import { mgetFromCacheStrict } from './redisClient';
+import { getFromCache, mgetFromCacheStrict, setInCache } from './redisClient';
 import { peekOfficialSessionClose, SNAP_LAST_GOOD_PREFIX } from './intrinioClient';
 import { MOVE_PUBLIC_SWITCH, moveKey, moveDay, publicMove, whyLineOf, type PublicMove } from './watchlistMovePublic';
 
@@ -124,6 +124,8 @@ async function closing(ticker: string, day: string): Promise<Quote | null> {
 }
 
 const TTL = 300_000;
+// 종목 페이지가 보여 주는 거래일 수 — 이 기간에 확인된 이유가 하나라도 있으면 검색에 남는다
+const HISTORY_DAYS = 20;
 let snapshot = { stamp: '', memo: new Map<string, WhyMove | null>() };
 // 프록시의 URL 길이와 동시 읽기를 제한한다. 저장본의 모델 응답·미인용 기사 등은 메모에 남기지 않는다.
 async function batches<T>(items: T[], read: (part: T[]) => Promise<void>) {
@@ -161,7 +163,7 @@ async function load(tickers: string[], day: string, now: number, mode: Mode, dea
   if (snapshot.stamp !== stamp) snapshot = { stamp, memo: new Map() };
   const { memo } = snapshot;
   const dates = [day];
-  const days = mode === 'hub' || mode === 'market' ? 1 : mode === 'feed' ? 3 : 5;
+  const days = mode === 'hub' || mode === 'market' ? 1 : mode === 'feed' ? 3 : mode === 'detail' ? HISTORY_DAYS : 5;
   while (dates.length < days) dates.push(prevTradingDate(dates[dates.length - 1]));
   const missing = dates.flatMap(date => tickers.map(ticker => ({ ticker, date, key: moveKey(ticker, date) })))
     .filter(r => !memo.has(r.key));
@@ -241,9 +243,31 @@ export const readWhyHub = cache(async () => {
   return rows.sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.move.ticker.localeCompare(b.move.ticker));
 });
 
+// 전 종목을 20거래일치 읽을 수는 없다 — 이유가 확인된 종목과 시각만 따로 적어 사이트맵이 한 번에 읽는다
+const SEEN_KEY = 'why-page:seen:v1';
+type Seen = Record<string, number>;
+function recentSeen(seen: Seen | null, now: number): Seen {
+  let first = moveDay(now);
+  for (let i = 1; i < HISTORY_DAYS; i++) first = prevTradingDate(first);
+  return Object.fromEntries(Object.entries(seen ?? {}).filter(([t, at]) =>
+    isWhyTicker(t) && Number.isFinite(at) && at <= now && moveDay(at) >= first));
+}
+
+/** 이유를 만드는 크론만 부른다(쓰는 곳 하나). 읽기에 실패하면 지난 목록을 지우지 않도록 쓰지 않는다. */
+export async function rememberWhyPages(moves: Array<Pick<WhyMove, 'ticker' | 'at'>>, now: number) {
+  const [saved] = await mgetFromCacheStrict<Seen>([SEEN_KEY]);
+  const seen = recentSeen(saved, now);
+  for (const { ticker, at } of moves) if (at > (seen[ticker] ?? 0)) seen[ticker] = at;
+  await setInCache(SEEN_KEY, seen, 35 * 86400);
+}
+
 export async function whySitemapEntries() {
   const views = await list('sitemap');
+  if (!views.length) return [];   // 공개 스위치가 꺼졌거나 읽기 실패 — 지난 목록도 내보내지 않는다
   const entries = views.flatMap(v => v.modified ? [{ path: '/why/' + v.ticker, at: v.modified }] : []);
+  const listed = new Set(entries.map(e => e.path));
+  const seen = recentSeen(await getFromCache<Seen>(SEEN_KEY).catch(() => null), Date.now());
+  for (const [t, at] of Object.entries(seen)) if (!listed.has('/why/' + t)) entries.push({ path: '/why/' + t, at });
   const latest = Math.max(0, ...views.map(v => v.current?.at ?? 0));
   if (latest) entries.push({ path: '/why', at: latest });
   return entries;

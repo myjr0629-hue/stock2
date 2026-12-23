@@ -16,7 +16,7 @@ let now = clock(day, '16:00');
 Date.now = () => now;
 const values = new Map<string, any>();
 const calls: string[][] = [], pv: string[] = [];
-let down = false, http = 0, writes = 0;
+let down = false, http = 0, writes = 0, seenTtl = 0;
 globalThis.fetch = async () => { http++; throw Error('unexpected HTTP'); };
 stub('../src/lib/net/publicBase', { publicBase: () => base });
 stub('../src/lib/marketing/pageViewMark', { markPageView: async (g: string, l: string) => pv.push(g + '/' + l) });
@@ -27,7 +27,11 @@ stub('../src/services/redisClient', {
     calls.push(keys);
     return keys.map(k => values.get(k) ?? null);
   },
-  setInCache: async () => { writes++; throw Error('unexpected write'); },
+  getFromCache: async (k: string) => { if (down) throw Error('offline'); return values.get(k) ?? null; },
+  setInCache: async (k: string, v: unknown, ttl: number) => {
+    if (k === 'why-page:seen:v1') { values.set(k, v); seenTtl = ttl; return true; }
+    writes++; throw Error('unexpected write');
+  },
 });
 stub('../src/services/intrinioClient', {
   SNAP_LAST_GOOD_PREFIX: 'quote:',
@@ -96,7 +100,7 @@ async function check(label: string, run: () => Promise<void>) { await run(); con
   put('TSLA', day, 'reg', 6, '15:58');
   quote('TSLA', 106);
   put('AAPL', '2026-12-16', 'closed', 3, '21:10');
-  put('MSFT', '2026-12-15', 'closed', 2, '21:05');
+  put('MSFT', '2026-11-23', 'closed', 2, '21:05');
   put('AMD', day).status = 'none';
   quote('AMD', 97);
   put('MU', day).cited = [];
@@ -152,7 +156,7 @@ async function check(label: string, run: () => Promise<void>) { await run(); con
       }
     }
   });
-  await check('이유 없음·미검증·기사 없음·낡은 시세·5거래일 경계', async () => {
+  await check('이유 없음·미검증·기사 없음·낡은 시세·20거래일 경계', async () => {
     for (const t of ['MSFT', 'AMD', 'MU', 'ORCL']) {
       const m = await meta(t);
       assert.equal(m.robots.index, false, t);
@@ -182,6 +186,25 @@ async function check(label: string, run: () => Promise<void>) { await run(); con
     }
     assert.ok(calls.every(c => c.length <= 120));
     assert.equal(calls.flat().filter(k => k === moveKey('NVDA', day)).length, 1);
+  });
+  await check('연휴를 넘겨도 확인된 이유가 있는 페이지는 20거래일 검색에 남는다', async () => {
+    const SEEN = 'why-page:seen:v1', { rememberWhyPages } = require('../src/services/whyPageService');
+    put('INTC', '2026-11-24', 'closed', 3, '21:10'); put('QCOM', '2026-11-23', 'closed', 3, '21:10');
+    assert.equal((await meta('INTC')).robots.index, true);
+    assert.doesNotMatch((await meta('INTC')).title, /Up|Down|Rise|Fall/);
+    assert.equal((await meta('QCOM')).robots.index, false);
+    const inAt = clock('2026-11-24', '21:10');
+    values.set(SEEN, { INTC: inAt, QCOM: clock('2026-11-23', '21:10'), FAKE: now, NVDA: 1 });
+    const en = (await urls(['en'])).map((e: any) => e.url.split('/').pop()).sort();
+    assert.deepEqual(en, ['AAPL', 'INTC', 'NVDA', 'TSLA', 'why']);
+    assert.equal(+(await urls(['en'])).find((e: any) => e.url.endsWith('INTC')).lastModified, inAt);
+    await rememberWhyPages([{ ticker: 'TSLA', at: now - 1000 }, { ticker: 'INTC', at: inAt - 5 }], now);
+    assert.deepEqual(values.get(SEEN), { INTC: inAt, TSLA: now - 1000 });
+    assert.ok(seenTtl >= 30 * 86400);
+    down = true; await assert.rejects(rememberWhyPages([{ ticker: 'TSLA', at: now }], now)); down = false;
+    assert.equal(values.get(SEEN).TSLA, now - 1000);
+    values.set(MOVE_PUBLIC_SWITCH, 0); assert.equal((await urls()).length, 0); values.set(MOVE_PUBLIC_SWITCH, '1');
+    values.delete(SEEN); values.delete(moveKey('INTC', '2026-11-24')); values.delete(moveKey('QCOM', '2026-11-23'));
   });
   await check('시세 반전 즉시 차단·과거 글 보존·공개 스위치와 장애 우선', async () => {
     quote('TSLA', 93); quote('NVDA', 103);

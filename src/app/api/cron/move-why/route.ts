@@ -7,7 +7,7 @@ import { generateLines } from '@/services/watchlistAiLineService';
 import { loadMovers } from '@/services/todayPicksService';
 import { moveDay, moveKey } from '@/services/watchlistMovePublic';
 import { readWhyMarket } from '@/services/whyMarketService';
-import { readWhyFeed } from '@/services/whyPageService';
+import { readWhyFeed, rememberWhyPages } from '@/services/whyPageService';
 import { getFromCache, mgetFromCache, setInCache } from '@/services/redisClient';
 import { INDEXNOW_HOST, submitIndexNow } from '@/lib/seo/indexNow';
 
@@ -31,6 +31,7 @@ async function countUpdated(tickers: string[], since: number): Promise<number> {
 async function tellSearchEngines(now: number): Promise<number> {
     const today = moveDay(now), key = 'why:indexnow:' + today;
     const [done, moves] = await Promise.all([getFromCache<string[]>(key), readWhyFeed(now)]);
+    await rememberWhyPages(moves, now).catch((e: Error) => console.warn('[Cron/MoveWhy] 페이지 목록 기록 실패:', e?.message));
     const market = await readWhyMarket(now);
     const candidates = moves.map(({ ticker, session, date }) => ({ ticker, session, date }));
     if (market.modified) candidates.push({ ticker: 'market', session: market.session, date: market.day });
