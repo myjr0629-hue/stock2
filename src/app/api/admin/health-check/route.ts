@@ -1,7 +1,7 @@
 // [Admin] System Health Check API — 관리자 전용 인프라 헬스체크
 // 모든 체크는 READ-ONLY. 기존 기능에 영향 없음.
 // 2026-05-04: Users, Calendar, Data Integrity, Score Accuracy 섹션 추가
-import { sessionCloseMinutes } from '@/lib/marketCalendar';
+import { isUsMarketHoliday, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { NextRequest, NextResponse } from 'next/server';
 import { getFromCache } from '@/services/redisClient';
 import { createClient } from '@supabase/supabase-js';
@@ -75,13 +75,6 @@ async function checkElastiCache(key: string): Promise<any> {
   }
 }
 
-// NYSE 2026 공휴일 목록
-const NYSE_HOLIDAYS_2026 = [
-  '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03',
-  '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07',
-  '2026-11-26', '2026-12-25',
-];
-
 // ET 현재 시간 + 세션 + 공휴일 + 다음 장 오픈 ETA
 function getETInfo() {
   const now = new Date();
@@ -95,7 +88,7 @@ function getETInfo() {
   const dayOfWeek = etDate.getDay();
   const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
   const etDateStr = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-  const isHoliday = NYSE_HOLIDAYS_2026.includes(etDateStr);
+  const isHoliday = isUsMarketHoliday(etDateStr);
   const etTimeMin = etHour * 60 + etMin;
   const closeMinutes = sessionCloseMinutes(etDateStr);
   const isMarketHours = !isWeekend && !isHoliday && etTimeMin >= 570 && etTimeMin < closeMinutes;

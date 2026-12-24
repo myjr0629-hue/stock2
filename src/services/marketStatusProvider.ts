@@ -1,7 +1,7 @@
 import { MarketStatus } from './stockApi';
 
 import { fetchMassive, CACHE_POLICY } from './massiveClient';
-import { etDateOf, etMinutesOf, sessionCloseMinutes } from '@/lib/marketCalendar';
+import { etDateOf, etMinutesOf, isUsMarketHoliday, sessionCloseMinutes } from '@/lib/marketCalendar';
 
 /**
  * [2026-11-28] 조기 폐장 수리 — 2026-11-27(블랙프라이데이, NYSE 13:00 ET 마감) 13:14 ET 에
@@ -64,18 +64,33 @@ let statusCache: { data: MarketStatusResult; timestamp: number } | null = null;
 // impact; only mild extra load on the (cheap, TTL-capped) Polygon marketstatus calls.
 const CACHE_TTL_MS = 15 * 1000; // 15s
 
-const HOLIDAYS: Record<string, string> = {
-    // 2026 Holidays (Current Year)
-    "01-01": "New Year's Day",
-    "01-19": "MLK Jr. Day",
-    "02-16": "Washington's Birthday",
-    "04-03": "Good Friday",
-    "05-25": "Memorial Day",
-    "06-19": "Juneteenth",
-    "07-03": "Independence Day", // Observed
-    "09-07": "Labor Day",
-    "11-26": "Thanksgiving Day",
-    "12-25": "Christmas Day"
+/**
+ * 휴장일 이름 — 키는 «연도까지 있는» 날짜다. 날짜 목록의 정본은 marketCalendar 의 US_MARKET_HOLIDAYS
+ *   (둘이 같은지는 tests/holidayYear1224.test.ts 가 본다. 매년 함께 갱신할 것).
+ * [2026-12-24] 예전 표는 «01-19» 처럼 연도가 없었다. 휴장일은 해마다 날짜가 바뀌므로 2027-01-19(화) 같은
+ *   정상 거래일이 종일 휴장으로 판정될 뻔했다.
+ */
+export const HOLIDAY_NAMES: Record<string, string> = {
+    "2026-01-01": "New Year's Day",
+    "2026-01-19": "MLK Jr. Day",
+    "2026-02-16": "Washington's Birthday",
+    "2026-04-03": "Good Friday",
+    "2026-05-25": "Memorial Day",
+    "2026-06-19": "Juneteenth",
+    "2026-07-03": "Independence Day", // Observed
+    "2026-09-07": "Labor Day",
+    "2026-11-26": "Thanksgiving Day",
+    "2026-12-25": "Christmas Day",
+    "2027-01-01": "New Year's Day",
+    "2027-01-18": "MLK Jr. Day",
+    "2027-02-15": "Washington's Birthday",
+    "2027-03-26": "Good Friday",
+    "2027-05-31": "Memorial Day",
+    "2027-06-18": "Juneteenth", // Observed
+    "2027-07-05": "Independence Day", // Observed
+    "2027-09-06": "Labor Day",
+    "2027-11-25": "Thanksgiving Day",
+    "2027-12-24": "Christmas Day", // Observed
 };
 
 /**
@@ -95,8 +110,8 @@ function checkSessionHoliday(etDate: Date): string | null {
 function checkHardcodedHoliday(etDate: Date): string | null {
     const mo = String(etDate.getMonth() + 1).padStart(2, '0');
     const d = String(etDate.getDate()).padStart(2, '0');
-    const dateKey = `${mo}-${d}`;
-    return HOLIDAYS[dateKey] || null;
+    const dateKey = `${etDate.getFullYear()}-${mo}-${d}`;
+    return HOLIDAY_NAMES[dateKey] || (isUsMarketHoliday(dateKey) ? "Market Holiday" : null);
 }
 
 export async function getMarketStatusSSOT(): Promise<MarketStatusResult> {

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { etDateOf, sessionCloseMinutes } from '@/lib/marketCalendar';
+import { etDateOf, isUsMarketHoliday, sessionCloseMinutes } from '@/lib/marketCalendar';
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslations } from 'next-intl';
 import { createChart, IChartApi, ISeriesApi, LineStyle, ColorType, CrosshairMode, LineType, UTCTimestamp } from "lightweight-charts";
@@ -222,11 +222,7 @@ export function StockChart({ data, color = "#2563eb", ticker, initialRange = "1d
         const etDay = etDayFmt.format(now);
         if (etDay === 'Sat' || etDay === 'Sun') return null;
         // Check holidays (same list as server)
-        const etParts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: '2-digit', day: '2-digit' }).formatToParts(now);
-        const mm = etParts.find(p => p.type === 'month')?.value || '';
-        const dd = etParts.find(p => p.type === 'day')?.value || '';
-        const HOLIDAYS = ['01-01','01-19','02-16','04-03','05-25','06-19','07-03','09-07','11-26','12-25'];
-        if (HOLIDAYS.includes(`${mm}-${dd}`)) return null;
+        if (isUsMarketHoliday(etDateOf(now.getTime()))) return null;
         const etTime = now.toLocaleString("en-US", { timeZone: "America/New_York", hour12: false, hour: '2-digit', minute: '2-digit' });
         const [h, m] = etTime.split(':').map(Number);
         if (isNaN(h) || isNaN(m)) return null;
@@ -646,11 +642,7 @@ export function StockChart({ data, color = "#2563eb", ticker, initialRange = "1d
             const etDayFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short' });
             const etDay = etDayFmt.format(now);
             if (etDay === 'Sat' || etDay === 'Sun') return;
-            const etParts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: '2-digit', day: '2-digit' }).formatToParts(now);
-            const mm = etParts.find(p => p.type === 'month')?.value || '';
-            const dd = etParts.find(p => p.type === 'day')?.value || '';
-            const HOLIDAYS = ['01-01','01-19','02-16','04-03','05-25','06-19','07-03','09-07','11-26','12-25'];
-            if (HOLIDAYS.includes(`${mm}-${dd}`)) return;
+            if (isUsMarketHoliday(etDateOf(now.getTime()))) return;
 
             const etTime = now.toLocaleString("en-US", { timeZone: "America/New_York", hour12: false, hour: '2-digit', minute: '2-digit' });
             const [h, m] = etTime.split(':').map(Number);
