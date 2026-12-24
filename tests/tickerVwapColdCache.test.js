@@ -640,7 +640,7 @@ test('운영 v5 last-good: PRE regularCloseToday 복구·네 응답 모양·RSI�
         const key = `flow:ticker:lastgood:v7:${shape}:MSFT`;
         const original = copy(stale);
         const options = () => ({session:'pre',dailyRows:dailyRows.slice().reverse(),store:new Map([[key,copy(stale)]])});
-        const old = harness(before,stale,'miss',skip,{ ...options(), store: new Map([[key.replace(':v7:', ':v5:'),copy(stale)]]) });
+        const old = harness(before,stale,'miss',skip,options()); // origin/main 도 이제 v7 키를 읽는다
         const h = harness(current,stale,'miss',skip,options());
         const a = await old.get(query), b = await h.get(query);
         assert.equal(a.body.prices.regularCloseToday,242,'운영 키에 있는 종가가 실제로 복구되는 재현');

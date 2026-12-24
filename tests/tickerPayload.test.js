@@ -141,7 +141,7 @@ function harness(source, snapshot, mode = 'hit', skipAlpha = false) {
             pickRegularPreClose: () => null, recallProvisionalPreCloses: async () => new Map(), rememberProvisionalPreClose: async () => {},
         },
         '@/lib/marketCalendar': { shownRegularSessionDate: () => '2026-10-19', etLastClosedSessionDate: () => '2026-10-16', etMinutesOf: () => 610,
-            cashSessionPhaseAt: () => 'regular' },
+            cashSessionPhaseAt: () => 'regular', prevTradingDate: () => '2026-10-16' },
         '@/lib/putCall': putCall,
         '@/lib/quoteBasis': { priceAsOfET: () => snapshot.timestampET },
         '@/services/realtimeMetricsService': { fetchRealtimeMetrics: async () => null },
