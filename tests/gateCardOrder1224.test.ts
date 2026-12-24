@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import type Module from 'node:module';
+import { test } from 'node:test';
+
+function mock(name: string, exports: unknown) {
+  const id = require.resolve(name);
+  require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
+}
+
+test('결제 카드 순서 — 확인된 등락 이유 → 내 종목 다음 실적일 → 옵션 해석 → 남의 종목', async () => {
+  const now = Date.now(), H = 3600_000;
+  const { freezeMsOf } = require('../src/lib/earnings/frozenExpected');
+  const ymd = (d: number) => new Date(now + d * 24 * H).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  let d = 60; while (freezeMsOf(ymd(d), 'bmo') == null) d++;   // 45일 밖 = 가까운 실적 카드가 없는 종목
+  const line = (ticker: string) => ({ ticker, at: now - 60_000, spot: 100, lv: {}, facts: { quote: { session: 'closed' } } });
+  let moves: Record<string, unknown> = {}, reads: string[] = [];
+  mock('../src/services/redisClient', { getAuthoritativeCache: async () => ({ ok: true, value: 1 }) });
+  mock('../src/services/todayPicksService', { readPicks: async () => ({ doc: {}, off: false }) });
+  mock('../src/lib/todayPicks/view', { buildView: () => ({ off: false, etDate: ymd(0), at: now, items: [{ ai: true, kind: 'whale', ticker: 'MU', why: '콜에 새 미결제약정이 크게 늘었습니다', what: 'x', asOf: 'y', label: 'z' }] }) });
+  mock('../src/services/earningsCalendarService', { readCachedMarketEarningsCalendar: async () => ({ rows: [{ ticker: 'MU', date: ymd(d), hour: 'amc', dateStatus: 'est' }] }) });
+  mock('../src/services/earningsImpliedService', { readImpliedPack: async () => null });
+  mock('../src/services/watchlistAiLineService', {
+    entryOf: (s: unknown) => s ? { insight: '콜 벽 아래에서 눌립니다', insightUntil: now + H } : null,
+    readLines: async (t: string[]) => { reads = t; return { off: false, failed: new Set(), lines: Object.fromEntries(t.map(x => [x, line(x)])) }; },
+    generateLines: async () => undefined,
+  });
+  mock('../src/services/watchlistMovePublic', { readMoves: async () => moves, readLastClose: async () => null });
+  const { GET } = require('../src/app/api/today-picks/route');
+  const get = async (t: string) => (await (await GET(new Request(`https://x.test/api/today-picks?loc=ko&gateValue=1&preferMine=1&t=${t}`))).json()).card;
+
+  const far = await get('MU');
+  assert.deepEqual([far.ticker, far.kind], ['MU', 'mine']);
+  assert.match(far.why, /^실적 발표 .*\(예정\)$/, '옵션 해석·오늘 볼 것 문장보다 실적일이 먼저');
+  const etf = await get('SOXL');
+  assert.deepEqual(reads, ['SOXL']);
+  assert.deepEqual([etf.ticker, etf.kind], ['SOXL', 'mineai'], '실적일이 없는 종목(ETF)은 저장된 해석을 그대로 쓴다');
+  moves = { MU: { ticker: 'MU', change: 5, until: now + H, text: { ko: 'MU 실적 전망 상향 보도로 상승했습니다.', en: 'x', ja: 'x' } } };
+  const moved = await get('MU');
+  assert.equal(moved.why, '실적 전망 상향 보도로 상승했습니다.', '확인된 등락 이유가 맨 앞');
+});

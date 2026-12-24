@@ -72,6 +72,8 @@ export async function GET(request: Request) {
                     if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
                     const personalCard = () => selectMyMoveCard(moves, mine, loc)
                         ?? selectLastCloseCard(last, mine, loc)
+                        // 옵션 용어가 섞인 해석보다 내 종목의 다음 실적일이 먼저 — 해석은 실적일이 없는 종목(ETF 등)에만 쓴다
+                        ?? (cal && selectMyStockFarCard(cal.rows || [], mine, loc))
                         ?? (insights && selectMyInsightCard(insights.lines, mine, loc));
                     // 추가 대기 중 도착한 응답으로 생성 요청까지 늘리지 않는다.
                     const own = insights as Awaited<ReturnType<typeof readMyInsights>>;
@@ -98,8 +100,6 @@ export async function GET(request: Request) {
                         const free = selectMyStockCard(cal.rows || [], pack, sample, loc);
                         if (free) card = { ...free, kind: undefined };
                     }
-                    // 내 종목이 있는 사람에게 남의 종목을 보이기 전에 내 종목의 다음 실적일을 쓴다
-                    if (!card && cal) card = selectMyStockFarCard(cal.rows || [], mine, loc);
                     if (!card) card = selectPopularMoveCard(moves, loc) ?? selectLastCloseCard(last as LastClose | null, null, loc);
                     if (!card && view) card = selectGateValue(view, loc);
                     if (card && selectReceipt) {
