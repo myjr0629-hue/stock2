@@ -178,7 +178,7 @@ export default async function EarningsWeekPage({ params }: Params) {
   const cta = (
     <div className="ew-cta">
       <a href={href} rel="noopener">{c.cta} →</a>
-      <p>{c.ctaSub} · {c.ctaNote}</p>
+      <p>{c.ctaSub}</p>
     </div>
   );
 

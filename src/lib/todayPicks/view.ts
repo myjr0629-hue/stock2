@@ -75,6 +75,5 @@ export function pushPickLine(doc: TodayPicksDoc | null, loc: Loc, todayEt: strin
 }
 
 // ── 웹 «오늘 볼 것» 페이지의 앱 연결 링크 ──────────────────────────────────────
-/** 언어별 코드·착지는 실적 주간 페이지와 같다(대표 10/11 지시). from 태그만 따로 — 이 페이지의 클릭을 따로 센다(coupon.ts BY_TAG 가 «SIGNUM 웹»으로 읽는다). */
+/** 착지는 실적 주간 페이지와 같다. from 태그만 따로 — 이 페이지의 클릭을 따로 센다(coupon.ts BY_TAG 가 «SIGNUM 웹»으로 읽는다). */
 export const TODAY_APP_FROM = 'today_picks';
-export { APP_CODE as TODAY_APP_CODE } from '@/lib/earningsWeek';

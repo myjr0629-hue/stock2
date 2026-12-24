@@ -85,7 +85,7 @@ import {
 import { whatText, kindLabel, asOfText, fallbackWhy, pushLine, pushBody, ruleTexts, usd, factsForAi, angleHint, daysUntil, PUSH_PREFIX, UI } from '../src/lib/todayPicks/copy';
 import { buildPickUserPrompt, checkPickWhy, checkPushLine, levelDirection, multiplierWords, TP_SYSTEM, TP_WHY_MAX } from '../src/lib/ai/todayPicksLine';
 import { cardItems } from '../src/lib/todayPicks/cardPick';
-import { buildView, pushPickLine, pickedAtLabel, TODAY_APP_FROM, TODAY_APP_CODE } from '../src/lib/todayPicks/view';
+import { buildView, pushPickLine, pickedAtLabel, TODAY_APP_FROM } from '../src/lib/todayPicks/view';
 import { bannedHit, scriptOk, PUSH_LINE_MAX } from '../src/lib/push/aiLine';
 import { forecastHitsInSentence } from '../src/lib/ai/trustLayer';
 import { isEtf } from '../src/lib/seo/etfSet';
@@ -785,7 +785,7 @@ t('측정: 퍼널 출처 today_picks(ai_seen·ai_tap 전용) · 웹 페이지뷰
   assert.deepEqual(mf.SRCS, [...FUNNEL_SRCS]);
   const coupon = require('../src/lib/marketing/coupon');
   assert.equal(coupon.audienceLine(TODAY_APP_FROM, 'NAVERPRO', 'ko'), 'SIGNUM 웹 방문자 전용');
-  assert.equal(TODAY_APP_FROM, 'today_picks'); assert.deepEqual(TODAY_APP_CODE, { ko: 'NAVERPRO', ja: 'NOTEJP', en: 'IHPRO' });
+  assert.equal(TODAY_APP_FROM, 'today_picks');
 });
 t('정책: 소스에 공급사 호출이 없다 — fetch 는 EC2 프록시(레디스) 읽기뿐 · Intrinio·FMP·Massive·벤더 클라이언트를 import 하지 않는다', () => {
   const SRC = fs.readFileSync(path.join(__dirname, '../src/services/todayPicksService.ts'), 'utf8');

@@ -173,10 +173,9 @@ export const pctText = (n: number | null | undefined): string => (Number(n) > 0 
 
 // ── 앱 연결 링크 ─────────────────────────────────────────────────────────────
 
-/** 언어별 코드 — 한국어 NAVERPRO · 일본어 NOTEJP · 영어 IHPRO (대표 지시 10/11). 링크의 from 태그는 coupon.ts BY_TAG 가 «SIGNUM 웹»으로 읽는다. */
-export const APP_CODE: Record<Loc, 'NAVERPRO' | 'NOTEJP' | 'IHPRO'> = { ko: 'NAVERPRO', ja: 'NOTEJP', en: 'IHPRO' };
+// 2026-12-24 언어별 1개월 무료 코드는 애플에서 끝났다 — 링크에서 코드를, 문구에서 «1개월 무료·코드 자동 입력»을 뺐다. 신규는 앱 안 스토어 체험을 만난다.
 export const APP_FROM_TAG = 'earnings_week';
-export const appLink = (loc: Loc, base = 'https://www.signumhq.com'): string => `${base}/app?from=${APP_FROM_TAG}&code=${APP_CODE[loc]}`;
+export const appLink = (loc: Loc, base = 'https://www.signumhq.com'): string => `${base}/app?from=${APP_FROM_TAG}&l=${loc}`;
 
 // ── 문구 ─────────────────────────────────────────────────────────────────────
 
@@ -204,7 +203,7 @@ export interface Copy {
   empty: string;
   pendingT: string; pendingNote: string;
   readT: string; read: Array<[string, string]>;
-  cta: string; ctaSub: string; ctaNote: string;
+  cta: string; ctaSub: string;
   share: string; shareCopied: string;
   shareTitle: (range: string) => string;
   shareText: (d: { n: number; top: string | null }) => string;
@@ -253,9 +252,8 @@ const KO: Copy = {
     ['발표 시각', '회사 공지에 시각이 있으면 뉴욕 시각과 한국 시각을 함께 적고, 없으면 장전(한국 같은 날 저녁~밤)·장후(한국 다음 날 새벽)로만 적습니다.'],
     ['실제 변동', '발표 다음 정규장이 마감된 뒤에 채웁니다. 장전 발표는 전일 종가에서 발표일 종가까지, 장후 발표는 발표일 종가에서 다음 거래일 종가까지의 등락률이며 시간외 가격은 쓰지 않습니다. 옆의 옵션 예상은 발표 직전 마지막 정규장 마감 때 이 페이지가 보여 준 값입니다. 예상은 만기까지의 움직임을, 실제는 하루 종가 변동을 잰 것이라 단순 비교는 어렵습니다. 발표 시각이 공지되지 않은 종목은 계산하지 않습니다.'],
   ],
-  cta: '실시간 옵션 흐름·Max Pain 변화는 앱에서 — PRO 1개월 무료(이후 자동 갱신·언제든 해지)',
-  ctaSub: 'iOS · Android',
-  ctaNote: '코드가 자동으로 채워집니다.',
+  cta: '실시간 옵션 흐름·Max Pain 변화는 앱에서',
+  ctaSub: 'iOS · Android 무료 설치 · 처음 구독이면 PRO 7일 무료 체험(스토어 자격 기준)',
   share: '이 표 공유하기', shareCopied: '링크를 복사했어요',
   shareTitle: (r) => `이번 주 미국 실적 발표 ${r}`,
   shareText: ({ n, top }) => `이번 주 미국 주식 실적 ${n}종목(회사 공시 기준) · 발표 전 예상 변동폭과 발표 뒤 실제${top ? ` — ${top}` : ''} · 예상 변동폭은 옵션 가격으로 계산`,
@@ -303,9 +301,8 @@ const JA: Copy = {
     ['発表時刻', '企業の告知に時刻があればニューヨーク時間と日本時間を併記し、なければ寄り前(日本 同日の夜)・引け後(日本 翌日の早朝)とだけ示します。'],
     ['実際の変動', '発表後の最初の通常取引が引けたあとに埋めます。寄り前の発表は前日終値から発表日終値まで、引け後の発表は発表日終値から翌営業日終値までの騰落率で、時間外の価格は使いません。横のオプション予想は、発表直前の最後の通常取引の引け時点でこのページが示していた値です。予想は満期までの動きを、実際は1日の終値ベースの変動を測っているため、単純な比較はできません。発表時刻が告知されていない銘柄は計算しません。'],
   ],
-  cta: 'リアルタイムのオプションフロー・Max Painの変化はアプリで — PRO 1か月無料(その後は自動更新・いつでも解約可)',
-  ctaSub: 'iOS · Android',
-  ctaNote: 'コードは自動で入力されます。',
+  cta: 'リアルタイムのオプションフロー・Max Painの変化はアプリで',
+  ctaSub: 'iOS · Android 無料インストール · 初めての購読ならPRO 7日間無料体験(ストアの条件による)',
   share: 'この表を共有', shareCopied: 'リンクをコピーしました',
   shareTitle: (r) => `今週の米国決算 ${r}`,
   shareText: ({ n, top }) => `今週の米国株決算${n}銘柄(企業の告知ベース) · 発表前の想定変動幅と発表後の実際${top ? ` — ${top}` : ''} · 想定変動幅はオプション価格から算出`,
@@ -353,9 +350,8 @@ const EN: Copy = {
     ['Report time', 'When the company states a time we show New York and Korea time; otherwise only before-open (Korea: same evening–night) or after-close (Korea: next-day early morning).'],
     ['Actual move', 'Filled in after the first regular session that follows the report has closed. Before-open reports use the prior close to the report-day close; after-close reports use the report-day close to the next trading day’s close. Extended-hours prices are not used. The implied move beside it is the value this page showed at the last regular-session close before the report. It covers the move up to the expiry while the actual is one day’s close-to-close change, so the two are not a like-for-like comparison. Names without an announced report time are not calculated.'],
   ],
-  cta: 'Live options flow and Max Pain changes are in the app — 1 month of PRO free (auto-renews after; cancel anytime)',
-  ctaSub: 'iOS · Android',
-  ctaNote: 'The code is filled in for you.',
+  cta: 'Live options flow and Max Pain changes are in the app',
+  ctaSub: 'Free on iOS · Android · New subscribers may be eligible for a 7-day PRO free trial',
   share: 'Share this table', shareCopied: 'Link copied',
   shareTitle: (r) => `US earnings this week ${r}`,
   shareText: ({ n, top }) => `US stock earnings this week: ${n} companies (company-announced dates), the expected move before and actual move after${top ? ` — ${top}` : ''}. Expected move is derived from options prices.`,

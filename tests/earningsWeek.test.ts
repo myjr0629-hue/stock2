@@ -423,12 +423,11 @@ const WEEK_NOW = ms('2026-10-11T16:00:00Z');   // 일요일 낮(ET 12:00) → �
       assert.doesNotMatch(JSON.stringify(c), /맥스페인|マックスペイン|콜월|풋플로어|コールウォール|プットフロア/, loc);
     }
   });
-  t('★ 앱 링크 — https://www.signumhq.com/app?from=earnings_week&code=<ko NAVERPRO · ja NOTEJP · en IHPRO> · CTA 문구 3언어', () => {
-    assert.equal(EW.appLink('ko'), 'https://www.signumhq.com/app?from=earnings_week&code=NAVERPRO');
-    assert.equal(EW.appLink('ja'), 'https://www.signumhq.com/app?from=earnings_week&code=NOTEJP');
-    assert.equal(EW.appLink('en'), 'https://www.signumhq.com/app?from=earnings_week&code=IHPRO');
-    assert.equal(EW.COPY.ko.cta, '실시간 옵션 흐름·Max Pain 변화는 앱에서 — PRO 1개월 무료(이후 자동 갱신·언제든 해지)');
-    assert.match(EW.COPY.ja.cta, /PRO 1か月無料.*自動更新.*解約/); assert.match(EW.COPY.en.cta, /1 month of PRO free.*auto-renews.*cancel anytime/);
+  t('★ 앱 링크 — https://www.signumhq.com/app?from=earnings_week&l=<언어> · 끝난 코드·1개월 무료 약속 없음', () => {
+    assert.equal(EW.appLink('ko'), 'https://www.signumhq.com/app?from=earnings_week&l=ko');
+    assert.equal(EW.appLink('ja'), 'https://www.signumhq.com/app?from=earnings_week&l=ja');
+    assert.equal(EW.appLink('en'), 'https://www.signumhq.com/app?from=earnings_week&l=en');
+    for (const l of ['ko', 'ja', 'en'] as const) assert.ok(!/1개월|1か月|1 month|코드|コード|code/i.test(EW.COPY[l].cta + EW.COPY[l].ctaSub), l);
   });
   t('★ 쿠폰 화면 문구 — from=earnings_week 는 코드의 채널(네이버 블로그·note·Indie Hackers)이 아니라 «SIGNUM 웹 방문자 전용»', () => {
     assert.equal(COUPON.audienceLine('earnings_week', 'NAVERPRO', 'ko'), 'SIGNUM 웹 방문자 전용');

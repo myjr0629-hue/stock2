@@ -11,7 +11,7 @@ import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { readPicks } from '@/services/todayPicksService';
 import { buildView, hasIndexablePicks } from '@/lib/todayPicks/view';
-import { TODAY_APP_CODE, TODAY_APP_FROM } from '@/lib/todayPicks/view';
+import { TODAY_APP_FROM } from '@/lib/todayPicks/view';
 import { UI } from '@/lib/todayPicks/copy';
 import { COPY, EW_LOCALES, toLoc, type Loc } from '@/lib/earningsWeek';
 import { FLOW_TICKERS } from '@/lib/seo/flowTickers';
@@ -103,7 +103,7 @@ export default async function TodayPage({ params }: Params) {
   const c = COPY[l];
   const base = publicBase();
   const { view, doc } = await load(l);
-  const href = `${base}/app?from=${TODAY_APP_FROM}&code=${TODAY_APP_CODE[l]}`;
+  const href = `${base}/app?from=${TODAY_APP_FROM}&l=${l}`;
   const url = `${base}/${l}/today`;
   const first = view.items[0];
   const topText = first ? `${first.ticker} ${first.what}` : null;
@@ -127,7 +127,7 @@ export default async function TodayPage({ params }: Params) {
   const cta = (
     <div className="tp-cta">
       <a href={href} rel="noopener">{c.cta} →</a>
-      <p>{c.ctaSub} · {c.ctaNote}</p>
+      <p>{c.ctaSub}</p>
     </div>
   );
 
