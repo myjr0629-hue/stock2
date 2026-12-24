@@ -1,6 +1,7 @@
 /**
  * /app 안드로이드 쿠폰 화면 — 링크의 애플 코드 생존과 분리(feat/android-coupon-decouple-1105).
- *   ① 끝난 애플 코드·코드 없는 링크도, 풀에 번호가 있으면 쿠폰 화면
+ *   ① 끝난 애플 코드가 붙은 링크·친구 초대 링크는, 풀에 번호가 있으면 쿠폰 화면
+ *   ⑥ (2026-12-24) 쿠폰을 약속하지 않은 링크(코드 없음·초대 아님)는 재고가 있어도 바로 Play — 조회도 하지 않는다
  *   ② 풀이 비어도 이미 받은 사람(쿠키 sg_cpn · 같은 IP 24시간 번호)은 쿠폰 화면 재열람
  *   ③ 소진·조회 실패·설정 없음·봇·플래그 꺼짐 → 예전 동작 그대로(크롬 Play 302 · 앱 안 브라우저 intent 안내 화면)
  *   ④ 살아 있는 애플 코드 링크(안드·아이폰)·아이폰·PC 는 조회 없이 예전 그대로
@@ -75,12 +76,20 @@ const isInAppPage = async (r: any) => { assert.equal(r.status, 200); const h = a
   assert.equal(isLivePromoCode('THREADSPRO'), false, '10/31 끝난 채널 코드');
   assert.equal(isLivePromoCode('SIGNUMPRO'), true, '살아 있는 크리에이터 형식 코드');
 
-  // ① 풀에 번호 있음 → 끝난 코드·코드 없음·형식 밖 코드 모두 쿠폰 화면(크롬·앱 안 브라우저)
+  // ① 풀에 번호 있음 → 끝난 코드·형식 밖 코드·초대 링크는 쿠폰 화면(크롬·앱 안 브라우저)
   stock(3);
-  for (const path of ['/app?from=threads&code=THREADSPRO', '/app?from=home', '/app?from=home&code=ABCD1234', '/app?from=gift&ref=abc']) {
+  for (const path of ['/app?from=threads&code=THREADSPRO', '/app?from=home&code=ABCD1234', '/app?from=gift&ref=abc', '/app?from=share_earn&ref=abc']) {
     await isCoupon(await GET(request(path, android)));
     await isCoupon(await GET(request(path, kakao)));
   }
+
+  // ⑥ 쿠폰을 약속하지 않은 링크 → 재고가 있어도 바로 Play(앱 안 브라우저는 «Play 스토어에서 열기» 화면)
+  const r6 = reads;
+  for (const path of ['/app', '/app?from=home', '/app?from=home_hero', '/app?from=yt_kr', '/app?from=asamo_1223', '/app?from=home&code=x']) {
+    isPlay302(await GET(request(path, android)));
+    await isInAppPage(await GET(request(path, kakao)));
+  }
+  assert.equal(reads, r6, '약속하지 않은 링크는 재고를 조회하지 않는다');
 
   // ③ 소진 → 예전 동작 그대로
   stock(0);
@@ -95,13 +104,13 @@ const isInAppPage = async (r: any) => { assert.equal(r.status, 200); const h = a
   await isCoupon(await GET(request('/app?from=threads&code=THREADSPRO', kakao, { cookie: `${COUPON_CLAIMED_COOKIE}=1` })));
   assert.equal(reads, before, '받은 표식이 있으면 저장소를 조회하지 않는다');
   strings.set(K.ip(ipHash('10.0.0.7', couponIpSecret())), FAKE(99));
-  await isCoupon(await GET(request('/app?from=home', android, { 'x-coupon-test-ip': '10.0.0.7' })));
-  isPlay302(await GET(request('/app?from=home', android, { 'x-coupon-test-ip': '10.0.0.8' })));
+  await isCoupon(await GET(request('/app?from=gift&ref=abc', android, { 'x-coupon-test-ip': '10.0.0.7' })));
+  isPlay302(await GET(request('/app?from=gift&ref=abc', android, { 'x-coupon-test-ip': '10.0.0.8' })));
 
   // ③ 조회 실패 → 예전 동작
   fail = true; stock(3);
-  isPlay302(await GET(request('/app?from=home', android)));
-  await isInAppPage(await GET(request('/app?from=home', kakao)));
+  isPlay302(await GET(request('/app?from=gift&ref=abc', android)));
+  await isInAppPage(await GET(request('/app?from=gift&ref=abc', kakao)));
   fail = false;
 
   // ④ 살아 있는 애플 코드 링크(안드)는 조회 없이 예전 쿠폰 화면 — 소진이어도(예전처럼 화면에서 «소진» 안내)
