@@ -244,3 +244,27 @@ test('대표 글 15건 제한 뒤의 같은 업종 종목도 대표 본문에 �
   assert.match(body(items[0]).textContent!, /AMD -1\.00%/);
   assert.match(value(items[14], 'guid'), /:NKE:/);
 });
+
+test('등록된 언더커런트 피드: «왜 움직였나»가 앞, 카드가 뒤 · 어느 한쪽이 비거나 실패해도 200과 나머지 글', async () => {
+  const undercurrent = require('../src/app/[locale]/feed.xml/route');
+  const saved = globalThis.fetch;
+  const cards = [{ ticker: 'MU', plainTitle: '마이크론 <신제품> & 전망', whyItMatters: '설명', publishedAt: '2026-12-22T10:00:00Z' }];
+  let up = true;
+  globalThis.fetch = async () => { if (!up) throw Error('offline'); return Response.json({ cards }); };
+  const load = async (locale = 'ko') => {
+    const response: Response = await undercurrent.GET(new Request(base + '/' + locale + '/feed.xml'), { params: Promise.resolve({ locale }) });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control')!, /s-maxage=900\b/);
+    return Array.from(parse(await response.text()).getElementsByTagName('item'), i => value(i, 'link'));
+  };
+  try {
+    reset(at(day, '16:00'));
+    put('NVDA', -4.25);
+    const why = base + '/ko/why/NVDA?from=rss_ko', card = base + '/ko/flow/MU?from=rss';
+    assert.deepEqual(await load(), [why, card]);
+    up = false; assert.deepEqual(await load(), [why]);
+    up = true; reset(at(day, '16:00')); assert.deepEqual(await load(), [card]);
+    failure = 'watchlist'; put('NVDA', -4.25); assert.ok((await load()).includes(card));
+    up = false; reset(at(day, '16:00')); assert.deepEqual(await load(), []);
+  } finally { globalThis.fetch = saved; }
+});

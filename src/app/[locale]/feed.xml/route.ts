@@ -14,8 +14,10 @@
 //   트래픽을 남에게 넘기는 꼴이고, 우리 페이지엔 그 종목의 실데이터가 있다.
 // ============================================================================
 import { publicBase } from '@/lib/net/publicBase';
+import { whyItems } from '@/app/feeds/whyFeed';
+import { toLoc } from '@/lib/earningsWeek';
 
-export const revalidate = 900; // 15분 — 하루 2~3 에디션이면 충분하고 캐시도 산다
+export const dynamic = 'force-dynamic'; // «왜 움직였나»는 저장소를 바로 읽는다 — 15분 캐시는 아래 Cache-Control(CDN)이 맡는다
 
 type Card = {
   ticker?: string; plainTitle?: string; whyItMatters?: string | null;
@@ -67,6 +69,9 @@ export async function GET(
     /* 피드는 비어도 200 이어야 한다 — 리더가 404 를 만나면 구독을 끊는다 */
   }
 
+  // 12/25: 네이버·리더에 등록된 피드는 이것뿐이라 «왜 움직였나» 새 글도 여기 앞쪽에 싣는다(전용 피드와 같은 글·같은 guid).
+  const why = await whyItems(toLoc(locale), base, Date.now(), 'rss').catch(() => '');
+
   const items = cards.map((c) => {
     // 링크는 «우리» 티커 페이지로. 원문으로 보내면 트래픽을 넘겨주는 꼴이다.
     const link = c.ticker
@@ -86,7 +91,7 @@ ${c.source ? `      <source url="${esc(base)}">${esc(c.source)}</source>\n` : ''
   }).join('\n');
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">
   <channel>
     <title>${esc(m.title)}</title>
     <link>${esc(`${base}/${locale}/undercurrent`)}</link>
@@ -95,7 +100,7 @@ ${c.source ? `      <source url="${esc(base)}">${esc(c.source)}</source>\n` : ''
     <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
     <atom:link href="${esc(`${base}/${locale}/feed.xml`)}" rel="self" type="application/rss+xml"/>
     <copyright>SIGNUM HQ, LLC</copyright>
-${items}
+${why ? why + '\n' : ''}${items}
   </channel>
 </rss>`;
 
