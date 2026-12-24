@@ -66,6 +66,47 @@ test('RKLB, NIO: two original out-of-window headlines, exact ET edges, early clo
     assert.equal(make([{ ...news, publishedAt: day + 'T11:00:00' }]).articles.length, 0);
 });
 
+test('12/23 evening recaps explain the finished session; other evening headlines stay out', () => {
+    const date = '2026-12-23', evening = Date.parse(date + 'T23:30:00Z');
+    const build = (t: string, change: number, items: MoveArticle[], now = evening, session = 'closed') => {
+        const r = (c: number) => session === 'pre' ? { session, price: 110, changePct: 1, extendedPrice: 111, extendedChangePct: c } : { ...row(c), session };
+        return buildMoveFacts(buildWhyFacts(t, r(change), null, [], null, movePeer(t), { SPY: r(0.8), SMH: r(1.8) }, now)!, now, items);
+    };
+    const late = (title: string, source = 'The Motley Fool', time = '22:50:00') => article(title, source, date + 'T' + time + 'Z');
+    const kept = (t: string, change: number, a: MoveArticle, now = evening) => build(t, change, [a], now).articles.length === 1;
+    const spacex = late('Stock Market Today, Dec. 23: Nvidia Rises on Reports of $250 Billion SpaceX Chip Order');
+    // The two that were lost on the day.
+    assert.ok(kept('NVDA', 4.3578, spacex));
+    assert.ok(kept('AVGO', 2.81, late('Broadcom (NASDAQ:AVGO) Stock Jumps 2.8% Following Analyst Upgrade', 'MarketBeat', '22:08:00')));
+    assert.ok(kept('NVDA', 4.3578, late('Nvidia closes higher after reports of a SpaceX chip order')));
+    // Another date, the wrong direction, another stock, or a different percentage.
+    assert.ok(!kept('NVDA', 4.3578, late('Stock Market Today, Dec. 22: Nvidia Rises on Reports of SpaceX Chip Order')));
+    assert.ok(!kept('NVDA', -4.3578, spacex));
+    assert.ok(!kept('AVGO', 2.81, spacex));
+    assert.ok(!kept('AVGO', 2.81, late('Broadcom Stock Jumps 6.4% Following Analyst Upgrade')));
+    // A title that only repeats the price is not worth another model call.
+    for (const title of ['Nvidia (NASDAQ:NVDA) Shares Up 4.4% - Time to Buy?', 'Nvidia (NVDA) Up 4.4%: GF Value $190 vs $140']) assert.ok(!kept('NVDA', 4.3578, late(title, 'MarketBeat')), title);
+    // After-hours moves never explain the finished session, even without saying so.
+    for (const title of ['Nvidia stock jumps after takeover report', 'Nvidia stock jumps today after takeover report', 'Nvidia shares rise 4.4% in after-hours trading on SpaceX order',
+        'Nvidia shares rise 4.4% in extended trading on SpaceX order', 'Dec. 23: Nvidia Rises in Late Trading on SpaceX Order', 'Dow futures: Nvidia closes higher on SpaceX order']) assert.ok(!kept('NVDA', 4.3578, late(title)), title);
+    // Printed before this close, "closes higher" is about an earlier session, in every session.
+    const early = article('Nvidia closes higher after reports of a SpaceX chip order', 'Reuters', date + 'T10:00:00Z');
+    assert.ok(!kept('NVDA', 4.3578, early));
+    for (const session of ['pre', 'reg']) assert.equal(build('NVDA', 1, [early], Date.parse(date + (session === 'pre' ? 'T11:00:00Z' : 'T16:00:00Z')), session).articles.length, 0);
+    // Not before it is printed, not after midnight, and only for a finished session.
+    assert.ok(!kept('NVDA', 4.3578, spacex, Date.parse(date + 'T22:00:00Z')));
+    assert.ok(!kept('NVDA', 4.3578, article(spacex.title, spacex.source, '2026-12-24T05:00:00Z'), Date.parse('2026-12-24T06:00:00Z')));
+    // Results released after the bell cannot explain the session before them.
+    const nke = build('NKE', 2.31, [late('Nike Stock Jumps 2.3% After Earnings Beat', 'Reuters')]);
+    const say = { cause: 'company', evidence: [1], en: 'Nike shares rose after the company reported quarterly earnings above estimates.', ko: '나이키는 분기 실적이 예상을 웃돈 뒤 주가가 올랐습니다.', ja: 'ナイキは四半期決算が予想を上回り株価が上昇しました。' };
+    const nikeCheck = checkMove(JSON.stringify(say), nke);
+    assert.equal(nikeCheck.ok ? 'pass' : nikeCheck.reason, 'earnings');
+    const f = build('NVDA', 4.3578, [spacex]);
+    const ok = checkMove(JSON.stringify({ cause: 'company', evidence: [1], en: 'Nvidia shares rose after reports of a large chip order from SpaceX.',
+        ko: '엔비디아는 스페이스X가 대규모 칩을 주문했다는 보도 뒤 주가가 올랐습니다.', ja: 'エヌビディアはスペースXによる大規模な半導体注文の報道を受けて株価が上昇しました。' }), f);
+    assert.ok(ok.ok, ok.ok ? '' : ok.reason);
+});
+
 test('12/22 pre-market: overnight report, coordinated subjects and the archived chip headline', async () => {
     const date = '2026-12-22', now = Date.parse(date + 'T09:30:00Z');
     const pre = (changePct: number) => ({ session: 'pre', price: 110, changePct: 1, extendedPrice: 106, extendedChangePct: changePct });

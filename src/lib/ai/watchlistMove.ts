@@ -57,11 +57,20 @@ export const REVIEW_SYSTEM = [
     'ko_natural and ja_natural: each reads naturally to a native financial reader. Return only JSON with those eight boolean fields and reason, a short Korean string.',
 ].join('\n');
 
-const up = /\b(?:ris(?:e[sn]?|ing)|rose|gain(?:s|ed|ing)?|rall(?:y|ies|ied|ying)|climb(?:s|ed|ing)?|surg(?:es?|ed|ing)|jump(?:s|ed|ing)?|soar(?:s|ed|ing)?|advanc(?:es?|ed|ing)|rebound(?:s|ed)?|(?:edges?|edged|powers?|trades?|trading|moves?|moved|opens?|closed?) higher|up)\b/i;
-const down = /\b(?:fall(?:s|ing)?|fell|slid(?:es?|ing)?|slip(?:s|ped|ping)?|tumbl(?:es?|ed|ing)|drop(?:s|ped|ping)?|dives?|plung(?:es?|ed|ing)|sinks?|sank|slump(?:s|ed)?|declin(?:es?|ed|ing)|(?:edges?|edged|trades?|trading|moves?|moved|opens?|closed?) lower|down)\b/i;
+const up = /\b(?:ris(?:e[sn]?|ing)|rose|gain(?:s|ed|ing)?|rall(?:y|ies|ied|ying)|climb(?:s|ed|ing)?|surg(?:es?|ed|ing)|jump(?:s|ed|ing)?|soar(?:s|ed|ing)?|advanc(?:es?|ed|ing)|rebound(?:s|ed)?|(?:edges?|edged|powers?|trades?|trading|moves?|moved|opens?|clos(?:es?|ed)|end(?:s|ed)|finish(?:es|ed)) higher|up)\b/i;
+const down = /\b(?:fall(?:s|ing)?|fell|slid(?:es?|ing)?|slip(?:s|ped|ping)?|tumbl(?:es?|ed|ing)|drop(?:s|ped|ping)?|dives?|plung(?:es?|ed|ing)|sinks?|sank|slump(?:s|ed)?|declin(?:es?|ed|ing)|(?:edges?|edged|trades?|trading|moves?|moved|opens?|clos(?:es?|ed)|end(?:s|ed)|finish(?:es|ed)) lower|down)\b/i;
+
+// "Stock Market Today, Dec. 23: Nvidia Rises on ..." opens with the session date.
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const dateLead = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,\s*(20\d\d))?:\s*/i;
+function ledByDate(title: string, date: string) {
+    const m = dateLead.exec(title);
+    return m ? MONTHS.indexOf(m[1].toLowerCase()) + 1 === Number(date.slice(5, 7)) && Number(m[2]) === Number(date.slice(8, 10))
+        && (!m[3] || m[3] === date.slice(0, 4)) : null;
+}
 
 function companySubject(t: string, before: string) {
-    const subject = before.replace(/\s*\((?:(?:NASDAQ|NYSE)\s*:\s*)?[A-Z.]+\)/gi, '')
+    const subject = before.replace(/^stock market today,?\s*/i, '').replace(dateLead, '').replace(/\s*\((?:(?:NASDAQ|NYSE)\s*:\s*)?[A-Z.]+\)/gi, '')
         .replace(/[\s:]+$/, '').replace(/\s+(?:is|are|was|were|has|have|trading)$/i, '')
         .replace(/(?:['’]s)?\s+(?:stocks?|shares?|stock price|share price)$/i, '')
         .replace(/^(?:why\s+(?:is\s+)?|shares of )/i, '').trim();
@@ -119,12 +128,13 @@ function otherSpan(rest: string, date?: string) {
 // company's sales, a supplier or a price target is not a rise in the stock.
 export function moveDirection(t: string, title: string, change: number, cause: 'company' | 'sector', date?: string) {
     const motion = change > 0 ? up : down;
+    if (date && ledByDate(title, date) === false) return false;
     if (/\b(?:after[- ]hours|yesterday|last (?:week|month|year))\b/i.test(title)) return false;
     for (const match of title.matchAll(new RegExp(motion.source, 'gi'))) {
         const before = title.slice(0, match.index).trim();
         const clause = before.split(/;|[?!]|,\s+|\s+(?:as|while|after|but)\s+/i).pop()!.trim();
         // The whole list before the verb: "Nvidia, AMD and Broadcom", "Chip stocks Nvidia, AMD, and Broadcom are".
-        const list = before.split(/;|[?!]|\.\s+|\s+(?:as|while|after|but)\s+/i).pop()!.trim();
+        const list = before.replace(dateLead, '').split(/;|[?!]|\.\s+|\s+(?:as|while|after|but)\s+/i).pop()!.trim();
         const rest = title.slice(match.index! + match[0].length);
         if (otherSpan(rest, date)) continue;
         if (cause === 'company') {
@@ -150,10 +160,24 @@ export interface MoveFacts {
     start: number; end: number; releaseAt: number | null; articles: MoveArticle[];
 }
 
-export function inWindow(a: MoveArticle, f: Pick<MoveFacts, 'start' | 'end'>) {
+// The best explanation of a finished session is often printed after the bell ("Stock Market Today, Dec. 23: Nvidia
+// Rises on ..."). An evening headline can also be about after-hours trading, so it counts only when the title itself
+// ties the move to the finished session: its date, a close, or exactly the measured percentage. Midnight ends it.
+const OTHER_SESSION = /\b(?:after[- ]?hours|post[- ]?market|pre[- ]?market|extended (?:trading|hours|session)|late trading|overnight|futures|tonight|tomorrow)\b/i;
+// "Shares Up 1.6% - Time to Buy?" repeats the price and would only buy another model call.
+const STATES_CAUSE = /\b(?:as|after|on|amid|following|due to|because)\b/i;
+const SAYS_CLOSED = /\b(?:clos(?:es|ed)|end(?:s|ed)|finish(?:es|ed)) (?:the day )?(?:higher|lower|up|down)\b/i;
+function isRecap(title: string, f: Pick<MoveFacts, 'ticker' | 'date' | 'change'>) {
+    if (OTHER_SESSION.test(title) || !STATES_CAUSE.test(title) || !(['company', 'sector'] as const).some(c => moveDirection(f.ticker, title, f.change, c, f.date))) return false;
+    return ledByDate(title, f.date) === true
+        || SAYS_CLOSED.test(title)
+        || [...title.matchAll(/(\d+\.\d+)\s?%/g)].some(([, n]) => Math.abs(Number(n) - Math.abs(f.change)) < 0.06);
+}
+
+export function inWindow(a: MoveArticle, f: Pick<MoveFacts, 'start' | 'end' | 'ticker' | 'date' | 'session' | 'change'>) {
     const ms = Date.parse(a.publishedAt);
     return /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(a.publishedAt)
-        && ms >= f.start && ms <= f.end;
+        && ms >= f.start && (ms <= f.end || (f.session === 'closed' && ms < etWallTimeToMs(f.date, 1440) && isRecap(a.title, f)));
 }
 
 export function releaseTime(e: EarningsRow) {
@@ -182,7 +206,9 @@ export function buildMoveFacts(f: WhyFacts, at: number, articles: MoveArticle[],
     const seen = new Set<string>();
     const ranked = articles.filter(a => {
         if (!a || typeof a.title !== 'string' || !a.title.trim() || a.title.length > 420 || /https?:|[\r\n<>]/i.test(a.title)
-            || typeof a.source !== 'string' || !a.source.trim() || a.source.length > 100 || !inWindow(a, { start, end })) return false;
+            || typeof a.source !== 'string' || !a.source.trim() || a.source.length > 100 || Date.parse(a.publishedAt) > at || !inWindow(a, { start, end, ticker, date, session, change })) return false;
+        // "Closed higher" printed before today's close describes an earlier session.
+        if (SAYS_CLOSED.test(a.title) && Date.parse(a.publishedAt) < etWallTimeToMs(date, sessionCloseMinutes(date))) return false;
         if (session !== 'pre' && /\bpre[- ]?market\b/i.test(a.title)) return false;
         if (isCompanyTitle(ticker, a.title)) hasCompany = true;
         else if (!moveDirection(ticker, a.title, change, 'sector', date)) return false;
