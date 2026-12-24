@@ -101,23 +101,20 @@ export async function GET(req: NextRequest) {
 
         // Step 2: Fetch LIVE prices for top 4 via Polygon snapshot
         // Calculate changePct manually from prevDay.c — NEVER use todaysChangePerc
-        // [V10] GOOG→GOOGL alias: Polygon snapshot for GOOG has broken prevDay.c
-        // GOOG (Class C) and GOOGL (Class A) are same company with same price movement
+        // GOOG 와 GOOGL 은 가격이 다른 두 주식이다 — 옛 공급사 결함 때문에 GOOGL 값을 GOOG 이름으로 싣던 우회를 뺐다(12/24 전일 종가 289.42 ↔ 실제 285.50)
         // [V11] Weekend/after-hours fallback: if snapshot returns price=0, use v2/aggs 2-day bar
-        const SNAPSHOT_ALIAS: Record<string, string> = { 'GOOG': 'GOOGL' };
         const top4 = relatedTickers.slice(0, 4);
-        const snapshotOf = (relT: string) => fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers/${SNAPSHOT_ALIAS[relT] || relT}`, {}, true);
+        const snapshotOf = (relT: string) => fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers/${relT}`, {}, true);
         // 정규장: 3초 안에 «온 종목은 공급사 값, 안 온 종목은 허브 체결 + 확인된 전일 종가»(services/regularRescue).
         //   확인 못 한 종목은 결측 행 — 화면은 이전 행을 지키거나 «—»로 그린다. 일봉 폴백은 어제 등락이 될 수 있어 정규장엔 쓰지 않는다.
         const isRegular = cashSessionPhaseAt(Date.now()) === 'regular';
         const regular = isRegular ? await import('@/services/regularRescue').catch(() => null) : null;
         if (regular) {
-            const symbols = top4.map((relT: string) => SNAPSHOT_ALIAS[relT] || relT);
-            const got = await regular.loadRegularSnapshots(symbols, top4.map((relT: string) => snapshotOf(relT).then((snap: any) => snap?.ticker ?? null)),
+            const got = await regular.loadRegularSnapshots(top4, top4.map((relT: string) => snapshotOf(relT).then((snap: any) => snap?.ticker ?? null)),
                 { prepareMs: 1500, answerMs: 3000, partialMs: 3000 });
             if (got.late) try { after(() => got.pending); } catch { /* 요청 범위 밖 */ }
-            const topRelated = top4.map((relT: string, i: number) => {
-                const S = got.map[symbols[i]];
+            const topRelated = top4.map((relT: string) => {
+                const S = got.map[relT];
                 const { price, change, prevClose } = calcChangeFromSnapshot(S);
                 if (!(price > 0)) return missingRelated(relT);
                 const rd = S._intrinio?.regularDate;
@@ -128,7 +125,6 @@ export async function GET(req: NextRequest) {
             return relatedResponse(ticker, relatedTickers, topRelated, source);
         }
         const snapPromises = top4.map((relT: string) => {
-            const snapTicker = SNAPSHOT_ALIAS[relT] || relT;
             return snapshotOf(relT)
                 .then(async (snap: any) => {
                     const regularPair = cashSessionPhaseAt(Date.now()) === 'regular' ? null : regularPairFromSnapshot(snap?.ticker);
@@ -146,7 +142,7 @@ export async function GET(req: NextRequest) {
                         const from = new Date(today.getTime() - 10 * 86400000).toISOString().split('T')[0]; // 10 days back
                         const to = today.toISOString().split('T')[0];
                         const aggs = await fetchMassive(
-                            `/v2/aggs/ticker/${snapTicker}/range/1/day/${from}/${to}?adjusted=true&sort=desc&limit=2`,
+                            `/v2/aggs/ticker/${relT}/range/1/day/${from}/${to}?adjusted=true&sort=desc&limit=2`,
                             {}, true
                         );
                         if (aggs?.results?.length >= 2) {

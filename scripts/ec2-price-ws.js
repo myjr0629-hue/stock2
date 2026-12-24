@@ -169,7 +169,8 @@ const serverInterest = new Map();   // Map<ticker, expiresAtMs>
 const serverJoined = new Set();     // tickers whose channel was opened only for the server
 const joinedAtMs = new Map();       // Map<ticker, ms>
 const SERVER_INTEREST_TTL_MS = Number(process.env.HUB_INTEREST_TTL_MS) || 20 * 60 * 1000;   // 시험에서만 환경변수로 줄인다
-const SERVER_INTEREST_MAX = 150;
+// 150 이 꽉 차 CRWD·PANW·ZS 등 인텔 화면 종목이 거절되고 20분 늦은 값이 현재가로 나갔다(12/24 실측) → 300
+const SERVER_INTEREST_MAX = 300;
 const LAST_MAX_SYMBOLS = 150;
 const LAST_MAX_WAIT_MS = 2000;
 

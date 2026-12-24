@@ -94,11 +94,11 @@ async function main() {
   const post: any = await SPR.officialCloseRelated(stale(), FRI_1630);
   assert.equal(post.topRelated[0].price, 320.21, '게시 뒤 같은 세션');
 
-  // ⑤ GOOG 는 직접 API 와 같이 GOOGL 값(SNAPSHOT_ALIAS)
+  // ⑤ GOOG 는 자기 종가 — GOOGL 값을 싣지 않는다(가격이 다른 두 주식)
   calls.length = 0;
   const goog: any = await SPR.officialCloseRelated({ topRelated: [{ ticker: 'GOOG', price: 1, change: 0, logo: null }] }, SAT);
-  assert.deepEqual(calls, ['GOOGL:2026-10-23:2026-10-22']);
-  assert.equal(goog.topRelated[0].price, 320.21);
+  assert.deepEqual(calls, ['GOOG:2026-10-23:2026-10-22']);
+  assert.notEqual(goog.topRelated[0].price, 320.21);
 
   // ⑥ 휴장(추수감사절 11/26)·다음 날 조기 폐장(11/27 13:00 ET) — 달력 그대로
   calls.length = 0;

@@ -45,7 +45,6 @@ export function relatedCompletedSession(nowMs: number = Date.now()): string | nu
     return cashSessionPhaseAt(nowMs) === 'regular' ? null : etLastClosedSessionDate(nowMs);
 }
 
-const RELATED_PRICE_ALIAS: Record<string, string> = { GOOG: 'GOOGL' };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** related 블록(topRelated 행 배열)을 위 규칙으로 고친 새 객체 — 바꿀 것이 없으면 같은 객체 */
@@ -64,7 +63,7 @@ export async function officialCloseRelated<T = any>(related: T, nowMs: number = 
     const work = Promise.all(rows.map(async (row) => {
         const t = typeof row?.ticker === 'string' ? row.ticker.toUpperCase() : '';
         if (!t || !need(row)) return null;
-        return peekOfficialSessionClose(RELATED_PRICE_ALIAS[t] || t, session, prev).catch(() => null);
+        return peekOfficialSessionClose(t, session, prev).catch(() => null);
     }));
     const pairs = await Promise.race([work, new Promise<null>((r) => { timer = setTimeout(() => r(null), budgetMs); })]).catch(() => null);
     if (timer) clearTimeout(timer);

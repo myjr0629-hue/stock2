@@ -143,7 +143,11 @@ const t = async (name, fn) => { try { await fn(); pass++; console.log('  ✓ ' +
     const before = count(/FAKE JOIN /g);
     const r = await last('symbols=' + many);
     assert.equal(r.status, 200);
-    assert.ok(count(/FAKE JOIN /g) - before <= 150 - 4, '서버 관심 상한(150) — 이미 4개');
+    assert.equal(count(/FAKE JOIN /g) - before, 150, '한 번에 150개까지');
+    const more = Array.from({ length: 150 }, (_, i) => 'Z' + String.fromCharCode(65 + (i % 26)) + String.fromCharCode(65 + (Math.floor(i / 26) % 26))).join(',');
+    await last('symbols=' + more);
+    assert.ok(count(/FAKE JOIN /g) - before <= 300, '서버 관심 상한(300)');
+    assert.ok(count(/FAKE JOIN /g) - before > 150, '150개가 차도 새 종목을 받는다');
     const e = await last('');
     assert.deepEqual(e.j.ticks, {});
     const nf = await get('/nope');

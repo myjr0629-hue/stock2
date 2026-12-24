@@ -1704,16 +1704,13 @@ async function tryDynamoFast(ticker: string): Promise<any | null> {
                 const relTickers = snap.related.tickers;
                 const top4 = relTickers.slice(0, 4);
                 // [V10] Polygon snapshot with manual changePct from prevDay.c — accurate for ALL tickers
-                // GOOG→GOOGL alias: Polygon snapshot for GOOG has broken prevDay.c
                 // [V11] Weekend/after-hours fallback: if snapshot returns price=0, use v2/aggs 2-day bar
-                const SNAPSHOT_ALIAS: Record<string, string> = { 'GOOG': 'GOOGL' };
                 const missingRelated = (ticker: string) => ({ ticker, price: null, change: null, logo: null });
                 let topRelated: { ticker: string; price: number | null; change: number | null; logo: null }[] = top4.map(missingRelated);
                 try {
                     const snapResults = await Promise.race([
                         Promise.all(top4.map((t: string) => {
-                            const snapT = SNAPSHOT_ALIAS[t] || t;
-                            return fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers/${snapT}`, {}, true)
+                            return fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers/${t}`, {}, true)
                                 .then(async (snap: any) => {
                                     const td = snap?.ticker;
                                     const currentPrice = td?.day?.c || td?.lastTrade?.p || 0;
@@ -1743,7 +1740,7 @@ async function tryDynamoFast(ticker: string): Promise<any | null> {
                                         const from = new Date(today.getTime() - 10 * 86400000).toISOString().split('T')[0];
                                         const to = today.toISOString().split('T')[0];
                                         const aggs = await fetchMassive(
-                                            `/v2/aggs/ticker/${snapT}/range/1/day/${from}/${to}?adjusted=true&sort=desc&limit=2`,
+                                            `/v2/aggs/ticker/${t}/range/1/day/${from}/${to}?adjusted=true&sort=desc&limit=2`,
                                             {}, true
                                         );
                                         if (aggs?.results?.length >= 2) {

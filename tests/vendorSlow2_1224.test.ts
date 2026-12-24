@@ -76,7 +76,8 @@ mock(S + 'xsScores', { xsSnapshotOverride: (_t: string, a: any) => a });
 mock(S + 'lastKnownAlpha', { overlayIntelAlpha: async () => {} });
 mock(S + 'centralDataHub', { CentralDataHub: { getMarketStatus: async () => ({ session: phase }) } });
 mock(L + 'aws/historyMiddleware', { recordAlphaDaily: () => {} });
-mock(L + 'aws/dynamoDataProvider', { getLatestFlow: async () => null, getRelatedData: async () => ({ tickers: ['NVDA', 'MU', 'GOOG', 'AMD'] }) });
+let PEER = 'GOOGL';
+mock(L + 'aws/dynamoDataProvider', { getLatestFlow: async () => null, getRelatedData: async () => ({ tickers: ['NVDA', 'MU', PEER, 'AMD'] }) });
 mock(L + 'aws/unifiedCacheProvider', { getUnifiedCache: async () => copy(unified) });
 mock(L + 'app/intelOptionsBasis', { ...require(L + 'app/intelOptionsBasis'), latestCollectorGexRow: async () => null });
 mock(L + 'intrinioMeter', { note429: () => {}, upstashMeterStore: { setNxEx: async () => false } });
@@ -226,7 +227,10 @@ const M7 = ['AAPL', 'NVDA', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA'];
     await test('일부만 느림: 온 종목은 공급사 값, 안 온 종목은 허브 값, 확인 못 하면 3초에 결측', async () => {
         vendor = vendorOf(['NVDA', 'MU', 'GOOGL', 'AMD'].map((t) => row(t)), { MU: 30_000, GOOGL: 30_000 }); known('MU'); hub = { MU: 95, GOOGL: 90 };
         const r = await related(); within(r.ms, 2900, 3900); near(r.rows.NVDA.price, 105); near(r.rows.MU.change, -5); assert.equal(r.rows.MU.session, TODAY); assert.ok(r.rows.MU.asOf > NOW - 5000);
-        assert.deepEqual(r.rows.GOOG, { ticker: 'GOOG', price: null, change: null, logo: null, prevClose: null });
+        assert.deepEqual(r.rows.GOOGL, { ticker: 'GOOGL', price: null, change: null, logo: null, prevClose: null });
+        // GOOG 는 자기 가격 — GOOGL 값을 이름만 바꿔 싣지 않는다(12/24)
+        PEER = 'GOOG'; reset(); vendor = vendorOf([row('NVDA'), row('MU'), row('GOOG', { lastTrade: { ...row('GOOG').lastTrade, p: 91 } }), row('GOOGL'), row('AMD')]);
+        assert.equal((await related()).rows.GOOG.price, 91); PEER = 'GOOGL';
         reset(); vendor = vendorOf(['NVDA', 'MU', 'GOOGL', 'AMD'].map((t) => row(t)), { MU: 30_000 }); assert.equal((await related(old)).rows.NVDA.price, 0, '수리 전: 하나가 늦으면 넷 다 0');
     });
     await test('어제 저장본·일봉으로 어제 등락을 만들지 않는다', async () => {
