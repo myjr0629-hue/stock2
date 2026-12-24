@@ -1,9 +1,9 @@
 /** 산타랠리 공개 화면 — 오프라인. 화면 저장: MH_HTML_DIR=/path */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaScore, santaSeason, santaStats, signed } from '../src/lib/seo/santaRally';
+import { SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaLink, santaScore, santaSeason, santaStats, signed } from '../src/lib/seo/santaRally';
 
 const stub = (path: string, exports: unknown) => { const id = require.resolve(path); require.cache[id] = { id, filename: id, loaded: true, exports } as any; };
 let hist: { dates: string[]; closes: number[] } | null = null;
@@ -16,6 +16,11 @@ const DAYS = ['2026-12-24', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-3
 test('기간 — 휴장·주말을 뺀 7거래일, 1월에는 지난 12월 시즌', () => {
   for (const iso of ['2026-12-24T12:00:00Z', '2027-01-20T12:00:00Z', '2026-06-01T12:00:00Z']) assert.deepEqual(santaSeason(at(iso)), { year: 2026, base: '2026-12-23', days: DAYS }, iso);
   assert.equal(santaSeason(at('2027-02-01T12:00:00Z')).year, 2027);
+});
+
+test('다른 화면의 연결은 철에만 · 공유 그림 세 장', () => {
+  for (const [iso, on] of [['2026-12-24', true], ['2027-01-05', true], ['2027-01-11', false], ['2027-06-01', false], ['2026-12-09', false]] as const) assert.equal(!!santaLink('ko', at(iso + 'T17:00:00Z')), on, iso);
+  for (const l of ['ko', 'en', 'ja']) assert.ok(existsSync(`public/og-santa-${l}.png`), l);
 });
 
 test('과거 기록 — 76번 중 58번, 평균 +1.25%, 최근 3번 하락', () => {

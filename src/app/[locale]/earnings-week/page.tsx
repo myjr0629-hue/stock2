@@ -9,6 +9,7 @@
 //   · 예상 변동: lib/impliedMove.ts 의 정의 하나(ATM 스트래들 ÷ 현물) · 레벨: 구조 판본 한 벌.
 //   · 사용자 경로: Redis 읽기뿐. 낡은 사본은 즉시 주고 갱신은 응답 뒤.
 // ============================================================================
+import { santaLink } from '@/lib/seo/santaRally';
 import type { Metadata } from 'next';
 import { after } from 'next/server';
 import { publicBase } from '@/lib/net/publicBase';
@@ -328,6 +329,7 @@ export default async function EarningsWeekPage({ params }: Params) {
         <div className="ew-more">
           <a href={`/${l}/dark-pool`}>{c.moreDp}</a>
           <a href={`/${l}/options-flow`}>{c.moreOf}</a>
+          {santaLink(l) && <a href={`/${l}/santa-rally`}>{santaLink(l)}</a>}
           <a href={`/${l}/tickers`}>{c.moreAll}</a>
         </div>
       </section>

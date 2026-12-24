@@ -1,3 +1,4 @@
+import { santaLink } from '@/lib/seo/santaRally';
 import { notFound } from 'next/navigation';
 import { WhyPage, type Questions } from '@/components/seo/WhyPage';
 import { toLoc } from '@/lib/earningsWeek';
@@ -60,5 +61,6 @@ export default async function WhyMarket(props: Props) {
         <small>{move.sources.map(a => a.source + ' · ' + timeET(Date.parse(a.publishedAt), l)).join(' / ')}</small>
       </li>)}</ul> : <p>{c.empty}</p>}
     </section>
+    {santaLink(l) && <p><a href={`/${l}/santa-rally`}>{santaLink(l)}</a></p>}
   </WhyPage>;
 }

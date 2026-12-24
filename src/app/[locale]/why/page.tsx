@@ -1,3 +1,4 @@
+import { santaLink } from '@/lib/seo/santaRally';
 import { notFound } from 'next/navigation';
 import { WhyPage } from '@/components/seo/WhyPage';
 import { toLoc } from '@/lib/earningsWeek';
@@ -36,6 +37,7 @@ export default async function WhyHub(props: Props) {
       <small>{WHY_COPY[l][m.session]} · {timeET(at, l)}</small>
       <p>{m.text[l]}</p>
     </li>)}</ul>
+    {santaLink(l) && <p><a href={`/${l}/santa-rally`}>{santaLink(l)}</a></p>}
     <a className="cta" href={'/app?from=why_hub_' + l} rel="nofollow">{WHY_COPY[l].app} →<small>{WHY_COPY[l].appSub}</small></a>
   </WhyPage>;
 }

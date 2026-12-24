@@ -74,8 +74,8 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return {
     title, description,
     alternates: { canonical: url, languages: { ...Object.fromEntries(MH_LOCALES.map((x) => [x, `${base}/${x}/santa-rally`])), 'x-default': `${base}/en/santa-rally` } },
-    openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ', images: [`${base}/og-brand.png`] },
-    twitter: { card: 'summary_large_image', title, description, images: [`${base}/og-brand.png`] },
+    openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ', images: [`${base}/og-santa-${l}.png`] },
+    twitter: { card: 'summary_large_image', title, description, images: [`${base}/og-santa-${l}.png`] },
   };
 }
 

@@ -6,6 +6,7 @@
 // 숫자·날짜는 규칙 문장(lib/todayPicks/copy)이고, AI 는 «왜 볼 만한가» 한 줄뿐이다(AI 가 쓴 줄에만 «✦ AI» 표식).
 // 다크풀 항목에는 출처 FINRA 를 적는다(FINRA 약관 §2.3 — 무료로 연다).
 // ============================================================================
+import { santaLink } from '@/lib/seo/santaRally';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -189,6 +190,7 @@ export default async function TodayPage({ params }: Params) {
           <a href={`/${l}/dark-pool`}>{c.moreDp}</a>
           <a href={`/${l}/options-flow`}>{c.moreOf}</a>
           <a href={`/${l}/market-hours`}>{{ en: 'Market hours & holidays', ko: '휴장일·장 시간', ja: '休場日・取引時間' }[l]}</a>
+          {santaLink(l) && <a href={`/${l}/santa-rally`}>{santaLink(l)}</a>}
           <a href={`/${l}/tickers`}>{c.moreAll}</a>
         </div>
       </section>

@@ -35,3 +35,9 @@ export function santaStats() {
   return { n: v.length, up: v.filter((x) => x > 0).length, avg: v.reduce((a, b) => a + b, 0) / v.length, streak };
 }
 export const signed = (x: number, digits = 2) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(digits)}%`;
+
+/** 다른 화면에서 이 화면으로 가는 말 — 철(12/10~1/10)에만. 그 밖에는 null */
+export function santaLink(l: 'en' | 'ko' | 'ja', now = Date.now()): string | null {
+  const md = etDateOf(now).slice(5);
+  return md >= '12-10' || md <= '01-10' ? { en: 'Santa Claus rally: dates and odds', ko: '산타랠리 기간과 확률', ja: 'サンタクロースラリーの期間と確率' }[l] : null;
+}

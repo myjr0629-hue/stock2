@@ -2,6 +2,7 @@
 // /[locale]/learn — 개념 설명 6종의 인덱스 (공개, 색인 대상)
 // 티커 페이지 → 여기 → 개별 개념 → 다시 /tickers 로 링크가 순환한다.
 // ============================================================================
+import { santaLink } from '@/lib/seo/santaRally';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { CONCEPTS, CONCEPT_SLUGS, type ConceptSlug } from '@/lib/seo/concepts';
@@ -127,6 +128,12 @@ export default async function LearnIndex({ params }: { params: Promise<{ locale:
       <a href={`/${lc}/market-hours`} style={S.card}>
         <div style={S.cardH}>{{ en: 'US market hours and holidays', ko: '미국 증시 휴장일과 장 시간', ja: '米国株の休場日と取引時間' }[lc]}</div>
       </a>
+
+      {santaLink(lc) && (
+        <a href={`/${lc}/santa-rally`} style={S.card}>
+          <div style={S.cardH}>{santaLink(lc)}</div>
+        </a>
+      )}
 
       {/* ★ 개념 허브에도 앱 링크가 없었다. 스마트링크를 «첫 번째»로 둔다 —
           내부 웹 경로로만 보내면 페이지뷰만 늘고 설치가 안 는다. */}
