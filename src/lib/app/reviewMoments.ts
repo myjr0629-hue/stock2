@@ -54,8 +54,9 @@ export interface ReviewMomentConfig {
 /** ① 앱 세션 횟수 */
 // ★12/23 여기서는 «세기만» 한다(다른 순간들이 이 횟수를 «첫 실행이 아니다»의 근거로 읽는다). 요청은 아래 VALUE_READ 뒤에 capacitorBridge 가 한다.
 export const APP_SESSION_REVIEW: ReviewMomentConfig = { storageKey: 'signum.appSessions', milestones: [], delayMs: 2500, retryOnModal: true };
+// ★12/24 담기는 거의 다 검색 시트(aria-modal) 안에서 일어나 요청이 늘 막혔다 → 시트를 닫은 뒤 다시 잡는다. 첫 실행이면 묻지 않는다(ReviewPromptMoments).
 /** ② 내 종목 담기 성공 — 2번째 담기. 담기 토스트(2.5초)가 사라진 뒤(3초)에 뜬다(토스트의 «보기»를 가리지 않게). */
-export const WATCH_ADD_REVIEW: ReviewMomentConfig = { storageKey: 'signum.watchAdds', milestones: [2], delayMs: 3000 };
+export const WATCH_ADD_REVIEW: ReviewMomentConfig = { storageKey: 'signum.watchAdds', milestones: [2], delayMs: 3000, retryOnModal: true };
 
 /** ③ ✦AI 한 줄을 눌러 종목 화면으로 간 2번째 — 종목 화면이 뜬 뒤(3.5초)에 시트. 누른 직후 화면 전환이 끝나도록 담기보다 조금 길게. */
 export const AI_LINE_REVIEW: ReviewMomentConfig = { storageKey: 'signum.aiLineTaps', milestones: [2], delayMs: 3500 };

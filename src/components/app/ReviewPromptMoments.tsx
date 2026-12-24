@@ -15,16 +15,22 @@ import { usePathname } from 'next/navigation';
 import { useReviewPrompt } from '@/hooks/useReviewPrompt';
 import { maybePromptReview, promptRatingMoment } from '@/lib/native/capacitorBridge';
 import {
-  isBenignWindowError, markRatingError, proMomentEligible, PRO_ACTIVATED_EVENT, PRO_MOMENT_DELAY_MS, RATING_MOMENT_PRO, whenNoModal,
+  isBenignWindowError, markRatingError, proMomentEligible, PRO_ACTIVATED_EVENT, PRO_MOMENT_DELAY_MS, RATING_MOMENT_PRO, ratingSessionEligible, whenNoModal,
 } from '@/lib/app/ratingMoments';
 import {
   AI_LINE_REVIEW, APP_SESSION_REVIEW, WATCH_ADD_REVIEW, hasReadValue, isDashScreen, noteScreenLeft, runSessionMoment, subscribeAiLineMoment, subscribeWatchAddMoment,
 } from '@/lib/app/reviewMoments';
 import { reportReviewCapability } from '@/lib/app/reviewBeacon';
 
+// 첫 실행(누적 세션 1)이거나 이번 세션에 오류가 있었으면 담기 직후에 묻지 않는다
+const WATCH_ADD_MOMENT = {
+  ...WATCH_ADD_REVIEW,
+  eligible: () => { try { return ratingSessionEligible(localStorage, sessionStorage); } catch { return false; } },
+};
+
 export function ReviewPromptMoments() {
   const askOnSession = useReviewPrompt(APP_SESSION_REVIEW);
-  const askOnWatchAdd = useReviewPrompt(WATCH_ADD_REVIEW);
+  const askOnWatchAdd = useReviewPrompt(WATCH_ADD_MOMENT);
   const askOnAiLine = useReviewPrompt(AI_LINE_REVIEW);
 
   useEffect(() => {

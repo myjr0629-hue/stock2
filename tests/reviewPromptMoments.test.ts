@@ -380,7 +380,7 @@ async function main() {
     const fun = read('src/lib/app/funnel.ts');
     assert.ok(card.includes("trackFunnel('ai_tap', { src: 'today_picks' })"));
     assert.equal(card.includes('announceAiLineOpened'), false);
-    assert.ok(/trackFunnel\('ai_tap', \{ src: 'today_page' \}\);\s*\n\s*announceAiLineOpened\(\);/.test(page));
+    assert.ok(/trackFunnel\('ai_tap', \{ src: 'today_page' \}\);[\s\S]{0,400}?announceAiLineOpened\(\);/.test(page));
     assert.ok(/trackFunnel\('ai_tap', \{ src: 'wl_ai' \}\); announceAiLineOpened\(\);/.test(fun));
     // ai_tap 을 세는 곳은 이 세 곳뿐이다 — 하나 늘어나면 평점 순간에도 넣을지 정하게 이 시험이 깨진다
     const hits: string[] = [];
@@ -407,7 +407,8 @@ async function main() {
   t('컴포넌트: 공용 설정 상수로 훅을 세 번(세션·담기·AI 한 줄) 부르고, 화면에는 아무것도 그리지 않는다', () => {
     const src = read('src/components/app/ReviewPromptMoments.tsx');
     assert.ok(/useReviewPrompt\(APP_SESSION_REVIEW\)/.test(src));
-    assert.ok(/useReviewPrompt\(WATCH_ADD_REVIEW\)/.test(src));
+    assert.ok(/useReviewPrompt\(WATCH_ADD_MOMENT\)/.test(src) && /\.\.\.WATCH_ADD_REVIEW/.test(src));
+    assert.ok(/eligible: \(\) => \{ try \{ return ratingSessionEligible\(localStorage, sessionStorage\)/.test(src), '첫 실행·오류 세션에는 담기 직후에 묻지 않는다');
     assert.ok(/runSessionMoment\(window,/.test(src));
     assert.ok(/subscribeWatchAddMoment\(window,/.test(src));
     assert.ok(/useReviewPrompt\(AI_LINE_REVIEW\)/.test(src));

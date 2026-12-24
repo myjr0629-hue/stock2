@@ -171,6 +171,26 @@ try {
     modalOpen = false;
   });
 
+  t('12/24 검색 시트 안에서 담으면 시트를 닫은 뒤 한 번만 묻는다 · 첫 실행이면 묻지 않고 기회도 남긴다', () => {
+    const { WATCH_ADD_REVIEW: W } = require('../src/lib/app/reviewMoments');
+    assert.equal(W.retryOnModal, true);
+    const can = () => rm.ratingSessionEligible(local, session);
+    const add = () => hook.attemptReview(W.storageKey, 2, W.delayMs, true, () => {}, can, { retryOnModal: W.retryOnModal });
+    resetDay(); newLaunch(); hook.resetReviewModalRetries(); timers = []; beacons.length = 0;
+    const before = requests;
+    local.setItem('signum.appSessions', '1');
+    modalOpen = true; add(); add(); modalOpen = false; flushAll();
+    assert.equal(requests, before, '첫 실행');
+    assert.equal(local.getItem('signum.watchAdds.attempt.2'), null);
+    local.setItem('signum.appSessions', '2'); newLaunch(); hook.resetReviewModalRetries(); timers = [];
+    modalOpen = true; add(); add(); add();
+    flush(); assert.equal(requests, before, '시트가 떠 있는 동안에는 묻지 않는다');
+    modalOpen = false; flushAll();
+    assert.equal(requests, before + 1, '세 번 담아도 요청은 한 번');
+    assert.equal(beacons.filter(b => b === 'rv_ask:rv_watch').length, 1);
+    local.removeItem('signum.watchAdds.attempt.2');
+  });
+
   t('광고 직후에 막힌 순간은 다시 잡지 않는다(예전 그대로 다음 기회)', () => {
     resetDay(); newLaunch(); hook.resetReviewModalRetries(); timers = [];
     local.setItem('signum_interstitial_frequency', JSON.stringify({ lastShownAt: Date.now() }));

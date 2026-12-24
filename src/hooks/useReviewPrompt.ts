@@ -191,6 +191,8 @@ type Options = {
   delayMs?: number;
   /** ★11/20 시작 시트·페이월에 막히면 시트가 닫힌 뒤 같은 실행에서 한 번 더(attemptReview 머리말) */
   retryOnModal?: boolean;
+  /** 묻기 직전에 한 번 더 보는 조건(렌더마다 바뀌지 않는 함수). false 면 이번 기회만 넘기고 다음 순간에 다시 본다 */
+  eligible?: () => boolean;
 };
 
 /**
@@ -203,6 +205,7 @@ export function useReviewPrompt({
   milestones = [4, 11],
   delayMs = 1400,
   retryOnModal = false,
+  eligible,
 }: Options) {
   return useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -230,7 +233,7 @@ export function useReviewPrompt({
       attemptReview(storageKey, hit, delayMs, storageKey.startsWith('signum.'), () => {
         const current: number[] = JSON.parse(localStorage.getItem(doneKey) || '[]');
         if (!current.includes(hit)) localStorage.setItem(doneKey, JSON.stringify([...current, hit]));
-      }, undefined, { retryOnModal });
+      }, eligible, { retryOnModal });
     } catch { /* localStorage 차단 등 — 평점 요청이 앱을 막으면 안 된다 */ }
-  }, [storageKey, milestones, delayMs, retryOnModal]);
+  }, [storageKey, milestones, delayMs, retryOnModal, eligible]);
 }
