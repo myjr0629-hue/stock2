@@ -66,6 +66,30 @@ function scenarios() {
       assert.equal(results.filter(r => r[0] === 'taken').length, 19);
       assert.equal((await claim(redis, t, random(), 'android'))[0], 'taken');
     }],
+    ['미리 잡아 둔 토큰을 6일 뒤 공유해도 그때부터 7일 받을 수 있다 · 두 배 상한 · 배정된 토큰은 그대로', async (redis) => {
+      const DAY = 86400_000, ttl = 7 * 86400, limits = [3, 3, 10, 400];
+      const issueKeys = Array.from({ length: 4 }, () => `${p}:issue:test:${random()}`);
+      const issue = (t, at) => run(redis, ISSUE_LUA, [tokenKey(t), ...issueKeys], [at, ttl, ...limits]);
+      await load(redis, 'ios', 5, random(), now + 60 * DAY);
+      const t = random();
+      assert.equal(await issue(t, now), 'issued');
+      const counts = await Promise.all(issueKeys.map(k => redis.get(k)));
+      assert.equal(await issue(t, now + 6 * DAY), 'exists');
+      assert.deepEqual(await Promise.all(issueKeys.map(k => redis.get(k))), counts);   // 추가 차감 없음
+      assert.equal(JSON.parse(await redis.get(tokenKey(t))).expires, now + 13 * DAY);
+      assert.equal(await issue(t, now + 5 * DAY), 'exists');                             // 늦게 온 옛 요청이 줄이지 않는다
+      assert.equal(JSON.parse(await redis.get(tokenKey(t))).expires, now + 13 * DAY);
+      assert.equal(await issue(t, now + 12 * DAY), 'exists');
+      assert.equal(JSON.parse(await redis.get(tokenKey(t))).expires, now + 14 * DAY);    // 두 배 상한
+      assert.equal((await claim(redis, t, random(), 'ios', 20, now + 12 * DAY))[0], 'new');
+      const given = await redis.get(tokenKey(t));
+      assert.equal(await issue(t, now + 13 * DAY), 'exists');
+      assert.equal(await redis.get(tokenKey(t)), given);
+      // 이 수리 전에 만든 토큰(first 없음)도 늘어난다
+      const old = random(); await redis.set(tokenKey(old), JSON.stringify({ expires: now + 1 * DAY }));
+      assert.equal(await issue(old, now), 'exists');
+      assert.equal(JSON.parse(await redis.get(tokenKey(old))).expires, now + 7 * DAY);
+    }],
     ['OS별 일 전체 상한 20+20 및 상한 뒤 기존 배정 복구', async (redis) => {
       for (const os of ['ios', 'android']) {
         await load(redis, os, 30);

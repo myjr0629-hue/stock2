@@ -1,16 +1,32 @@
 // 모든 검사 뒤에만 쓴다. Lua 실행 중 다른 요청이 끼어들 수 없다.
 // 공유 전 예약도 이 등록을 사용한다. 이미 있는 토큰(완료 확인·응답 유실 재시도)은 한도 검사·차감 전에 'exists'로 끝낸다.
+// 이미 있는 토큰은 받는 기한만 «지금부터 ttl»로 늘린다 — 기기는 잡아 둔 토큰을 최대 6일 뒤에 공유하므로, 늘리지 않으면 친구가 받는 날 이미 만료된다(2026-12-25).
+//   코드가 배정된 토큰은 그대로, 처음 잡은 때부터 ttl 의 두 배를 넘기지 않는다(재요청으로 끝없이 늘리지 못하게).
 // 한도 키는 공유한 날짜 키다. 그 날짜로 최대 48시간+하루 뒤까지 등록되므로 4일 보관한다(만료로 셈이 0이 되는 일 없음).
 exports.ISSUE_LUA = `
 local now = tonumber(ARGV[1])
 local ttl = tonumber(ARGV[2])
-if redis.call('EXISTS',KEYS[1]) == 1 then return 'exists' end
+local raw = redis.call('GET',KEYS[1])
+if raw then
+  local t = cjson.decode(raw)
+  if not t.code then
+    local until_ = now+ttl*1000
+    local last = (t.first or (t.expires-ttl*1000))+2*ttl*1000
+    if until_ > last then until_ = last end
+    if until_ > t.expires then
+      t.first = t.first or (t.expires-ttl*1000)
+      t.expires = until_
+      redis.call('SET',KEYS[1],cjson.encode(t),'EX',math.floor((until_-now)/1000)+86400)
+    end
+  end
+  return 'exists'
+end
 for i=2,#KEYS do
   local n = tonumber(redis.call('GET',KEYS[i]) or '0')
   if not n or n < 0 or n ~= math.floor(n) then return 'invalid' end
   if n >= tonumber(ARGV[i+1]) then return 'cap' end
 end
-redis.call('SET',KEYS[1],cjson.encode({expires=now+ttl*1000}), 'EX',ttl+86400)
+redis.call('SET',KEYS[1],cjson.encode({expires=now+ttl*1000,first=now}), 'EX',ttl+86400)
 for i=2,#KEYS do redis.call('INCR',KEYS[i]); redis.call('EXPIRE',KEYS[i],345600) end
 return 'issued'
 `;
