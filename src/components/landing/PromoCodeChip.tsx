@@ -127,7 +127,8 @@ function detectNative(): boolean {
 export function PromoCodeChip({ href }: { href: string }) {
   const locale = useLocale();
   const lk = locale === "ko" || locale === "ja" ? locale : "en";
-  const [show, setShow] = useState(FLAG_ON);
+  // 끝난 쿠폰은 서버 첫 화면에도 넣지 않는다 — 마운트 뒤에만 숨기면 잠깐 보였다 사라지고, 검색 로봇은 끝난 «무료» 약속을 읽는다(12/24).
+  const [show, setShow] = useState(() => FLAG_ON && Date.now() < EXPIRES_AT);
   const [pc, setPc] = useState(false);   // 서버 렌더는 아이폰 문구(폰 클릭의 대다수) — PC 는 마운트 뒤 QR 문구로
   const [android, setAndroid] = useState(false);
   useEffect(() => {
