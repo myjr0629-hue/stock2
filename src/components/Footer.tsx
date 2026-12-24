@@ -36,6 +36,9 @@ export function Footer() {
                     <Link href={`/${locale}/earnings`} className="underline hover:text-white transition-colors">
                         {isKorean ? '미국 주식 실적 발표 일정' : locale === 'ja' ? '米国株の決算カレンダー' : 'U.S. earnings calendar'}
                     </Link>
+                    <Link href={`/${locale}/market-hours`} className="underline hover:text-white transition-colors">
+                        {isKorean ? '미국 증시 휴장일과 장 시간' : locale === 'ja' ? '米国株の休場日と取引時間' : 'U.S. market hours and holidays'}
+                    </Link>
                     <Link href={`/${locale}/tickers`} className="underline hover:text-white transition-colors">
                         {isKorean ? '전체 종목 — 주가와 고급 지표(다크풀·맥스페인)'
                           : locale === 'ja' ? '全ティッカー — 株価と上級データ（ダークプール・マックスペイン）'
