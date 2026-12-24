@@ -70,7 +70,7 @@ const NOW = 1_800_000_000_000;
   assert.match(redeem, /if \(p\.wasNonPro && \(purchaseOnly \|\| freshPurchase\)\) \{\s*announceProActivated\(\);/, 'iOS 코드 복귀는 «코드 화면을 연 뒤 새로 생긴 권한»일 때만 알린다');
   assert.ok(!src('src/lib/app/foregroundProSync.ts').includes('announceProActivated'), '안드 복귀 동기화는 기존 구매 복원과 구별할 수 없어 순간으로 세지 않는다(관문 11111208 ②)');
   const moments = src('src/components/app/ReviewPromptMoments.tsx');
-  assert.match(moments, /promptRatingMoment\(RATING_MOMENT_PRO, PRO_MOMENT_DELAY_MS, eligible\)/);
+  assert.match(moments, /promptRatingMoment\(RATING_MOMENT_PRO, PRO_MOMENT_DELAY_MS, eligible, \{ retryOnModal: true \}\)/);
   assert.match(moments, /addEventListener\(PRO_ACTIVATED_EVENT, onActivated\)/);
   assert.match(moments, /const onActivated = \(\) => \{ stopWait\(\); stopWait = whenNoModal\(window, document, tryAsk\); \};/, '결제 성공은 모달이 닫힌 뒤 예약한다');
   assert.ok(moments.indexOf('runSessionMoment(window, askOnSession)') < moments.indexOf('RATING_MOMENT_PRO, PRO_MOMENT_DELAY_MS'), '세션 카운트가 먼저 돈다');

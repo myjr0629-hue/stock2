@@ -191,6 +191,19 @@ try {
     local.removeItem('signum.watchAdds.attempt.2');
   });
 
+  t('12/24 결제·체험 성공 뒤 시작 시트에 막히면 시트를 닫은 뒤 한 번 묻는다 · 화면이 내려가면 묻지 않는다', () => {
+    const ask = () => bridge.promptRatingMoment(rm.RATING_MOMENT_PRO, rm.PRO_MOMENT_DELAY_MS, () => rm.proMomentEligible(local, session), { retryOnModal: true });
+    local.setItem('signum.appSessions', '2'); local.setItem(rm.RATING_PRO_PENDING_KEY, String(Date.now()));
+    resetDay(); newLaunch(); hook.resetReviewModalRetries(); timers = []; beacons.length = 0;
+    const before = requests;
+    modalOpen = true; ask(); flush(); assert.equal(requests, before);
+    modalOpen = false; flushAll(); assert.equal(requests, before + 1);
+    assert.deepEqual(beacons.filter(b => b === 'rv_ask:rv_pro'), ['rv_ask:rv_pro']);
+    resetDay(); newLaunch(); timers = [];
+    const cancel = ask(); cancel(); flushAll(); assert.equal(requests, before + 1);
+    local.removeItem(rm.RATING_PRO_PENDING_KEY);
+  });
+
   t('광고 직후에 막힌 순간은 다시 잡지 않는다(예전 그대로 다음 기회)', () => {
     resetDay(); newLaunch(); hook.resetReviewModalRetries(); timers = [];
     local.setItem('signum_interstitial_frequency', JSON.stringify({ lastShownAt: Date.now() }));

@@ -76,7 +76,8 @@ export function ReviewPromptMoments() {
       try { return proMomentEligible(localStorage, sessionStorage, Date.now(), window.location.pathname); } catch { return false; }
     };
     let stopWait: () => void = () => {};
-    const tryAsk = () => { cancel(); cancel = promptRatingMoment(RATING_MOMENT_PRO, PRO_MOMENT_DELAY_MS, eligible); };
+    // ★12/24 앱을 켤 때 뜨는 안내 시트에 막히면 그 시트가 닫힌 뒤 같은 실행에서 다시 잡는다(예전: 다음 실행까지 미뤄져 14일이 지나기 쉬웠다)
+    const tryAsk = () => { cancel(); cancel = promptRatingMoment(RATING_MOMENT_PRO, PRO_MOMENT_DELAY_MS, eligible, { retryOnModal: true }); };
     // 결제 성공 이벤트는 페이월·시트가 열린 채로 온다 → 모달이 닫힌 뒤에 예약한다(관문 11111214 ②)
     const onActivated = () => { stopWait(); stopWait = whenNoModal(window, document, tryAsk); };
     tryAsk();
