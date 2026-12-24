@@ -69,3 +69,26 @@ test('세 언어 화면·색인·앱 버튼·1월 2일부터 연말 질문 내�
     assert.ok(seen.includes('market_hours/ko'));
   } finally { Date.now = orig; }
 });
+
+test('구독 캘린더 — 규격·고정 UID·세 언어·앱 링크', async () => {
+  const { marketCalendarIcs, foldLine } = require('../src/lib/seo/marketCalendarIcs') as typeof import('../src/lib/seo/marketCalendarIcs');
+  for (const l of ['ko', 'en', 'ja'] as const) {
+    const ics = marketCalendarIcs(l, 'https://www.signumhq.com', '2026-12-01');
+    assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.endsWith('END:VCALENDAR\r\n'));
+    assert.ok(!/[^\r]\n/.test(ics)); for (const line of ics.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75, line);
+    const flat = ics.replace(/\r\n /g, ''), n = (re: RegExp) => flat.match(re)?.length ?? 0;
+    // 휴장 11 + 조기 폐장 2 + 2027 서머타임 2 (2026 서머타임은 이미 지났다)
+    assert.equal(n(/BEGIN:VEVENT/g), 15); assert.equal(new Set(flat.match(/^UID:.*$/gm)).size, 15);
+    assert.equal(n(/app\?from=cal_hours/g), 15);
+    assert.match(flat, /DTSTART;VALUE=DATE:20261225\r\nDTEND;VALUE=DATE:20261226/);
+    if (process.env.MH_HTML_DIR) writeFileSync(`${process.env.MH_HTML_DIR}/${l}.ics`, ics);
+  }
+  const ko = marketCalendarIcs('ko', 'https://x', '2026-12-01').replace(/\r\n /g, '');
+  assert.match(ko, /SUMMARY:미국 증시 조기 폐장\\, 다음 날 03:00 마감 \(크리스마스이브\)/);
+  assert.match(ko, /서머타임 시작\r\nDESCRIPTION:다음 거래일부터 정규장은 한국시간 22:30–05:00/);
+  assert.equal(foldLine('가'.repeat(60)).replace(/\r\n /g, ''), '가'.repeat(60));
+  const { GET } = require('../src/app/feeds/market-hours/[file]/route');
+  const get = (file: string) => GET(new Request('https://x'), { params: Promise.resolve({ file }) });
+  const ok = await get('ja.ics'); assert.equal(ok.status, 200); assert.match(ok.headers.get('content-type'), /text\/calendar/);
+  assert.equal((await get('fr.ics')).status, 404);
+});

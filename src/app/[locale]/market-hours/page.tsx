@@ -6,6 +6,7 @@ import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { etDateOf } from '@/lib/marketCalendar';
 import { MH_LOCALES, answerText, calendarYears, dateText, dstDays, hoursRow, marketNow, mhLoc, nameText, specialDays, type MhLoc } from '@/lib/seo/marketHours';
+import { icsPath } from '@/lib/seo/marketCalendarIcs';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,7 @@ const UI: Record<MhLoc, {
   title: (y: string) => string; h1: (y: string) => string; desc: (y: string) => string; kicker: string;
   hoursT: string; hoursNote: string; cols: [string, string, string]; rows: [string, string, string, string];
   dst: (start: string, end: string) => string;
-  listT: string; full: string; early: string; listNote: string;
+  listT: string; full: string; early: string; listNote: string; calT: string; calApple: string; calGoogle: string;
   /** 첫 질문은 2026년 12월 31일 이야기 — 2027년 1월 1일이 지나면 내린다 */
   faqT: string; faq: [string, string][]; appT: string; app: string; appNote: string; more: string; earnings: string; why: string; disc: string;
 }> = {
@@ -25,6 +26,7 @@ const UI: Record<MhLoc, {
     cols: ['Session', 'Standard time', 'Daylight time'], rows: ['Pre-market', 'Regular session', 'After hours', 'Early-close day'],
     dst: (a, b) => `In 2027, US clocks go forward on ${a} and back on ${b}. Market hours in Eastern Time stay the same.`,
     listT: 'Upcoming holidays and early closes', full: 'Closed', early: '1 PM close', listNote: 'NYSE and Nasdaq. Early closes are at 1:00 PM ET. Checked against the official NYSE calendar.',
+    calT: 'Add these dates to your calendar', calApple: 'iPhone or Mac', calGoogle: 'Google Calendar (on a computer)',
     faqT: 'Common questions', faq: [
       ["Is the stock market open on New Year's Eve?", "December 31, 2026 is a full trading day. The market is closed on January 1, 2027."],
       ['Is the stock market open on weekends?', 'No. The NYSE and Nasdaq do not hold a regular session on Saturday or Sunday.'],
@@ -41,6 +43,7 @@ const UI: Record<MhLoc, {
     cols: ['구분', '겨울', '여름 (서머타임)'], rows: ['프리마켓', '정규장', '애프터마켓', '조기 폐장일 정규장'],
     dst: (a, b) => `2027년 서머타임은 미국 날짜로 ${a}에 시작해 ${b}에 끝납니다. 서머타임에는 한국시간으로 한 시간 일찍 열리고 닫힙니다.`,
     listT: '다가오는 휴장일과 조기 폐장일', full: '휴장', early: '조기 폐장', listNote: '뉴욕증권거래소·나스닥 기준, 미국 날짜입니다. 조기 폐장은 한국시간 새벽 3시입니다. 뉴욕증권거래소 공식 달력과 대조했습니다.',
+    calT: '내 캘린더에 휴장일 추가', calApple: '아이폰·맥', calGoogle: '구글 캘린더 (PC에서)',
     faqT: '자주 묻는 질문', faq: [
       ['12월 31일에도 미국 증시가 열리나요?', '네. 2026년 12월 31일은 평소와 같은 시간에 거래합니다. 2027년 1월 1일은 휴장입니다.'],
       ['한국 공휴일에도 미국 증시가 열리나요?', '네. 설날·추석 같은 한국 공휴일은 미국 증시와 관계가 없습니다. 위 표의 날짜에만 쉽니다.'],
@@ -57,6 +60,7 @@ const UI: Record<MhLoc, {
     cols: ['区分', '冬時間', 'サマータイム'], rows: ['プレマーケット', '通常取引', 'アフターマーケット', '短縮取引日の通常取引'],
     dst: (a, b) => `2027年のサマータイムは米国の日付で${a}に始まり、${b}に終わります。期間中は日本時間で1時間早く始まり、1時間早く終わります。`,
     listT: 'これからの休場日と短縮取引日', full: '休場', early: '短縮取引', listNote: 'ニューヨーク証券取引所・ナスダック、米国の日付です。短縮取引は日本時間の午前3時に終わります。ニューヨーク証券取引所の公式カレンダーと照合しました。',
+    calT: '休場日をカレンダーに追加', calApple: 'iPhone・Mac', calGoogle: 'Googleカレンダー（PCから）',
     faqT: 'よくある質問', faq: [
       ['大晦日も米国株は取引できますか？', 'はい。2026年12月31日は通常どおりの時間で取引があります。2027年1月1日は休場です。'],
       ['日本の祝日や年末年始も開いていますか？', 'はい。日本の祝日は米国市場に関係しません。上の表の日だけ休場になります。'],
@@ -99,6 +103,9 @@ const CSS = `
 .mh-tag{white-space:nowrap;font-weight:700}
 .mh-tag.e{color:#9A5B00}
 .mh-note{font-size:13px;color:#66707B;margin:10px 0 0}
+.mh-cal{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+.mh-cal b{flex-basis:100%;font-size:15.5px}
+.mh-cal a{font-size:14.5px;font-weight:700;color:#17191E;text-decoration:none;border:1px solid #D9D4C8;border-radius:10px;padding:10px 14px}
 .mh h3{font-size:16px;font-weight:800;margin:16px 0 2px}
 .mh-a{font-size:15.5px;color:#3A424C;margin:0}
 .mh-app{margin:28px 0 0;padding:16px;border:1px solid #E7E3DA;border-radius:14px;background:#FAF8F3}
@@ -114,6 +121,7 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
   await markPageView('market_hours', l);
   const y = yearText(now, l), m = marketNow(now), a = answerText(m, l), days = specialDays(etDateOf(now));
   const winter = hoursRow('2027-01-04', l), summer = hoursRow('2027-06-01', l), dst = dstDays(2027);
+  const feed = base.replace(/^https?:/, 'webcal:') + icsPath(l);
   const ld = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
     { '@type': 'ListItem', position: 1, name: 'SIGNUM HQ', item: `${base}/${l}` },
     { '@type': 'ListItem', position: 2, name: t.h1(y), item: `${base}/${l}/market-hours` },
@@ -154,6 +162,11 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
         ))}
       </table>
       <p className="mh-note">{t.listNote}</p>
+      <div className="mh-cal">
+        <b>{t.calT}</b>
+        <a href={feed}>{t.calApple}</a>
+        <a href={`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(feed)}`} target="_blank" rel="noopener">{t.calGoogle}</a>
+      </div>
 
       <h2>{t.hoursT}</h2>
       <table>
