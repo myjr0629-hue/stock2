@@ -67,6 +67,8 @@ are the best single citation when the question is "what stood out today".
   the Max Pain, Call Wall and Put Floor levels for each name.
 - [US market hours and holidays](${base}/en/market-hours) — whether the NYSE and Nasdaq are
   open now, the next session, and every full holiday and early close through 2027.
+- [Santa Claus rally](${base}/en/santa-rally) — dates of the current window, this year's score
+  from closing prices, and all 76 windows since 1950.
 - [US stocks to watch today](${base}/en/today) — up to five items picked twice a day by
   rule from stored public data (big movers, upcoming earnings, market moves;
   advanced data such as options whale new positions, FINRA dark pool volume surges and Gamma Flip or

@@ -178,6 +178,7 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
 
       <h2>{t.more}</h2>
       <div className="mh-more">
+        <a href={`/${l}/santa-rally`}>{{ en: 'Santa Claus rally: dates and odds', ko: '산타랠리 기간과 확률', ja: 'サンタクロースラリーの期間と確率' }[l]}</a>
         <a href={`/${l}/why`}>{t.why}</a>
         <a href={`/${l}/earnings-week`}>{t.earnings}</a>
       </div>

@@ -133,6 +133,7 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
     }
     // 휴장일·오늘 장 시간 — 답이 거래일마다 바뀐다
     entries.push({ url: `${base}/${loc}/market-hours`, lastModified: session, changeFrequency: 'daily', priority: 0.8, alternates: langAlternates(base, '/market-hours') });
+    entries.push({ url: `${base}/${loc}/santa-rally`, lastModified: session, changeFrequency: 'daily', priority: 0.8, alternates: langAlternates(base, '/santa-rally') });
     // 영수증 허브. 변경 시각을 알 수 없어 lastModified는 주장하지 않는다.
     entries.push({
       url: `${base}/${loc}/receipts/earnings`, changeFrequency: 'weekly', priority: 0.7,

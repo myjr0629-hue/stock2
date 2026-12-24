@@ -1,0 +1,169 @@
+// /[locale]/santa-rally — 「산타랠리 기간·확률·올해 성적」 한 장. 공개·색인 대상. (2026-12-24)
+// 올해 성적은 이미 저장된 SPY 확정 종가(getCloseHistory)로만 낸다 — 공급사 호출 0.
+import type { Metadata } from 'next';
+import { publicBase } from '@/lib/net/publicBase';
+import { markPageView } from '@/lib/marketing/pageViewMark';
+import { getCloseHistory } from '@/services/intrinioClient';
+import { MH_LOCALES, dateText, mhLoc, type MhLoc } from '@/lib/seo/marketHours';
+import { SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaScore, santaSeason, santaStats, signed, type SantaScore, type SantaSeason } from '@/lib/seo/santaRally';
+
+export const dynamic = 'force-dynamic';
+
+type Stat = ReturnType<typeof santaStats>;
+const UI: Record<MhLoc, {
+  title: (y: number) => string; h1: (y: number) => string; desc: (y: number, s: Stat) => string; kicker: string;
+  answer: (s: SantaSeason, r: SantaScore, d: (x: string) => string) => [string, string];
+  statT: string; stats: (s: Stat) => [string, string][]; streak: (n: number) => string;
+  chartT: string; up: string; down: string; chartNote: string; recentT: string;
+  faqT: string; faq: (s: SantaSeason, d: (x: string) => string) => [string, string][];
+  appT: string; app: string; appNote: string; more: string; hours: string; why: string; disc: string;
+}> = {
+  en: {
+    title: (y) => `Santa Claus Rally ${y}: Dates, Odds and This Year's Score`, h1: (y) => `Santa Claus rally ${y}`,
+    desc: (y, s) => `When the ${y} Santa Claus rally starts and ends, how the S&P 500 is doing so far, and what happened in all ${s.n} windows since 1950.`, kicker: 'Santa Claus rally',
+    answer: (s, r, d) => r.state === 'running' ? [`${signed(r.pct)} after ${r.count} of 7 trading days`, `S&P 500 (SPY) from the ${d(s.base)} close to the ${d(r.date)} close. The window ends ${d(s.days[6])}.`]
+      : r.state === 'done' ? [`${signed(r.pct)} for the full window`, `S&P 500 (SPY) from the ${d(s.base)} close to the ${d(r.date)} close.`]
+      : [`${d(s.days[0])} to ${d(s.days[6])}`, r.state === 'before' ? `The starting point is the ${d(s.base)} close. The score appears here after the first closing price.` : 'The latest closing price is not in yet.'],
+    statT: 'How often it happens', stats: (s) => [['Windows that rose', `${s.up} of ${s.n}`], ['Average change', signed(s.avg)]], streak: (n) => `The last ${n} all fell. That had not happened since at least 1950.`,
+    chartT: 'Every window since 1950', up: 'Rose', down: 'Fell', chartNote: 'Calculated from S&P 500 closing prices, without dividends. Labels show the year the window started.', recentT: 'Last 10 windows',
+    faqT: 'Common questions', faq: (s, d) => [
+      ['What is the Santa Claus rally?', "The last 5 trading days of December plus the first 2 of January. The Stock Trader's Almanac made this definition popular."],
+      ['When does it start and end this season?', `It runs from ${d(s.days[0])} through ${d(s.days[6])}.`],
+      ['Is a failed rally a bad sign for the year?', `Not a reliable one. After ${SANTA_NEXT_YEAR.afterDown.n} falling windows, the following year still rose ${SANTA_NEXT_YEAR.afterDown.up} times, and the average of all ${SANTA_NEXT_YEAR.afterDown.n} was +${SANTA_NEXT_YEAR.afterDown.avg}%. After rising windows the average was +${SANTA_NEXT_YEAR.afterUp.avg}%.`],
+      ['Why does it happen?', 'Common explanations are the end of tax-loss selling, thin holiday trading and year-end optimism. None of them is proven.'],
+    ],
+    appT: 'See why your stocks moved', app: 'Get the free app', appNote: 'iPhone and Android. A closing report after each session.', more: 'More', hours: 'Market hours and holidays', why: 'Why the market moved', disc: 'Information only. Not investment advice. Past patterns may not repeat.',
+  },
+  ko: {
+    title: (y) => `산타랠리 ${y} 기간·확률과 올해 성적 (1950년부터 기록)`, h1: (y) => `산타랠리 ${y}`,
+    desc: (y, s) => `${y}년 산타랠리가 언제 시작해 언제 끝나는지, 올해 S&P 500 성적은 어떤지, 1950년부터 ${s.n}번의 기록으로 봅니다.`, kicker: '산타랠리',
+    answer: (s, r, d) => r.state === 'running' ? [`7거래일 중 ${r.count}일째, ${signed(r.pct)}`, `S&P 500(SPY) ${d(s.base)} 종가에서 ${d(r.date)} 종가까지입니다. 기간은 ${d(s.days[6])}에 끝납니다.`]
+      : r.state === 'done' ? [`올해 산타랠리 성적은 ${signed(r.pct)}`, `S&P 500(SPY) ${d(s.base)} 종가에서 ${d(r.date)} 종가까지입니다.`]
+      : [`${d(s.days[0])} ~ ${d(s.days[6])}`, r.state === 'before' ? `${d(s.base)} 종가가 출발점입니다. 첫 종가가 나오면 올해 성적이 여기에 표시됩니다. 날짜는 미국 기준입니다.` : '최근 종가가 아직 들어오지 않았습니다.'],
+    statT: '얼마나 자주 왔나', stats: (s) => [['오른 횟수', `${s.n}번 중 ${s.up}번`], ['평균 등락률', signed(s.avg)]], streak: (n) => `최근 ${n}번은 모두 내렸습니다. 1950년 이후 처음 있는 일입니다.`,
+    chartT: '1950년부터 전체 기록', up: '상승', down: '하락', chartNote: 'S&P 500 종가로 직접 계산했고 배당은 뺐습니다. 연도는 시작한 해입니다.', recentT: '최근 10번',
+    faqT: '자주 묻는 질문', faq: (s, d) => [
+      ['산타랠리 뜻이 뭔가요?', '12월 마지막 5거래일과 1월 첫 2거래일, 이 7거래일 동안 주가가 오르는 경향을 말합니다. 미국의 주식 연감 Stock Trader’s Almanac이 널리 알린 정의입니다.'],
+      ['올해 산타랠리 기간은 언제인가요?', `미국 날짜로 ${d(s.days[0])}부터 ${d(s.days[6])}까지입니다.`],
+      ['산타랠리가 안 오면 다음 해는 나쁜가요?', `꼭 그렇지는 않습니다. 산타랠리가 하락으로 끝난 ${SANTA_NEXT_YEAR.afterDown.n}번 가운데 ${SANTA_NEXT_YEAR.afterDown.up}번은 이어진 한 해에 올랐고, 전체 평균은 +${SANTA_NEXT_YEAR.afterDown.avg}%였습니다. 상승으로 끝난 뒤의 평균은 +${SANTA_NEXT_YEAR.afterUp.avg}%였습니다.`],
+      ['왜 생기나요?', '세금을 줄이려는 연말 매도가 끝나는 것, 휴가철의 적은 거래량, 새해 기대감이 자주 꼽힙니다. 확실히 밝혀진 이유는 없습니다.'],
+    ],
+    appT: '내 종목이 왜 움직였는지 앱에서 보기', app: '무료 앱 받기', appNote: '아이폰·안드로이드. 장이 끝나면 마감 리포트를 볼 수 있습니다.', more: '함께 보기', hours: '미국 증시 휴장일과 장 시간', why: '오늘 시장이 움직인 이유', disc: '정보 제공 목적이며 투자 자문이 아닙니다. 과거의 경향이 반복된다는 보장은 없습니다.',
+  },
+  ja: {
+    title: (y) => `サンタクロースラリー${y}はいつからいつまで？確率と今年の成績`, h1: (y) => `サンタクロースラリー ${y}`,
+    desc: (y, s) => `${y}年のサンタクロースラリーの期間、今年のS&P 500の成績、1950年からの${s.n}回の記録をまとめました。`, kicker: 'サンタクロースラリー',
+    answer: (s, r, d) => r.state === 'running' ? [`7営業日のうち${r.count}日目、${signed(r.pct)}`, `S&P 500（SPY）の${d(s.base)}終値から${d(r.date)}終値まで。期間は${d(s.days[6])}に終わります。`]
+      : r.state === 'done' ? [`今年の成績は${signed(r.pct)}`, `S&P 500（SPY）の${d(s.base)}終値から${d(r.date)}終値まで。`]
+      : [`${d(s.days[0])}〜${d(s.days[6])}`, r.state === 'before' ? `${d(s.base)}の終値が出発点です。最初の終値が出ると、今年の成績をここに表示します。日付は米国時間です。` : '最新の終値はまだ届いていません。'],
+    statT: 'どのくらいの確率か', stats: (s) => [['上昇した回数', `${s.n}回中${s.up}回`], ['平均騰落率', signed(s.avg)]], streak: (n) => `直近${n}回はすべて下落しました。1950年以降で初めてです。`,
+    chartT: '1950年からの全記録', up: '上昇', down: '下落', chartNote: 'S&P 500の終値から計算し、配当は含みません。年は期間が始まった年です。', recentT: '直近10回',
+    faqT: 'よくある質問', faq: (s, d) => [
+      ['サンタクロースラリーとは？', '12月最後の5営業日と1月最初の2営業日、合わせて7営業日に株価が上がりやすい傾向のことです。米国の年鑑Stock Trader’s Almanacが広めた定義です。'],
+      ['今年はいつからいつまで？', `米国の日付で${d(s.days[0])}から${d(s.days[6])}までです。`],
+      ['来なかった場合、翌年は悪くなる？', `そうとは限りません。下落で終わった${SANTA_NEXT_YEAR.afterDown.n}回のうち${SANTA_NEXT_YEAR.afterDown.up}回は、続く1年が上昇し、全体の平均は+${SANTA_NEXT_YEAR.afterDown.avg}%でした。上昇で終わった後の平均は+${SANTA_NEXT_YEAR.afterUp.avg}%です。`],
+      ['なぜ起こる？', '節税目的の年末の売りが終わること、休暇で取引が少ないこと、新年への期待がよく挙げられます。確かな理由は分かっていません。'],
+    ],
+    appT: '保有銘柄が動いた理由をアプリで見る', app: '無料アプリを入手', appNote: 'iPhone・Android。取引終了後に引けレポートを読めます。', more: 'あわせて見る', hours: '米国株の休場日と取引時間', why: '市場が動いた理由', disc: '情報提供を目的としており、投資助言ではありません。過去の傾向が繰り返される保証はありません。',
+  },
+};
+
+export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
+  const l = mhLoc((await params).locale), t = UI[l], base = publicBase(), { year } = santaSeason(Date.now());
+  const url = `${base}/${l}/santa-rally`, title = t.title(year), description = t.desc(year, santaStats());
+  return {
+    title, description,
+    alternates: { canonical: url, languages: { ...Object.fromEntries(MH_LOCALES.map((x) => [x, `${base}/${x}/santa-rally`])), 'x-default': `${base}/en/santa-rally` } },
+    openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ', images: [`${base}/og-brand.png`] },
+    twitter: { card: 'summary_large_image', title, description, images: [`${base}/og-brand.png`] },
+  };
+}
+
+const UP = '#2F7D5B', DOWN = '#C2410C';
+const CSS = `
+.sr{max-width:720px;margin:0 auto;padding:28px 16px 64px;font-family:Pretendard,system-ui,-apple-system,'Segoe UI',sans-serif;color:#17191E;line-height:1.6;word-break:keep-all;overflow-wrap:break-word}
+.sr:lang(ja){word-break:normal}
+.sr *{box-sizing:border-box}
+.sr-k{font-size:12px;font-weight:800;color:#C2410C}
+.sr h1{font-size:26px;line-height:1.3;font-weight:900;margin:6px 0 14px}
+.sr h2{font-size:19px;font-weight:850;margin:32px 0 10px}
+.sr h3{font-size:16px;font-weight:800;margin:16px 0 2px}
+.sr-now{background:#FAF8F3;border:1px solid #E7E3DA;border-radius:14px;padding:16px}
+.sr-now strong{display:block;font-size:21px;font-weight:900;line-height:1.35}
+.sr-now p,.sr-a{font-size:15.5px;color:#3A424C;margin:6px 0 0}
+.sr h3+.sr-a{margin:0}
+.sr table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
+.sr td{padding:9px 6px;border-bottom:1px solid #EEE9E0}
+.sr td:last-child{text-align:right;font-weight:750}
+.sr svg{display:block;width:100%;height:auto}
+.sr-lg{display:flex;gap:16px;font-size:13px;color:#3A424C;margin:0 0 6px}
+.sr-lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.sr-note{font-size:13px;color:#66707B;margin:10px 0 0}
+.sr-app{margin:28px 0 0;padding:16px;border:1px solid #E7E3DA;border-radius:14px;background:#FAF8F3}
+.sr-app b{display:block;font-size:17px;margin-bottom:10px}
+.sr-app a{display:block;text-align:center;background:#17191E;color:#fff;text-decoration:none;font-weight:800;border-radius:12px;padding:13px 16px}
+.sr-app p{font-size:13px;color:#66707B;text-align:center;margin:8px 0 0}
+.sr-more a{display:block;font-size:15.5px;font-weight:700;color:#17191E;text-decoration:none;border-top:1px solid #EEE9E0;padding:12px 0}
+.sr footer{font-size:12.5px;color:#66707B;margin-top:24px;border-top:1px solid #EEE9E0;padding-top:12px}
+`;
+
+function Chart({ label }: { label: string }) {
+  const W = 684, H = 250, step = W / SANTA_RETURNS.length, y = (v: number) => 14 + (8 - v) * 17;   // +8% ~ −5%
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+      {[5, 0].map((v) => <g key={v}><line x1={0} x2={W} y1={y(v)} y2={y(v)} stroke={v ? '#E7E3DA' : '#8A8F98'} /><text x={0} y={y(v) - 5} fontSize={24} fill="#66707B">{v ? '+5%' : ''}</text></g>)}
+      {SANTA_RETURNS.map((v, i) => <rect key={i} x={i * step + 1} width={step - 2} y={Math.min(y(v), y(0))} height={Math.max(1, Math.abs(y(v) - y(0)))} fill={v < 0 ? DOWN : UP} />)}
+      {[1950, 1970, 1990, 2010, 2025].map((yr) => <text key={yr} x={(yr - SANTA_FIRST_YEAR + 0.5) * step} y={H - 6} fontSize={24} fill="#66707B" textAnchor={yr === 1950 ? 'start' : yr === 2025 ? 'end' : 'middle'}>{yr}</text>)}
+    </svg>
+  );
+}
+
+export default async function SantaRallyPage({ params }: { params: Promise<{ locale: string }> }) {
+  const l = mhLoc((await params).locale), t = UI[l], base = publicBase(), now = Date.now();
+  await markPageView('santa_rally', l);
+  const season = santaSeason(now), d = (x: string) => dateText(x, l), stat = santaStats();
+  const score = santaScore(season, await getCloseHistory('SPY').catch(() => null), now);
+  const [head, body] = t.answer(season, score, d);
+  const recent = SANTA_RETURNS.map((v, i) => [SANTA_FIRST_YEAR + i, v] as const).slice(-10).reverse();
+  const ld = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'SIGNUM HQ', item: `${base}/${l}` },
+    { '@type': 'ListItem', position: 2, name: t.h1(season.year), item: `${base}/${l}/santa-rally` },
+  ] };
+  return (
+    <main className="sr" lang={l} data-state={score.state}>
+      <style dangerouslySetInnerHTML={{ __html: CSS }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
+      <div className="sr-k">{t.kicker}</div>
+      <h1>{t.h1(season.year)}</h1>
+      <div className="sr-now"><strong>{head}</strong><p>{body}</p></div>
+
+      <h2>{t.statT}</h2>
+      <table><tbody>{t.stats(stat).map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table>
+      {stat.streak >= 3 && score.state !== 'done' && SANTA_FIRST_YEAR + stat.n === season.year && <p className="sr-a">{t.streak(stat.streak)}</p>}
+
+      <h2>{t.chartT}</h2>
+      <div className="sr-lg"><span><i style={{ background: UP }} />{t.up}</span><span><i style={{ background: DOWN }} />{t.down}</span></div>
+      <Chart label={t.chartT} />
+      <p className="sr-note">{t.chartNote}</p>
+
+      <div className="sr-app">
+        <b>{t.appT}</b>
+        <a href={`${base}/app?from=seo_santa&l=${l}`} rel="noopener">{t.app}</a>
+        <p>{t.appNote}</p>
+      </div>
+
+      <h2>{t.recentT}</h2>
+      <table><tbody>{recent.map(([yr, v]) => <tr key={yr}><td>{yr}–{String(yr + 1).slice(2)}</td><td style={{ color: v < 0 ? DOWN : UP }}>{signed(v)}</td></tr>)}</tbody></table>
+
+      <h2>{t.faqT}</h2>
+      {t.faq(season, d).map(([q, a]) => <section key={q}><h3>{q}</h3><p className="sr-a">{a}</p></section>)}
+
+      <h2>{t.more}</h2>
+      <div className="sr-more">
+        <a href={`/${l}/market-hours`}>{t.hours}</a>
+        <a href={`/${l}/why/market`}>{t.why}</a>
+      </div>
+      <footer>{t.disc}</footer>
+    </main>
+  );
+}
