@@ -127,6 +127,16 @@ export function holidaySearchText(now: number, l: MhLoc): { title: string; lead:
   let next = shift(h.date, 1);
   while (isNonTradingDay(next)) next = shift(next, 1);
   const name = nameText(h.name, l), date = dateText(h.date, l), open = etWallTimeToMs(next, OPEN);
+  // 새해 첫날 앞에는 «12월 31일에 여나»를 함께 묻는다 — 31일이 온종일 거래일이고 아직 새해 전일 때만
+  const eve = shift(h.date, -1);
+  if (h.date.endsWith('-01-01') && today <= eve && !isNonTradingDay(eve) && !specialDays(today).some((x) => x.date === eve)) {
+    const eveDate = dateText(eve, l), year = h.date.slice(0, 4);
+    return {
+      en: { title: `Is the Stock Market Open New Year's Eve and New Year's Day ${year}?`, lead: `Yes on ${eveDate}: a full trading day, 9:30 AM to 4:00 PM ET. The NYSE and Nasdaq are closed ${date} for ${name} and reopen ${dayText(open, l)} at ${clockText(open, l)} ET.` },
+      ko: { title: `12월 31일 미국 증시 정상 거래, ${date} 휴장 · 오늘 미국장 시간`, lead: `미국 증시는 미국 날짜 ${eveDate}에 평소처럼 거래하고 ${date} ${name}에 쉽니다. 한국시간 ${dayText(open, l)} ${clockText(open, l)}에 다시 열립니다.` },
+      ja: { title: `年末年始の米国株：大晦日は通常取引、${date}${name}は休場・取引時間`, lead: `米国株は米国の${eveDate}は通常どおり取引があり、${date}の${name}は休場です。次の取引は日本時間${dayText(open, l)} ${clockText(open, l)}に始まります。` },
+    }[l];
+  }
   return {
     en: { title: `Is the Stock Market Open on ${name}? Closed ${date} | US Market Hours`, lead: `The NYSE and Nasdaq are closed ${date} for ${name} and reopen ${dayText(open, l)} at ${clockText(open, l)} ET.` },
     ko: { title: `${date} 미국 증시 휴장(${name}) · 오늘 미국장 시간·휴장일`, lead: `미국 증시는 미국 날짜 ${date} ${name}에 쉬고, 한국시간 ${dayText(open, l)} ${clockText(open, l)}에 다시 열립니다.` },

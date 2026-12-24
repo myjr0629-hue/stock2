@@ -103,5 +103,12 @@ test('휴장 2주 전부터 제목·설명이 그 휴장일과 다음 개장일�
   assert.match(holidaySearchText(at('2026-12-26T03:00:00Z'), 'en')!.title, /Christmas/);   // 미국은 아직 12/25
   assert.match(holidaySearchText(at('2026-12-26T16:00:00Z'), 'ko')!.lead, /1월 1일.*새해 첫날.*1월 4일 \(월\) 23:30/);
   assert.match(holidaySearchText(at('2026-12-26T16:00:00Z'), 'ja')!.title, /1月1日\(金\).*元日/);
+  const nye = holidaySearchText(at('2026-12-26T16:00:00Z'), 'en')!;
+  assert.equal(nye.title, "Is the Stock Market Open New Year's Eve and New Year's Day 2027?");
+  assert.match(nye.lead, /Thu, Dec 31: a full trading day.*closed Fri, Jan 1.*reopen Mon, Jan 4 at 9:30 AM ET/);
+  assert.match(holidaySearchText(at('2027-01-01T03:00:00Z'), 'en')!.title, /New Year's Eve/);   // 미국은 아직 12/31
+  assert.match(holidaySearchText(at('2027-01-01T16:00:00Z'), 'en')!.title, /^Is the Stock Market Open on New Year's Day\? Closed/);
+  assert.match(holidaySearchText(at('2026-12-26T16:00:00Z'), 'ko')!.title, /^12월 31일 미국 증시 정상 거래, 1월 1일 \(금\) 휴장/);
+  assert.match(holidaySearchText(at('2026-12-26T16:00:00Z'), 'ja')!.title, /^年末年始の米国株：大晦日は通常取引、1月1日\(金\)元日は休場/);
   assert.equal(holidaySearchText(at('2027-01-02T16:00:00Z'), 'en'), null);
 });
