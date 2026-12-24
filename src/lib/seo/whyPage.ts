@@ -103,13 +103,15 @@ export function whyHeading(v: HeadingView, l: Loc): Heading {
 export type Heading = { title: string; description: string };
 export function whyMetadata(l: Loc, heading: Heading, index: boolean, ticker?: string): Metadata {
   const url = (x: Loc) => publicBase() + whyPath(x, ticker);
+  // 종목·시장 화면은 자기 폴더의 그림을 쓴다. 모음은 시장 그림을 함께 쓴다
+  const images = ticker ? {} : { images: [{ url: publicBase() + whyPath(l, 'market') + '/opengraph-image', width: 1200, height: 630 }] };
   return {
     ...heading, robots: index ? INDEX_ROBOTS : { index: false, follow: true },
     alternates: {
       canonical: url(l), languages: { ...Object.fromEntries(EP_LOCALES.map(x => [x, url(x)])), 'x-default': url('en') },
       types: { 'application/rss+xml': publicBase() + whyFeedPath(l) },
     },
-    openGraph: { ...heading, type: 'website', siteName: 'SIGNUM HQ', url: url(l) },
-    twitter: { ...heading, card: ticker ? 'summary_large_image' : 'summary' },
+    openGraph: { ...heading, type: 'website', siteName: 'SIGNUM HQ', url: url(l), ...images },
+    twitter: { ...heading, card: 'summary_large_image', ...images },
   };
 }

@@ -67,6 +67,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     const c = COPY[l];
     const base = publicBase();
     const url = `${base}/${l}/rankings`;
+    const images = [{ url: `${url}/maxpain-gap/opengraph-image`, width: 1200, height: 630 }];
     return {
         title: c.title, description: c.desc,
         alternates: {
@@ -76,8 +77,8 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
                 'x-default': `${base}/en/rankings`,
             },
         },
-        openGraph: { title: c.title, description: c.desc, url, type: 'website' },
-        twitter: { card: 'summary_large_image', title: c.title, description: c.desc },
+        openGraph: { title: c.title, description: c.desc, url, type: 'website', images },
+        twitter: { card: 'summary_large_image', title: c.title, description: c.desc, images },
     };
 }
 

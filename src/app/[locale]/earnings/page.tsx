@@ -62,6 +62,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const any = hubIndexable(snap, nowMs);
   const soon = snap.calendarOk ? soonItems([...thisWeek, ...nextWeek], l, c.estTag) : [];
   const description = soon.length ? `${c.hubSoonDesc(soon)} ${c.hubMetaDesc}` : c.hubMetaDesc;
+  const images = [{ url: `${base}/${l}/earnings-week/opengraph-image`, width: 1200, height: 630 }];
   return {
     title, description,
     robots: any ? INDEX_ROBOTS : { index: false, follow: true },
@@ -69,8 +70,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       canonical: url,
       languages: { ...Object.fromEntries(EP_LOCALES.map((x) => [x, `${base}${earningsPath(x)}`])), 'x-default': `${base}${earningsPath('en')}` },
     },
-    openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ' },
-    twitter: { card: 'summary', title, description },
+    openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ', images },
+    twitter: { card: 'summary_large_image', title, description, images },
   };
 }
 

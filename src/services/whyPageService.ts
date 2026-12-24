@@ -140,7 +140,7 @@ async function batches<T>(items: T[], read: (part: T[]) => Promise<void>) {
   await Promise.all(Array.from({ length: Math.min(4, Math.ceil(items.length / 120)) }, worker));
 }
 
-type Mode = 'market' | 'detail' | 'link' | 'hub' | 'sitemap' | 'feed';
+type Mode = 'market' | 'detail' | 'link' | 'hub' | 'recent' | 'sitemap' | 'feed';
 async function read(tickers: string[], day: string, now: number, mode: Mode): Promise<WhyView[]> {
   // 기존 실적·flow의 본문은 링크 조회 지연에 오래 묶이지 않게 한다.
   const budget = mode === 'link' ? 800 : 4000;
@@ -163,7 +163,7 @@ async function load(tickers: string[], day: string, now: number, mode: Mode, dea
   if (snapshot.stamp !== stamp) snapshot = { stamp, memo: new Map() };
   const { memo } = snapshot;
   const dates = [day];
-  const days = mode === 'hub' || mode === 'market' ? 1 : mode === 'feed' ? 3 : mode === 'detail' ? HISTORY_DAYS : 5;
+  const days = mode === 'hub' || mode === 'market' ? 1 : mode === 'recent' ? 2 : mode === 'feed' ? 3 : mode === 'detail' ? HISTORY_DAYS : 5;
   while (dates.length < days) dates.push(prevTradingDate(dates[dates.length - 1]));
   const missing = dates.flatMap(date => tickers.map(ticker => ({ ticker, date, key: moveKey(ticker, date) })))
     .filter(r => !memo.has(r.key));
@@ -224,7 +224,7 @@ export function readWhyMarketRows(now: number) {
 
 // 동시에 들어온 목록 요청은 하나로 합친다. 읽기 실패 시 빈 목록을 반환한다.
 const pending = new Map<Mode, Promise<WhyView[]>>();
-async function list(mode: 'hub' | 'sitemap' | 'feed', now = Date.now()) {
+async function list(mode: 'hub' | 'recent' | 'sitemap' | 'feed', now = Date.now()) {
   const active = pending.get(mode);
   if (active) return active;
   const request = read([...symbols], moveDay(now), now, mode).finally(() => pending.delete(mode));
@@ -240,6 +240,9 @@ export async function readWhyFeed(now: number): Promise<WhyMove[]> {
 
 export const readWhyHub = cache(async () => {
   const rows = (await list('hub')).flatMap(v => v.current ? [{ move: v.current, change: v.quote?.change ?? v.current.change, at: v.quote?.at ?? v.current.at }] : []);
+  // 장 전·개장 직후처럼 오늘 확인된 이유가 아직 없으면 직전 거래일 종가로 확정된 이유를 그 날짜로 보여 준다 — 빈 화면·검색 제외가 매일 반복됐다(12/24)
+  if (!rows.length) rows.push(...(await list('recent')).flatMap(v => v.history.filter(m => m.session === 'closed').map(move =>
+    ({ move, change: move.change, at: etWallTimeToMs(move.date, sessionCloseMinutes(move.date)) }))));
   return rows.sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.move.ticker.localeCompare(b.move.ticker));
 });
 
@@ -268,7 +271,7 @@ export async function whySitemapEntries() {
   const listed = new Set(entries.map(e => e.path));
   const seen = recentSeen(await getFromCache<Seen>(SEEN_KEY).catch(() => null), Date.now());
   for (const [t, at] of Object.entries(seen)) if (!listed.has('/why/' + t)) entries.push({ path: '/why/' + t, at });
-  const latest = Math.max(0, ...views.map(v => v.current?.at ?? 0));
+  const latest = Math.max(0, ...views.map(v => v.current?.at ?? v.history.find(m => m.session === 'closed' && m.date === prevTradingDate(v.day))?.at ?? 0));
   if (latest) entries.push({ path: '/why', at: latest });
   return entries;
 }

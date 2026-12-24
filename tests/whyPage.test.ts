@@ -235,8 +235,11 @@ async function check(label: string, run: () => Promise<void>) { await run(); con
     assert.equal((await meta('TSLA')).robots.index, false);
     assert.equal((await meta()).robots.index, true);
     assert.doesNotMatch(await html(), /Nvidia shares fell/);
-    assert.equal((await hub.generateMetadata(props())).robots.index, false);
-    assert.equal((await urls()).length, 6);
+    // 오늘 맞는 이유가 없으면 모음은 직전 거래일 종가로 확정된 이유를 그 날짜로 보여 준다
+    const m = await hub.generateMetadata(props()), h = await html('en', '', hub);
+    assert.equal(m.robots.index, true); assert.match(m.title, /Dec 21$/); assert.match(m.openGraph.images[0].url, /\/en\/why\/market\/opengraph-image$/);
+    assert.match(h, /why\/NVDA/); assert.match(h, /1\.80%/); assert.match(h, /Dec 21 16:00 ET/); assert.doesNotMatch(h, /why\/TSLA|Nvidia shares fell/);
+    assert.equal((await urls()).length, 9);
     values.set(MOVE_PUBLIC_SWITCH, 0);
     assert.equal((await meta()).robots.index, false);
     assert.equal((await urls()).length, 0);
