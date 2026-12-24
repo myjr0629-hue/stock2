@@ -28,7 +28,7 @@ import { etDay } from '@/lib/app/funnelSchema';
 import { TRIAL_PUSH_OWNER_KEY, TRIAL_PUSH_UID_KEY } from '@/lib/push/trialVerify';
 import { bindValue, boundToken, CLAIM_GAP_LUA, CLAIM_SWITCHED_GAP_LUA, COMEBACK_CLAIM_LUA, DROP_DUE_IF_SAME_LUA, SWEEP_IF_UNBOUND_LUA } from '@/lib/push/trialPushLua';
 import {
-  TRIAL_PUSH_GAP_S, TRIAL_PUSH_LAST_UID_KEY, TRIAL_VALUE_DAY_KEY, TRIAL_VALUE_MIN_LEN_MS, TRIAL_VALUE_SHORT_MAX_MS, TRIAL_VALUE_MAX_LEN_MS, TRIAL_VALUE_MAX_PER_DAY, TRIAL_VALUE_MAX_PER_RUN,
+  KOREA_CONSENT_FROM_MS, TRIAL_PUSH_GAP_S, TRIAL_PUSH_LAST_UID_KEY, TRIAL_VALUE_DAY_KEY, TRIAL_VALUE_MIN_LEN_MS, TRIAL_VALUE_SHORT_MAX_MS, TRIAL_VALUE_MAX_LEN_MS, TRIAL_VALUE_MAX_PER_DAY, TRIAL_VALUE_MAX_PER_RUN,
   TRIAL_VALUE_OFF_KEY, TRIAL_VALUE_SCAN_LIMIT, TRIAL_VALUE_SCAN_PAGES, TRIAL_VALUE_SENT_KEY, TRIAL_VALUE_SENT_TTL_S, TRIAL_VALUE_SENT_UID_KEY,
   TRIAL_VALUE_ZSET, trialStageContent, trialValueData, trialValueDecision, type TrialPass, type TrialValueStep,
 } from '@/lib/push/trialValuePush';
@@ -308,7 +308,7 @@ async function runValue(now: number, dry: boolean, priorOwners: Set<string>, pas
   const steps: TrialValueStep[] = pass === 'value' ? (reminderOn ? ['d3', 'd6', 'd5'] : ['d3', 'd6']) : [pass];
   const hour = 3600_000;
   const min = pass === 'd5' ? now + 36 * hour : pass === 'd1' ? now + TRIAL_VALUE_MIN_LEN_MS - 36 * hour : now;
-  const max = pass === 'd5' ? now + 60 * hour : pass === 'd1' ? now + TRIAL_VALUE_SHORT_MAX_MS - 12 * hour : now + TRIAL_VALUE_MAX_LEN_MS + 86400_000;
+  const max = pass === 'd5' ? now + KOREA_CONSENT_FROM_MS : pass === 'd1' ? now + TRIAL_VALUE_SHORT_MAX_MS - 12 * hour : now + TRIAL_VALUE_MAX_LEN_MS + 86400_000;
   async function sentFlags(ids: string[], key: (step: TrialValueStep, id: string) => string) {
     const entries = await Promise.all(steps.map(async step => {
       const values = await redis.mget<unknown[]>(...ids.map(id => key(step, id)));

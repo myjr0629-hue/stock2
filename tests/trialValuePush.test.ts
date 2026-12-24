@@ -229,3 +229,38 @@ for (const locale of ['ko', 'en', 'ja'] as const) {
   assert.equal(trialValueData(d5.variant).path, '/app-view/dash');
   assert.equal(trialTapSource(d5.variant), 'push_trial_d5');
 }
+
+// 12/24 한국: 갱신을 켠 1개월 체험은 스토어의 유료 전환 동의가 없으면 그냥 끝난다 — 종료 96~36시간 전에 한 번 알린다.
+{
+  const seoul = tok({ tz: 'Asia/Seoul' });
+  const month = (left: number, extra: Partial<TrialPushRecord> = {}) => ({ ...atAge(30 * 24 - left, 30), locale: 'ko', willRenew: true, ...extra }) as TrialPushRecord;
+  // S = 서울 21시(조용한 시간) → 한 시간 앞에서 본다
+  const at = (left: number, extra?: Partial<TrialPushRecord>, device = seoul) => decide('d5', month(left - 1, extra), device, S - H);
+  for (const [left, send] of [[96 + 1/60, false], [96, true], [60, true], [36 + 1/60, true], [36, false]] as const) {
+    assert.equal(at(left).kind === 'send', send, `남은 ${left}시간`);
+  }
+  assert.deepEqual(at(60, { willRenew: false }), { kind: 'skip', reason: 'window' }, '갱신 끈 사람은 기존 D-2 알림만');
+  assert.deepEqual(at(60, {}, tok({ tz: 'America/New_York' })), { kind: 'skip', reason: 'window' }, '한국 밖 1개월 체험은 그대로');
+  assert.deepEqual(at(60, { verified: false } as any), { kind: 'skip', reason: 'unverified' });
+  assert.deepEqual(at(60, {}, tok({ tz: 'Asia/Seoul', notifPerm: false })), { kind: 'skip', reason: 'no_permission' });
+  assert.deepEqual(at(60, { store: 'PLAY_STORE' }), { kind: 'skip', reason: 'window' }, '스토어와 기기가 다르면 보내지 않는다');
+  const once = trialValueDecision(month(59), seoul, S - H, { pass: 'd5', sent: () => true, recentPush: false });
+  assert.deepEqual(once, { kind: 'skip', reason: 'sent' });
+  for (const locale of ['ko', 'en', 'ja'] as const) {
+    for (const platform of ['ios', 'android'] as const) {
+      const c = trialStageContent('d5', month(60, { locale, platform } as any), seoul);
+      assert.equal(c.variant, 'd5');
+      assert.match(c.body, /동의|consent|同意/);
+      assert.match(c.body, /해지|cancel|解約/, '그만두는 길도 같은 무게로');
+      assert.match(c.body, /24시간|24 hours|24時間/);
+      assert.match(c.body, platform === 'ios' ? /App Store.*Apple ID/ : /Google Play/);
+      assert.doesNotMatch(c.title + c.body, /[$₩¥€!]|매수|매도/);
+    }
+  }
+  assert.doesNotMatch(trialStageContent('d5', month(60, { willRenew: false }), seoul).body, /동의/);
+  assert.doesNotMatch(trialStageContent('d5', month(60), tok({ tz: 'Asia/Tokyo' })).body, /동의|同意/);
+  // 7일 체험은 창은 그대로, 한국 기기에서만 문구가 동의 안내로 바뀐다
+  assert.equal(decide('d5', { ...atAge(168 - 61), willRenew: true }, seoul, S - H).kind, 'skip');
+  assert.match(trialStageContent('d5', { ...atAge(120), locale: 'ko' }, seoul).body, /동의/);
+}
+console.log('한국 유료 전환 동의 안내 통과');

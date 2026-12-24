@@ -15,7 +15,7 @@
 //   · 자동 갱신 꺼짐이고 남은 시간 48시간 이하(= D-2 사실 알림 차례 — 같은 날 두 통 금지) · 알림 전체/해당 종류(아침·마감)를 끔
 //   · iOS 는 시스템 알림 권한이 «허용»으로 보고된 기기만(애플 4.5.4 — 이미 동의한 사람만) · 안드는 권한 «없음» 보고면 제외.
 // 문구: 사실·기능만. 가격·긴급함·투자 권유·방향 예측 없음.
-// 추가 단계(기본 꺼짐): d1 = 시작 +12~36시간, d5 = 만료 −60~−36시간. 짧은 스토어 체험만. d5는 최근 앱 실행·아침·마감 설정과 무관하며 종료 알림 표식을 D-2와 공유한다.
+// 추가 단계(기본 꺼짐): d1 = 시작 +12~36시간, d5 = 만료 −60~−36시간. 짧은 스토어 체험만. d5는 한국 기기의 갱신 켠 1개월 체험도 −96~−36시간에 한 번(유료 전환 동의 안내) · 최근 앱 실행·아침·마감 설정과 무관하며 종료 알림 표식을 D-2와 공유한다.
 // 끄기: Redis `trial-value-push:off` = '1'(크론 ?valueOff=1 로 켜고 ?valueOff=0 으로 끈다 — 인증 필요) · 한 회차만 빼기 ?value=0.
 // ============================================================================
 import { fallbackTimeZone, localHourIn, trialPushWanted, TRIAL_PUSH_HOURS, TRIAL_PUSH_SENT_KEY, TRIAL_PUSH_SENT_UID_KEY, TRIAL_PUSH_MAX_MS, TRIAL_PUSH_RECENT_OPEN_MS, type TrialPushRecord } from '@/lib/push/trialPush';
@@ -80,6 +80,20 @@ function shortTrialWindow(rec: TrialPushRecord, now: number, step: 'd1' | 'd5') 
     : now >= rec.expiresAt - 60 * hour && now < rec.expiresAt - 36 * hour;
 }
 
+/** 한국은 무료 체험이 유료로 이어지려면 스토어 화면에서 구독자가 따로 동의해야 한다(미동의 = 만료, 해지와 다른 사유).
+ *  스토어 국가는 서버에 없어 기기 시간대로 본다 — 그래서 문구는 «필요할 수 있어요»로만 말한다. */
+export const koreaConsentTrial = (rec: Pick<TrialPushRecord, 'willRenew'>, device: { tz?: string } | null | undefined): boolean =>
+  rec.willRenew === true && device?.tz === 'Asia/Seoul';
+/** 1개월 체험도 종료 4일 전 ~ 36시간 전 사이에 한 번(짧은 체험은 기존 d5 창 그대로) */
+export const KOREA_CONSENT_FROM_MS = 96 * 3600_000;
+function koreaConsentWindow(rec: TrialPushRecord, device: { tz?: string } | null, now: number): boolean {
+  const length = rec.expiresAt - rec.startedAt!;
+  const left = rec.expiresAt - now;
+  return koreaConsentTrial(rec, device) && length > TRIAL_VALUE_SHORT_MAX_MS && length <= TRIAL_VALUE_MAX_LEN_MS
+    && rec.store === (rec.platform === 'ios' ? 'APP_STORE' : 'PLAY_STORE')
+    && left > 36 * 3600_000 && left <= KOREA_CONSENT_FROM_MS;
+}
+
 export type TrialValueSkip = 'renewal_off' | 'd5_priority' | 'invalid' | 'unverified' | 'not_trial' | 'no_start' | 'window' | 'd2_overlap' | 'sent' | 'recent_push'
   | 'unregistered' | 'muted' | 'no_permission' | 'recent_open' | 'quiet_hours';
 
@@ -104,7 +118,7 @@ export function trialValueDecision(
   if (rec.periodType !== 'TRIAL') return skip('not_trial');
   if (typeof rec.startedAt !== 'number') return skip('no_start');
   const pass = state.pass ?? 'value';
-  const step = pass === 'value' ? trialValueStepAt(rec, now)?.step : shortTrialWindow(rec, now, pass) ? pass : null;
+  const step = pass === 'value' ? trialValueStepAt(rec, now)?.step : shortTrialWindow(rec, now, pass) || (pass === 'd5' && koreaConsentWindow(rec, tokenRec, now)) ? pass : null;
   if (!step) return skip('window');
   // 12/9 r3: d5 no longer yields to D-2 by state alone (D-2 can be skipped for a recent app open, leaving 0 reminders).
   //   The same run's D-2 recipients are excluded through recentPush, and the shared 20h owner gap separates later ones.
@@ -178,6 +192,12 @@ const REMINDER = {
   },
 } as const;
 
+const KOREA_CONSENT = {
+  ko: (ios: boolean) => `계속 쓰시려면 ${ios ? 'App Store' : 'Google Play'}에서 유료 전환 동의가 필요할 수 있어요. ${ios ? '설정 › Apple ID › 구독' : 'Google Play › 정기 결제'}에서 동의하거나 종료 24시간 전까지 해지할 수 있어요.`,
+  en: (ios: boolean) => `To keep PRO, ${ios ? 'the App Store' : 'Google Play'} in Korea may need your consent to the paid plan. Agree, or cancel at least 24 hours before it ends, in ${ios ? 'Settings › Apple ID › Subscriptions' : 'Google Play › Subscriptions'}.`,
+  ja: (ios: boolean) => `続けて使うには、韓国の${ios ? 'App Store' : 'Google Play'}で有料プランへの同意が必要な場合があります。${ios ? '設定 › Apple ID › サブスクリプション' : 'Google Play › 定期購入'}で同意、または終了の24時間前までに解約できます。`,
+} as const;
+
 export function trialValueContent(step: Exclude<TrialValueStep, 'd5'>, locale: string, tokenRec: TrialValueTokenRec | null): { variant: TrialValueVariant; title: string; body: string } {
   const loc = toTrialSaveLocale(locale);
   if (step === 'd6') return { variant: 'd6', ...COPY.d6[loc] };
@@ -197,7 +217,9 @@ export function trialStageContent(step: TrialValueStep, rec: TrialPushRecord, de
   const locale = device?.locale || rec.locale;
   const tz = device?.tz && localHourIn(rec.expiresAt, device.tz) !== null ? device.tz : fallbackTimeZone(locale);
   const copy = REMINDER[toTrialSaveLocale(locale)];
-  return { variant: 'd5' as const, title: copy.title(trialEndDateText(rec.expiresAt, locale, tz)), body: copy.body(rec.platform === 'ios') };
+  const ios = rec.platform === 'ios';
+  const body = koreaConsentTrial(rec, device) ? KOREA_CONSENT[toTrialSaveLocale(locale)](ios) : copy.body(ios);
+  return { variant: 'd5' as const, title: copy.title(trialEndDateText(rec.expiresAt, locale, tz)), body };
 }
 
 /** 푸시 데이터(문자열만 — FCM 규칙). 앱은 type·v 로 계측하고 닫힌 목록의 화면으로 간다 */
