@@ -188,6 +188,7 @@ export default async function TodayPage({ params }: Params) {
           <a href={`/${l}/earnings-week`}>{COPY[l].kicker}</a>
           <a href={`/${l}/dark-pool`}>{c.moreDp}</a>
           <a href={`/${l}/options-flow`}>{c.moreOf}</a>
+          <a href={`/${l}/market-hours`}>{{ en: 'Market hours & holidays', ko: '휴장일·장 시간', ja: '休場日・取引時間' }[l]}</a>
           <a href={`/${l}/tickers`}>{c.moreAll}</a>
         </div>
       </section>

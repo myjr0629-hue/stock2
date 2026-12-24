@@ -104,17 +104,17 @@ const flow = require('../src/app/[locale]/flow/[ticker]/page');
         for (const suffix of ['', '?ticker=NVDA', '/', '/detail', '/detail?x=1']) assert.ok(blocked(`${prefix}/${app}${suffix}`));
         assert.ok(!blocked(`${prefix}/${app}-public`));
       }
-      for (const pub of ['tickers', 'how-it-works/intel', 'how-it-works/dashboard', 'how-it-works/intel-guardian', 'earnings-week', 'flow/BRK.B']) assert.ok(!blocked(`${prefix}/${pub}`));
+      for (const pub of ['tickers', 'how-it-works/intel', 'how-it-works/dashboard', 'how-it-works/intel-guardian', 'earnings-week', 'market-hours', 'flow/BRK.B']) assert.ok(!blocked(`${prefix}/${pub}`));
     }
     assert.ok(!blocked('/sitemap-ko.xml'));
   });
   await test('사이트맵 전체: 중복·robots·검증식 불일치 0, 한국어 XML은 한국어 부분집합', async () => {
-    const all = await sitemap(); audit(all); assert.equal(all.length, 6789);
+    const all = await sitemap(); audit(all); assert.equal(all.length, 6792);
     for (const locale of LOCALES) for (const slug of ['earnings-expected-move', 'market-selloff']) assert.ok(all.some((e: any) => e.url === `${BASE}/${locale}/learn/${slug}`));
     assert.equal(all.filter((e: any) => e.url.endsWith('/receipts/earnings')).length, 3);
     assert.equal(all.filter((e: any) => e.url.endsWith('/tools/read-check')).length, 3);
     assert.equal(all.filter((e: any) => e.url.endsWith('/tools/earnings-scenario')).length, 3);
-    for (const path of ['', '/tickers', '/flow/NVDA', '/flow/AAPL', '/flow/TSLA', '/earnings-week']) {
+    for (const path of ['', '/tickers', '/flow/NVDA', '/flow/AAPL', '/flow/TSLA', '/earnings-week', '/market-hours']) {
       const languages = Object.fromEntries(LOCALES.map(l => [l, BASE + '/' + l + path]));
       for (const locale of LOCALES) {
         const entry = all.find((e: any) => e.url === languages[locale]);
@@ -128,7 +128,7 @@ const flow = require('../src/app/[locale]/flow/[ticker]/page');
     assert.ok(xml.includes('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'));
     const urls = [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
     assert.deepEqual(urls, all.filter((e: any) => new URL(e.url).pathname.startsWith('/ko')).map((e: any) => e.url));
-    assert.equal(urls.length, 2263);
+    assert.equal(urls.length, 2264);
     for (const p of ['/ko', '/ko/earnings-week', ...CLASSES.map((t) => `/ko/flow/${t}`)]) assert.ok(urls.includes(BASE + p));
     console.log(`  전체 ${all.length} / 한국어 ${urls.length}, 중복·차단·형식 불일치 0`);
   });

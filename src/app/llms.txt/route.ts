@@ -65,6 +65,8 @@ are the best single citation when the question is "what stood out today".
 - [US earnings this week](${base}/en/earnings-week) — only the report dates the
   companies themselves announced, with the options-implied move (ATM straddle) and
   the Max Pain, Call Wall and Put Floor levels for each name.
+- [US market hours and holidays](${base}/en/market-hours) — whether the NYSE and Nasdaq are
+  open now, the next session, and every full holiday and early close through 2027.
 - [US stocks to watch today](${base}/en/today) — up to five items picked twice a day by
   rule from stored public data (big movers, upcoming earnings, market moves;
   advanced data such as options whale new positions, FINRA dark pool volume surges and Gamma Flip or

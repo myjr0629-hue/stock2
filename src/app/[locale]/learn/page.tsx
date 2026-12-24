@@ -124,6 +124,10 @@ export default async function LearnIndex({ params }: { params: Promise<{ locale:
         );
       })}
 
+      <a href={`/${lc}/market-hours`} style={S.card}>
+        <div style={S.cardH}>{{ en: 'US market hours and holidays', ko: '미국 증시 휴장일과 장 시간', ja: '米国株の休場日と取引時間' }[lc]}</div>
+      </a>
+
       {/* ★ 개념 허브에도 앱 링크가 없었다. 스마트링크를 «첫 번째»로 둔다 —
           내부 웹 경로로만 보내면 페이지뷰만 늘고 설치가 안 는다. */}
       <div style={S.ctaBox}>
