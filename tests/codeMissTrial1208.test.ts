@@ -340,9 +340,9 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     await open(); await finishChecks();
     assert.equal(count('fr_judge/cm_sheet'), sheetBase + 1, events.slice(mark).join(' '));
     take = true;   // 복귀 뒤 재조회 중 앱이 뒤로 감 → 안내 0
-    await open(); await backgroundTrip(); await tick(3000);
-    doc.dispatchEvent(new Event('app:pause'));
-    await tick(8000);
+    await open(); await backgroundTrip(); await tick(2999);
+    doc.dispatchEvent(new Event('app:pause'));   // 12/25 부터 3초에 먼저 안내하므로 그 전에 뒤로 간 경우를 본다
+    await tick(1); await tick(8000);
     assert.equal(taken, 1);
     doc.dispatchEvent(new Event('app:resume'));
     modal = false; doc.removeEventListener(CODE_MISS_INLINE_EVENT, listener);
@@ -478,6 +478,53 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     await pick('연간');
     assert.ok(container.textContent.includes(line));
     await draw();
+  });
+  await t.test('12/25 열린 결제 화면은 3초 재조회 뒤 먼저 안내 · 마지막 확인에서 두 번 세지 않음 · PRO 확인되면 거둠', async () => {
+    const { ProPaywall } = require('../src/components/app/ProPaywall');
+    const { Fragment } = require('react');
+    const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
+    const paywall = () => act(async () => root.render(createElement(Fragment, null, createElement(CodeMissTrialHost),
+      createElement(ProPaywall, { locale: 'ko', src: 'hard_gate', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} }))));
+    const tap = () => click(el => el.textContent === redeem.redeemCopy('ko').label);
+    const touch = () => act(async () => { doc.dispatchEvent(new Event('pointerdown')); });
+    locale = 'ko'; eligibility = 2; pro = false; values.delete(stamp); modal = true;
+    await paywall();
+    const inline = count('fr_judge/cm_inline'), back = count('fr_judge/cm_back'), byTouch = count('fr_judge/cm_touch'), sheet = count('fr_judge/cm_sheet');
+    await tap(); await backgroundTrip(); await tick(2999);
+    assert.ok(!container.textContent.includes(line));
+    await tick(1); await tick(1);
+    assert.ok(container.textContent.includes(line));
+    assert.equal(count('fr_judge/cm_inline'), inline + 1);
+    await tick(8000); await tick(1);
+    assert.ok(container.textContent.includes(line));
+    assert.equal(count('fr_judge/cm_inline'), inline + 1);
+    assert.equal(count('fr_judge/cm_back'), back + 1);
+    assert.equal(count('fr_judge/cm_sheet'), sheet);
+
+    // 복귀 신호가 오지 않는 앱 안 시트: 5초 전 터치는 무시, 그 뒤 첫 터치를 복귀로 본다
+    await tap(); await tick(4999); await touch(); await tick(3000); await tick(1);
+    assert.equal(count('fr_judge/cm_touch'), byTouch);
+    await touch(); await touch(); await tick(3000); await tick(1);
+    assert.equal(count('fr_judge/cm_touch'), byTouch + 1);
+    assert.equal(count('fr_judge/cm_inline'), inline + 2);
+    await tick(8000);
+    await touch();   // 끝난 시도는 다시 확인하지 않는다
+    assert.equal(count('fr_judge/cm_touch'), byTouch + 1);
+
+    // 먼저 보는 회차가 자격 없음이면 세지 않고, 마지막 확인에서 한 번만 센다
+    eligibility = 1; const noelig = count('fr_judge/cm_noelig');
+    await paywall(); await tap(); await backgroundTrip(); await tick(3000); await tick(1);
+    assert.equal(count('fr_judge/cm_noelig'), noelig);
+    await tick(8000); await tick(1);
+    assert.equal(count('fr_judge/cm_noelig'), noelig + 1);
+    eligibility = 2;
+
+    // 먼저 안내한 뒤 늦게 PRO 가 확인되면 안내를 거둔다
+    await tap(); await backgroundTrip(); await tick(3000); await tick(1);
+    assert.ok(container.textContent.includes(line));
+    pro = true; await tick(8000); await tick(1);
+    assert.ok(!container.textContent.includes(line));
+    pro = false; modal = false; await draw();
   });
   await t.test('12/9 c29 코드로 PRO 가 되면 안내 0 (맨 끝 — 앱 공유 PRO 신호가 남는다)', async () => {
     const { CODE_MISS_INLINE_EVENT } = require('../src/lib/app/codeMissInline');

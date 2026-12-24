@@ -75,6 +75,7 @@ export function redeemIsAndroid(): boolean {
 const funnel = () => import('@/lib/app/funnel');
 
 // ── 돌아왔을 때 PRO 새로 읽기(iOS) ───────────────────────────────────────────
+const TOUCH_RETURN_MS = 5000;
 const RETURN_WINDOW_MS = 30 * 60_000;   // 코드 입력을 연 뒤 30분 안의 «앱 복귀»만 본다
 // wasNonPro = 코드 화면을 열기 «전» SDK 가 성공적으로 읽어 PRO 아님이었는가. 이미 PRO 였던 사람(열었다 닫음·화면 연 사이 자동 갱신)을
 //   평점 «체험 시작» 순간으로 세지 않는다(관문 11111208 ①·11111224). 복원된 옛 구독은 아래 proPurchasedSince 가 거른다.
@@ -133,7 +134,11 @@ let returnedDuring: RedeemReturn | null = null;
 
 /** ★11/23 코드 입력 창을 열고 돌아올 때까지(30분 상한)·돌아와 PRO 재조회 중인가 — 하루 첫 페이월(daily_open)이 이 사이엔 뜨지 않게 읽는다(동작 변화 없음) */
 export function redeemReturnActive(now = Date.now()): boolean {
-  return refreshing || (!!pending && !pending.purchaseOnly && now - pending.at <= RETURN_WINDOW_MS);
+  return refreshing || codeEntryOpen(now);
+}
+/** 코드 창을 열고 아직 돌아오지 않은 시도가 있나 — 돌아온 시도의 PRO 재조회 중(refreshing)은 넣지 않는다 */
+export function codeEntryOpen(now = Date.now()): boolean {
+  return !!pending && !pending.purchaseOnly && now - pending.at <= RETURN_WINDOW_MS;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -149,7 +154,7 @@ export async function refreshProAfterRedeem(path: 'sheet' | 'url', deps?: {
   wait?: (ms: number) => Promise<void>;
   /** «1년 PRO 이용권(자동 갱신 없음)» — 서버가 RC 기록을 보고 «구매 + 365일» PRO 를 붙인다(lib/promoYear/core). 다시 읽기 직전마다 1번. */
   claim?: () => Promise<void>;
-}, withPromoClaim = false, onProInfo?: (info: unknown) => void): Promise<boolean> {
+}, withPromoClaim = false, onProInfo?: (info: unknown) => void, onEarlyMiss?: () => void): Promise<boolean> {
   let d = deps;
   if (!d) {
     if (!(await initRevenueCat())) return false;
@@ -184,6 +189,7 @@ export async function refreshProAfterRedeem(path: 'sheet' | 'url', deps?: {
     await wait(ms);
     if (d.claim) await d.claim();
     if (await d.check()) return true;
+    if (ms === 3000) onEarlyMiss?.();
   }
   return false;
 }
@@ -205,7 +211,7 @@ export async function claimPromoYear(appUserId: () => Promise<string | null | un
   } catch { /* 무해 */ } finally { if (timer) clearTimeout(timer); }
 }
 
-function onAppActive() {
+function onAppActive(byTouch = false) {
   const p = pending;
   if (refreshing) { returnedDuring = p; return; }   // 복귀 신호는 겹쳐 온다 — 어느 시도의 복귀인지까지 기억한다
   if (!p) return;
@@ -218,11 +224,19 @@ function onAppActive() {
   notifyPaymentSheetActivity();
   let freshPurchase = false;
   let codeMiss = false;
+  const codeReturn = !!p.codeEntry && !p.warm && !purchaseOnly;
+  if (codeReturn) void funnel().then(m => m.trackFunnel('fr_judge', { src: byTouch ? 'cm_touch' : 'cm_back' })).catch(() => {});
+  const miss = (early: boolean) => {
+    if (!pending || pending === p) document.dispatchEvent(new CustomEvent(CODE_MISS_EVENT, { detail: { path: p.fromPath, at: p.at, early } }));
+  };
+  // 이미 열린 결제 화면에는 3초 재조회 뒤 먼저 알린다(12/25) — 마지막 확인(11초+)까지 기다리면 화면을 떠난 뒤라 안내가 뜨지 못했다.
+  //   그 뒤 PRO 가 확인되면 기존 거두기(CODE_MISS_INLINE_CLEAR_EVENT)가 바로 지운다.
   const confirmation = purchaseOnly ? codeStartedProSince(p.at)
-    : refreshProAfterRedeem(p.path, undefined, true, info => { freshPurchase = proPurchasedSince(info, p.at); });
+    : refreshProAfterRedeem(p.path, undefined, true, info => { freshPurchase = proPurchasedSince(info, p.at); },
+      codeReturn && p.wasNonPro ? () => miss(true) : undefined);
   void confirmation
     .then((pro) => {
-      if (p.codeEntry && !p.warm && !purchaseOnly && (!pending || pending === p)) {
+      if (codeReturn && (!pending || pending === p)) {
         if (pro) void funnel().then(m => m.trackFunnel('fr_judge', { src: 'cm_pro' })).catch(() => {});
         else if (p.wasNonPro) codeMiss = true;
         // 열기 직전 권한 조회가 실패해 «원래 무료였나»를 모르면 제안하지 않는다 — 대신 미노출 사유로 센다(관문 12080941 ④)
@@ -241,11 +255,11 @@ function onAppActive() {
     })
     .catch(() => {
       // 복귀 재조회 자체가 실패(RevenueCat 초기화 거절 등) — 제안 없이 미노출 사유로 센다(관문 12080958 ④)
-      if (p.codeEntry && !p.warm && !purchaseOnly) void funnel().then(m => m.trackFunnel('fr_judge', { src: 'cm_unknown' })).catch(() => {});
+      if (codeReturn) void funnel().then(m => m.trackFunnel('fr_judge', { src: 'cm_unknown' })).catch(() => {});
     })
     .finally(() => {
       refreshing = false;
-      if (codeMiss && (!pending || pending === p)) document.dispatchEvent(new CustomEvent(CODE_MISS_EVENT, { detail: { path: p.fromPath } }));
+      if (codeMiss) miss(false);
       notifyPaymentSheetActivity();
       const again = !!pending && pending !== p && returnedDuring === pending;
       returnedDuring = null;
@@ -279,6 +293,11 @@ function armReturn(request: Omit<RedeemReturn, 'at'>) {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onAppActive(); });
   // 네이티브 리스너 등록이 실패해도 앱 셸의 복귀 이벤트로 재조회를 시작한다(관문 12080958 ②) — onAppActive 는 중복 호출에 안전(refreshing)
   document.addEventListener('app:resume', () => onAppActive());
+  // 애플 코드 창은 앱 «안» 시트라 닫혀도 복귀 신호가 오지 않을 수 있다 — 시트가 떠 있으면 우리 화면은 만질 수 없으므로 첫 터치를 복귀로 본다(12/25).
+  //   시트가 뜨기 전의 터치를 복귀로 착각하지 않게 연 뒤 5초부터만.
+  document.addEventListener('pointerdown', () => {
+    if (pending?.codeEntry && pending.path === 'sheet' && codeEntryOpen() && Date.now() - pending.at >= TOUCH_RETURN_MS) onAppActive(true);
+  }, true);
   void import('@capacitor/app')
     .then(({ App }) => App.addListener('appStateChange', (s: { isActive: boolean }) => { if (s?.isActive) onAppActive(); }))
     .catch(() => { /* 웹·플러그인 없음 — visibilitychange 만 */ });

@@ -190,7 +190,7 @@ export const FUNNEL_SRCS = [
   ...CODE_PURCHASE_SRCS,
   'reoffer', 'reverse24', 'day0', 'd0_off', 'd0_pro', 'd0_seen', 'd0_sheet', 'd0_bg', 'd0_nocard', 'd0_trial',
   'hg_restore_none', 'hg_restore_focus', 'hg_restore_cta',
-  'code_miss', 'cm_noelig', 'cm_noprice', 'cm_day', 'cm_sheet', 'cm_pro', 'cm_busy', 'cm_onb', 'cm_store', 'cm_unknown', 'cm_inline', 'cm_inline_cta',   // ★12/9 c29 열린 결제 화면 안 «코드가 안 됐나요» 보임·그 뒤 체험 버튼
+  'code_miss', 'cm_noelig', 'cm_noprice', 'cm_day', 'cm_sheet', 'cm_pro', 'cm_busy', 'cm_onb', 'cm_store', 'cm_unknown', 'cm_inline', 'cm_inline_cta', 'cm_back', 'cm_touch',   // ★12/9 c29 열린 결제 화면 안 «코드가 안 됐나요» 보임·그 뒤 체험 버튼
   'trial_announce',                 // ★11/16 밤 기존 무료 사용자 1회 «새로 생긴 7일 무료 체험» 페이월(lib/app/trialAnnounce — 체험 자격·이력 0 확인된 무료 사용자만, 앱 포그라운드 때)
   'tpush_ai', 'tpush_day1',         // ★11/18 체험자 알림 다시 묻기의 트리거(trial_push_* 전용 — 구매 출처로 쓰지 않는다): 내 종목 첫 AI 한 줄 · 체험 다음 날 첫 실행
   'rw_more', 'rw_open', 'rw_cta', 'rw_buy', // ★11/20 광고 잠금해제 계측 전용(구매 출처로 쓰지 않는다): reward_ok 의 «다른 잠금이 이미 열림» · rw_then 의 열림·버튼·결제
