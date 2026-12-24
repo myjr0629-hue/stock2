@@ -29,10 +29,15 @@ ok('브라우저 헤더를 흉내 낸 수집기(직접 방문·리퍼러 없음�
   assert.deepEqual(ucGenVerdict(H({ ...NAV, 'sec-fetch-site': 'none', 'user-agent': IPHONE })), { allow: false, reason: 'direct' });
 });
 ok('검색·소셜·자사 링크로 들어온 사람 = 생성 허용', () => {
-  for (const ref of ['https://www.google.com/', 'https://www.bing.com/', 'https://search.naver.com/search.naver?query=x', 'https://x.com/', 'https://www.signumhq.com/ko/rankings', 'https://chatgpt.com/', 'https://some-blog.example/post']) {
+  for (const ref of ['https://www.google.com/', 'https://www.bing.com/', 'https://search.naver.com/search.naver?query=x', 'https://x.com/', 'https://chatgpt.com/', 'https://some-blog.example/post']) {
     assert.equal(ucGenVerdict(H({ ...NAV, 'sec-fetch-site': 'cross-site', 'user-agent': WIN, referer: ref })).allow, true, ref);
   }
   assert.equal(ucGenVerdict(H({ ...NAV, 'user-agent': WIN, referer: 'https://www.google.com/' })).reason, 'referred');
+  // 자사 링크를 따라 종목 전체를 훑는 수집기(12/24) — 저장본만. 우리가 뿌린 링크(from=)로 온 방문은 그대로 허용
+  const crawl = { ...NAV, 'user-agent': WIN, 'sec-fetch-site': 'same-origin', referer: 'https://www.signumhq.com/en/tickers' };
+  assert.deepEqual(ucGenVerdict(H(crawl)), { allow: false, reason: 'self' });
+  assert.equal(ucGenVerdict(H(crawl), { campaign: true }).allow, true);
+  assert.equal(ucGenVerdict(H(crawl), { native: true }).allow, true);
 });
 ok('캠페인 링크(?from= · utm_) = 리퍼러가 없어도 허용', () => {
   assert.deepEqual(ucGenVerdict(H({ ...NAV, 'user-agent': IPHONE }), { campaign: true }), { allow: true, reason: 'campaign' });
