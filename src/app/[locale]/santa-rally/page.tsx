@@ -10,8 +10,10 @@ import { SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaScore, santaSeas
 export const dynamic = 'force-dynamic';
 
 type Stat = ReturnType<typeof santaStats>;
+type Scored = Extract<SantaScore, { pct: number }>;
 const UI: Record<MhLoc, {
   title: (y: number) => string; h1: (y: number) => string; desc: (y: number, s: Stat) => string; kicker: string;
+  scored: (y: number, r: Scored, day: string) => [string, string];   // 올해 성적이 나온 뒤의 검색 제목·설명 앞 문장(기준일을 함께 적는다)
   answer: (s: SantaSeason, r: SantaScore, d: (x: string) => string) => [string, string];
   statT: string; stats: (s: Stat) => [string, string][]; streak: (n: number) => string;
   chartT: string; up: string; down: string; chartNote: string; recentT: string;
@@ -21,6 +23,8 @@ const UI: Record<MhLoc, {
   en: {
     title: (y) => `Santa Claus Rally ${y}: Dates, Odds and This Year's Score`, h1: (y) => `Santa Claus rally ${y}`,
     desc: (y, s) => `When the ${y} Santa Claus rally starts and ends, how the S&P 500 is doing so far, and what happened in all ${s.n} windows since 1950.`, kicker: 'Santa Claus rally',
+    scored: (y, r, day) => r.state === 'done' ? [`Santa Claus Rally ${y} Result: ${signed(r.pct)}, Dates and Odds`, `The S&P 500 (SPY) finished the window ${signed(r.pct)}.`]
+      : [`Santa Claus Rally ${y}: ${signed(r.pct)} Through ${day}, Dates and Odds`, `S&P 500 (SPY) is ${signed(r.pct)} through ${day}, day ${r.count} of 7.`],
     answer: (s, r, d) => r.state === 'running' ? [`${signed(r.pct)} after ${r.count} of 7 trading days`, `S&P 500 (SPY) from the ${d(s.base)} close to the ${d(r.date)} close. The window ends ${d(s.days[6])}.`]
       : r.state === 'done' ? [`${signed(r.pct)} for the full window`, `S&P 500 (SPY) from the ${d(s.base)} close to the ${d(r.date)} close.`]
       : [`${d(s.days[0])} to ${d(s.days[6])}`, r.state === 'before' ? `The starting point is the ${d(s.base)} close. The score appears here after the first closing price.` : 'The latest closing price is not in yet.'],
@@ -37,6 +41,8 @@ const UI: Record<MhLoc, {
   ko: {
     title: (y) => `산타랠리 ${y} 기간·확률과 올해 성적 (1950년부터 기록)`, h1: (y) => `산타랠리 ${y}`,
     desc: (y, s) => `${y}년 산타랠리가 언제 시작해 언제 끝나는지, 올해 S&P 500 성적은 어떤지, 1950년부터 ${s.n}번의 기록으로 봅니다.`, kicker: '산타랠리',
+    scored: (y, r, day) => r.state === 'done' ? [`산타랠리 ${y} 성적 ${signed(r.pct)}, 기간과 확률`, `올해 산타랠리 기간의 S&P 500(SPY) 성적은 ${signed(r.pct)}입니다.`]
+      : [`산타랠리 ${y} 성적 ${signed(r.pct)} (${day} 기준), 기간과 확률`, `S&P 500(SPY)은 ${day}까지 ${signed(r.pct)}, 7거래일 중 ${r.count}일째입니다.`],
     answer: (s, r, d) => r.state === 'running' ? [`7거래일 중 ${r.count}일째, ${signed(r.pct)}`, `S&P 500(SPY) ${d(s.base)} 종가에서 ${d(r.date)} 종가까지입니다. 기간은 ${d(s.days[6])}에 끝납니다.`]
       : r.state === 'done' ? [`올해 산타랠리 성적은 ${signed(r.pct)}`, `S&P 500(SPY) ${d(s.base)} 종가에서 ${d(r.date)} 종가까지입니다.`]
       : [`${d(s.days[0])} ~ ${d(s.days[6])}`, r.state === 'before' ? `${d(s.base)} 종가가 출발점입니다. 첫 종가가 나오면 올해 성적이 여기에 표시됩니다. 날짜는 미국 기준입니다.` : '최근 종가가 아직 들어오지 않았습니다.'],
@@ -53,6 +59,8 @@ const UI: Record<MhLoc, {
   ja: {
     title: (y) => `サンタクロースラリー${y}はいつからいつまで？確率と今年の成績`, h1: (y) => `サンタクロースラリー ${y}`,
     desc: (y, s) => `${y}年のサンタクロースラリーの期間、今年のS&P 500の成績、1950年からの${s.n}回の記録をまとめました。`, kicker: 'サンタクロースラリー',
+    scored: (y, r, day) => r.state === 'done' ? [`サンタクロースラリー${y}の成績は${signed(r.pct)}、期間と確率`, `今年の期間のS&P 500（SPY）は${signed(r.pct)}でした。`]
+      : [`サンタクロースラリー${y}は${signed(r.pct)}（${day}時点）期間と確率`, `S&P 500（SPY）は${day}時点で${signed(r.pct)}、7営業日のうち${r.count}日目です。`],
     answer: (s, r, d) => r.state === 'running' ? [`7営業日のうち${r.count}日目、${signed(r.pct)}`, `S&P 500（SPY）の${d(s.base)}終値から${d(r.date)}終値まで。期間は${d(s.days[6])}に終わります。`]
       : r.state === 'done' ? [`今年の成績は${signed(r.pct)}`, `S&P 500（SPY）の${d(s.base)}終値から${d(r.date)}終値まで。`]
       : [`${d(s.days[0])}〜${d(s.days[6])}`, r.state === 'before' ? `${d(s.base)}の終値が出発点です。最初の終値が出ると、今年の成績をここに表示します。日付は米国時間です。` : '最新の終値はまだ届いていません。'],
@@ -68,9 +76,14 @@ const UI: Record<MhLoc, {
   },
 };
 
+/** 검색 제목에 넣는 짧은 날짜 — Dec 24 · 12/24 */
+const shortDay = (ymd: string, l: MhLoc) => l === 'en' ? new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8))}`;
+
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
-  const l = mhLoc((await params).locale), t = UI[l], base = publicBase(), { year } = santaSeason(Date.now());
-  const url = `${base}/${l}/santa-rally`, title = t.title(year), description = t.desc(year, santaStats());
+  const l = mhLoc((await params).locale), t = UI[l], base = publicBase(), now = Date.now(), season = santaSeason(now), { year } = season;
+  const score = santaScore(season, await getCloseHistory('SPY').catch(() => null), now);
+  const live = 'pct' in score ? t.scored(year, score, shortDay(score.date, l)) : null, desc = t.desc(year, santaStats());
+  const url = `${base}/${l}/santa-rally`, title = live ? live[0] : t.title(year), description = live ? `${live[1]} ${desc}` : desc;
   return {
     title, description,
     alternates: { canonical: url, languages: { ...Object.fromEntries(MH_LOCALES.map((x) => [x, `${base}/${x}/santa-rally`])), 'x-default': `${base}/en/santa-rally` } },

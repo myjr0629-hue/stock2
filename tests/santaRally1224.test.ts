@@ -50,14 +50,18 @@ test('세 언어 화면 — 시작 전·진행·종료', async () => {
       Date.now = () => at('2026-12-24T12:00:00Z'); hist = null;
       const html = renderToStaticMarkup(await page.default(props)), meta: any = await page.generateMetadata(props);
       assert.match(html, /data-state="before"/); assert.equal(html.match(/app\?from=seo_santa/g)?.length, 1); assert.equal(html.match(/<rect/g)?.length, 76);
-      assert.match(meta.title, /2026/); assert.equal(meta.robots, undefined); assert.equal(Object.keys(meta.alternates.languages).length, 4);
+      assert.match(meta.title, /2026/); assert.ok(!/%/.test(meta.title)); assert.equal(meta.robots, undefined); assert.equal(Object.keys(meta.alternates.languages).length, 4);
       if (l !== 'ja') assert.ok(!/[ぁ-ゟ゠-ヿ]/.test(html));
       if (l !== 'ko') assert.ok(!/[가-힣]/.test(html));
       if (process.env.MH_HTML_DIR) writeFileSync(`${process.env.MH_HTML_DIR}/mh-${l}.html`, `<!doctype html><html lang="${l}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">${html}`);
       Date.now = () => at('2026-12-29T23:00:00Z'); hist = { dates: ['2026-12-23', ...DAYS.slice(0, 3)], closes: [734.44, 735, 738, 730] };
       assert.match(renderToStaticMarkup(await page.default(props)), /data-state="running".*−0\.60%/s);
+      const run: any = await page.generateMetadata(props), day = l === 'en' ? 'Dec 29' : '12/29';   // 성적이 나오면 검색 제목·설명에 기준일과 함께
+      assert.ok([run.title, run.description].every((x: string) => x.includes('−0.60%') && x.includes(day)) && run.title.includes('2026'), run.title);
+      assert.equal(run.openGraph.title, run.title); if (process.env.MH_HTML_DIR) console.log(run.title, '|', run.description);
       Date.now = () => at('2027-01-06T12:00:00Z'); hist = { dates: ['2026-12-23', ...DAYS], closes: [100, 1, 1, 1, 1, 1, 1, 102] };
       const done = renderToStaticMarkup(await page.default(props));
+      const end: any = await page.generateMetadata(props); assert.ok(end.title.includes('+2.00%') && !end.title.includes('1/5'), end.title);
       assert.match(done, /data-state="done".*\+2\.00%/s); assert.ok(!/최근 3번은|The last 3|直近3回は/.test(done));
     }
   } finally { Date.now = orig; }
