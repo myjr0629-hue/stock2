@@ -590,7 +590,7 @@ test('shadow switch preserves public response bytes and separate line and public
                 cache.set(MOVE_SWITCH, enabled);
                 reads.length = 0;
                 const response = await GET(new Request('http://local/?t=NVDA,AMD&loc=' + loc));
-                assert.equal(reads.length, 2);
+                assert.equal(reads.length, 3);   // 줄 · 공개 이유 · 이유 없는 종목의 실측 비교
                 assert.ok(reads.some(keys => keys.includes('wlai:off') && keys.includes(MOVE_SWITCH)));
                 assert.deepEqual(reads.find(keys => keys.includes('wl-ai:move-public:v1')),
                     ['wl-ai:move-public:v1', moveKey('NVDA', day), moveKey('AMD', day)]);

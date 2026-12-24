@@ -10,7 +10,7 @@
 import { NextResponse, after } from 'next/server';
 import { aiLineOff, entryOf, generateLines, insightRecheckDue, readLines, WL_AI_REGEN_MIN_AGE_MS } from '@/services/watchlistAiLineService';
 import { whyShareUntil } from '@/services/whyPageService';
-import { readMoves, whyLineOf } from '@/services/watchlistMovePublic';
+import { readMoveContexts, readMoves, whyLineOf } from '@/services/watchlistMovePublic';
 import type { AiLineEntry, AiLineLocale, WatchlistWhyLine } from '@/lib/app/watchlistAiLine';
 
 export const dynamic = 'force-dynamic';
@@ -35,9 +35,10 @@ export async function GET(request: Request) {
     const now = Date.now();
     // 저장소가 멈춰도 응답을 붙잡지 않는다 — 2.5초 안에 못 읽으면 빈 응답(줄 없음 · 생성도 걸지 않는다)
     // 등락 이유 저장본은 같은 때 따로 읽는다 — 늦거나 못 읽어도 기존 줄은 그대로 나간다.
-    const [read, moves] = await Promise.race([
-        Promise.all([readLines(tickers, loc, now), readMoves(tickers, now).catch(() => ({} as Awaited<ReturnType<typeof readMoves>>))]),
-        new Promise<[null, null]>((r) => setTimeout(() => r([null, null]), READ_BUDGET_MS)),
+    const [read, moves, contexts] = await Promise.race([
+        Promise.all([readLines(tickers, loc, now), readMoves(tickers, now).catch(() => ({} as Awaited<ReturnType<typeof readMoves>>)),
+            readMoveContexts(tickers, loc, now).catch(() => ({} as Record<string, WatchlistWhyLine>))]),
+        new Promise<[null, null, null]>((r) => setTimeout(() => r([null, null, null]), READ_BUDGET_MS)),
     ]);
     if (!read) return NextResponse.json({ lines: {}, pending: [], slow: true }, { headers });
     const { lines: stored, failed, off } = read;
@@ -69,5 +70,5 @@ export async function GET(request: Request) {
             } catch (e) { console.warn('[watchlist/ai-line] 생성 실패:', (e as Error)?.message); }
         });
     }
-    return NextResponse.json({ lines, pending: read.whyOn ? [...new Set([...bg, ...whyDue])] : bg, ...(read.whyOn || Object.keys(why).length ? { why } : {}) }, { headers });
+    return NextResponse.json({ lines, pending: read.whyOn ? [...new Set([...bg, ...whyDue])] : bg, ...(read.whyOn || Object.keys(why).length ? { why } : {}), ...(Object.keys(contexts).length ? { context: contexts } : {}) }, { headers });
 }

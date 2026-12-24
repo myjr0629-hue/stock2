@@ -7,6 +7,8 @@ import { buildEarningsPageView, earningsPath, EP_COPY, isEarningsPageTicker, lon
 import { earningsSymbol, noReasonText, percent, recentMove, timeET, WHY_COPY, whyHeading, whyMetadata, whyPath } from '@/lib/seo/whyPage';
 import { canonicalShareClass } from '@/lib/tickerSymbol';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
+import { whyFits } from '@/lib/app/watchlistAiLine';
+import { readMoveContexts } from '@/services/watchlistMovePublic';
 import { isWhyTicker, readWhyPage, type WhyMove } from '@/services/whyPageService';
 
 export const dynamic = 'force-dynamic';
@@ -56,6 +58,9 @@ export default async function WhyTickerPage(props: Props) {
   const appFrom = from === 'rss_' + l || (l !== 'ko' && from === 'smartnews_' + l)
     ? from : 'why_' + ticker.toLowerCase().replace('.', '_') + '_' + l;
   const next = await nextEarnings(t, l, now);
+  // 확인된 이유가 없을 때만 — 업종·시장과 견준 실측 한 줄(앱과 같은 글)
+  const measured = m || !quote ? undefined : (await readMoveContexts([ticker], l, now).catch(() => ({} as Awaited<ReturnType<typeof readMoveContexts>>)))[ticker];
+  const context = quote && whyFits(measured, quote.session, quote.change, now) ? measured.why : null;
   const comparison = m && [
     m.sector && c.sector + ' ' + m.sector.symbol + ' ' + percent(m.sector.change),
     m.market != null && 'S&P 500 (SPY) ' + percent(m.market),
@@ -75,6 +80,7 @@ export default async function WhyTickerPage(props: Props) {
     <div className="number">{price}{percent(change)}</div>
     <small>{c.basis}</small>
     {comparison && <p>{comparison}</p>}
+    {context && <p>{context}</p>}
     {m && <small>{c.asOf} · {timeET(m.at, l)}</small>}
   </section>;
   // 제목이 지난 거래일의 이유면 오늘 등락(날짜·시각 포함)과 «오늘은 확인된 이유 없음»을 제목 바로 아래에 둔다

@@ -7,6 +7,7 @@ import { etDateOf, isNonTradingDay, prevTradingDate, sessionCloseMinutes } from 
 import { etClock, etWallTimeToMs, shiftDate } from '@/lib/marketSession';
 import { mgetFromCache, mgetFromCacheStrict } from './redisClient';
 import { moveKey } from '@/lib/ai/moveEvidence';
+import { moveContext } from '@/lib/ai/moveContext';
 export { moveKey };
 
 export const MOVE_PUBLIC_SWITCH = 'wl-ai:move-public:v1';
@@ -40,6 +41,27 @@ export function publicMove(doc: Doc | null | undefined, date: string, now: numbe
     if (now >= until || (f.session !== 'closed' && now - doc.at > 2 * 3600_000)) return null;
     return { ticker: f.ticker, date, session: f.session, change: f.change, at: doc.at, until, text: { ko: l.ko, en: l.en, ja: l.ja },
         cause: l.cause, sources: (doc.cited ?? []).map(({ title, source, publishedAt }) => ({ title, source, publishedAt })) };
+}
+
+type FactsDoc = { at: number; status: string; facts: MoveFacts | null };
+const CONTEXT_MAX_AGE = 45 * 60_000;   // 장중 업종 값은 예열 간격(30분)보다 조금 길게까지만 맞는 말로 본다
+/** 확인된 이유가 없는 종목의 실측 비교 한 줄. 이유가 있으면(status 'ai') 만들지 않는다. 읽기만 한다. */
+export async function readMoveContexts(tickers: readonly string[], loc: AiLineLocale, now = Date.now()): Promise<Record<string, WatchlistWhyLine>> {
+    const out: Record<string, WatchlistWhyLine> = {}, list = [...new Set(tickers)];
+    if (!list.length) return out;
+    const date = moveDay(now), prev = prevTradingDate(date);
+    const [on, ...docs] = await mgetFromCache<unknown>([MOVE_PUBLIC_SWITCH, ...list.flatMap(t => [moveKey(t, date), moveKey(t, prev)])]).catch(() => []);
+    if (on !== 1 && on !== '1') return out;
+    list.forEach((t, i) => {
+        const d = docs[2 * i] as FactsDoc | null, p = docs[2 * i + 1] as FactsDoc | null, f = d?.facts;
+        if (!d || d.status !== 'none' || !f || f.ticker !== t || f.date !== date || !(d.at <= now)) return;
+        if (f.session !== 'pre' && f.session !== 'reg' && f.session !== 'closed') return;
+        const until = moveUntil(date, f.session);
+        if (now >= until || (f.session !== 'closed' && now - d.at > CONTEXT_MAX_AGE)) return;
+        const text = moveContext(f, p?.facts?.session === 'closed' && p.facts.date === prev ? p.facts.change : null);
+        if (text) out[t] = { why: text[loc], next: null, until: f.session === 'closed' ? until : Math.min(until, d.at + CONTEXT_MAX_AGE), session: f.session, change: f.change };
+    });
+    return out;
 }
 
 /** 기본은 읽기 실패 시 빈 결과. 여러 묶음을 모두 읽어야 하는 마감 알림만 실패를 전파한다. */

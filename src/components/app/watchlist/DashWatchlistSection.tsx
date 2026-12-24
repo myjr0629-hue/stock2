@@ -28,7 +28,7 @@ import { useStarLongPress, lpRowClass } from './useLongPress';
 import { useWatchlistData, wlTickerName } from './useWatchlistData';
 import { useWatchlistAiLines } from './useWatchlistAiLines';
 import { whyFits } from '@/lib/app/watchlistAiLine';
-import { MoveWhyText } from '../MoveWhyLine';
+import { MoveContextText, MoveWhyText } from '../MoveWhyLine';
 import s from './watchlist.module.css';
 
 const PICKS = ['NVDA', 'TSLA', 'AAPL', 'MSFT', 'SPY'];
@@ -70,11 +70,12 @@ export function DashWatchlistSection({ locale, classes, session }: {
   const sess = sessionBadge(session, loc);
   const goAll = () => router.push(`/${loc}/app-view/watchlist`);
   const ai = useWatchlistAiLines(top, loc, hydrated && top.length > 0);
-  const lead = top.map((x) => {
-    const rt = data.rows[x], why = ai.getWhy(x);
+  const leadOf = (get: typeof ai.getWhy) => top.map((x) => {
+    const rt = data.rows[x], why = get(x);
     const sessionOf = rt?.session === 'pre' || rt?.session === 'post' ? (rt.ext ? rt.session : 'closed') : rt?.session;
     return whyFits(why, sessionOf, rt?.changePct) ? { x, why, size: Math.abs(rt!.changePct!) } : null;
   }).filter((r) => !!r).sort((a, b) => b.size - a.size)[0];
+  const lead = leadOf(ai.getWhy), context = lead ? undefined : leadOf(ai.getContext);
 
   // 카드 면은 대시보드 카드(e9Surf) 그대로 + dSurf(아주 옅은 금빛 테두리·왼쪽 위 따뜻한 빛·한 단계 깊은 남색) —
   // 모서리·그림자·여백·글자는 이웃 카드와 같다(대표 9/29 «혼자 튀게 하는 것이 아닌 프리미엄한데 약간 다른 느낌»)
@@ -168,6 +169,7 @@ export function DashWatchlistSection({ locale, classes, session }: {
             );
           })}
           {lead && <MoveWhyText why={lead.why} loc={loc} ticker={lead.x} place="dash" onOpen={goAll} />}
+          {context && <MoveContextText line={context.why} ticker={context.x} place="dash" onOpen={goAll} />}
         </div>
       ) : emptyCard()}
     </div>

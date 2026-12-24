@@ -24,8 +24,19 @@ export function MoveWhyText({ why, loc, ticker, place, onOpen }: { why: Watchlis
   );
 }
 
+/** 이유가 확인되지 않은 종목 — 업종·시장과 견준 실측 한 줄. AI 글이 아니므로 AI 표식을 붙이지 않는다. */
+export function MoveContextText({ line, ticker, place, onOpen }: { line: WatchlistWhyLine; ticker: string; place: 'dash' | 'hero'; onOpen?: () => void }) {
+  return (
+    <p className={`${s.line} ${s[place]}`} {...(onOpen ? { onClick: onOpen } : {})} data-move-context={ticker}>
+      <span className={s.text}>{place === 'dash' && <b className={s.ticker}>{ticker}</b>}{line.why}</span>
+    </p>
+  );
+}
+
 /** 종목 화면 — 가격 바로 아래. session·changePct 는 화면이 보여 주는 그 값이다. */
 export function MoveWhyHero({ ticker, session, changePct, loc }: { ticker: string; session: string; changePct: number | null; loc: Loc }) {
-  const why = useWatchlistAiLines([ticker], loc, !!ticker).getWhy(ticker);
-  return whyFits(why, session, changePct) ? <MoveWhyText why={why} loc={loc} ticker={ticker} place="hero" /> : null;
+  const { getWhy, getContext } = useWatchlistAiLines([ticker], loc, !!ticker);
+  const why = getWhy(ticker), context = getContext(ticker);
+  if (whyFits(why, session, changePct)) return <MoveWhyText why={why} loc={loc} ticker={ticker} place="hero" />;
+  return whyFits(context, session, changePct) ? <MoveContextText line={context} ticker={ticker} place="hero" /> : null;
 }
