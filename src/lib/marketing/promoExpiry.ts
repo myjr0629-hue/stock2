@@ -8,6 +8,8 @@ const DEFAULT_EXPIRY = expiry('2026-10-31T00:00:00-07:00');
 const CODE_EXPIRY = new Map([
   // 기존 연장 판정(12/31 하루가 끝나는 1/1 00:00 PST까지)을 유지한다.
   ['SIGNUMPRO', expiry('2026-12-31T00:00:00-08:00', true)],
+  // 2027년 선물·공유 링크용(GIFT_PROMO_CODE) — SIGNUMPRO 가 끝나도 «친구에게 1개월 선물» 카드가 사라지지 않게 미리 바꿔 끼운다.
+  ['SIGNUMHQPRO', expiry('2027-06-15T00:00:00-07:00')],
 ]);
 
 export function promoExpiry(raw: string | null) {
