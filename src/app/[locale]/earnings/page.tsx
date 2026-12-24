@@ -9,7 +9,7 @@ import { publicBase } from '@/lib/net/publicBase';
 import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import {
   EARNINGS_PAGE_TICKERS, EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, companyNames, earningsPath, earningsStickyHref, expectedText, hubIndexable,
-  confirmedLocalWhen, localWhenText, md, monthsJa, nameWithTicker, recentConfirmedThisWeek, toLoc, weekWindows, type EpCalendarRow,
+  confirmedLocalWhen, localWhenText, md, monthsJa, nameWithTicker, recentConfirmedThisWeek, toLoc, upcomingViews, weekWindows, type EpCalendarRow,
 } from '@/lib/seo/earningsPage';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import EarningsAppBar from '@/components/seo/EarningsAppBar';
@@ -23,8 +23,7 @@ async function load(locale: string) {
   const nowMs = Date.now();
   const snap = await readEarningsPageSnapshot(nowMs);
   const views = EARNINGS_PAGE_TICKERS.map((t) => buildEarningsPageView(t, snap, nowMs));
-  const upcoming = views.filter((v) => v.implied && v.next && v.next.phase !== 'done')
-    .sort((a, b) => a.next!.date.localeCompare(b.next!.date) || b.implied!.pct - a.implied!.pct || a.ticker.localeCompare(b.ticker));
+  const upcoming = upcomingViews(snap, nowMs);
   const graded: ScorecardRow[] = views.flatMap((v) => v.history)
     .sort((a, b) => b.date.localeCompare(a.date) || a.ticker.localeCompare(b.ticker)).slice(0, 60);
   // 이번 주(월~일)·다음 주 발표 — 캘린더 일정 + 이번 주 지난 날은 회사 공지 목록(예상 변동폭 없어도 내부 링크) · 이미 발표한 종목도 «이번 주 발표 종목»이라 남긴다

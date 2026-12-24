@@ -298,6 +298,13 @@ export function indexableTickers(snap: EarningsPageSnapshot, nowMs: number = Dat
   return Array.from(TICKER_SET).filter((t) => buildEarningsPageView(t, snap, nowMs).indexable);
 }
 
+/** 다가오는 발표 — 예상 변동폭이 있고 아직 발표 전인 종목, 날짜순(같은 날은 변동폭 큰 순). 실적 허브와 «발표가 없는 주»의 주간 페이지가 같은 목록을 쓴다 */
+export function upcomingViews(snap: EarningsPageSnapshot, nowMs: number) {
+  return EARNINGS_PAGE_TICKERS.map((t) => buildEarningsPageView(t, snap, nowMs))
+    .filter((v) => v.implied && v.next && v.next.phase !== 'done')
+    .sort((a, b) => a.next!.date.localeCompare(b.next!.date) || b.implied!.pct - a.implied!.pct || a.ticker.localeCompare(b.ticker));
+}
+
 /** 허브를 색인할 만한가 — 허브 목록은 예상 변동폭·채점으로만 채워지므로, 추정치만으로 열린 종목은 세지 않는다 */
 export function hubIndexable(snap: EarningsPageSnapshot, nowMs: number = Date.now()): boolean {
   return EARNINGS_PAGE_TICKERS.some((t) => {

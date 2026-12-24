@@ -16,6 +16,8 @@ import { markPageView } from '@/lib/marketing/pageViewMark';
 import { getEarningsWeek } from '@/services/earningsWeekService';
 import { COPY, EW_LOCALES, appLink, rangeText, toLoc, type Loc } from '@/lib/earningsWeek';
 import { asOfLineOf, countsOf, topLineOf, viewRow } from '@/lib/earningsWeekView';
+import { EP_COPY, confirmedLocalWhen, earningsPath, expectedText, nameWithTicker, upcomingViews } from '@/lib/seo/earningsPage';
+import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import { EarningsWeekShare } from '@/components/share/EarningsWeekShare';
 import { EarningsWeekSubscribe } from '@/components/earnings/EarningsWeekSubscribe';
 
@@ -115,6 +117,18 @@ const CSS = `
 }
 `;
 
+// 발표가 없는 주에만 쓰는 목록 — 발표가 있는 주의 화면은 그대로 둔다
+const NEXT_CSS = `
+.ew-next{list-style:none;margin:0;padding:0;border-top:1px solid #E7E3DA}
+.ew-next li{border-bottom:1px solid #EEE9E0}
+.ew-next a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 2px;min-height:48px;color:#17191E;text-decoration:none}
+.ew-next b{font-size:16px;font-weight:900}
+.ew-next .n{grid-column:1;font-size:12.5px;color:#7C848E}
+.ew-next .v{grid-column:2;grid-row:1/3;align-self:center;font-size:19px;font-weight:900;color:#C2410C;font-variant-numeric:tabular-nums}
+`;
+/** 발표가 없는 주에 보여 줄 다가오는 발표 수 */
+const NEXT_UP_MAX = 12;
+
 type Params = { params: Promise<{ locale: string }> };
 
 export default async function EarningsWeekPage({ params }: Params) {
@@ -128,6 +142,9 @@ export default async function EarningsWeekPage({ params }: Params) {
   const range = rangeText(data.range.start, data.range.end, l);
   const rows = data.rows.map((r) => ({ r, v: viewRow(r, l, data, nowMs) }));
   const counts = countsOf(data, nowMs);
+  // 발표가 없는 주(연말·실적 시즌 사이) — 빈 표 대신 다가오는 발표를 날짜순으로 보여 준다(실적 허브와 같은 저장본·같은 목록)
+  const nextUp = rows.length === 0 ? await readEarningsPageSnapshot(nowMs).then((s) => upcomingViews(s, nowMs).slice(0, NEXT_UP_MAX)).catch(() => []) : [];
+  const ep = EP_COPY[l];
   const top = topLineOf(data, l, nowMs);
   const asOf = asOfLineOf(data, l);
   const href = appLink(l, base);
@@ -144,11 +161,16 @@ export default async function EarningsWeekPage({ params }: Params) {
     isPartOf: { '@type': 'WebSite', name: 'SIGNUM HQ', url: base },
     dateModified: new Date(data.generatedAt).toISOString(),
     isAccessibleForFree: true,
-    mainEntity: {
-      '@type': 'ItemList',
-      numberOfItems: rows.length,
-      itemListElement: rows.map(({ r }, i) => ({ '@type': 'ListItem', position: i + 1, name: `${r.ticker} ${r.date}` })),
-    },
+    ...(rows.length || nextUp.length ? {
+      mainEntity: {
+        '@type': 'ItemList',
+        ...(rows.length ? {} : { name: ep.hubUpcomingT }),
+        numberOfItems: rows.length || nextUp.length,
+        itemListElement: rows.length
+          ? rows.map(({ r }, i) => ({ '@type': 'ListItem', position: i + 1, name: `${r.ticker} ${r.date}` }))
+          : nextUp.map((v, i) => ({ '@type': 'ListItem', position: i + 1, name: nameWithTicker(v.ticker, l), url: `${base}${earningsPath(l, v.ticker)}` })),
+      },
+    } : {}),
   };
 
   const cta = (
@@ -167,12 +189,14 @@ export default async function EarningsWeekPage({ params }: Params) {
       <h1 className="ew-h1">{c.h1(range)}</h1>
       <p className="ew-lead">{c.lead}</p>
 
-      <div className="ew-top">
-        <strong>{top ?? c.topNone}</strong>
-        <span>{c.countLine(counts)}</span>
-      </div>
+      {rows.length > 0 && (
+        <div className="ew-top">
+          <strong>{top ?? c.topNone}</strong>
+          <span>{c.countLine(counts)}</span>
+        </div>
+      )}
       {data.range.rolled && <p className="ew-meta">{c.rolled}</p>}
-      <p className="ew-meta">{asOf ?? c.asOfUnknown}</p>
+      {rows.length > 0 && <p className="ew-meta">{asOf ?? c.asOfUnknown}</p>}
 
       <div className="ew-actions">
         <EarningsWeekShare
@@ -185,7 +209,30 @@ export default async function EarningsWeekPage({ params }: Params) {
       </div>
 
       {rows.length === 0 ? (
-        <p className="ew-empty">{c.empty}</p>
+        <>
+          <p className="ew-empty">{c.empty}</p>
+          {nextUp.length > 0 && (
+            <section className="ew-sec" aria-labelledby="ew-next">
+              <style dangerouslySetInnerHTML={{ __html: NEXT_CSS }} />
+              <h2 id="ew-next">{ep.hubUpcomingT}</h2>
+              <ul className="ew-next">
+                {nextUp.map((v) => {
+                  const n = v.next!;
+                  const local = confirmedLocalWhen(n, l, nowMs);
+                  return (
+                    <li key={v.ticker} data-next-ticker={v.ticker}>
+                      <a href={earningsPath(l, v.ticker)}>
+                        <b>{nameWithTicker(v.ticker, l)}</b>
+                        <span className="n">{ep.when(n)}{n.dateStatus !== 'confirmed' ? ep.estTag : ''}{local ? ` · ${local}` : ''}</span>
+                        <span className="v">{expectedText(v.implied!.pct)}</span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+        </>
       ) : (
         <>
           <div className="ew-head" aria-hidden="true">
