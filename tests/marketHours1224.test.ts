@@ -71,7 +71,8 @@ test('세 언어 화면·색인·앱 버튼·1월 2일부터 연말 질문 내�
 });
 
 test('구독 캘린더 — 규격·고정 UID·세 언어·앱 링크', async () => {
-  const { marketCalendarIcs, foldLine } = require('../src/lib/seo/marketCalendarIcs') as typeof import('../src/lib/seo/marketCalendarIcs');
+  const { marketCalendarIcs } = require('../src/lib/seo/marketCalendarIcs') as typeof import('../src/lib/seo/marketCalendarIcs');
+  const { foldLine } = require('../src/lib/seo/ics') as typeof import('../src/lib/seo/ics');
   for (const l of ['ko', 'en', 'ja'] as const) {
     const ics = marketCalendarIcs(l, 'https://www.signumhq.com', '2026-12-01');
     assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.endsWith('END:VCALENDAR\r\n'));

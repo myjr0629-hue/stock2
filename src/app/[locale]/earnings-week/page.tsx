@@ -18,6 +18,8 @@ import { COPY, EW_LOCALES, appLink, rangeText, toLoc, type Loc } from '@/lib/ear
 import { asOfLineOf, countsOf, topLineOf, viewRow } from '@/lib/earningsWeekView';
 import { EP_COPY, confirmedLocalWhen, earningsPath, expectedText, nameWithTicker, upcomingViews } from '@/lib/seo/earningsPage';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
+import { CalendarAdd } from '@/components/seo/CalendarAdd';
+import { earningsIcsPath, earningsIcsTitle } from '@/lib/seo/earningsIcs';
 import { EarningsWeekShare } from '@/components/share/EarningsWeekShare';
 import { EarningsWeekSubscribe } from '@/components/earnings/EarningsWeekSubscribe';
 
@@ -307,6 +309,8 @@ export default async function EarningsWeekPage({ params }: Params) {
           <b>{c.pendingT}</b> — {c.pendingNote} {data.pending.map((p) => `${p.ticker} ${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))}`).join(' · ')}
         </p>
       )}
+
+      <CalendarAdd locale={l} title={earningsIcsTitle(l)} path={earningsIcsPath(l)} />
 
       {cta}
 

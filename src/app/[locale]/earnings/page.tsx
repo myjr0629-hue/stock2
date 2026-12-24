@@ -5,6 +5,8 @@
 // ============================================================================
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import type { Metadata } from 'next';
+import { CalendarAdd } from '@/components/seo/CalendarAdd';
+import { earningsIcsPath, earningsIcsTitle } from '@/lib/seo/earningsIcs';
 import { publicBase } from '@/lib/net/publicBase';
 import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import {
@@ -170,6 +172,8 @@ export default async function EarningsHubPage({ params }: Props) {
           })}
         </ul>
       ) : <p className="eh-empty">{!snap.calendarOk ? c.nextUnknown : snap.packAt == null ? c.moveUnknown : c.hubEmpty}</p>}
+
+      <CalendarAdd locale={l} title={earningsIcsTitle(l)} path={earningsIcsPath(l)} />
 
       <h2>{c.hubGradedT}</h2>
       {graded.length ? (

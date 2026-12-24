@@ -45,6 +45,20 @@ const html = async (locale: string) => renderToStaticMarkup(await page.default({
     assert.equal(ld.mainEntity.numberOfItems, 3);
     assert.match(ld.mainEntity.itemListElement[0].url, new RegExp(`/${l}/earnings/C$`));
   }
+  // 구독 캘린더 — 같은 목록, 예정 표시, 앱 링크. 저장본이 비거나 읽기 실패면 503(빈 달력 금지)
+  const { GET } = require('../src/app/feeds/earnings/[file]/route');
+  const ics = async (f: string) => { const x = await GET(new Request('https://x'), { params: Promise.resolve({ file: f }) }); return { status: x.status, text: (await x.text()).replace(/\r\n /g, '') }; };
+  for (const l of ['ko', 'ja', 'en'] as const) {
+    const h = await html(l);
+    assert.equal(h.split(`webcal://www.signumhq.com/feeds/earnings/${l}.ics`).length - 1, 1);
+    const x = await ics(`${l}.ics`);
+    if (process.env.MH_HTML_DIR) { require('node:fs').writeFileSync(`${process.env.MH_HTML_DIR}/mh-${l}.html`, h); if (l === 'ko') console.log(x.text.slice(0, 900)); }
+    assert.equal(x.status, 200); assert.equal(x.text.match(/BEGIN:VEVENT/g)?.length, 3); assert.equal(x.text.match(/app\?from=cal_earn/g)?.length, 3);
+    assert.ok(x.text.includes('UID:earnings-JPM-2027-01-14@') && x.text.includes('DTSTART;VALUE=DATE:20270114') && x.text.includes('±5.8%') && x.text.includes(EP.EP_COPY[l].estTag.trim()));
+  }
+  assert.equal((await ics('fr.ics')).status, 404);
+  const good = snap;
+  for (const bad of [{ ...good, calendarOk: false }, { ...good, packAt: null }, new Error('x')]) { snap = bad; assert.equal((await ics('ko.ics')).status, 503); }
   snap = new Error('redis down');
   const down = await html('ko');
   assert.ok(down.includes(EW.COPY.ko.empty) && !down.includes('data-next-ticker') && !down.includes(EW.COPY.ko.topNone), '저장본을 못 읽어도 페이지는 열린다');
