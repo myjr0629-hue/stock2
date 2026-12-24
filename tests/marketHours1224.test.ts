@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { writeFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { EARLY_CLOSE_DATES, US_MARKET_HOLIDAYS } from '../src/lib/marketCalendar';
-import { answerText, dstDays, hoursRow, marketNow, nameText, specialDays } from '../src/lib/seo/marketHours';
+import { answerText, dstDays, holidaySearchText, hoursRow, marketNow, nameText, specialDays } from '../src/lib/seo/marketHours';
 
 const mark = require.resolve('../src/lib/marketing/pageViewMark');
 const seen: string[] = [];
@@ -56,7 +56,9 @@ test('세 언어 화면·색인·앱 버튼·1월 2일부터 연말 질문 내�
       const props = { params: Promise.resolve({ locale: l }) };
       const html = renderToStaticMarkup(await page.default(props)), meta: any = await page.generateMetadata(props);
       assert.equal(html.match(/app\?from=seo_hours/g)?.length, 1);
-      assert.match(meta.title, /2026.*2027/); assert.equal(meta.robots, undefined);
+      const soon = holidaySearchText(Date.now(), l as any);
+      assert.match(meta.description, /2026.*2027|2027/);
+      if (soon) { assert.equal(meta.title, soon.title); assert.ok(meta.description.startsWith(soon.lead)); } else assert.match(meta.title, /20\d\d/); assert.equal(meta.robots, undefined);
       assert.ok(meta.alternates.canonical.endsWith(`/${l}/market-hours`));
       assert.equal(Object.keys(meta.alternates.languages).length, 4);
       if (l !== 'ja') assert.ok(!/[ぁ-ゟ゠-ヿ]/.test(html));
@@ -92,4 +94,14 @@ test('구독 캘린더 — 규격·고정 UID·세 언어·앱 링크', async ()
   const get = (file: string) => GET(new Request('https://x'), { params: Promise.resolve({ file }) });
   const ok = await get('ja.ics'); assert.equal(ok.status, 200); assert.match(ok.headers.get('content-type'), /text\/calendar/);
   assert.equal((await get('fr.ics')).status, 404);
+});
+
+test('휴장 2주 전부터 제목·설명이 그 휴장일과 다음 개장일을 말한다', () => {
+  const xmas = holidaySearchText(at('2026-12-24T16:00:00Z'), 'en')!;
+  assert.equal(xmas.title, 'Is the Stock Market Open on Christmas? Closed Fri, Dec 25 | US Market Hours');
+  assert.match(xmas.lead, /reopen Mon, Dec 28 at 9:30 AM ET/);
+  assert.match(holidaySearchText(at('2026-12-26T03:00:00Z'), 'en')!.title, /Christmas/);   // 미국은 아직 12/25
+  assert.match(holidaySearchText(at('2026-12-26T16:00:00Z'), 'ko')!.lead, /1월 1일.*새해 첫날.*1월 4일 \(월\) 23:30/);
+  assert.match(holidaySearchText(at('2026-12-26T16:00:00Z'), 'ja')!.title, /1月1日\(金\).*元日/);
+  assert.equal(holidaySearchText(at('2027-01-02T16:00:00Z'), 'en'), null);
 });

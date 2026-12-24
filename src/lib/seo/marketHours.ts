@@ -119,3 +119,17 @@ export function answerText(m: MarketNow, l: MhLoc): { head: string; body: string
 export function calendarYears(now: number): string[] {
   return [...new Set(specialDays(etDateOf(now)).map((x) => x.date.slice(0, 4)))].slice(0, 2);
 }
+
+/** 휴장 14일 전부터 당일까지 — 그때 검색하는 말(«크리스마스에 미국장 여나»)로 제목과 설명 첫 문장을 만든다. 그 밖의 날은 null */
+export function holidaySearchText(now: number, l: MhLoc): { title: string; lead: string } | null {
+  const today = etDateOf(now), h = specialDays(today).find((x) => !x.early);
+  if (!h || h.date > shift(today, 14)) return null;
+  let next = shift(h.date, 1);
+  while (isNonTradingDay(next)) next = shift(next, 1);
+  const name = nameText(h.name, l), date = dateText(h.date, l), open = etWallTimeToMs(next, OPEN);
+  return {
+    en: { title: `Is the Stock Market Open on ${name}? Closed ${date} | US Market Hours`, lead: `The NYSE and Nasdaq are closed ${date} for ${name} and reopen ${dayText(open, l)} at ${clockText(open, l)} ET.` },
+    ko: { title: `${date} 미국 증시 휴장(${name}) · 오늘 미국장 시간·휴장일`, lead: `미국 증시는 미국 날짜 ${date} ${name}에 쉬고, 한국시간 ${dayText(open, l)} ${clockText(open, l)}에 다시 열립니다.` },
+    ja: { title: `${date}は米国株休場（${name}）・今日の取引時間と休場日`, lead: `米国株は米国の${date}、${name}で休場です。次の取引は日本時間${dayText(open, l)} ${clockText(open, l)}に始まります。` },
+  }[l];
+}

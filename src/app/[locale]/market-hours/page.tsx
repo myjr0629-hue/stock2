@@ -5,7 +5,7 @@ import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { etDateOf } from '@/lib/marketCalendar';
-import { MH_LOCALES, answerText, calendarYears, dateText, dstDays, hoursRow, marketNow, mhLoc, nameText, specialDays, type MhLoc } from '@/lib/seo/marketHours';
+import { MH_LOCALES, answerText, calendarYears, dateText, dstDays, holidaySearchText, hoursRow, marketNow, mhLoc, nameText, specialDays, type MhLoc } from '@/lib/seo/marketHours';
 import { CalendarAdd } from '@/components/seo/CalendarAdd';
 import { icsPath } from '@/lib/seo/marketCalendarIcs';
 
@@ -75,8 +75,8 @@ const UI: Record<MhLoc, {
 const yearText = (now: number, l: MhLoc) => calendarYears(now).join(l === 'en' ? ' & ' : '·');
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
-  const l = mhLoc((await params).locale), t = UI[l], base = publicBase(), y = yearText(Date.now(), l);
-  const url = `${base}/${l}/market-hours`, title = t.title(y), description = t.desc(y);
+  const l = mhLoc((await params).locale), t = UI[l], base = publicBase(), now = Date.now(), y = yearText(now, l), soon = holidaySearchText(now, l);
+  const url = `${base}/${l}/market-hours`, title = soon?.title ?? t.title(y), description = (soon ? soon.lead + ' ' : '') + t.desc(y);
   return {
     title, description,
     alternates: { canonical: url, languages: { ...Object.fromEntries(MH_LOCALES.map((x) => [x, `${base}/${x}/market-hours`])), 'x-default': `${base}/en/market-hours` } },
