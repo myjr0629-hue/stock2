@@ -12,3 +12,12 @@ for (const l of ['en', 'ko', 'ja'] as const) {
   assert.ok(c.title.length <= 60 && c.desc.length <= 185, `${l} ${c.title.length} ${c.desc.length}`);
 }
 console.log('맥스페인 예시 계산·길이 통과');
+// 종목 목록은 맥스페인 화면에만, 색인 목록에 있는 종목만
+{
+  const { readFileSync } = require('node:fs');
+  const { FLOW_TICKERS } = require('../src/lib/seo/flowTickers');
+  const src = readFileSync('src/app/[locale]/learn/[concept]/page.tsx', 'utf8');
+  const list = eval(src.match(/MAX_PAIN_TICKERS = (\[[^\]]+\])/)[1]) as string[];
+  assert.equal(new Set(list).size, 24);
+  for (const t of list) assert.ok(FLOW_TICKERS.includes(t), t);
+}

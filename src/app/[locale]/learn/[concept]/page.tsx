@@ -58,6 +58,14 @@ const UI: Record<Loc, { back: string; more: string; tickers: string; disc: strin
   },
 };
 
+// 2026-12-26 검색어가 «{종목} max pain» 꼴로 온다 — 개념을 읽은 사람이 바로 그 종목 값으로 가게 한다(전부 현재 맥스페인이 있는 종목, 12/26 확인)
+const MAX_PAIN_TICKERS = ['SPY', 'QQQ', 'NVDA', 'TSLA', 'AAPL', 'AMD', 'MSFT', 'AMZN', 'META', 'GOOGL', 'PLTR', 'COIN', 'MSTR', 'MARA', 'RIVN', 'SOFI', 'SMCI', 'NOK', 'NIO', 'IONQ', 'INTC', 'TSM', 'SMH', 'GLD'];
+const MAX_PAIN_LIST: Record<Loc, { h: string; word: string }> = {
+  en: { h: 'Max pain by ticker', word: 'max pain' },
+  ko: { h: '종목별 맥스페인', word: '맥스페인' },
+  ja: { h: '銘柄別マックスペイン', word: 'マックスペイン' },
+};
+
 export async function generateStaticParams() {
   return LOCALES.flatMap((l) => CONCEPT_SLUGS.map((c) => ({ locale: l, concept: c })));
 }
@@ -123,6 +131,8 @@ export default async function ConceptPage(
     lead: { fontSize: 17, color: '#3A424C', margin: '0 0 30px' },
     h2: { fontSize: 19, fontWeight: 850 as any, margin: '30px 0 8px' },
     p: { fontSize: 16, color: '#3A424C', margin: 0 },
+    chips: { display: 'flex', flexWrap: 'wrap' as const, gap: 8, marginTop: 10 },
+    chip: { fontSize: 14, fontWeight: 700, color: '#17191E', textDecoration: 'none', border: '1px solid #E7E3DA', borderRadius: 10, padding: '9px 12px', whiteSpace: 'nowrap' as const },
     ctaBox: { margin: '34px 0 0', padding: '16px 18px', background: '#FAF8F3', border: '1px solid #E7E3DA', borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 8 } as const,
     cta: { display: 'block', textAlign: 'center' as const, background: '#17191E', color: '#fff', textDecoration: 'none', fontWeight: 800, borderRadius: 12, padding: '13px 16px' },
     cta2: { display: 'block', textAlign: 'center' as const, background: '#fff', color: '#17191E', textDecoration: 'none', fontWeight: 750 as any, borderRadius: 12, padding: '12px 16px', border: '1px solid #DED9CE' },
@@ -147,6 +157,15 @@ export default async function ConceptPage(
           <p style={S.p}>{s.p}</p>
         </section>
       ))}
+
+      {concept === 'max-pain' && (
+        <section>
+          <h2 style={S.h2}>{MAX_PAIN_LIST[lc].h}</h2>
+          <div style={S.chips}>
+            {MAX_PAIN_TICKERS.map((x) => <a key={x} href={`/${lc}/flow/${x}`} style={S.chip}>{x} {MAX_PAIN_LIST[lc].word}</a>)}
+          </div>
+        </section>
+      )}
 
       <div style={S.ctaBox}>
         {/* ★ 개념 페이지는 «노출이 유일하게 오르는» 표면인데 여기엔 앱 링크가
