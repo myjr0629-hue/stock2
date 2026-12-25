@@ -38,22 +38,24 @@ for (const locale of ['en', 'ko', 'ja'] as const) {
   assert.doesNotMatch(calendar.metaDesc({ range: '', n: null }), /\d|undefined/);
   assert.ok(calendar.metaDesc({ range: '11/30–12/4', n: 14 }).includes('14'));
 }
-// 2026-12-26 영어 제목·설명은 무슨 종목인지 말한다(이름을 모르면 예전처럼 티커만)
+// 2026-12-26 영어 제목·설명은 무슨 종목인지 말하고, 화면에 맥스페인이 있으면 제목에도 적는다(가격 먼저)
 {
-  const news = { ...empty, price: 448.65, hasNews: true, maxPain: 440 };
-  const smh = stockMetadata('en', 'SMH', news);
-  assert.equal(smh.title, 'SMH ETF Price Today (Semiconductor ETF) & Why It Moved | SIGNUM');
-  assert.equal(smh.description, 'SMH (Semiconductor ETF) price: $448.65. See why it moved, with the news behind it. Max pain $440, options walls and institutional flow.');
-  assert.match(stockMetadata('en', 'BAC', { ...news, maxPain: 45.5 }).description, /Max pain \$45\.50,/);
-  const none = stockMetadata('en', 'ABCDEF', news);
-  assert.equal(none.title, 'ABCDEF Stock Price Today & Why It Moved — News | SIGNUM');
-  assert.doesNotMatch(none.title + none.description, /\(\)|undefined|null/);
-  assert.doesNotMatch(stockMetadata('en', 'SMH', { ...news, maxPain: null }).description, /Max pain/);
+  const news = { ...empty, price: 448.65, hasNews: true };
+  const level = { ...news, hasMaxPain: true };
+  assert.equal(stockMetadata('en', 'SMH', news).title, 'SMH ETF Price Today (Semiconductor ETF) & Why It Moved | SIGNUM');
+  const smh = stockMetadata('en', 'SMH', level);
+  assert.equal(smh.title, 'SMH (Semiconductor ETF) Price, Max Pain & Why It Moved | SIGNUM');
+  assert.equal(smh.description, 'SMH (Semiconductor ETF) price: $448.65. See why it moved, with the news behind it. Current max pain, options walls and institutional flow.');
+  assert.equal(stockMetadata('en', 'NVDA', level).title, 'NVDA (NVIDIA) Stock Price, Max Pain & Why It Moved | SIGNUM');
+  assert.equal(stockMetadata('en', 'ABCDEF', level).title, 'ABCDEF Stock Price, Max Pain & Why It Moved | SIGNUM');
+  assert.equal(stockMetadata('en', 'ABCDEF', news).title, 'ABCDEF Stock Price Today & Why It Moved — News | SIGNUM');
+  assert.doesNotMatch(JSON.stringify(stockMetadata('en', 'SMH', news)), /max pain/i);
+  for (const l of ['ko', 'ja'] as const) assert.deepEqual(stockMetadata(l, 'NVDA', level), stockMetadata(l, 'NVDA', news));
   const { companyNameEntries } = require('../src/lib/app/tickerNames');
-  for (const { ticker } of companyNameEntries()) {
-    const meta = stockMetadata('en', ticker, { price: 1234.56, hasAi: true, hasNews: true, earningsDate: 'Jan 30', hasExpectedMove: true, maxPain: 1234.5 });
+  for (const { ticker } of companyNameEntries()) for (const hasMaxPain of [true, false]) {
+    const meta = stockMetadata('en', ticker, { price: 1234.56, hasAi: true, hasNews: true, earningsDate: 'Jan 30', hasExpectedMove: true, hasMaxPain });
     assert.ok(meta.title.length <= 70, meta.title);
-    assert.ok(meta.description.length <= 165, meta.description.length + meta.description);
+    assert.ok(meta.description.length <= 165, meta.description);
   }
 }
 console.log('종목 메타 3개 언어 · 데이터 조합 · 길이 · ETF · 주간 일정 통과');

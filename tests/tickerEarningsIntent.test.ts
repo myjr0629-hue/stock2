@@ -40,7 +40,7 @@ test('metadata, visible block and matching FAQ appear only for eligible tickers'
     current = data;
     const meta = await Page.generateMetadata(props(locale));
     const day = locale === 'en' ? 'Nov 6' : '11/6';
-    assert.match(meta.title, /^AAPL (?:Stock Price Today|주가 오늘|株価 今日)/);
+    assert.match(meta.title, /^AAPL (?:\(Apple\) Stock Price, Max Pain|주가 오늘|株価 今日)/);
     assert.ok(meta.description.includes(day));
     const html = renderToStaticMarkup(await Page.default(props(locale)));
     assert.ok(html.includes(intentCopy(data, locale).heading));

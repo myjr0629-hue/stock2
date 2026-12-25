@@ -414,7 +414,7 @@ function pageMetadata(locale: string, ticker: string, view: View | null, earning
     hasNews: !!view?.data?.cards?.some((card) => card.plainTitle),
     earningsDate: dayLbl(locale, earnings?.date),
     hasExpectedMove: earnings?.pct != null,
-    maxPain: view?.lvl?.live ? view.lvl.maxPain : null,
+    hasMaxPain: !!view?.lvl?.live && view.lvl.maxPain != null,
   });
 }
 

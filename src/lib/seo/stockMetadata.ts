@@ -8,8 +8,8 @@ type StockFacts = {
   hasNews: boolean;
   earningsDate: string | null; // localized month and day, in US Eastern time
   hasExpectedMove: boolean;
-  /** 지금 판본의 맥스페인만(지난 값은 넘기지 않는다) — 영어 설명에만 쓴다 */
-  maxPain?: number | null;
+  /** 지금 판본의 맥스페인이 화면에 있는가 — 영어 제목·설명에만 쓴다(숫자는 검색 결과에 며칠씩 남으므로 싣지 않는다) */
+  hasMaxPain?: boolean;
 };
 
 export function stockMetadata(locale: string, ticker: string, facts: StockFacts) {
@@ -52,15 +52,17 @@ export function stockMetadata(locale: string, ticker: string, facts: StockFacts)
   const titleOf = (n: boolean, t: boolean) =>
     `${ticker} ${asset} Price Today${n && name ? ` (${name})` : ''}${why ? ' & Why It Moved' : ''}${t && topics ? ` — ${topics}` : ''} | SIGNUM`;
   // 길면 꼬리(주제)부터, 그다음 이름을 뺀다. 실적이 가까우면 «Earnings» 가 이름보다 먼저다
-  const title = [titleOf(true, true), ...(date ? [] : [titleOf(true, false)])].find((x) => x.length <= 65) ?? titleOf(false, true);
+  const plain = [titleOf(true, true), ...(date ? [] : [titleOf(true, false)])].find((x) => x.length <= 65) ?? titleOf(false, true);
+  // 2026-12-26 영어 종목 화면에 오는 검색어는 «nokia max pain» 꼴이 대부분인데 제목에 그 말이 없었다 — 가격 먼저, 맥스페인은 그다음
+  const levelTitle = (n: boolean) => `${n && name ? `${ticker} (${name})` : ticker}${etf ? (n && /ETF/.test(name) ? '' : ' ETF') : ' Stock'} Price, Max Pain${date ? ', Earnings' : ''}${why ? ' & Why It Moved' : ''} | SIGNUM`;
+  const title = facts.hasMaxPain ? (levelTitle(true).length <= 65 ? levelTitle(true) : levelTitle(false)) : plain;
   const who = name ? `${ticker} (${name})` : ticker;
-  const maxPain = usd(facts.maxPain);
   const description = [
     price ? `${who} ${etf ? '' : 'stock '}price: ${price}.` : `Track the ${who} ${etf ? '' : 'stock '}price.`,
     why && `See why it moved${hasAi && hasNews ? ', with news and an AI read' : hasNews ? ', with the news behind it' : ', with an AI read'}.`,
     date && `Earnings: ${date} ET.`,
     move ? 'Options-implied move and institutional flow.'
-      : maxPain ? `Max pain ${maxPain}, options walls and institutional flow.` : 'Options levels and institutional flow.',
+      : facts.hasMaxPain ? 'Current max pain, options walls and institutional flow.' : 'Options levels and institutional flow.',
   ].filter(Boolean).join(' ');
   return { title, description };
 }
