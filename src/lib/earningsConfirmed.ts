@@ -733,10 +733,10 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: 'PR Newswire 2026-09-03. 공지는 웹캐스트·통화 시각(12:00pm ET)만 밝히고 결과 배포 시각 구분이 없어 hour 는 비워 둔다.',
   },
   {
-    ticker: 'PLD', date: '2027-01-21', hour: '', callEtTime: '12:00', sourceKind: 'company-pr', announcedOn: '2026-12-09', verifiedAt: '2026-12-25T01:47:00Z',
+    ticker: 'PLD', date: '2027-01-21', hour: 'bmo', callEtTime: '12:00', sourceKind: 'company-pr', announcedOn: '2026-12-09', verifiedAt: '2026-12-25T01:47:00Z',
     sourceUrl: 'https://finviz.com/news/431991/prologis-to-announce-fourth-quarter-2026-results-on-january-21-2027',
     quote: 'Prologis to Announce Fourth Quarter 2026 Results on January 21, 2027',
-    note: 'PR Newswire 2026-12-09 사본. 통화 12:00pm ET, 결과 공개 시각은 적혀 있지 않다.',
+    note: 'PR Newswire 2026-12-09 사본. 결과를 다루는 통화가 당일 12:00pm ET 라 장후일 수 없다(전년 4분기 결과 배포 8:00am ET) — 공급사 amc 오류 덮기.',
   },
   {
     ticker: 'PLTR', date: '2026-11-02', hour: 'amc', sourceKind: 'sec-8k', announcedOn: '2026-11-02', verifiedAt: '2026-11-03T19:15:00Z',
