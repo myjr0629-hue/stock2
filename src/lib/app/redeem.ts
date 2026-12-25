@@ -82,6 +82,13 @@ const RETURN_WINDOW_MS = 30 * 60_000;   // 코드 입력을 연 뒤 30분 안의
 // warm = ★11/24 웜 블프 카드(lib/app/warmBf) — 원래 PRO(코드·체험)인 사람이라 «PRO 확인»이 아니라 «자동 갱신 켜짐»일 때만 code_pro 를 센다
 //   warmCount = 열기 직전 «자동 갱신 꺼짐»이 확인됐나 — 아니면 웜 경로는 code_pro 를 아예 세지 않는다(관문 11240028 ①)
 export const CODE_MISS_EVENT = 'signum:ios-code-miss';
+/** ★12/26 안드로이드 — 코드 안내 시트를 PRO 없이 직접 닫았다. 14일 실측: 관문에서 코드 열기 15 → 계속 3 → PRO 0 인데, 닫으면 아무 말 없이 원래 화면이었다.
+ *  아이폰과 같은 길로 알린다: 열린 체험 화면이 있을 때만(early = 새 시트는 띄우지 않고, 못 띄운 까닭도 세지 않는다) 자격·가격·PRO 를 다시 확인해 한 줄을 보인다. */
+export function announceGuideDismissed(): void {
+  if (typeof document === 'undefined') return;
+  const detail = { path: window.location.pathname, at: Date.now(), early: true };
+  setTimeout(() => document.dispatchEvent(new CustomEvent(CODE_MISS_EVENT, { detail })), 0);   // 안내 시트가 걷힌 뒤
+}
 type RedeemReturn = { codeEntry?: boolean; fromPath?: string; path: 'sheet' | 'url'; at: number; src?: FunnelSrc; wasNonPro: boolean; warm?: boolean; warmCount?: boolean; purchaseOnly?: boolean; onPurchased?: () => void };
 let pending: RedeemReturn | null = null;
 

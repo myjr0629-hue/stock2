@@ -23,7 +23,7 @@ import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { useBackToClose, useLayer } from '@/components/app/watchlist/BottomSheet';
 import { couponGuideCopy, runCouponPurchase, type CouponGuideRequest } from '@/lib/app/couponGuide';
 import { adPassSwitchOn } from '@/lib/app/hardGateAdPass';
-import { PLAY_REDEEM_URL, refreshProAfterRedeem } from '@/lib/app/redeem';
+import { PLAY_REDEEM_URL, announceGuideDismissed, refreshProAfterRedeem } from '@/lib/app/redeem';
 import { openExternalUrl } from '@/lib/native/capacitorBridge';
 import { isPreviewHost, notifyProPurchased } from '@/lib/app/proEntitlement';
 import { markSessionError } from '@/lib/app/ratingMoments';
@@ -48,12 +48,15 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
   const sheetRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
-  useBackToClose(true, onClose);
+  // 사람이 닫았다(✕·바깥·뒤로가기·Esc) — 아래에 체험 화면이 떠 있으면 아이폰과 같은 «대신 7일 무료» 한 줄을 부탁한다(12/26).
+  //   구매 완료·결제 취소·화면 이동으로 닫히는 길은 onClose 그대로 — 신호를 보내지 않는다.
+  const dismiss = useCallback(() => { onClose(); announceGuideDismissed(); }, [onClose]);
+  useBackToClose(true, dismiss);
   // 네이티브 배너 내리기 — 단, 설정 화면에서는 걸지 않는다: 설정은 화면 전체를 setBannerSuppressed(true) 로 이미 내려 두었고
   //   (훅의 개수 세기 밖), 이 시트가 닫힐 때 훅이 «억제 해제»를 보내면 설정 위로 배너가 다시 뜬다(ValueWall GatePaywall 주석과 같은 이유).
   const [onSettings] = useState(() => typeof window !== 'undefined' && /\/app-view\/settings(\/|$)/.test(window.location.pathname));
   useBannerSuppression(!onSettings);
-  const isTop = useLayer(true, onClose, sheetRef);
+  const isTop = useLayer(true, dismiss, sheetRef);
 
   // 가격(스토어 현지 문자열) — 비어 있으면 한 번 더 받는다(콜드스타트에 오퍼링을 놓친 사용자)
   useEffect(() => {
@@ -161,12 +164,12 @@ export function CouponGuideSheet({ req, onClose }: { req: CouponGuideRequest; on
     <div
       className={p.overlay}
       style={{ zIndex: 10060 }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget) dismiss(); }}
       data-coupon-guide=""
     >
       <div ref={sheetRef} className={`${p.sheet} ${s.box}`} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={trapTab}>
         {/* 닫기 — 첫 페인트에 보이고 44×44 이상 */}
-        <button ref={closeBtnRef} data-coupon-close="" type="button" className={p.close} onClick={onClose} aria-label={t.close}>
+        <button ref={closeBtnRef} data-coupon-close="" type="button" className={p.close} onClick={dismiss} aria-label={t.close}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
           </svg>

@@ -67,7 +67,8 @@ mock('../src/lib/app/proEntitlement', { isPreviewHost: () => preview, notifyProP
 mock('../src/lib/app/funnel', { trackFunnel: () => {} });
 
 const redeemModule = require('../src/lib/app/redeem');
-mock('../src/lib/app/redeem', { ...redeemModule, refreshProAfterRedeem: async () => false });
+let dismissed = 0;
+mock('../src/lib/app/redeem', { ...redeemModule, refreshProAfterRedeem: async () => false, announceGuideDismissed: () => { dismissed++; } });
 const { CouponGuideSheet } = require('../src/components/app/CouponGuideSheet');
 const { couponGuideCopy } = require('../src/lib/app/couponGuide');
 const { renderToStaticMarkup } = require('react-dom/server');
@@ -370,6 +371,18 @@ async function test(name: string, fn: () => Promise<void> | void) {
     slots = [];
     assert.equal(checkbox(render()).props.disabled, true);
     assert.equal(subscribe(render()).props.disabled, true);
+  });
+  await test('12/26 사람이 닫으면(✕·바깥) 닫고 «대신 7일 무료» 신호 1번 · 등록 열기만으로는 신호 없음', async () => {
+    const n = dismissed, c = closed;
+    await redeem(render()).props.onClick();
+    assert.equal(dismissed, n);
+    elements(render()).find((el: any) => el.props?.['data-coupon-close'] !== undefined).props.onClick();
+    assert.equal(dismissed, n + 1); assert.equal(closed, c + 1);
+    const box = elements(render()).find((el: any) => el.props?.['data-coupon-guide'] !== undefined), self = {};
+    box.props.onClick({ target: {}, currentTarget: self });
+    assert.equal(dismissed, n + 1, '안쪽을 누른 것은 닫기가 아니다');
+    box.props.onClick({ target: self, currentTarget: self });
+    assert.equal(dismissed, n + 2);
   });
   console.log(`\n✅ couponGuideSheet: ${count}건 통과`);
 })().catch((error) => { console.error(error); process.exit(1); });

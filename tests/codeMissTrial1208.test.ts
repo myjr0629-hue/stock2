@@ -479,6 +479,37 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     assert.ok(container.textContent.includes(line));
     await draw();
   });
+  await t.test('12/26 안드로이드: 코드 안내를 닫으면 열린 체험 화면이 같은 안내를 보임 · 화면이 없으면 새 시트 없음 · 자격 없으면 없음', async () => {
+    const { ProPaywall } = require('../src/components/app/ProPaywall');
+    const { Fragment } = require('react');
+    const line = '코드가 적용되지 않았나요? 대신 PRO 전체를 7일 무료로 써 보세요.';
+    const old = cap.getPlatform; (cap as any).getPlatform = () => 'android';
+    // Play 는 자격 있는 사람에게만 무료 단계가 든 기본 옵션을 준다
+    const withPlay = (free: boolean) => { (offer.pkg.product as any).defaultOption = free ? { freePhase: { billingPeriod: { unit: 'DAY', value: 7 } } } : {}; };
+    withPlay(true);
+    await tick(31 * 60_000); assert.equal(redeem.codeEntryOpen(), false);   // 앞 iOS 시험의 «코드 창 열림» 표시가 끝난 뒤(안드로이드에는 이 표시가 없다)
+    const paywall = () => act(async () => root.render(createElement(Fragment, null, createElement(CodeMissTrialHost),
+      createElement(ProPaywall, { locale: 'ko', src: 'hard_gate', trialHead: true, offers: [{ ...offer, trialDays: 7 }], onClose() {} }))));
+    const dismiss = async () => { await act(async () => { redeem.announceGuideDismissed(); }); await tick(1); await tick(1); };
+    try {
+      locale = 'ko'; eligibility = 2; pro = false; values.delete(stamp); modal = false; await draw();
+      const all = () => ['cm_inline', 'cm_sheet', 'cm_noelig', 'code_miss'].map(k => count('fr_judge/' + k)).join();
+      const base = all();
+      await dismiss();
+      assert.ok(!container.textContent.includes(line), '열린 결제 화면이 없으면 아무것도 띄우지 않는다'); assert.equal(all(), base);
+      modal = true; await paywall();
+      const inline = count('fr_judge/cm_inline');
+      await dismiss();
+      assert.ok(!container.textContent.includes(line), '이 화면에서 코드를 연 적이 없으면 받지 않는다');
+      await click(el => el.textContent === redeem.redeemCopy('ko').label);
+      await dismiss();
+      assert.ok(container.textContent.includes(line)); assert.equal(count('fr_judge/cm_inline'), inline + 1);
+      await click(el => el.textContent === redeem.redeemCopy('ko').label);
+      assert.ok(!container.textContent.includes(line), '다시 열면 거둔다');
+      withPlay(false); await dismiss();
+      assert.ok(!container.textContent.includes(line)); assert.equal(count('fr_judge/cm_inline'), inline + 1);
+    } finally { (cap as any).getPlatform = old; delete (offer.pkg.product as any).defaultOption; modal = false; await draw(); }
+  });
   await t.test('12/25 열린 결제 화면은 3초 재조회 뒤 먼저 안내 · 마지막 확인에서 두 번 세지 않음 · PRO 확인되면 거둠', async () => {
     const { ProPaywall } = require('../src/components/app/ProPaywall');
     const { Fragment } = require('react');
