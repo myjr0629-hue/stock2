@@ -10,6 +10,7 @@
 //   · 사용자 경로: Redis 읽기뿐. 낡은 사본은 즉시 주고 갱신은 응답 뒤.
 // ============================================================================
 import { santaLink } from '@/lib/seo/santaRally';
+import { isUsMarketHoliday } from '@/lib/marketCalendar';
 import type { Metadata } from 'next';
 import { after } from 'next/server';
 import { publicBase } from '@/lib/net/publicBase';
@@ -198,7 +199,7 @@ export default async function EarningsWeekPage({ params }: Params) {
           <span>{c.countLine(counts)}</span>
         </div>
       )}
-      {data.range.rolled && <p className="ew-meta">{c.rolled}</p>}
+      {data.range.rolled && <p className="ew-meta">{isUsMarketHoliday(data.range.today) ? c.rolledHoliday : c.rolled}</p>}
       {rows.length > 0 && <p className="ew-meta">{asOf ?? c.asOfUnknown}</p>}
 
       <div className="ew-actions">

@@ -268,9 +268,10 @@ const freeze = <T,>(o: T): T => { const f = (x: any): any => { if (x && typeof x
     assert.deepEqual(get('INTC'), ['2026-10-29 amc confirmed']);
     assert.deepEqual(get('NEE'), ['2026-10-21 bmo confirmed']);
     assert.deepEqual(get('DD'), ['2026-11-03 bmo confirmed']);
-    assert.deepEqual(get('NFLX'), ['2026-10-20 amc confirmed'], '이미 맞는 날짜는 그대로 + 확정 표식 + 시각');
+    const q3 = (tk: string) => get(tk).filter((x) => x < '2026-12');   // 다음 분기(2027-01) 공지 행은 따로 붙는다
+    assert.deepEqual(q3('NFLX'), ['2026-10-20 amc confirmed'], '이미 맞는 날짜는 그대로 + 확정 표식 + 시각');
     assert.deepEqual(get('MSFT'), ['2026-10-28 amc confirmed'], '회사 공식 FAQ: 장 마감 후 확정 일정');
-    assert.deepEqual(get('PG'), ['2026-10-20'], '목록에 없는 종목은 건드리지 않는다');
+    assert.deepEqual(q3('PG'), ['2026-10-20'], '목록에 없는 종목은 건드리지 않는다');
     assert.deepEqual(r.payload.confirmedOverlay!.repaired.map((x) => `${x.ticker} ${x.from}→${x.to}`).sort(),
       ['AAPL 2026-10-29→2026-11-02', 'DD 2026-11-05→2026-11-03', 'INTC 2026-10-22→2026-10-29', 'NEE 2026-10-27→2026-10-21', 'TSLA 2026-10-28→2026-10-21']);
     // 정렬 유지
@@ -387,7 +388,7 @@ const freeze = <T,>(o: T): T => { const f = (x: any): any => { if (x && typeof x
     useRows();
     const rows = await at(AT, () => CAL.unifyEarningsList(['TSLA', 'MSFT', 'PG'], [], { waitMs: 1500, nowMs: Date.parse(AT) }));
     assert.deepEqual(rows.map((x: any) => `${x.symbol} ${x.date} ${x.hour} ${x.dateStatus ?? '-'}`), [
-      'PG 2026-10-20  -', 'TSLA 2026-10-21 amc confirmed', 'MSFT 2026-10-28 amc confirmed', 'TSLA 2027-02-03  -']);
+      'PG 2026-10-20  -', 'TSLA 2026-10-21 amc confirmed', 'MSFT 2026-10-28 amc confirmed', 'PG 2027-01-22  confirmed', 'TSLA 2027-02-03  -']);
   });
   t('pickNextEarnings — 캘린더 행의 표식을 싣는다(값이 없으면 키 자체가 없다) · Finnhub 대체는 표식 없음', () => {
     const p = ED.pickNextEarnings({ fmp: [{ date: '2026-10-21', hour: 'amc', dateStatus: 'confirmed' }], finnhub: [] }, TODAY)!;

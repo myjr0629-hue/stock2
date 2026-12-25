@@ -183,6 +183,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: 'PR Newswire 사본. 웨비나 5:00pm ET.',
   },
   {
+    ticker: 'AXP', date: '2027-01-29', hour: 'bmo', etTime: '07:00', callEtTime: '08:30', sourceKind: 'company-pr', announcedOn: '2026-12-17', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://finviz.com/news/435025/american-express-plans-live-audio-webcast-of-fourth-quarter-and-full-year-2026-earnings-conference-call',
+    quote: 'earnings conference call at 8:30 a.m. (ET) on Friday, January 29, 2027',
+    note: 'Business Wire 2026-12-17 사본. 결과 약 7:00am ET.',
+  },
+  {
     ticker: 'BA', date: '2026-10-27', hour: 'bmo', sourceKind: 'sec-8k', announcedOn: '2026-10-27', verifiedAt: '2026-11-03T19:15:00Z',
     sourceUrl: 'https://www.sec.gov/Archives/edgar/data/12927/000162828026067411/a202609sep308kprex991.htm',
     quote: 'October 27, 2026 - The Boeing Company',
@@ -194,6 +200,13 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     checkUrl: 'https://www.webull.com/news/15667447222240256',
     quote: 'will report its third quarter 2026 financial results on Wednesday, October 14',
     note: '뉴스룸이 11/3 기준 스크립트 렌더로 바뀌어 기계 판독 불가 — 같은 보도자료 사본(webull)으로 확인. 결과 약 6:45am ET·통화 8:30am ET.',
+  },
+  {
+    ticker: 'BAC', date: '2027-01-15', hour: 'bmo', sourceKind: 'company-pr', announcedOn: '2026-03-19', verifiedAt: '2026-12-25T01:46:00Z',
+    sourceUrl: 'https://newsroom.bankofamerica.com/content/newsroom/press-releases/2026/03/bank-of-america-announces-fourth-quarter-2026-and-quarterly-2027.html',
+    checkUrl: 'https://investingnews.com/bank-of-america-announces-fourth-quarter-2026-and-quarterly-2027-financial-reporting-dates/',
+    quote: 'Fourth quarter 2026 – Friday, January 15, 2027',
+    note: 'Bank of America 보도자료 2026-03-19(뉴스룸은 스크립트 렌더라 사본으로 확인). 결과는 통상 약 6:45am ET.',
   },
   {
     ticker: 'BKNG', date: '2026-11-03', hour: 'amc', etTime: '16:00', callEtTime: '16:30', sourceKind: 'company-pr', announcedOn: '2026-10-06', verifiedAt: '2026-11-03T19:15:00Z',
@@ -248,6 +261,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     sourceUrl: 'https://www.sec.gov/Archives/edgar/data/21665/000002166526000047/q32026pressreleasetables.htm',
     quote: 'New York, New York, October 30, 2026',
     note: '실적 보도자료(8-K 첨부 99) 원문 — EDGAR 접수 2026-10-30 07:56 EDT → 장 시작 전.',
+  },
+  {
+    ticker: 'CMCSA', date: '2027-01-28', hour: 'bmo', callEtTime: '08:30', sourceKind: 'company-pr', announcedOn: '2026-12-17', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://finviz.com/news/434986/comcast-to-host-fourth-quarter-and-full-year-2026-earnings-conference-call',
+    quote: 'full year 2026 on Thursday, January 28, 2027, at 8:30 a.m. Eastern Time',
+    note: 'Business Wire 2026-12-17 사본. 결과는 통화 당일 아침 먼저 공개(시각 미공지).',
   },
   {
     ticker: 'COIN', date: '2026-10-29', hour: 'amc', sourceKind: 'sec-8k', announcedOn: '2026-10-29', verifiedAt: '2026-11-03T19:15:00Z',
@@ -373,10 +392,22 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: '실적 보도자료(8-K 첨부 99) 원문 — EDGAR 접수 2026-10-28 16:09 EDT → 장 마감 후. 같은 보도자료가 실적 통화를 당일 4:30pm ET로 밝혀 장후 발표를 뒷받침한다.',
   },
   {
+    ticker: 'GE', date: '2027-01-21', hour: '', callEtTime: '07:30', sourceKind: 'ir-site', announcedOn: '', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://www.geaerospace.com/investor-relations/events-reports/ge-aerospace-4th-quarter-2026-earnings-webcast',
+    quote: 'January 21, 2027 07:30 am',
+    note: 'GE Aerospace IR 이벤트 페이지 — 웹캐스트 시각만 있고 결과 공개 시각은 없다.',
+  },
+  {
     ticker: 'GEV', date: '2026-10-28', hour: 'bmo', sourceKind: 'sec-8k', announcedOn: '2026-10-28', verifiedAt: '2026-11-03T19:15:00Z',
     sourceUrl: 'https://www.sec.gov/Archives/edgar/data/1996810/000199681026000162/gevpressrelease3q26.htm',
     quote: 'October 28, 2026) - GE Vernova Inc.',
     note: '실적 보도자료(8-K 첨부 99) 원문 — EDGAR 접수 2026-10-28 06:16 EDT → 장 시작 전.',
+  },
+  {
+    ticker: 'GEV', date: '2027-01-27', hour: '', callEtTime: '07:30', sourceKind: 'ir-site', announcedOn: '', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://www.gevernova.com/investors/events/4th-quarter-2026-earnings-webcast',
+    quote: 'January 27, 2027 07:30 am',
+    note: 'GE Vernova IR 이벤트 페이지 — 웹캐스트 시각만 있고 결과 공개 시각은 없다.',
   },
   {
     ticker: 'GILD', date: '2026-10-29', hour: 'amc', sourceKind: 'sec-8k', announcedOn: '2026-10-29', verifiedAt: '2026-11-03T19:15:00Z',
@@ -396,6 +427,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     sourceUrl: 'https://www.goldmansachs.com/pressroom/press-releases/2025/conference-call-dates-to-announce-4q25-and-2026-earnings-results',
     quote: 'Third quarter 2026 - Tuesday, October 13, 2026',
     note: 'Goldman Sachs 보도자료 2025-08-18 «Conference Call Dates to Announce 4Q25 and 2026 Earnings Results» — 결과 약 7:30am ET, 통화 9:30am ET. 홈페이지에도 10/13 공지 노출(10/11 확인).',
+  },
+  {
+    ticker: 'GS', date: '2027-01-19', hour: 'bmo', etTime: '07:30', callEtTime: '09:30', sourceKind: 'company-pr', announcedOn: '2025-12-18', verifiedAt: '2026-12-25T01:46:00Z',
+    sourceUrl: 'https://www.goldmansachs.com/pressroom/press-releases/2025/updated-conference-call-number-for-4q25-and-2026-earnings-results',
+    quote: 'Fourth quarter 2026 – Tuesday, January 19, 2027',
+    note: 'Goldman Sachs 보도자료 2025-12-18 — 결과 약 7:30am ET.',
   },
   {
     ticker: 'HD', date: '2026-11-17', hour: '', callEtTime: '09:00', sourceKind: 'company-pr', announcedOn: '2026-11-03', verifiedAt: '2026-11-09T00:40:00Z',
@@ -441,6 +478,13 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     checkUrl: 'https://finance.yahoo.com/healthcare/articles/johnson-johnson-host-investor-conference-210800104.html',
     quote: 'on Tuesday, October 13',
     note: 'Business Wire 2026-08-31(jnj.com 보도자료와 동일). 결과 보도자료는 통화 당일 약 6:45am ET.',
+  },
+  {
+    ticker: 'JNJ', date: '2027-01-26', hour: 'bmo', callEtTime: '08:30', sourceKind: 'company-pr', announcedOn: '2026-12-16', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://www.jnj.com/media-center/press-releases/johnson-johnson-to-host-investor-conference-call-on-fourth-quarter-results-2027',
+    checkUrl: 'https://finviz.com/news/434467/johnson-johnson-to-host-investor-conference-call-on-fourth-quarter-results',
+    quote: 'on Tuesday, January 26th',
+    note: 'J&J 보도자료 2026-12-16(jnj.com 은 기계 차단 → 사본으로 확인). 결과는 통화 당일 약 6:45am ET.',
   },
   {
     ticker: 'JPM', date: '2026-10-13', hour: 'bmo', sourceKind: 'company-pr', announcedOn: '2026-09-17', verifiedAt: '2026-10-07T16:55:00Z',
@@ -554,6 +598,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: 'Morgan Stanley IR «third quarter 2026 investor conference call» 페이지(2025-09-11 보도자료 인용). 통화 9:30am ET.',
   },
   {
+    ticker: 'MS', date: '2027-01-14', hour: 'bmo', etTime: '07:30', callEtTime: '09:30', sourceKind: 'company-pr', announcedOn: '2026-02-19', verifiedAt: '2026-12-25T01:46:00Z',
+    sourceUrl: 'https://www.morganstanley.com/press-releases/morgan-stanley-schedules-4q-and-fy-2026-investor-call',
+    quote: 'full-year 2026 financial results on Thursday, January 14, 2027, at approximately 7:30 a.m. (ET)',
+    note: 'Morgan Stanley 보도자료 2026-02-19. 통화 9:30am ET.',
+  },
+  {
     ticker: 'MSFT', date: '2026-10-28', hour: 'amc', sourceKind: 'ir-site', announcedOn: '2026-10-07', verifiedAt: '2026-10-18T00:23:40Z',
     sourceUrl: 'https://www.microsoft.com/en-us/investor/faq',
     quote: 'October 28, 2026',
@@ -583,6 +633,13 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     sourceUrl: 'https://www.prnewswire.com/news-releases/netflix-to-announce-third-quarter-2026-financial-results-302873060.html',
     quote: 'on Tuesday October 20th, 2026, at approximately 1:01 p.m. Pacific Time',
     note: 'PR Newswire 2026-09-14(Netflix IR PDF 와 동일). 1:01pm PT(=4:01pm ET) 게시.',
+  },
+  {
+    ticker: 'NFLX', date: '2027-01-21', hour: 'amc', sourceKind: 'company-pr', announcedOn: '2026-12-14', verifiedAt: '2026-12-25T01:46:00Z',
+    sourceUrl: 'https://s22.q4cdn.com/959853165/files/doc_news/Netflix-to-Announce-Fourth-Quarter-2026-Financial-Results-2026.pdf',
+    checkUrl: 'https://finviz.com/news/433293/netflix-to-announce-fourth-quarter-2026-financial-results',
+    quote: 'on Thursday, January 21st, 2027, at approximately 1:01 p.m. Pacific Time',
+    note: 'Netflix IR 2026-12-14(PR Newswire 동일). 1:01pm PT(=4:01pm ET) 게시.',
   },
   {
     ticker: 'NKE', date: '2026-12-17', hour: 'amc', etTime: '16:15', callEtTime: '17:00', sourceKind: 'ir-site', announcedOn: '2026-11-20', verifiedAt: '2026-11-26T03:20:00Z',
@@ -657,6 +714,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: '실적 보도자료(8-K 첨부 99) 원문 — EDGAR 접수 2026-11-03 08:07 EST → 장 시작 전.',
   },
   {
+    ticker: 'PG', date: '2027-01-22', hour: '', callEtTime: '08:30', sourceKind: 'company-pr', announcedOn: '2026-12-18', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://us.pg.com/newsroom/news-releases/PG-to-Webcast-Discussion-of-Second-Quarter-FY-2627-Earnings-Results-on-January-22/',
+    quote: 'webcast a discussion of its second quarter earnings results on January 22, 2027',
+    note: 'P&G 보도자료 2026-12-18. 웹캐스트 8:30am ET, 결과 공개 시각은 적혀 있지 않다.',
+  },
+  {
     ticker: 'PL', date: '2026-12-10', hour: 'amc', callEtTime: '17:00', sourceKind: 'company-pr', announcedOn: '2026-11-10', verifiedAt: '2026-11-26T03:20:00Z',
     sourceUrl: 'https://finviz.com/news/420187/planet-to-announce-fiscal-third-quarter-2027-results-on-thursday-december-10-2026',
     quote: 'after market close on Thursday, December 10, 2026',
@@ -668,6 +731,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     checkUrl: 'https://finviz.com/news/388950/prologis-to-announce-third-quarter-2026-results-october-15-2026',
     quote: 'on Thursday, October 15, 2026, at 9:00 a.m. PT/12:00 p.m. ET',
     note: 'PR Newswire 2026-09-03. 공지는 웹캐스트·통화 시각(12:00pm ET)만 밝히고 결과 배포 시각 구분이 없어 hour 는 비워 둔다.',
+  },
+  {
+    ticker: 'PLD', date: '2027-01-21', hour: '', callEtTime: '12:00', sourceKind: 'company-pr', announcedOn: '2026-12-09', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://finviz.com/news/431991/prologis-to-announce-fourth-quarter-2026-results-on-january-21-2027',
+    quote: 'Prologis to Announce Fourth Quarter 2026 Results on January 21, 2027',
+    note: 'PR Newswire 2026-12-09 사본. 통화 12:00pm ET, 결과 공개 시각은 적혀 있지 않다.',
   },
   {
     ticker: 'PLTR', date: '2026-11-02', hour: 'amc', sourceKind: 'sec-8k', announcedOn: '2026-11-02', verifiedAt: '2026-11-03T19:15:00Z',
@@ -756,6 +825,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: '실적 보도자료(8-K 첨부 99) 원문 — EDGAR 접수 2026-10-27 07:04 EDT → 장 시작 전.',
   },
   {
+    ticker: 'SLB', date: '2027-01-22', hour: 'bmo', etTime: '07:00', callEtTime: '09:30', sourceKind: 'company-pr', announcedOn: '2026-12-22', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://www.slb.com/newsroom/press-release/2026/pr-2026-1222-q4-earnings-call-announcement',
+    quote: 'will hold a conference call on January 22, 2027',
+    note: 'SLB 보도자료 2026-12-22 — 결과 7:00am ET.',
+  },
+  {
     ticker: 'SMCI', date: '2026-11-03', hour: '', callEtTime: '17:00', sourceKind: 'company-pr', announcedOn: '2026-10-20', verifiedAt: '2026-11-03T19:15:00Z',
     sourceUrl: 'https://finviz.com/news/404916/supermicro-provides-first-quarter-of-fiscal-year-2027-preliminary-business-update',
     quote: 'first quarter fiscal 2027 financial results on Tuesday, November 3, 2026, at 5:00 p.m. ET',
@@ -799,6 +874,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: '실적 보도자료(8-K 첨부 99.1) 원문 — EDGAR 접수 2026-11-23 16:02 EST → 장 마감 후. 웹캐스트 5:00pm ET.',
   },
   {
+    ticker: 'T', date: '2027-01-27', hour: 'bmo', callEtTime: '08:30', sourceKind: 'company-pr', announcedOn: '2026-11-30', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://www.prnewswire.com/news-releases/att-to-release-fourth-quarter-2026-earnings-on-jan-27-302952867.html',
+    quote: 'will release its fourth-quarter 2026 results before the New York Stock Exchange opens on Wednesday, Jan. 27, 2027',
+    note: 'PR Newswire 2026-11-30. 통화 8:30am ET.',
+  },
+  {
     ticker: 'TEAM', date: '2026-11-05', hour: 'amc', callEtTime: '17:00', sourceKind: 'company-pr', announcedOn: '', verifiedAt: '2026-11-03T19:15:00Z',
     sourceUrl: 'https://finviz.com/news/398890/atlassian-announces-date-for-first-quarter-of-fiscal-year-2027-financial-results',
     quote: 'after market close on Thursday, November 5, 2026',
@@ -824,6 +905,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: '실적 보도자료(8-K 첨부 99) 원문 — EDGAR 접수 2026-10-28 16:02 EDT → 장 마감 후. 같은 보도자료가 실적 통화를 당일 4:30pm EDT로 밝혀 장후 발표를 뒷받침한다.',
   },
   {
+    ticker: 'TMUS', date: '2027-01-28', hour: 'amc', etTime: '16:05', callEtTime: '16:30', sourceKind: 'company-pr', announcedOn: '2026-12-10', verifiedAt: '2026-12-25T01:47:00Z',
+    sourceUrl: 'https://finviz.com/news/432458/t-mobile-to-host-q4-and-full-year-2026-earnings-call-on-january-28-2027',
+    quote: 'will be available at approximately 4:05 p.m. ET on Thursday, January 28, 2027',
+    note: 'T-Mobile 보도자료 2026-12-10 사본. 통화 4:30pm ET.',
+  },
+  {
     ticker: 'TSLA', date: '2026-10-21', hour: 'amc', sourceKind: 'sec-8k', announcedOn: '2026-10-02', verifiedAt: '2026-10-07T16:55:00Z',
     sourceUrl: 'https://www.sec.gov/Archives/edgar/data/1318605/000162828026064366/exhibit991111111.htm',
     quote: 'Tesla will post its financial results for the third quarter of 2026 after market close on Wednesday, October 21, 2026',
@@ -847,6 +934,13 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     checkUrl: 'https://finviz.com/news/392380/unitedhealth-group-announces-earnings-release-date',
     quote: 'will release its third quarter 2026 financial results on Tuesday, October 13, 2026, before the market opens',
     note: 'Business Wire 2026-09-15. 통화 8:00am ET.',
+  },
+  {
+    ticker: 'UNH', date: '2027-01-15', hour: 'bmo', callEtTime: '08:00', sourceKind: 'company-pr', announcedOn: '2026-12-21', verifiedAt: '2026-12-25T01:46:00Z',
+    sourceUrl: 'https://www.businesswire.com/news/home/20261221066898/en/UnitedHealth-Group-Announces-Earnings-Release-Date',
+    checkUrl: 'https://finviz.com/news/435729/unitedhealth-group-announces-earnings-release-date',
+    quote: 'full year 2026 financial results on Friday, January 15, 2027, before the market opens',
+    note: 'Business Wire 2026-12-21. 통화 8:00am ET.',
   },
   {
     ticker: 'UPS', date: '2026-10-27', hour: 'bmo', sourceKind: 'sec-8k', announcedOn: '2026-10-27', verifiedAt: '2026-11-03T19:15:00Z',

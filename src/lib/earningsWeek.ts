@@ -11,7 +11,7 @@
 //   · 숫자(예상 변동·레벨)는 여기서 만들지 않는다 — services/earningsWeekService 가 기존 «한 문»(impliedMove.ts·structureService)에서 읽어 온다.
 // ============================================================================
 
-import { daysBetweenYmd, etDateOf, etMinutesOf } from './marketCalendar';
+import { daysBetweenYmd, etDateOf, etMinutesOf, isUsMarketHoliday } from './marketCalendar';
 import type { ConfirmedEarnings } from './earningsConfirmed';
 
 export type Loc = 'ko' | 'en' | 'ja';
@@ -42,12 +42,13 @@ export interface WeekRange {
   rolled: boolean;
 }
 
-/** 뉴욕 기준 월~금. 토·일에는 다음 주(월~금)를 가리킨다 — 일요일 밤에 «이번 주»가 지난주로 읽히지 않게. */
+/** 뉴욕 기준 월~금. 토·일과 휴장인 금요일(남은 거래일 없음)에는 다음 주(월~금)를 가리킨다 — 이미 끝난 주가 «이번 주»로 읽히지 않게. */
 export function weekRangeET(nowMs: number = Date.now()): WeekRange {
   const today = etDateOf(nowMs);
   const wd = weekdayOfYmd(today);
-  const rolled = wd === 0 || wd === 6;
-  const start = wd === 0 ? addDaysYmd(today, 1) : wd === 6 ? addDaysYmd(today, 2) : addDaysYmd(today, -(wd - 1));
+  const doneFriday = wd === 5 && isUsMarketHoliday(today);
+  const rolled = wd === 0 || wd === 6 || doneFriday;
+  const start = wd === 0 ? addDaysYmd(today, 1) : wd === 6 ? addDaysYmd(today, 2) : doneFriday ? addDaysYmd(today, 3) : addDaysYmd(today, -(wd - 1));
   return { start, end: addDaysYmd(start, 4), today, rolled };
 }
 
@@ -189,6 +190,7 @@ export interface Copy {
   topNone: string;
   countLine: (d: { n: number; done: number; left: number }) => string;
   rolled: string;
+  rolledHoliday: string;
   asOfClose: (d: { day: string }) => string;
   asOfLive: string;
   asOfAt: (d: { ny: string; kst: string }) => string;
@@ -230,6 +232,7 @@ const KO: Copy = {
   topNone: '예상 변동 자료를 불러오는 중입니다.',
   countLine: ({ n, done, left }) => `회사가 공지한 ${n}종목 · 발표 완료 ${done} · 남음 ${left}`,
   rolled: '주말이라 다음 주 일정을 보여 드립니다.',
+  rolledHoliday: '미국 증시가 쉬는 금요일이라 다음 주 일정을 보여 드립니다.',
   asOfClose: ({ day }) => `옵션 숫자 기준: 뉴욕 ${day} 마감 호가`,
   asOfLive: '옵션 숫자 기준: 장중 실시간 호가',
   asOfAt: ({ ny, kst }) => `계산 시각 뉴욕 ${ny} · 한국 ${kst}`,
@@ -279,6 +282,7 @@ const JA: Copy = {
   topNone: '予想変動のデータを読み込み中です。',
   countLine: ({ n, done, left }) => `企業が告知した${n}銘柄 · 発表済み${done} · 残り${left}`,
   rolled: '週末のため、来週の日程を表示しています。',
+  rolledHoliday: '米国市場が休場の金曜日のため、来週の日程を表示しています。',
   asOfClose: ({ day }) => `オプション数値の基準: ニューヨーク ${day} 引け時点の気配`,
   asOfLive: 'オプション数値の基準: 場中のリアルタイム気配',
   asOfAt: ({ ny, kst }) => `計算時刻 NY ${ny} · 日本 ${kst}`,
@@ -328,6 +332,7 @@ const EN: Copy = {
   topNone: 'Loading the implied-move data.',
   countLine: ({ n, done, left }) => `${n} companies with an announced date · ${done} reported · ${left} to go`,
   rolled: 'It is the weekend, so this shows next week.',
+  rolledHoliday: 'US markets are closed this Friday, so this shows next week.',
   asOfClose: ({ day }) => `Options numbers as of: New York ${day} closing quotes`,
   asOfLive: 'Options numbers as of: live in-session quotes',
   asOfAt: ({ ny, kst }) => `Computed NY ${ny} · Korea ${kst}`,
