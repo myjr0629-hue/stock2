@@ -1053,6 +1053,38 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
  *   NVDA: Wall Street Horizon 은 11/17 «CONFIRMED» 이지만 NVIDIA IR 이벤트 피드에 3분기 일정이 없고(작년엔 10/29 에 공지) 항상 수요일(11/18)에 발표해 FMP 와 갈린다 — 회사 공지 전으로 둔다.
  */
 export const PENDING_EARNINGS: PendingEarnings[] = [
+  // 12/25 확인 — 4분기 발표일을 회사가 아직 공지하지 않음(보도자료·IR 검색 2회). 1/4 재확인: 공지됐으면 CONFIRMED 로 옮긴다.
+  { ticker: 'AAPL', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'ABT', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'ASML', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'BA', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'BLK', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'CVX', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'DHR', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'FCX', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'IBM', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'INTC', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'ISRG', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'KMB', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'LMT', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'LRCX', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'MA', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'META', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'MSFT', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'NEE', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'NOW', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'RTX', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'SBUX', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'SOFI', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'TER', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'TSLA', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'TSM', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'TXN', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'UNP', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'UPS', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'V', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'VZ', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
+  { ticker: 'XOM', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
 ];
 
 /**

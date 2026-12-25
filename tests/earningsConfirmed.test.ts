@@ -101,7 +101,8 @@ const freeze = <T,>(o: T): T => { const f = (x: any): any => { if (x && typeof x
     assert.deepEqual([...tk], [...tk].sort(), '알파벳순');
     const pk = C.PENDING_EARNINGS.map((p) => p.ticker);
     assert.equal(new Set(pk).size, pk.length);
-    assert.deepEqual(pk.filter((x) => tk.includes(x)), [], '회사 공지로 확정된 종목에 «예정» 표식 금지');
+    // 지난 분기의 확정 항목은 기록이라 겹쳐도 된다 — 확인 시각 뒤의 확정일이 있는 종목에만 금지
+    assert.deepEqual(C.PENDING_EARNINGS.filter((p) => C.CONFIRMED_EARNINGS.some((c) => c.ticker === p.ticker && c.date >= p.checkedAt.slice(0, 10))).map((p) => p.ticker), [], '회사 공지로 확정된 종목에 «예정» 표식 금지');
   });
   t('예정(PENDING) 항목 — 만료일이 확인 시각 이후 · 모양', () => {
     for (const p of C.PENDING_EARNINGS) {
