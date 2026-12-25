@@ -44,6 +44,7 @@ for (const locale of ['en', 'ko', 'ja'] as const) {
   const smh = stockMetadata('en', 'SMH', news);
   assert.equal(smh.title, 'SMH ETF Price Today (Semiconductor ETF) & Why It Moved | SIGNUM');
   assert.equal(smh.description, 'SMH (Semiconductor ETF) price: $448.65. See why it moved, with the news behind it. Max pain $440, options walls and institutional flow.');
+  assert.match(stockMetadata('en', 'BAC', { ...news, maxPain: 45.5 }).description, /Max pain \$45\.50,/);
   const none = stockMetadata('en', 'ABCDEF', news);
   assert.equal(none.title, 'ABCDEF Stock Price Today & Why It Moved — News | SIGNUM');
   assert.doesNotMatch(none.title + none.description, /\(\)|undefined|null/);

@@ -17,9 +17,10 @@ export function stockMetadata(locale: string, ticker: string, facts: StockFacts)
   const etf = isEtf(ticker);
   const date = !etf && earningsDate;
   const move = date && hasExpectedMove;
-  const price = facts.price != null && Number.isFinite(facts.price) && facts.price > 0
-    ? '$' + facts.price.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(facts.price) ? 0 : 2 })
+  const usd = (v: number | null | undefined) => v != null && Number.isFinite(v) && v > 0
+    ? '$' + v.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(v) ? 0 : 2 })
     : '';
+  const price = usd(facts.price);
   const why = hasAi || hasNews;
   if (locale === 'ko') {
     const asset = etf ? 'ETF 가격' : '주가';
@@ -53,7 +54,7 @@ export function stockMetadata(locale: string, ticker: string, facts: StockFacts)
   // 길면 꼬리(주제)부터, 그다음 이름을 뺀다. 실적이 가까우면 «Earnings» 가 이름보다 먼저다
   const title = [titleOf(true, true), ...(date ? [] : [titleOf(true, false)])].find((x) => x.length <= 65) ?? titleOf(false, true);
   const who = name ? `${ticker} (${name})` : ticker;
-  const maxPain = facts.maxPain && facts.maxPain > 0 ? '$' + facts.maxPain.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
+  const maxPain = usd(facts.maxPain);
   const description = [
     price ? `${who} ${etf ? '' : 'stock '}price: ${price}.` : `Track the ${who} ${etf ? '' : 'stock '}price.`,
     why && `See why it moved${hasAi && hasNews ? ', with news and an AI read' : hasNews ? ', with the news behind it' : ', with an AI read'}.`,
