@@ -2,7 +2,7 @@ import { Redis } from '@upstash/redis';
 import { saveCampaignStats } from '@/lib/push/campaignStats';
 import { earnStatsKey, runEarnEve } from '@/lib/push/earningsEve';
 import { earnWideStatsKey, runEarnEveWide } from '@/lib/push/earningsEveWide';
-import { createNewbieMoveReader } from '@/lib/push/newbieWhy';
+import { createBoardTickers, createNewbieMoveReader } from '@/lib/push/newbieWhy';
 import { runNewbieD2 } from '@/lib/push/runNewbieD2';
 import { loadEvents, loadNextEarnings } from '@/lib/push/runNewbieD1';
 import { sendSignalPushes } from '@/lib/push/sendSignal';
@@ -46,6 +46,7 @@ export async function GET(request: Request) {
       now, until: begun + 280_000,
       events: loadEvents,
       moves: createNewbieMoveReader(),
+      board: createBoardTickers(),
       card: loadNextEarnings,
       send: async item => (await sendSignalPushes([item])).get(item.id),
     }).catch(() => ({ error: 'newbie-d2-failed' }));

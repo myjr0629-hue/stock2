@@ -367,3 +367,34 @@ test('신규 이유도 기존 현지·ET 하루 표식과 예약 직전 만료�
     assert.equal(f.sent.length + f.ttl.size, 0);
   }
 });
+
+test('담은 종목이 없는 신규는 장마감 리포트 대신 오늘 크게 움직인 종목의 이유를 받는다', async () => {
+  const { newbieTap } = await import('../src/lib/app/signalTap');
+  const line = { line: '저장된 리포트 첫 문장', reason: 'ok' };
+  const move = { ticker: 'MU', session: 'reg' as const, date: day, at: now, until: now + 60_000,
+    change: 5, text: whyText, cause: 'company' as const, sources: [{ title: 'Micron shares rose after quarterly sales beat estimates.', source: 'News', publishedAt: new Date(now).toISOString() }] };
+  const go = async (patch: object, board: (() => Promise<string[]>) | undefined, moves = { MU: move } as Record<string, typeof move>) => {
+    const f = fixture();
+    f.register(patch);
+    f.kv.set('newbie-d1-wide:on', '1');
+    await runNewbieD1(f.redis as unknown as Redis, false, { ...f.deps, events: async () => [], board,
+      moves: async tickers => Object.fromEntries(Object.entries(moves).filter(([t]) => tickers.includes(t))),
+      wideData: () => ({ stock: async () => null, closing: async () => ({ date: '2026-12-09', lines: { ko: line, en: line, ja: line } }) }) });
+    return f;
+  };
+  for (const locale of ['ko', 'en', 'ja'] as const) {
+    const f = await go({ watchlist: undefined, locale }, async () => ['MU']);
+    assert.equal(f.sent[0].body, '✦ ' + whyText[locale]);
+    assert.equal(newbieTap(f.sent[0].data, locale)?.target, `/${locale}/app-view/cmd?t=MU`);
+    assert.deepEqual(f.stats, { sent: 1, sent_d1r3: 1, sent_board: 1 });
+    assert.equal(f.kv.get(SIG_KEYS.whyDay(day, devKey(f.tokens[0]))), '1');
+  }
+  // 이유 판이 비었거나 꺼졌거나 이유가 확인되지 않으면 지금처럼 리포트. 담은 종목이 있는 사람은 남의 종목으로 바꾸지 않는다.
+  for (const f of [
+    await go({ watchlist: undefined }, async () => []), await go({ watchlist: undefined }, undefined),
+    await go({ watchlist: undefined }, async () => ['MU'], {}), await go({ watchlist: { t: ['DD'] } }, async () => ['MU']),
+  ]) {
+    assert.equal(f.sent[0].data.src, 'push_newbie_d1_d1r4');
+    assert.equal(f.stats.sent_board, undefined);
+  }
+});

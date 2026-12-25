@@ -41,7 +41,7 @@ export function createNewbieMoveReader(): ReadMoves {
   };
 }
 
-export function currentWhy(m: PublicMove, now: number) {
+export function currentWhy(m: Pick<PublicMove, 'at' | 'until' | 'date' | 'session'>, now: number) {
   const day = etDateOf(now);
   if (!(m.at <= now && now < m.until) || !isTradingDate(day) || !isTradingDate(m.date)) return false;
   // 아시아 오후 D+1은 미국 장전 개장 전이다. 바로 전날 마감만 허용하고 휴장 중 묵은 글은 쓰지 않는다.
@@ -71,6 +71,32 @@ export async function newbieWhy(device: SignalDevice, read: ReadMoves | undefine
     }
   } catch { /* 저장본을 확인하지 못하면 기존 후보를 쓴다. */ }
   return null;
+}
+
+/** 담지도 않은 종목이라 이보다 작은 등락은 알릴 거리가 못 된다. */
+const BOARD_MIN_MOVE = 2;
+
+/**
+ * 담은 종목이 없는 신규에게 보낼 대표 종목 — 첫 화면 «왜 움직였나»와 같은 스위치·같은 확인된 글, 많이 움직인 순.
+ * 장마감 리포트는 아침 마감 푸시와 같은 문장이라 두 번 읽히고, 앱의 핵심인 «이유»는 한 번도 닿지 않았다(12/25).
+ */
+export function createBoardTickers(now: () => number = Date.now): () => Promise<string[]> {
+  let read: Promise<string[]> | undefined;
+  return () => read ??= (async () => {
+    const [{ readGateKey }, { readWhyFeed }, { withinDeadline }] = await Promise.all([
+      import('@/services/gateConfigRead'), import('@/services/whyPageService'), import('@/lib/app/requestDeadline'),
+    ]);
+    const on = await readGateKey('why-board:on');
+    if (on !== 1 && on !== '1') return [];
+    const at = now();
+    return boardTickers(await withinDeadline(() => readWhyFeed(at), 5000), at);
+  })().catch(() => []);
+}
+
+export function boardTickers(moves: ReadonlyArray<Pick<PublicMove, 'ticker' | 'change' | 'at' | 'until' | 'date' | 'session'>>, now: number) {
+  const live = moves.filter(m => Math.abs(m.change) >= BOARD_MIN_MOVE && currentWhy(m, now))
+    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.ticker.localeCompare(b.ticker));
+  return [...new Set(live.map(m => m.ticker))].slice(0, 5);
 }
 
 // 별도 등락 알림과 같은 ET·기기 현지 일일 한도를 신규 예약과 한 번에 선점한다.

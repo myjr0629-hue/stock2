@@ -1,4 +1,4 @@
-import { currentWhy, createNewbieMoveReader, newbieWhy, whyGuard, type ReadMoves } from './newbieWhy';
+import { createBoardTickers, currentWhy, createNewbieMoveReader, newbieWhy, whyGuard, type ReadMoves } from './newbieWhy';
 import type { PublicMove } from '@/services/watchlistMovePublic';
 import type { Redis } from '@upstash/redis';
 import { trialSwitchOn } from '@/lib/app/trialReminder';
@@ -71,9 +71,11 @@ const runtime = {
 
 type Deps = Omit<typeof runtime, 'card'> & {
   moves?: ReadMoves; card?: typeof loadNextEarnings; wideData?: typeof createWideData;
+  /** 담은 종목이 없는 신규에게 보낼 대표 종목(이유 판) */
+  board?: () => Promise<string[]>;
 };
 
-export async function runNewbieD1(redis: Redis, dry: boolean, deps: Deps = { ...runtime, moves: createNewbieMoveReader() }) {
+export async function runNewbieD1(redis: Redis, dry: boolean, deps: Deps = { ...runtime, moves: createNewbieMoveReader(), board: createBoardTickers() }) {
   const skipped: Record<string, number> = {};
   const skip = (reason: string) => { skipped[reason] = (skipped[reason] || 0) + 1; };
   const preview: Array<{ locale: string; ticker: string; title: string }> = [];
@@ -90,9 +92,9 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: Deps = { ...
   const [events, tokens] = await Promise.all([deps.events(start, wide), redis.smembers<string[]>('push:token_list')]);
   const statsKey = `push:stats:newbie:${day}`;
   let next: Promise<NextEarnings> | undefined;
-  type Candidate = { device: SignalDevice & { closing: boolean }; raw: unknown; item: SignalPushItem; rank: number; why?: PublicMove };
+  type Candidate = { device: SignalDevice & { closing: boolean }; raw: unknown; item: SignalPushItem; rank: number; why?: PublicMove; board?: boolean };
   const ranked: Candidate[] = [];
-  async function deliver({ device, raw, item, rank, why }: Candidate) {
+  async function deliver({ device, raw, item, rank, why, board }: Candidate) {
     if (result.wouldSend >= RUN_CAP) { skip('run_cap'); return; }
     const { token } = device;
     let claimAt = start;
@@ -135,6 +137,7 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: Deps = { ...
     // 통계 쓰기 실패가 회차를 멈추지 않게(관문 12100216 ⑥).
     const stats = redis.multi().hincrby(statsKey, field, 1);
     if (wide && field === 'sent') stats.hincrby(statsKey, `sent_d1r${rank}`, 1);
+    if (board && field === 'sent') stats.hincrby(statsKey, 'sent_board', 1);
     await stats.expire(statsKey, 60 * 86400).exec().catch(() => { skip('stats_write_failed'); });
   }
 
@@ -149,20 +152,25 @@ export async function runNewbieD1(redis: Redis, dry: boolean, deps: Deps = { ...
       const device = newbieDevice(token, raw, now, wide);
       if (typeof device === 'string') { skip(device); continue; }
       result.candidates++;
-      const reason = wide ? await newbieWhy(device, moves, now) : null;
+      let reason = wide ? await newbieWhy(device, moves, now) : null;
       let item: SignalPushItem | null = reason?.item ?? newbieItem(device, events ?? []);
       let rank = reason ? 3 : 1;
       if (!item && data && (events || !device.tickers.length)) {
         const fallback = await wideItem(device, events ?? [], data, now).catch(() => null);
         if (fallback) { item = fallback.item; rank = fallback.rank; }
       }
+      // 담은 종목이 없으면 장마감 리포트보다 먼저 «오늘 크게 움직인 종목과 이유»
+      // (담은 사람에게 쓰면 하루 한 통인 이유 알림 몫을 남의 종목으로 써 버린다)
+      const top = data && deps.board && !device.tickers.length && (!item || rank === 4)
+        ? await newbieWhy({ ...device, tickers: await deps.board() }, moves, now) : null;
+      if (top) { reason = top; item = top.item; rank = 3; }
       // 주말~월요일 마감 전처럼 장마감 리포트도 없는 때 — 다음 실적 한 종목(5순위)
       if (!item && data && deps.card) {
         item = nextEarningsItem(device, await (next ??= deps.card(now).catch(() => null)));
         rank = 5;
       }
       if (!item) { skip('no_data'); continue; }
-      const candidate = { device, raw, rank, item, why: reason?.why };
+      const candidate = { device, raw, rank, item, why: reason?.why, board: !!top };
       if (wide) ranked.push(candidate);
       else await deliver(candidate);
     }

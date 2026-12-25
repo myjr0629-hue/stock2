@@ -1,4 +1,4 @@
-import { currentWhy, createNewbieMoveReader, newbieWhy, whyGuard, type ReadMoves } from './newbieWhy';
+import { currentWhy, createBoardTickers, createNewbieMoveReader, newbieWhy, whyGuard, type ReadMoves } from './newbieWhy';
 import type { PublicMove } from '@/services/watchlistMovePublic';
 import type { Redis } from '@upstash/redis';
 import { trialSwitchOn } from '@/lib/app/trialReminder';
@@ -67,7 +67,7 @@ function asD2(kind: NewbieKind, item: SignalPushItem): Picked {
  * 각 후보는 D+1 에 보낸 것과 종목 또는 종류가 달라야 한다(differsFromD1).
  */
 export async function newbieD2Item(device: NewbieD2Device, events: EarningsEvent[] | null, data: WideData, now: number,
-  d1: NewbieContent | 'unknown' | null, next?: () => Promise<NextEarnings>, moves?: ReadMoves): Promise<Picked | null> {
+  d1: NewbieContent | 'unknown' | null, next?: () => Promise<NextEarnings>, moves?: ReadMoves, board?: () => Promise<string[]>): Promise<Picked | null> {
   const has = device.tickers.length > 0;
   const allowed = (kind: NewbieKind) => device.tickers.filter(ticker => differsFromD1({ kind, ticker }, d1, has));
   const reason = await newbieWhy({ ...device, tickers: allowed('move') }, moves, now);
@@ -81,6 +81,12 @@ export async function newbieD2Item(device: NewbieD2Device, events: EarningsEvent
     const tickers = allowed('move');
     const r = tickers.length ? await wideItem({ ...device, tickers, closing: false }, [], data, now) : null;
     if (r) return asD2('move', r.item);
+  }
+  // 담은 종목이 없으면 장마감 리포트보다 먼저 «오늘 크게 움직인 종목과 이유» — D+1 과 같은 규칙
+  if (board && !has) {
+    const tickers = (await board()).filter(ticker => differsFromD1({ kind: 'move', ticker }, d1, has));
+    const top = await newbieWhy({ ...device, tickers }, moves, now);
+    if (top) return { ...asD2('move', top.item), why: top.why };
   }
   if (device.closing && differsFromD1({ kind: 'close', ticker: '' }, d1, has)) {
     const r = await wideItem({ ...device, tickers: [] }, [], data, now);
@@ -101,9 +107,9 @@ const runtime = {
   card: loadNextEarnings,
   send: async (item: SignalPushItem) => (await (await import('./sendSignal')).sendSignalPushes([item])).get(item.id),
 };
-type Deps = Omit<typeof runtime, 'card'> & { moves?: ReadMoves; card?: typeof loadNextEarnings; wideData?: typeof createWideData; until?: number };
+type Deps = Omit<typeof runtime, 'card'> & { moves?: ReadMoves; board?: () => Promise<string[]>; card?: typeof loadNextEarnings; wideData?: typeof createWideData; until?: number };
 
-export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = { ...runtime, moves: createNewbieMoveReader() }) {
+export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = { ...runtime, moves: createNewbieMoveReader(), board: createBoardTickers() }) {
   const skipped: Record<string, number> = {};
   const skip = (reason: string) => { skipped[reason] = (skipped[reason] || 0) + 1; };
   const preview: Array<{ locale: string; kind: string; ticker: string; title: string }> = [];
@@ -150,7 +156,7 @@ export async function runNewbieD2(redis: Redis, dry: boolean, deps: Deps = { ...
       if (late()) { skip('time_up'); return result; }
       if (events === undefined) events = await deps.events(start, false, 'd2').catch(() => null);
       const d1 = d1Content(d1Raw);
-      const picked = await newbieD2Item(device, events, data, deps.now(), d1, next, moves).catch(() => null);
+      const picked = await newbieD2Item(device, events, data, deps.now(), d1, next, moves, deps.board).catch(() => null);
       if (!picked) { skip(d1 ? 'no_new_content' : 'no_data'); continue; }
       const { token, dev } = device;
       const keys = [NEWBIE_D2_SWITCH, ANN_KEYS.token(token), TRIAL_PUSH_OWNER_KEY(token), SIG_KEYS.cap(day, dev), FLASH_KEYS.cap(day, dev),
