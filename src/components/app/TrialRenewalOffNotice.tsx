@@ -8,7 +8,7 @@ import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { trackFunnel } from '@/lib/app/funnel';
 import { PaidRenewalOffSheet } from './PaidRenewalOffSheet';
 import { paidMonthlyPeriod, type PaidPeriod } from '@/lib/app/paidRenewalOff';
-import { preparePaidRenewal } from '@/services/paidRenewalOff';
+import { prepareAnnualSwitch, preparePaidRenewal } from '@/services/paidRenewalOff';
 import { openSubscriptionManagement } from '@/lib/app/subscriptionManagement';
 import { TRIAL_KEEP_BF_KEY, TRIAL_OFF_EARLY_KEY, TRIAL_OFF_STORAGE_KEY, trialRenewalOffNotice, verifiedTrialRenewalOffNotice, type TrialOffKind, type TrialOffNotice } from '@/lib/app/trialRenewalOff';
 import { dailyPaywallShownOn } from '@/lib/app/dailyPaywall';
@@ -149,6 +149,12 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
   const managePaid = () => {
     closePaid();
     if (!paid || paid.expiresAt <= Date.now() || managementPeriod.current) return;
+    // 연간 안내는 갱신이 이미 켜진 사람이다 — 복귀 뒤 «갱신 다시 켜짐»으로 세지 않는다.
+    if (paid.annual) {
+      trackFunnel('annual_sw_manage', { src: 'paid_renewoff' });
+      void openSubscriptionManagement(paid.store).catch(() => {});
+      return;
+    }
     managementPeriod.current = paid.period;
     trackFunnel('paid_off_manage', { src: 'paid_renewoff' });
     void openSubscriptionManagement(paid.store).catch(() => { managementPeriod.current = null; });
@@ -264,7 +270,8 @@ export function TrialRenewalOffNotice({ locale, priceOnly = false }: { locale: s
         if (!notice && !lapsed) {
           if (!preview && !priceOnly && snapshot) {
             const currentRun = () => !disposed && run === generation && document.visibilityState === 'visible';
-            const prepared = await preparePaidRenewal(snapshot, currentRun);
+            const prepared = await preparePaidRenewal(snapshot, currentRun)
+              ?? (currentRun() ? await prepareAnnualSwitch(snapshot, currentRun).catch(() => null) : null);
             if (!prepared || !currentRun()) return;
             if (document.querySelector('[aria-modal="true"]')) {
               stopWaiting = waitForOtherModal(document, () => { stopWaiting = undefined; void enter(); });

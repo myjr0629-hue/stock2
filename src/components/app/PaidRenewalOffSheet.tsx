@@ -5,7 +5,7 @@ import { useBackToClose, useLayer } from '@/components/app/watchlist/BottomSheet
 import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { trackFunnel } from '@/lib/app/funnel';
 import { localDay, markGateDay } from '@/lib/app/gatePaywall';
-import { markPaidShown, paidCopy, type PaidPeriod } from '@/lib/app/paidRenewalOff';
+import { annualSwitchCopy, markPaidShown, paidCopy, type PaidPeriod } from '@/lib/app/paidRenewalOff';
 import { scheduleTrialOffExpiry } from '@/lib/app/trialOffLifecycle';
 import { paidSheetBlocked, watchPaidRenewal } from '@/services/paidRenewalOff';
 import p from './ProPaywall.module.css';
@@ -14,7 +14,7 @@ import s from './GiftAnnounceSheet.module.css';
 export function PaidRenewalOffSheet({ view, locale, onClose, onManage }: {
   view: PaidPeriod; locale: string; onClose: () => void; onManage: () => void;
 }) {
-  const copy = paidCopy(locale, view.expiresAt);
+  const copy = view.annual ? annualSwitchCopy(locale, view.expiresAt, view.annual) : paidCopy(locale, view.expiresAt);
   const title = useId();
   const sheet = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -31,7 +31,7 @@ export function PaidRenewalOffSheet({ view, locale, onClose, onManage }: {
       }
       marked.current = true;
       markGateDay(localDay());
-      trackFunnel('paid_off_show', { src: 'paid_renewoff' });
+      trackFunnel(view.annual ? 'annual_sw_show' : 'paid_off_show', { src: 'paid_renewoff' });
     }
     return watchPaidRenewal(view, onClose);
   }, [view, onClose]);

@@ -1,16 +1,16 @@
 import { coveringSheet } from '@/lib/app/coveringSheet';
 import { gatePaywallSlot } from '@/lib/app/gatePaywall';
-import { canShowPaid, paidMonthlyPeriod, type PaidPeriod } from '@/lib/app/paidRenewalOff';
+import { annualSwitchPeriod, annualSwitchValue, canShowPaid, paidMonthlyPeriod, type PaidPeriod } from '@/lib/app/paidRenewalOff';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { fetchResponseWithDeadline } from '@/lib/app/requestDeadline';
-import { isStoreFlowActive } from './revenueCat';
+import { isStoreFlowActive, rawProOffers } from './revenueCat';
 import { readTrialRenewalOff } from './trialRenewalOff';
 
 type Snapshot = NonNullable<Awaited<ReturnType<typeof readTrialRenewalOff>>>;
 
-async function paidRenewalOn() {
+async function switchOn(path: string) {
   try {
-    const response = await fetchResponseWithDeadline('/api/app/paid-renewoff', 1800, { cache: 'no-store' });
+    const response = await fetchResponseWithDeadline(path, 1800, { cache: 'no-store' });
     return response.ok && (await response.json()).on === true;
   } catch { return false; }
 }
@@ -25,28 +25,42 @@ function available(target: PaidPeriod) {
 
 export async function preparePaidRenewal(snapshot: Snapshot, current: () => boolean): Promise<PaidPeriod | null> {
   const target = paidMonthlyPeriod(snapshot.customerInfo, snapshot.platform, Date.now());
-  if (!target || !available(target) || !await paidRenewalOn() || !current()) return null;
+  if (!target || !available(target) || !await switchOn('/api/app/paid-renewoff') || !current()) return null;
   const fresh = await readTrialRenewalOff(true);
   if (!fresh || !current() || !available(target)) return null;
   return paidMonthlyPeriod(fresh.customerInfo, fresh.platform, Date.now())?.period === target.period ? target : null;
 }
 
+/** 갱신 켜진 아이폰 월간 → 연간 안내. 스위치·스토어 가격·새 읽기가 모두 맞을 때만. */
+export async function prepareAnnualSwitch(snapshot: Snapshot, current: () => boolean): Promise<PaidPeriod | null> {
+  const found = annualSwitchPeriod(snapshot.customerInfo, snapshot.platform, Date.now());
+  if (!found) return null;
+  const probe: PaidPeriod = { ...found, annual: { price: '', perMonth: '', pct: 0 } };
+  if (!available(probe) || !await switchOn('/api/app/annual-switch') || !current()) return null;
+  const annual = annualSwitchValue(await rawProOffers().catch(() => []));
+  if (!annual || !current()) return null;
+  const fresh = await readTrialRenewalOff(true);
+  if (!fresh || !current() || !available(probe)) return null;
+  return annualSwitchPeriod(fresh.customerInfo, fresh.platform, Date.now())?.period === found.period ? { ...found, annual } : null;
+}
+
 // 표시 뒤 다른 경로에서 갱신·권한이 바뀌어도 기간 표식은 그대로 둔다.
 export function watchPaidRenewal(target: PaidPeriod, close: () => void) {
   const platform = target.store === 'APP_STORE' ? 'ios' : 'android';
+  const renewing = !!target.annual;
   let disposed = false;
   let remove: (() => void) | undefined;
   // 일부 셸은 백그라운드 전환 없이 복귀 이벤트만 보낸다.
   const refresh = async () => {
     if (document.visibilityState !== 'visible') return;
     const fresh = await readTrialRenewalOff(true).catch(() => null);
-    if (!disposed && fresh && paidMonthlyPeriod(fresh.customerInfo, fresh.platform, Date.now())?.period !== target.period) close();
+    if (!disposed && fresh && paidMonthlyPeriod(fresh.customerInfo, fresh.platform, Date.now(), renewing)?.period !== target.period) close();
   };
   document.addEventListener('app:resume', refresh);
   void import('@revenuecat/purchases-capacitor').then(async ({ Purchases }) => {
     if (disposed) return;
     const id = await Purchases.addCustomerInfoUpdateListener(info => {
-      if (!disposed && paidMonthlyPeriod(info, platform, Date.now())?.period !== target.period) close();
+      if (!disposed && paidMonthlyPeriod(info, platform, Date.now(), renewing)?.period !== target.period) close();
     });
     remove = () => { void Purchases.removeCustomerInfoUpdateListener({ listenerToRemove: id }).catch(() => {}); };
     if (disposed) remove();

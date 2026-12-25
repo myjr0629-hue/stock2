@@ -1,4 +1,5 @@
 import type { CustomerInfo } from '@revenuecat/purchases-capacitor';
+import { annualSavePct, type PaywallPlan } from './proPlans';
 import { PRO_ENTITLEMENT_ID, PRO_MONTHLY_PRODUCT_ID } from '@/config/iap';
 import { dailyShownToday, type MiniStore } from './dailyPaywall';
 import { otherSheetToday, trialAnnouncedToday } from './trialAnnounce';
@@ -7,7 +8,30 @@ import { localDayKey, TRIAL_KEEP_BF_KEY } from './trialRenewalOff';
 import { toTrialSaveLocale, trialEndDateText } from './trialSaveDate';
 
 export const PAID_OFF_KEY = 'signumhq.paidRenewalOff.v1';
-export type PaidPeriod = { store: TrialStore; period: string; expiresAt: number };
+/** annual 이 있으면 «갱신 켜진 월간 → 연간» 안내(아이폰 전용), 없으면 «갱신 꺼짐» 안내 */
+export type AnnualSwitch = { price: string; perMonth: string; pct: number };
+export type PaidPeriod = { store: TrialStore; period: string; expiresAt: number; annual?: AnnualSwitch };
+
+export const ANNUAL_SWITCH_KEY = 'signumhq.annualSwitch.v1';
+const DAY = 86_400_000;
+/**
+ * 월간 → 연간 안내 대상 — 아이폰·갱신 켜진 유료 월간·갱신 1~10일 전.
+ * App Store 는 같은 등급·다른 기간의 변경을 «다음 갱신일»부터 적용하므로 갱신이 가까울 때만 말한다.
+ * 안드로이드는 월간·연간이 서로 다른 상품이라 구독 화면에서 바꿀 수 없다(따로 사면 이중 결제) → 제외.
+ */
+export function annualSwitchPeriod(info: Parameters<typeof paidMonthlyPeriod>[0], platform: string, now: number): PaidPeriod | null {
+  const target = platform === 'ios' ? paidMonthlyPeriod(info, platform, now, true) : null;
+  const left = target ? target.expiresAt - now : 0;
+  return target && left > DAY && left <= 10 * DAY ? target : null;
+}
+
+/** 금액·월 환산은 스토어 문자열만, 절약률은 기존 결제 화면과 같은 계산. 하나라도 없으면 안내하지 않는다. */
+export function annualSwitchValue(plans: readonly PaywallPlan[]): AnnualSwitch | null {
+  const monthly = plans.find((p) => p.plan === 'monthly'), annual = plans.find((p) => p.plan === 'annual');
+  const pct = annualSavePct(monthly, annual);
+  return pct != null && annual?.priceString && annual.pricePerMonthString ? { price: annual.priceString, perMonth: annual.pricePerMonthString, pct } : null;
+}
+const seenKey = (target: PaidPeriod) => (target.annual ? ANNUAL_SWITCH_KEY : PAID_OFF_KEY);
 
 export function paidMonthlyPeriod(info: Pick<CustomerInfo, 'entitlements' | 'activeSubscriptions'> | null, platform: string, now: number, willRenew = false): PaidPeriod | null {
   const pro = info?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
@@ -31,7 +55,7 @@ export function paidMonthlyPeriod(info: Pick<CustomerInfo, 'entitlements' | 'act
 // 기존 자동 안내와 같은 기기 현지 날짜. 저장할 수 없으면 실행 때마다 반복하지 않도록 표시하지 않는다.
 export function canShowPaid(store: MiniStore, target: PaidPeriod, now: number) {
   try {
-    const seen = store.getItem(PAID_OFF_KEY);
+    const seen = store.getItem(seenKey(target));
     const today = '|' + localDayKey(now);
     return target.expiresAt > now && !seen?.startsWith(target.period + '|') && !seen?.endsWith(today) &&
       !store.getItem(TRIAL_KEEP_BF_KEY)?.endsWith(today) && !dailyShownToday(store, now) &&
@@ -43,8 +67,8 @@ export function markPaidShown(store: MiniStore, target: PaidPeriod, now: number)
   if (!canShowPaid(store, target, now)) return false;
   try {
     const mark = target.period + '|' + localDayKey(now);
-    store.setItem(PAID_OFF_KEY, mark);
-    return store.getItem(PAID_OFF_KEY) === mark;
+    store.setItem(seenKey(target), mark);
+    return store.getItem(seenKey(target)) === mark;
   } catch { return false; }
 }
 
@@ -65,6 +89,27 @@ export function paidCopy(locale: string, expiresAt: number) {
       title: '自動更新がオフになっています',
       body: `PROのご利用は${day}に終了します。自動更新をオンに戻すと、そのまま続けてご利用いただけます。`,
       manage: '管理画面で自動更新をオンにする', close: '閉じる',
+    },
+  }[toTrialSaveLocale(locale)];
+}
+
+export function annualSwitchCopy(locale: string, expiresAt: number, { price, perMonth, pct }: AnnualSwitch) {
+  const day = trialEndDateText(expiresAt, locale).replace(' (', '(').replace(/ /g, '\u00a0');
+  return {
+    ko: {
+      title: `연간으로 바꾸면 ${pct}% 절약돼요`,
+      body: `1년에 ${price}, 한 달에 ${perMonth}꼴입니다. 지금 이용 기간이 끝나는 ${day}부터 연간으로 결제되고, 이후 1년마다 자동 갱신돼요. 다음 화면에서 SIGNUM HQ를 고른 뒤 연간을 선택하세요.`,
+      manage: 'App Store에서 연간으로 바꾸기', close: '닫기',
+    },
+    en: {
+      title: `Save ${pct}% with the annual plan`,
+      body: `${price} a year, or ${perMonth} a month. Annual billing starts on ${day}, when your current month ends, and renews every year. On the next screen, choose SIGNUM HQ, then the annual plan.`,
+      manage: 'Switch in the App Store', close: 'Close',
+    },
+    ja: {
+      title: `年額プランなら${pct}%お得です`,
+      body: `1年で${price}、1か月あたり${perMonth}です。現在の期間が終わる${day}から年額でのお支払いになり、その後は1年ごとに自動更新されます。次の画面でSIGNUM HQを選び、年額プランを選択してください。`,
+      manage: 'App Storeで年額に変更', close: '閉じる',
     },
   }[toTrialSaveLocale(locale)];
 }
