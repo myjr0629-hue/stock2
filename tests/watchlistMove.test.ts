@@ -822,3 +822,50 @@ test('a sentence written under older instructions is replaced once the current o
         assert.equal(cache.get(moveKey('NVDA', day)).status, 'none');
     } finally { Date.now = orig; }
 });
+
+test('when the auditor rejects a headline, another one that states the cause gets a turn, and only one', async () => {
+    const mixed = article('Nvidia stock rises 5% today and is up 20% in a week after a new supply agreement and another share purchase');
+    const clean = article('Nvidia stock rises after a new supply agreement');
+    const bad = { ...review, reason: '한 주 상승을 말한다', supported: false, today: false };
+    const play = async (articles: ReturnType<typeof article>[], verdict: (title: string) => object) => {
+        cache.clear(); claims.clear();
+        const seen: any[] = [];
+        const d = await decideMove({ ...make(), articles }, at, memoryStore(), claim, async (system, input: any) => {
+            if (system === REVIEW_SYSTEM) { seen.push('audit:' + input.titles[0]); return { raw: JSON.stringify(verdict(input.titles[0])) }; }
+            seen.push(input.headlines.map((h: any) => h.id + ':' + h.title));
+            return { raw: JSON.stringify(line) };   // 늘 1번 제목을 고른다
+        });
+        return { d, seen };
+    };
+    const a = await play([mixed, clean], t => t === mixed.title ? bad : review);
+    assert.equal(a.d.status, 'ai', JSON.stringify(a));
+    assert.equal(a.d.cited[0].title, clean.title);
+    assert.deepEqual(a.seen.at(-2), ['1:' + clean.title]);   // 탈락한 제목은 빠진 목록
+    // 남은 제목도 심사에서 떨어지면 «없음»으로 끝난다
+    const b = await play([mixed, clean], () => bad);
+    assert.equal(b.d.status, 'none');
+    assert.equal(b.seen.filter(x => typeof x === 'string').length, 3);
+    // 원인을 말하는 다른 제목이 없으면 더 묻지 않는다
+    const c = await play([mixed, article('Nvidia hosts investor meeting')], () => bad);
+    assert.equal(c.d.status, 'none');
+    assert.equal(c.seen.filter(x => typeof x === 'string').length, 2);
+});
+
+test('a stock that moved far more than its group did not move with the group', () => {
+    const say = (en: string, ko: string, ja: string) => JSON.stringify({ cause: 'sector', evidence: [1], en, ko, ja });
+    const truce = article('Tech stocks rise after the US-China trade truce was extended');
+    const raw = say('Strategy rose with tech stocks after the US-China trade truce was extended.', '스트래티지는 미중 무역 휴전이 연장되면서 기술주와 함께 올랐습니다.', 'ストラテジーは、米中貿易休戦の延長を受けてハイテク株とともに上昇しました。');
+    const f = (change: number, sector: number) => ({ ...make(undefined, change, 'MSTR'), articles: [truce], sector: { symbol: 'XLK', change: sector } });
+    const gap = checkMove(raw, f(7.1, 1.1));
+    assert.ok(!gap.ok && gap.reason === 'sector-gap', JSON.stringify(gap));
+    for (const x of [f(7.1, 2), f(2, 0.3)]) { const c = checkMove(raw, x); assert.ok(c.ok, JSON.stringify(c)); }
+});
+
+test('a headline clause pasted with its capitals is not a sentence; a long proper name is', () => {
+    const f = make([article('Nvidia Stock Climbs as Chipmaker Scores Crucial Court Victory')]);
+    const ok = { en: 'Nvidia rose after the chipmaker scored a crucial court victory.', ko: '엔비디아는 중요한 법원 승소 소식에 올랐습니다.', ja: 'エヌビディアは重要な裁判で勝訴したことを受けて上昇しました。' };
+    assert.equal(reason(f, { ...ok, en: 'Nvidia rose after Chipmaker Scores Crucial Court Victory, a court win.' }), 'style');
+    assert.equal(checkMove(JSON.stringify({ ...line, ...ok }), f).ok, true);
+    const act = { ...make(undefined, -4, 'TSM'), articles: [article('Chip stocks fell after the House passed the Export Controls Modernization Act')], sector: { symbol: 'SMH', change: -4.7 } };
+    assert.equal(checkMove(JSON.stringify({ cause: 'sector', evidence: [1], en: 'TSMC fell with chip stocks after the House passed the Export Controls Modernization Act.', ko: 'TSMC는 하원이 수출통제현대화법을 통과시킨 뒤 반도체주와 함께 하락했습니다.', ja: 'TSMCは、下院が輸出管理現代化法を可決したことを受け、半導体株とともに下落しました。' }), act).ok, true);
+});

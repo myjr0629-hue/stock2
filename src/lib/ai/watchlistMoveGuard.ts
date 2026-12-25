@@ -106,6 +106,15 @@ function firstSentence(v: { en: string; ko: string; ja: string }) {
     v.en = v.en.replace(/^(.+?[a-z\d]\.)\s+[A-Z][^.]*\.$/, '$1').replace(/, (?:which|with|and|[a-z]+ing) [^,.]+\.$/, '.');
 }
 
+// "Nvidia rose after Chipmaker Scores Crucial Court Victory": the headline's clause pasted in with its capitals.
+const pasted = (en: string, title: string) =>
+    [...title.matchAll(/\b(?:[Aa]s|[Aa]fter|[Oo]n|[Aa]mid|[Ff]ollowing) ((?:[A-Z][\w'’-]* ){3}[A-Z][\w'’-]*)/g)].some(m => en.includes(m[1]));
+
+// A stock that moved 7% while its group moved 1% did not move with the group. Quantum names are measured
+// against broad tech, which says nothing about their own group.
+export const groupExplains = (f: MoveFacts, title: string) =>
+    !f.sector || Math.abs(f.change) < 5 || Math.abs(f.change) <= 4 * Math.abs(f.sector.change) || /\bquantum\b/i.test(title);
+
 export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     const cited: MoveArticle[] = [];
     const fail = (reason: string): MoveCheck => ({ ok: false, reason, cited });
@@ -139,6 +148,8 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     if (cited.some((a, i) => results.test(a.title + (i ? '' : '\n' + sentences)) &&
         (f.releaseAt == null || f.releaseAt > Date.parse(a.publishedAt)))) return fail('earnings');
     if ((v.cause === 'company' && !isCompanyTitle(f.ticker, title)) || !moveDirection(f.ticker, title, f.change, v.cause, f.date)) return fail('subject-direction');
+    if (v.cause === 'sector' && !groupExplains(f, title)) return fail('sector-gap');
+    if (pasted(line.en, title)) return fail('style');
     if (!grounded(line, title, sentences) || !eventNumbersGrounded(line.en, title)
         || !amountsOk(title, line.ko, 'ko') || !amountsOk(title, line.ja, 'ja')) return fail('number');
     // The stock's own move goes stale even when a headline gives it: the sentence outlives the number.

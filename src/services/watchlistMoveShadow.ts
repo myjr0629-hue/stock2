@@ -7,7 +7,7 @@ import { LADDER_PURPOSES, runLadder, type LadderDeps } from '@/lib/ai/llmLadder'
 import { upstashStore, type LlmStore } from '@/lib/ai/llmStore';
 import { tickerName } from '@/lib/app/tickerNames';
 import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, moveGroupLabel, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle, inWindow, moveDirection } from '@/lib/ai/watchlistMove';
-import { alreadyReported, checkMove, publisher, relatedEarlier, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
+import { alreadyReported, checkMove, groupExplains, publisher, relatedEarlier, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
 import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
 import { claimAiRegenSlot, mgetFromCacheStrict, setInCache } from './redisClient';
 import { articleRef, mergeMoveNews, moveNewsKey, refreshMoveNews } from './watchlistMoveNews';
@@ -51,12 +51,15 @@ const FOCUS = {
 };
 const RECHECK = 'Check the stated headline ids for a specific event linked to the measured move. A matching verb is not proof. If the link is vague, conflicting or unsupported, answer none again.';
 const RESTATE = 'The cited headline does not say this stock or its group moved that way. Check the stated headline ids instead and cite one that links the measured move to a specific event. If the link is vague, conflicting or unsupported, answer none.';
+const SELF = ' A generic word such as "chipmaker" or "the company" in a headline about this stock usually means the stock itself; never turn it into another party.';
+const CORRECT = 'Correct it, or cite only the one headline that supports the whole sentence. When the headline joins several things to the move, name only the one event right after "as", "after" or "on" and drop the rest in every language. If that is impossible, answer none.' + SELF;
+const SWAP = 'The headline you cited was rejected and has been removed. Check the stated headline ids for one headline that alone links the measured move to a specific event, and cite it. If it is not trusted, also cite one trusted headline reporting the same event. Say nothing the first does not say. If the link is vague, conflicting or unsupported, answer none.' + SELF;
 // Headlines that state this stock's or its group's measured move together with a cause word. The writer sometimes
 // answers none while one of these is in the list; it is asked once more with their ids. Every check still applies.
 const CAUSE_WORD = /\b(?:as|after|on|amid|following|due to|because)\b/i;
 function statedCauses(f: MoveFacts) {
     return f.articles.flatMap((a, i) => inWindow(a, f) && CAUSE_WORD.test(a.title) && (['company', 'sector'] as const).some(c =>
-        (c === 'sector' || isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, c, f.date)) ? [i + 1] : []).slice(0, 8);
+        (c === 'sector' ? groupExplains(f, a.title) : isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, c, f.date)) ? [i + 1] : []).slice(0, 8);
 }
 type Answer = { raw: string } & Partial<Awaited<ReturnType<typeof callMoveModel>>>;
 type Audit = { writer: Answer | null; review: Answer | null; cited: MoveArticle[] };
@@ -65,7 +68,7 @@ const none = (reason: string, audit: Audit = { writer: null, review: null, cited
     ({ ...audit, status: 'none', reason });
 
 // A reworded instruction is a new question even when the headlines are the same.
-export const PROMPTS = createHash('sha256').update(MOVE_SYSTEM + REVIEW_SYSTEM + JSON.stringify({ REWRITE, FOCUS, RECHECK, RESTATE })).digest('hex').slice(0, 12);
+export const PROMPTS = createHash('sha256').update(MOVE_SYSTEM + REVIEW_SYSTEM + JSON.stringify({ REWRITE, FOCUS, RECHECK, RESTATE, CORRECT, SWAP })).digest('hex').slice(0, 12);
 function identity(f: MoveFacts) {
     return [PROMPTS, f.date, f.ticker, Math.sign(f.change), f.session === 'closed', f.releaseAt];
 }
@@ -109,10 +112,11 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
         const stop = await reserve();
         if (stop) return none(stop);
         const { articles, start, end, releaseAt, ...prices } = facts;
-        const headlines = articles.map(({ title, source, publishedAt }, i) =>
-            ({ id: i + 1, title, source, publishedAt, trusted: publisher(articles[i]).trusted }));
+        const list = (as: MoveArticle[]) => as.map(({ title, source, publishedAt }, i) =>
+            ({ id: i + 1, title, source, publishedAt, trusted: publisher(as[i]).trusted }));
+        let view = facts;   // the headlines the writer currently sees
         const names = Object.fromEntries((['en', 'ko', 'ja'] as const).map(l => [l, tickerName(facts.ticker, l) || undefined]));
-        const input = { ...prices, names, moved: `${facts.ticker} ${facts.change > 0 ? 'ROSE' : 'FELL'}`, start: new Date(start), end: new Date(end), releaseAt: releaseAt && new Date(releaseAt), headlines };
+        const input = { ...prices, names, moved: `${facts.ticker} ${facts.change > 0 ? 'ROSE' : 'FELL'}`, start: new Date(start), end: new Date(end), releaseAt: releaseAt && new Date(releaseAt), headlines: list(articles) };
         try { audit.writer = await model(MOVE_SYSTEM, input); }
         catch { return none('writer-unavailable'); }
         let checked = checkMove(audit.writer.raw, facts);
@@ -122,7 +126,7 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
             try {
                 const again = await model(MOVE_SYSTEM, { ...input, ...extra, rejected: first.raw, fix });
                 audit.writer = { ...again, cost: (first.cost ?? 0) + (again.cost ?? 0) };
-                checked = checkMove(again.raw, facts);
+                checked = checkMove(again.raw, view);
                 return true;
             } catch { return false; /* keep the first verdict */ }
         };
@@ -162,8 +166,19 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
         // The auditor names what is wrong. One correction, then the same audit again.
         const note = verdict.status === 'none' && /^review-(?!json|schema|unavailable)/.test(verdict.reason) && String(JSON.parse(audit.review!.raw).reason).slice(0, 400);
         if (!note) return verdict;
-        if (!await rewrite('An auditor rejected this: ' + note + ' Correct it, or cite only the one headline that supports the whole sentence. If that is impossible, answer none.')) return verdict;
-        return checked.ok ? audited() : verdict;
+        const rejected = new Set(checked.cited.map(evidenceId));
+        // The correction may keep the rejected headline or give up while another headline states the cause
+        // plainly. Take the rejected ones away and ask once more; every check and the audit still apply.
+        const swap = async (last: Decision): Promise<Decision> => {
+            for (const a of checked.cited) rejected.add(evidenceId(a));
+            view = { ...facts, articles: articles.filter(a => !rejected.has(evidenceId(a))) };
+            const other = statedCauses(view);
+            if (!other.length || !await rewrite(SWAP, { headlines: list(view.articles), stated: other })) return last;
+            return checked.ok ? audited() : last;
+        };
+        if (!await rewrite('An auditor rejected this: ' + note + ' ' + CORRECT)) return verdict;
+        const second = checked.ok ? await audited() : verdict;
+        return second.status === 'none' && /^review-(?!json|schema|unavailable)/.test(second.reason) ? swap(second) : second;
     }
     try {
         const [saved, prev] = await mgetFromCacheStrict<Decision & { facts: MoveFacts; prompts?: string }>([key, moveKey(facts.ticker, facts.date)]);
