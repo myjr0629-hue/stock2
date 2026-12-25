@@ -2270,19 +2270,38 @@ async function unzipSingleEntry(buf: Buffer): Promise<string | null> {
 }
 
 /** A) 실시간 스냅샷 CSV — 현재가/고저/거래량 */
+let _snapLoading: Promise<Map<string, RealtimeSnapshotRow>> | null = null;
+/** 파일 한 번 받는 시한(본문까지). 못 받으면 호출부가 빈 자료로 처리하고 직전 정상 목록을 쓴다. */
+const SNAP_FETCH_TIMEOUT_MS = 25_000;
+/**
+ * 단일 비행 — 무버 API 는 상승·하락·전체를 «동시에» 부른다. 합치지 않으면 전 종목 파일을 세 번 겹쳐 받아
+ * 세 벌로 펼친다(2026-12-26 운영: 메모리 초과로 인스턴스 종료, 옆 요청까지 500).
+ */
 async function loadRealtimeSnapshot(): Promise<Map<string, RealtimeSnapshotRow>> {
     if (_snapCache && Date.now() - _snapCache.at < SNAP_TTL_MS) return _snapCache.rows;
+    if (!_snapLoading) _snapLoading = loadRealtimeSnapshotUncached().finally(() => { _snapLoading = null; });
+    return _snapLoading;
+}
 
+async function loadRealtimeSnapshotUncached(): Promise<Map<string, RealtimeSnapshotRow>> {
     const meta = await callIntrinio("securities/snapshots");
     const file = meta?.snapshots?.[0]?.files?.[0];
     const rows = new Map<string, RealtimeSnapshotRow>();
     if (!file?.url) return rows;
 
-    const res = await fetch(file.url, { cache: "no-store" });
-    if (!res.ok) return rows;
+    // 시한이 없으면 내려받기가 멈췄을 때 함수가 300초 한도까지 매달린다(2026-12-26 무버 504 의 유력 원인).
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SNAP_FETCH_TIMEOUT_MS);
+    let raw: Buffer;
+    try {
+        const res = await fetch(file.url, { cache: "no-store", signal: controller.signal });
+        if (!res.ok) return rows;
+        raw = Buffer.from(await res.arrayBuffer());
+    } finally {
+        clearTimeout(timer);
+    }
 
     let text: string;
-    const raw = Buffer.from(await res.arrayBuffer());
     if (raw[0] === 0x1f && raw[1] === 0x8b) {
         const zlib = await import("zlib");
         text = await new Promise<string>((resolve, reject) =>
