@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaLink, santaScore, santaSeason, santaStats, signed, YEAR_EDGE } from '../src/lib/seo/santaRally';
+import { SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaLink, santaScore, santaSeason, santaStats, signed, YEAR_EDGE, EARLY_YEAR, fifthTradingDay } from '../src/lib/seo/santaRally';
 
 const stub = (path: string, exports: unknown) => { const id = require.resolve(path); require.cache[id] = { id, filename: id, loaded: true, exports } as any; };
 let hist: { dates: string[]; closes: number[] } | null = null;
@@ -68,4 +68,12 @@ test('세 언어 화면 — 시작 전·진행·종료', async () => {
       assert.match(done, /data-state="done".*\+2\.00%/s); assert.ok(!/최근 3번은|The last 3|直近3回は/.test(done));
     }
   } finally { Date.now = orig; }
+});
+
+test('다섯 번째 거래일은 휴장을 건너뛰고, 첫 5거래일·1월 표본은 1951~2025년 75번이다', () => {
+  assert.equal(fifthTradingDay(santaSeason(Date.parse('2026-12-26T12:00:00Z'))), '2027-01-08');
+  for (const g of [EARLY_YEAR.five, EARLY_YEAR.jan]) {
+    assert.equal(g.up.n + g.down.n, 75);
+    assert.ok(g.up.rose <= g.up.n && g.down.rose <= g.down.n);
+  }
 });

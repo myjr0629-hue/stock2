@@ -5,12 +5,13 @@ import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { getCloseHistory } from '@/services/intrinioClient';
 import { MH_LOCALES, dateText, mhLoc, type MhLoc } from '@/lib/seo/marketHours';
-import { SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaScore, santaSeason, santaStats, signed, YEAR_EDGE, type SantaScore, type SantaSeason } from '@/lib/seo/santaRally';
+import { EARLY_YEAR, fifthTradingDay, SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaScore, santaSeason, santaStats, signed, YEAR_EDGE, type SantaScore, type SantaSeason } from '@/lib/seo/santaRally';
 
 export const dynamic = 'force-dynamic';
 
 type Stat = ReturnType<typeof santaStats>;
 type Scored = Extract<SantaScore, { pct: number }>;
+const { five: F5, jan: JB } = EARLY_YEAR;
 const UI: Record<MhLoc, {
   title: (y: number) => string; h1: (y: number) => string; desc: (y: number, s: Stat) => string; kicker: string;
   scored: (y: number, r: Scored, day: string) => [string, string];   // 올해 성적이 나온 뒤의 검색 제목·설명 앞 문장(기준일을 함께 적는다)
@@ -36,6 +37,8 @@ const UI: Record<MhLoc, {
       ['Is a failed rally a bad sign for the year?', `Not a reliable one. After ${SANTA_NEXT_YEAR.afterDown.n} falling windows, the following year still rose ${SANTA_NEXT_YEAR.afterDown.up} times, and the average of all ${SANTA_NEXT_YEAR.afterDown.n} was +${SANTA_NEXT_YEAR.afterDown.avg}%. After rising windows the average was +${SANTA_NEXT_YEAR.afterUp.avg}%.`],
       ['Do stocks usually rise on the last trading day of the year?', `They used to, but not lately. From 1950 to 2025 the S&P 500 rose on ${YEAR_EDGE.last.up} of ${YEAR_EDGE.last.n} final trading days: ${YEAR_EDGE.last.early.up} of ${YEAR_EDGE.last.early.n} through 2005, but only ${YEAR_EDGE.last.late.up} of ${YEAR_EDGE.last.late.n} since. It fell every year from 2021 to 2025. This season's final trading day is ${d(s.days[4])}.`],
       ['What about the first trading day of the new year?', `About a coin flip. The S&P 500 rose on ${YEAR_EDGE.first.up} of ${YEAR_EDGE.first.n} first trading days from 1951 to 2026, with an average change of +${YEAR_EDGE.first.avg}%. US markets are closed on January 1, and trading resumes on ${d(s.days[5])}.`],
+      ['Do the first five days of January predict the year?', `Somewhat, with many misses. From 1951 to 2025, when the S&P 500 was up after five trading days, the rest of the year rose ${F5.up.rose} of ${F5.up.n} times, by an average of +${F5.up.avg}%. When it was down, the rest of the year rose ${F5.down.rose} of ${F5.down.n} times, by an average of +${F5.down.avg}%. The fifth trading day this time is ${d(fifthTradingDay(s))}.`],
+      ['What is the January barometer?', `The idea that January sets the direction for the year. From 1951 to 2025, after an up January, the S&P 500 rose over the remaining 11 months ${JB.up.rose} of ${JB.up.n} times. After a down January, it still rose ${JB.down.rose} of ${JB.down.n} times, so a weak January alone does not mean a down year.`],
       ['Why does it happen?', 'Common explanations are the end of tax-loss selling, thin holiday trading and year-end optimism. None of them is proven.'],
     ],
     appT: 'See why your stocks moved', app: 'Get the free app', appNote: 'iPhone and Android. A closing report after each session.', more: 'More', hours: 'Market hours and holidays', why: 'Why the market moved', disc: 'Information only. Not investment advice. Past patterns may not repeat.',
@@ -56,6 +59,8 @@ const UI: Record<MhLoc, {
       ['산타랠리가 안 오면 다음 해는 나쁜가요?', `꼭 그렇지는 않습니다. 산타랠리가 하락으로 끝난 ${SANTA_NEXT_YEAR.afterDown.n}번 가운데 ${SANTA_NEXT_YEAR.afterDown.up}번은 이어진 한 해에 올랐고, 전체 평균은 +${SANTA_NEXT_YEAR.afterDown.avg}%였습니다. 상승으로 끝난 뒤의 평균은 +${SANTA_NEXT_YEAR.afterUp.avg}%였습니다.`],
       ['한 해의 마지막 거래일에는 오르나요?', `예전에는 자주 올랐지만 최근에는 그렇지 않습니다. 1950~2025년 마지막 거래일 ${YEAR_EDGE.last.n}번 중 S&P 500이 오른 날은 ${YEAR_EDGE.last.up}번입니다. 2005년까지는 ${YEAR_EDGE.last.early.n}번 중 ${YEAR_EDGE.last.early.up}번 올랐지만 그 뒤로는 ${YEAR_EDGE.last.late.n}번 중 ${YEAR_EDGE.last.late.up}번뿐이고, 2021년부터 2025년까지는 매년 내렸습니다. 이번 마지막 거래일은 미국 날짜로 ${d(s.days[4])}입니다.`],
       ['새해 첫 거래일은 어떤가요?', `오른 날과 그렇지 않은 날이 반반입니다. 1951~2026년 첫 거래일 ${YEAR_EDGE.first.n}번 중 ${YEAR_EDGE.first.up}번 올랐고 평균은 +${YEAR_EDGE.first.avg}%입니다. 미국 증시는 1월 1일에 쉬고 ${d(s.days[5])}에 다시 열립니다.`],
+      ['새해 첫 5거래일로 한 해를 예측할 수 있나요?', `어느 정도 차이는 있지만 자주 빗나갑니다. 1951~2025년에 첫 5거래일 동안 S&P 500이 오른 해는 그 뒤 연말까지 ${F5.up.n}번 중 ${F5.up.rose}번 올랐고 평균은 +${F5.up.avg}%입니다. 내린 해는 ${F5.down.n}번 중 ${F5.down.rose}번 올랐고 평균은 +${F5.down.avg}%입니다. 이번 다섯 번째 거래일은 미국 날짜로 ${d(fifthTradingDay(s))}입니다.`],
+      ['1월 효과, 1월 지표(January Barometer)는 맞나요?', `«1월 지표»는 1월 주가가 그해 방향을 알려 준다는 말입니다. 1951~2025년에 S&P 500이 1월에 오른 해는 남은 11개월 동안 ${JB.up.n}번 중 ${JB.up.rose}번 올랐습니다. 1월에 내린 해도 ${JB.down.n}번 중 ${JB.down.rose}번은 올랐기 때문에, 1월이 약했다고 그해가 나쁘다고 볼 수는 없습니다. «1월 효과»는 1월에 소형주가 오르기 쉽다는 다른 뜻으로 쓰이는 말입니다.`],
       ['왜 생기나요?', '세금을 줄이려는 연말 매도가 끝나는 것, 휴가철의 적은 거래량, 새해 기대감이 자주 꼽힙니다. 확실히 밝혀진 이유는 없습니다.'],
     ],
     appT: '내 종목이 왜 움직였는지 앱에서 보기', app: '무료 앱 받기', appNote: '아이폰·안드로이드. 장이 끝나면 마감 리포트를 볼 수 있습니다.', more: '함께 보기', hours: '미국 증시 휴장일과 장 시간', why: '오늘 시장이 움직인 이유', disc: '정보 제공 목적이며 투자 자문이 아닙니다. 과거의 경향이 반복된다는 보장은 없습니다.',
@@ -76,6 +81,8 @@ const UI: Record<MhLoc, {
       ['来なかった場合、翌年は悪くなる？', `そうとは限りません。下落で終わった${SANTA_NEXT_YEAR.afterDown.n}回のうち${SANTA_NEXT_YEAR.afterDown.up}回は、続く1年が上昇し、全体の平均は+${SANTA_NEXT_YEAR.afterDown.avg}%でした。上昇で終わった後の平均は+${SANTA_NEXT_YEAR.afterUp.avg}%です。`],
       ['年内最終取引日の株価は上がりやすい？', `以前は上がりやすかったものの、近年は違います。1950〜2025年の最終取引日${YEAR_EDGE.last.n}回のうち、S&P 500が上昇したのは${YEAR_EDGE.last.up}回です。2005年までは${YEAR_EDGE.last.early.n}回中${YEAR_EDGE.last.early.up}回でしたが、その後は${YEAR_EDGE.last.late.n}回中${YEAR_EDGE.last.late.up}回だけで、2021年から2025年までは毎年下落しました。今回の最終取引日は米国の日付で${d(s.days[4])}です。`],
       ['年明け最初の取引日は？', `上昇とそれ以外がちょうど半々です。1951〜2026年の最初の取引日${YEAR_EDGE.first.n}回のうち${YEAR_EDGE.first.up}回上昇し、平均は+${YEAR_EDGE.first.avg}%でした。米国市場は1月1日が休場で、${d(s.days[5])}に再開します。`],
+      ['年明け最初の5営業日で1年を予測できる？', `ある程度の差はありますが、外れることも多くあります。1951〜2025年に、最初の5営業日でS&P 500が上昇した年は、その後の年末までに${F5.up.n}回中${F5.up.rose}回上昇し、平均は+${F5.up.avg}%でした。下落した年は${F5.down.n}回中${F5.down.rose}回上昇し、平均は+${F5.down.avg}%です。今回の5営業日目は米国の日付で${d(fifthTradingDay(s))}です。`],
+      ['1月バロメーターとは？', `1月の株価がその年の方向を示すという考え方です。1951〜2025年のS&P 500で見ると、1月に上昇した年は、残りの11か月に${JB.up.n}回中${JB.up.rose}回上昇しました。1月に下落した年も${JB.down.n}回中${JB.down.rose}回は上昇しているため、1月が弱いだけで悪い年になるとは言えません。`],
       ['なぜ起こる？', '節税目的の年末の売りが終わること、休暇で取引が少ないこと、新年への期待がよく挙げられます。確かな理由は分かっていません。'],
     ],
     appT: '保有銘柄が動いた理由をアプリで見る', app: '無料アプリを入手', appNote: 'iPhone・Android。取引終了後に引けレポートを読めます。', more: 'あわせて見る', hours: '米国株の休場日と取引時間', why: '市場が動いた理由', disc: '情報提供を目的としており、投資助言ではありません。過去の傾向が繰り返される保証はありません。',

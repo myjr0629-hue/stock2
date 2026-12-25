@@ -10,6 +10,12 @@ export const SANTA_NEXT_YEAR = { afterDown: { n: 17, up: 12, avg: 6.7 }, afterUp
 /** 한 해의 마지막·첫 거래일 하루 등락(S&P 500 지수 종가, 2026-12-25 직접 계산). 마지막 1950~2025 · 첫 1951~2026. 해가 지나도 맞는 말이 되게 연도를 함께 적는다. */
 export const YEAR_EDGE = { last: { n: 76, up: 44, early: { n: 56, up: 38 }, late: { n: 20, up: 6 } }, first: { n: 76, up: 38, avg: 0.15 } } as const;
 
+/** 첫 5거래일·1월 뒤 «나머지 기간»의 S&P 500(지수 종가, 배당 제외) — 1951~2025년 75번, 2026-12-26 직접 계산. 앞 구간의 상승을 두 번 세지 않게 그 뒤 구간만 잰다. */
+export const EARLY_YEAR = {
+  five: { up: { n: 48, rose: 37, avg: 12.2 }, down: { n: 27, rose: 15, avg: 3.3 } },
+  jan: { up: { n: 45, rose: 39, avg: 12.1 }, down: { n: 30, rose: 18, avg: 2.1 } },
+} as const;
+
 const shift = (d: string, n: number) => new Date(Date.parse(d + 'T12:00:00Z') + n * 86400_000).toISOString().slice(0, 10);
 export type SantaSeason = { year: number; base: string; days: string[] };
 /** 지금 보여 줄 시즌 — 1월에는 작년 12월에 시작한 것 */
@@ -42,4 +48,11 @@ export const signed = (x: number, digits = 2) => `${x > 0 ? '+' : x < 0 ? '−' 
 export function santaLink(l: 'en' | 'ko' | 'ja', now = Date.now()): string | null {
   const md = etDateOf(now).slice(5);
   return md >= '12-10' || md <= '01-10' ? { en: 'Santa Claus rally: dates and odds', ko: '산타랠리 기간과 확률', ja: 'サンタクロースラリーの期間と確率' }[l] : null;
+}
+
+/** 새해 다섯 번째 거래일 — 기간의 마지막 날(두 번째 거래일)에서 세 거래일 뒤 */
+export function fifthTradingDay(s: SantaSeason): string {
+  let d = s.days[6];
+  for (let n = 0; n < 3;) { d = shift(d, 1); if (!isNonTradingDay(d)) n++; }
+  return d;
 }
