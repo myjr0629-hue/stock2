@@ -55,12 +55,13 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
     },
     'max-pain': {
       slug: 'max-pain',
-      title: 'What Is Max Pain? The Options Price Magnet, Explained',
-      desc: 'Max pain is the strike where the most options expire worthless. Here is how it is calculated, why price often drifts toward it near expiry, and when it stops mattering.',
+      title: 'What Is Max Pain in Options? Meaning, With a Worked Example',
+      desc: 'Max pain is the strike where option holders as a group are paid the least at expiry. Work it out with three strikes, then see why price can drift toward it and when it means nothing.',
       h1: 'Max pain, explained',
       lead: 'Max pain is the price at which the largest total value of open options contracts would expire worthless — the price that inflicts the most "pain" on option buyers as a group.',
       sections: [
         { h: 'How it is calculated', p: 'For every strike, you sum what all open calls and puts would be worth if the stock settled exactly there. The strike where that total payout is smallest is max pain. It is arithmetic over open interest, not a prediction model.' },
+        { h: 'A worked example', p: 'Take three strikes: $90, $100 and $110. Open calls are 100, 200 and 300 contracts; open puts are 300, 200 and 100. If the stock settles at $90, the calls pay nothing and the puts pay $400,000 in total (each contract covers 100 shares). At $100, calls and puts together pay $200,000. At $110, the total is $400,000 again. The smallest payout is at $100, so max pain is $100.' },
         { h: 'Why price sometimes drifts toward it', p: 'Market makers who sold those options hedge continuously. As expiry nears and time value collapses, that hedging tends to dampen moves away from the heaviest open interest. The effect is real but weak — it is a gravitational pull, not a rail.' },
         { h: 'When it matters and when it does not', p: 'The pull is strongest in the last days before a monthly expiry on a liquid name with concentrated open interest. It is close to meaningless right after a new cycle opens, or when news is repricing the stock faster than dealers can hedge.' },
         { h: 'How we show it', p: 'We publish max pain next to the current price so the gap is visible at a glance. A wide gap late in an expiry cycle is the setup worth noticing; the same gap on the first day of a cycle usually is not.' },
@@ -184,12 +185,13 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
     },
     'max-pain': {
       slug: 'max-pain',
-      title: '맥스페인이란? 옵션 만기의 «가격 자석» 설명',
-      desc: '맥스페인은 가장 많은 옵션이 휴지가 되는 행사가입니다. 계산 방법, 만기 직전에 가격이 그쪽으로 끌리는 이유, 그리고 의미가 없어지는 순간을 설명합니다.',
+      title: '맥스페인 뜻과 계산법 — 숫자 예시로 쉽게',
+      desc: '맥스페인(Max Pain) 뜻: 옵션 만기 때 매수자가 돌려받는 돈의 합이 가장 작아지는 행사가입니다. 행사가 3개짜리 예시로 계산해 보고, 주가가 그쪽으로 끌리는 이유와 의미가 없는 때를 설명합니다.',
       h1: '맥스페인, 제대로 읽기',
       lead: '맥스페인은 미결제 옵션의 총 가치가 가장 크게 소멸하는 가격입니다. 옵션 매수자 집단 전체에 가장 큰 «고통»을 주는 가격이라는 뜻입니다.',
       sections: [
         { h: '계산 방법', p: '모든 행사가마다, 주가가 정확히 그 값으로 마감했을 때 미결제 콜과 풋이 갖게 될 가치를 전부 더합니다. 그 합이 가장 작은 행사가가 맥스페인입니다. 미결제약정에 대한 산수일 뿐, 예측 모형이 아닙니다.' },
+        { h: '숫자로 해 보는 예시', p: '행사가가 $90·$100·$110 세 개뿐이라고 해 봅시다. 남아 있는 콜은 차례로 100·200·300계약, 풋은 300·200·100계약입니다. 주가가 $90에 끝나면 콜은 받을 돈이 없고 풋이 모두 $400,000를 받습니다(1계약은 100주). $100에 끝나면 콜과 풋을 합쳐 $200,000, $110에 끝나면 다시 $400,000입니다. 합이 가장 작은 $100가 맥스페인입니다.' },
         { h: '가격이 끌리는 이유', p: '그 옵션을 판 마켓메이커는 계속 헤지합니다. 만기가 가까워져 시간가치가 무너질수록, 그 헤지가 미결제약정이 몰린 곳에서 멀어지는 움직임을 억제하는 방향으로 작동합니다. 실재하지만 약한 효과입니다 — 레일이 아니라 «중력»입니다.' },
         { h: '의미 있을 때와 없을 때', p: '월물 만기 직전 며칠, 유동성 있는 종목, 미결제약정이 한 곳에 몰렸을 때 가장 강합니다. 새 사이클이 막 열린 직후나, 딜러가 헤지하는 속도보다 뉴스가 주가를 다시 매기는 속도가 빠를 때는 거의 무의미합니다.' },
         { h: '우리 화면에서', p: '현재가 바로 옆에 맥스페인을 띄워 격차가 한눈에 보이게 했습니다. 만기 사이클 후반의 큰 격차가 눈여겨볼 구도이고, 사이클 첫날의 같은 격차는 보통 아닙니다.' },
@@ -313,12 +315,13 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
     },
     'max-pain': {
       slug: 'max-pain',
-      title: 'マックスペインとは？オプション満期の「価格の磁石」',
-      desc: 'マックスペインは、最も多くのオプションが無価値で満期を迎える権利行使価格です。計算方法、満期直前に価格が引き寄せられる理由、意味を失う場面を解説します。',
+      title: 'マックスペインとは？意味と計算方法を数字の例で解説',
+      desc: 'マックスペインとは、オプション満期時に買い手が受け取る金額の合計が最も小さくなる権利行使価格です。3つの行使価格の例で計算し、株価が引き寄せられる理由と意味を失う場面を解説します。',
       h1: 'マックスペインの読み方',
       lead: 'マックスペインは、建玉の総価値が最も大きく消滅する価格です。オプション買い手全体に最大の「痛み」を与える価格、という意味です。',
       sections: [
         { h: '計算方法', p: '各権利行使価格について、株価がちょうどそこで引けた場合に建玉のコールとプットが持つ価値をすべて合計します。その合計が最小になる価格がマックスペインです。建玉に対する算術であり、予測モデルではありません。' },
+        { h: '数字で見る計算例', p: '行使価格が$90・$100・$110の3つだけだとします。残っているコールは順に100・200・300枚、プットは300・200・100枚です。株価が$90で終わればコールはゼロ、プットの受取額は合計$400,000です（1枚は100株）。$100で終わればコールとプットの合計は$200,000、$110で終われば再び$400,000。合計が最も小さい$100がマックスペインです。' },
         { h: '価格が引き寄せられる理由', p: 'そのオプションを売ったマーケットメイカーは継続的にヘッジします。満期が近づき時間価値が崩れるほど、そのヘッジが建玉の厚い水準から離れる動きを抑える方向に働きます。実在するが弱い効果です — レールではなく「重力」です。' },
         { h: '効く場面と効かない場面', p: '月限の満期直前の数日、流動性のある銘柄、建玉が一点に集中しているときに最も強く働きます。新しいサイクルが始まった直後や、ディーラーのヘッジより速くニュースが株価を値洗いしているときはほぼ無意味です。' },
         { h: '当社の表示', p: '現在値のすぐ横にマックスペインを置き、乖離が一目で分かるようにしています。満期サイクル後半の大きな乖離が注目すべき構図で、サイクル初日の同じ乖離は通常そうではありません。' },
