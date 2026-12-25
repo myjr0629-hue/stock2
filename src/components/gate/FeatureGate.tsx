@@ -19,6 +19,8 @@ import { useTier, type UserTier } from '@/contexts/TierContext';
 import { Lock, ArrowRight, Crown, Zap, Info } from 'lucide-react';
 import { Link } from '@/i18n/routing';
 import { useTranslations } from 'next-intl';
+import { Capacitor } from '@capacitor/core';
+import { WEB_TRIAL_DAYS } from '@/lib/stripeTrial';
 
 // ============================================================
 // TYPES
@@ -98,6 +100,9 @@ export function FeatureGate({
 }: FeatureGateProps) {
     const { hasAccess, loading, tier } = useTier();
     const gt = useTranslations('gate');
+    const pt = useTranslations('pricing');
+    // 웹 결제(Stripe) 체험 안내 — 스토어 앱 안에서는 절대 보이지 않는다(스토어 규정). 잠금 화면은 등급 확인 뒤 브라우저에서만 그려진다.
+    const trialLine = !Capacitor.isNativePlatform();
     const [showUpgrade, setShowUpgrade] = useState(false);
     const [showTooltip, setShowTooltip] = useState(false);
 
@@ -286,6 +291,8 @@ export function FeatureGate({
                             >
                                 {gt('unlockWith', { tier: tierLabel })} <ArrowRight className="w-3.5 h-3.5" />
                             </Link>
+                            {/* ★12/26 웹 첫 구독 7일 체험 — 전엔 가격 화면까지 가야만 알 수 있었다 */}
+                            {trialLine && <p className="text-center text-xs text-slate-200">{pt('trialTitle', { days: WEB_TRIAL_DAYS })}</p>}
                         </div>
                     )}
                 </div>
@@ -378,6 +385,7 @@ export function FeatureGate({
                             <Crown className="w-3.5 h-3.5" />
                             {gt('viewAll', { tier: tierLabel })}
                         </Link>
+                        {trialLine && <p className="text-center text-xs text-slate-200">{pt('trialTitle', { days: WEB_TRIAL_DAYS })}</p>}
                     </div>
                 </div>
             </div>
