@@ -19,6 +19,7 @@ import {
 import { fmtEpsUsd, fmtRevUsd } from '@/lib/earnings/earningsBrief';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import type { Loc } from '@/lib/earningsWeek';
+import { dateStatusFaq } from '@/lib/seo/earningsDateStatus';
 import EarningsAppBar from '@/components/seo/EarningsAppBar';
 
 // (layout 이 headers() 를 읽어 매 요청 동적 렌더다 — 신선도는 서비스의 5분 메모가 정한다)
@@ -154,10 +155,13 @@ export default async function EarningsTickerPage(props: Props) {
   const following = released ? view.following : null;
   const guidance = showActualsGuidance(ticker);
   const moveUnavailable = guidance ? undefined : c.moveUnavailable;
-  const faq = c.faq({
+  const baseFaq = c.faq({
     name, ticker, calendarOk: view.calendarOk, recordsOk: view.recordsOk, packOk: view.packOk, moveUnavailable, nextDate: upcoming ? dateText(upcoming) : null, timeLine, pct, method, last,
     reportedDate: released && next ? longDate(next.date, l) : null, followingDate: following ? dateText(following) : null,
   });
+  // 첫 질문(발표일은 언제) 바로 뒤에 «확정됐나요» — 회사 공지 기록이 있는 종목만
+  const statusFaq = dateStatusFaq(name, ticker, upcoming, l, nowMs);
+  const faq = statusFaq ? [baseFaq[0]!, statusFaq, ...baseFaq.slice(1)] : baseFaq;
   const beyond = view.history.filter((r) => r.beyond).length;
   const href = earningsAppHref(ticker, l);
   const hasFlow = isFlowTicker(ticker) && FLOW_SET.has(ticker);

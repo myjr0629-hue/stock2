@@ -125,7 +125,7 @@ const WEEK_NOW = ms('2026-10-11T16:00:00Z');   // 일요일 낮(ET 12:00) → �
   });
   t('목록에 없는 주(예: 10/26~10/30 일부)는 비지 않고, 먼 주는 빈 배열 — 추정 날짜는 만들지 않는다', () => {
     const w2 = EW.selectWeekEntries(C.CONFIRMED_EARNINGS, '2026-10-19', '2026-10-23').map((x) => `${x.ticker}@${x.date}`);
-    assert.deepEqual(w2.sort(), ['IBM@2026-10-21', 'LRCX@2026-10-21', 'NEE@2026-10-21', 'NFLX@2026-10-20', 'TSLA@2026-10-21']);
+    assert.deepEqual(w2.sort(), ['IBM@2026-10-21', 'LRCX@2026-10-21', 'NEE@2026-10-21', 'NFLX@2026-10-20', 'SPCX@2026-10-20', 'TSLA@2026-10-21']);
     assert.deepEqual(EW.selectWeekEntries(C.CONFIRMED_EARNINGS, '2027-03-01', '2027-03-05'), []);
   });
   t('목록의 etTime 은 «HH:MM»이고 실제 존재하는 ET 시각이다(근거 있는 항목에만)', () => {

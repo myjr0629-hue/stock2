@@ -875,6 +875,13 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: '실적 보도자료(8-K 첨부 99) 원문 — EDGAR 접수 2026-10-27 07:02 EDT → 장 시작 전.',
   },
   {
+    ticker: 'SPCX', date: '2026-10-20', hour: 'amc', callEtTime: '16:30', sourceKind: 'company-pr', announcedOn: '2026-10-16', verifiedAt: '2026-12-25T03:46:00Z',
+    sourceUrl: 'https://ir.spacex.com/updates/releases-details/2026/SpaceX-to-Post-Third-Quarter-2026-Results-and-Host-Webcast-on-October-20-2026-2026-QssQGye3im/default.aspx',
+    checkUrl: 'https://driveteslacanada.ca/spacex/spacex-q3-2026-earnings-october-20/',
+    quote: 'results on Tuesday, October 20',
+    note: '회사 IR 보도자료 2026-10-16(PDF 원문 확인: 장 마감 후, 웹캐스트 4:30pm ET) — 기계 판독은 보도 사본.',
+  },
+  {
     ticker: 'SRE', date: '2026-11-05', hour: 'bmo', callEtTime: '12:00', sourceKind: 'company-pr', announcedOn: '2026-10-19', verifiedAt: '2026-11-03T19:15:00Z',
     sourceUrl: 'https://finviz.com/news/404197/sempra-to-report-third-quarter-2026-earnings-on-november-5',
     quote: 'ET on Thursday, November 5. Senior leaders',

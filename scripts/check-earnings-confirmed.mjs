@@ -54,7 +54,8 @@ for (const c of CONFIRMED_EARNINGS) {
 }
 for (const p of PENDING_EARNINGS) {
   const tag = `PENDING ${p.ticker}`;
-  if (seenTicker.has(p.ticker)) problems.push(`${tag}: CONFIRMED 와 겹친다`);
+  // 지난 분기 기록과는 겹쳐도 된다 — 확인 시각 뒤의 확정일이 있을 때만 모순
+  if (CONFIRMED_EARNINGS.some((c) => c.ticker === p.ticker && c.date >= p.checkedAt.slice(0, 10))) problems.push(`${tag}: CONFIRMED 와 겹친다`);
   if (!YMD.test(p.until)) problems.push(`${tag}: until`);
   if (!/^\d{4}-\d{2}-\d{2}T/.test(p.checkedAt)) problems.push(`${tag}: checkedAt`);
 }
