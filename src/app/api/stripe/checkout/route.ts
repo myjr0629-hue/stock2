@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getStripe, STRIPE_PRICES } from '@/lib/stripe';
 import { createClient } from '@/lib/supabase/server';
 import { checkoutResumePath, loginPathWithNext } from '@/lib/auth/safeNext';
+import { WEB_TRIAL_DAYS, hadWebSubscription, type TrialProfile } from '@/lib/stripeTrial';
 
 // ============================================================================
 // 웹 결제 세션 (2026-09-30 수리: 결제가 계정에 연결되지 않던 결함)
@@ -15,7 +16,7 @@ import { checkoutResumePath, loginPathWithNext } from '@/lib/auth/safeNext';
 //     이미 PRO·ELITE 면 새 결제 대신 요금 페이지로(이중 결제 방지).
 //   세션에 계정 ID 를 싣는다: client_reference_id + metadata.supabase_user_id(+ 구독 metadata).
 //   웹훅은 client_reference_id → metadata 순으로 계정을 찾아 등급을 붙인다(webhook/route.ts).
-// 가격·등급·요금 페이지는 바꾸지 않았다(대표 9/30 «웹은 웹 앱은 앱이다»).
+// 가격·등급은 바꾸지 않았다(대표 9/30 «웹은 웹 앱은 앱이다»). 12/26 처음 구독자 7일 무료 체험 추가(lib/stripeTrial).
 // ============================================================================
 
 type Plan = 'pro' | 'elite';
@@ -37,20 +38,18 @@ async function currentUser() {
     return { supabase, user: user && user.id ? user : null };
 }
 
-/** 로그인 뒤 이어가기에서 이미 PRO·ELITE 인 계정이면 새 결제를 만들지 않는다(이중 결제 방지) → 요금 페이지(업·다운그레이드 화면).
- *  조회가 실패하면 막지 않는다(예전 동작 = 확인 없이 결제). */
-async function alreadyPaid(supabase: Awaited<ReturnType<typeof createClient>>, userId: string): Promise<boolean> {
+/** 계정의 등급·Stripe 기록. ok=false 는 조회 실패 — 결제는 막지 않되(예전 동작) 체험은 주지 않는다(중복 체험 방지). */
+async function readProfile(supabase: Awaited<ReturnType<typeof createClient>>, userId: string): Promise<{ ok: boolean; row: (TrialProfile & { tier?: string }) | null }> {
     try {
-        const { data, error } = await supabase.from('user_profiles').select('tier').eq('user_id', userId).maybeSingle();
-        if (error || !data) return false;
-        return data.tier === 'pro' || data.tier === 'elite';
+        const { data, error } = await supabase.from('user_profiles').select('tier, stripe_customer_id, stripe_subscription_id').eq('user_id', userId).maybeSingle();
+        return error ? { ok: false, row: null } : { ok: true, row: data };
     } catch {
-        return false;
+        return { ok: false, row: null };
     }
 }
 
-async function createSession(args: { plan: Plan; billing: Billing; locale: 'ko' | 'en' | 'ja'; priceId: string; userId: string; email?: string | null; origin: string }) {
-    const { plan, billing, locale, priceId, userId, email, origin } = args;
+async function createSession(args: { plan: Plan; billing: Billing; locale: 'ko' | 'en' | 'ja'; priceId: string; userId: string; email?: string | null; origin: string; trial: boolean }) {
+    const { plan, billing, locale, priceId, userId, email, origin, trial } = args;
     const sessionParams: Record<string, any> = {
         mode: 'subscription',
         line_items: [{ price: priceId, quantity: 1 }],
@@ -60,7 +59,12 @@ async function createSession(args: { plan: Plan; billing: Billing; locale: 'ko' 
         // 계정 연결 — 웹훅이 이 값으로 user_profiles.tier 를 붙인다
         client_reference_id: userId,
         metadata: { plan, billing, supabase_user_id: userId },
-        subscription_data: { metadata: { plan, billing, supabase_user_id: userId } },
+        subscription_data: {
+            metadata: { plan, billing, supabase_user_id: userId },
+            // 처음 구독하는 계정만 7일 무료 — 결제 수단이 사라졌으면 청구 대신 끝낸다
+            ...(trial ? { trial_period_days: WEB_TRIAL_DAYS, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}),
+        },
+        payment_method_collection: 'always',
         allow_promotion_codes: true,
     };
     if (email) sessionParams.customer_email = email;
@@ -78,7 +82,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'Invalid plan or billing' }, { status: 400 });
         }
 
-        const { user } = await currentUser();
+        const { supabase, user } = await currentUser();
         if (!user) {
             // 결제 전에 로그인 — 끝나면 GET 으로 돌아와 결제를 이어간다
             return NextResponse.json({
@@ -88,7 +92,8 @@ export async function POST(req: NextRequest) {
         }
 
         const origin = req.headers.get('origin') || 'https://signumhq.com';
-        const session = await createSession({ plan, billing, locale, priceId, userId: user.id, email: user.email, origin });
+        const profile = await readProfile(supabase, user.id);
+        const session = await createSession({ plan, billing, locale, priceId, userId: user.id, email: user.email, origin, trial: profile.ok && !hadWebSubscription(profile.row) });
         return NextResponse.json({ url: session.url });
     } catch (err: any) {
         console.error('[Stripe Checkout] Error:', err.message);
@@ -113,10 +118,11 @@ export async function GET(req: NextRequest) {
         if (!user) {
             return NextResponse.redirect(`${origin}${loginPathWithNext(locale, checkoutResumePath(plan, billing, locale))}`, { status: 303, ...noStore });
         }
-        if (await alreadyPaid(supabase, user.id)) {
+        const profile = await readProfile(supabase, user.id);
+        if (profile.row?.tier === 'pro' || profile.row?.tier === 'elite') {
             return NextResponse.redirect(`${origin}/${locale}/pricing`, { status: 303, ...noStore });
         }
-        const session = await createSession({ plan, billing, locale, priceId, userId: user.id, email: user.email, origin });
+        const session = await createSession({ plan, billing, locale, priceId, userId: user.id, email: user.email, origin, trial: profile.ok && !hadWebSubscription(profile.row) });
         if (!session.url) throw new Error('no session url');
         return NextResponse.redirect(session.url, { status: 303, ...noStore });
     } catch (err: any) {

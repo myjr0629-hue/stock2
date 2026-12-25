@@ -35,7 +35,9 @@ export async function GET(request: Request) {
     }
 
     // Return the user to an error page with instructions
-    const failed = NextResponse.redirect(`${finalOrigin}/ko/login?error=auth_error`)
+    //   쓰던 언어의 로그인 화면으로(모르면 예전처럼 ko) — 로그인 화면이 남긴 돌아갈 곳(next)에서 언어를 읽는다
+    const lang = next.match(/^\/(ko|en|ja)(?=\/|\?|$)/)?.[1] || next.match(/[?&]locale=(ko|en|ja)(?=&|$)/)?.[1] || 'ko'
+    const failed = NextResponse.redirect(`${finalOrigin}/${lang}/login?error=auth_error`)
     failed.cookies.set(NEXT_COOKIE, '', { path: '/', maxAge: 0 })
     return failed
 }

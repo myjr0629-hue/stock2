@@ -32,7 +32,7 @@ const stub = (p: string, exports: any) => {
 
 // ── 가짜 Supabase(로그인 사용자·프로필 조회·코드 교환) ──
 let authUser: { id: string; email?: string } | null = null;
-let profileRow: { tier: string } | null = null;
+let profileRow: { tier: string; stripe_customer_id?: string | null; stripe_subscription_id?: string | null } | null = null;
 let profileErr: any = null;
 let profileQueries = 0;
 const serverClient = {
@@ -186,7 +186,7 @@ const RESUME_KO_PRO_M = '/api/stripe/checkout?plan=pro&billing=monthly&locale=ko
     assert.equal(p.locale, 'en');
     assert.equal(p.allow_promotion_codes, true);
     assert.match(p.success_url, /\/en\/pricing\?session_id=\{CHECKOUT_SESSION_ID\}&success=true$/);
-    assert.equal(profileQueries, 0, '요금 페이지 버튼 경로는 예전처럼 등급 조회 없이');
+    assert.equal(profileQueries, 1, '처음 구독인지 보려고 한 번만 조회(12/26 체험)');
   });
   await ta('잘못된 요금제·주기 → 400 · 세션 없음', async () => {
     authUser = { id: 'user-abc' };
@@ -195,6 +195,46 @@ const RESUME_KO_PRO_M = '/api/stripe/checkout?plan=pro&billing=monthly&locale=ko
       assert.equal(r.status, 400, JSON.stringify(body));
     }
     assert.equal(created.length, 0);
+  });
+
+  console.log('━━━ 7일 무료 체험(12/26) ━━━');
+  const trialOf = (p: any) => p.subscription_data.trial_period_days;
+  await ta('처음 구독 → 7일 체험 · 카드는 항상 받음 · 결제 수단이 없으면 청구 대신 종료(POST·GET 같음)', async () => {
+    authUser = { id: 'user-new' };
+    for (const row of [null, { tier: 'free' }, { tier: 'free', stripe_customer_id: null, stripe_subscription_id: null }]) {
+      profileRow = row; created.length = 0;
+      await post({ plan: 'pro', billing: 'monthly', locale: 'en' });
+      await get('?plan=elite&billing=yearly&locale=ja');
+      assert.equal(created.length, 2);
+      for (const p of created) {
+        assert.equal(trialOf(p), 7);
+        assert.equal(p.payment_method_collection, 'always');
+        assert.deepEqual(p.subscription_data.trial_settings, { end_behavior: { missing_payment_method: 'cancel' } });
+        assert.equal(p.subscription_data.metadata.supabase_user_id, 'user-new', '웹훅이 쓰는 계정 ID 는 그대로');
+      }
+    }
+  });
+  await ta('구독한 적 있는 계정·조회 실패 → 체험 없이 결제(막지는 않음)', async () => {
+    authUser = { id: 'user-back' };
+    for (const row of [{ tier: 'free', stripe_customer_id: 'cus_1' }, { tier: 'free', stripe_subscription_id: 'sub_1' }]) {
+      profileRow = row; created.length = 0;
+      await post({ plan: 'pro', billing: 'monthly', locale: 'en' });
+      await get('?plan=pro&billing=monthly&locale=en');
+      assert.deepEqual(created.map(trialOf), [undefined, undefined]);
+      assert.ok(created.every((p) => !p.subscription_data.trial_settings));
+    }
+    profileRow = null; profileErr = { message: 'db down' }; created.length = 0;
+    await post({ plan: 'pro', billing: 'monthly', locale: 'en' });
+    assert.deepEqual(created.map(trialOf), [undefined]);
+  });
+  await ta('체험 문구 — 세 언어 모두 있고, 요금 페이지는 결제와 같은 날수 상수를 쓴다', () => {
+    for (const l of ['en', 'ko', 'ja']) {
+      const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', `src/messages/${l}.json`), 'utf8')).pricing;
+      assert.ok(m.trialTitle.includes('{days}') && m.trialThenMonth.includes('${price}') && m.trialThenYear.includes('${price}'), l);
+    }
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src/app/[locale]/pricing/page.tsx'), 'utf8');
+    assert.ok(src.includes("t('trialTitle', { days: WEB_TRIAL_DAYS })"));
+    assert.ok(src.includes("{trialNote('pro')}") && src.includes("{trialNote('elite')}"));
   });
 
   console.log('━━━ 로그인 뒤 이어가기(GET) ━━━');
@@ -319,6 +359,9 @@ const RESUME_KO_PRO_M = '/api/stripe/checkout?plan=pro&billing=monthly&locale=ko
     assert.equal(bad.loc, `${SITE}/ko/login?error=auth_error`);
     assert.equal(bad.next?.maxAge, 0);
     assert.equal((await callback('')).loc, `${SITE}/ko/login?error=auth_error`);
+    assert.equal((await callback('?code=bad', { shq_next: encodeURIComponent('/en') })).loc, `${SITE}/en/login?error=auth_error`, '쓰던 언어로');
+    assert.equal((await callback('?code=bad', { shq_next: encodeURIComponent('/api/stripe/checkout?plan=pro&billing=monthly&locale=ja') })).loc, `${SITE}/ja/login?error=auth_error`);
+    assert.equal((await callback('?code=ok', { shq_next: encodeURIComponent('/en') })).loc, `${SITE}/en`, '영어 사용자가 한국어 홈으로 떨어지지 않는다');
     assert.equal((await callback('?code=ok&next=%2Fko%2Fpricing', {}, 'http://localhost:3000')).loc, 'http://localhost:3000/ko/pricing');
   });
 
@@ -327,8 +370,8 @@ const RESUME_KO_PRO_M = '/api/stripe/checkout?plan=pro&billing=monthly&locale=ko
     const src = fs.readFileSync(path.join(__dirname, '..', 'src/app/[locale]/login/page.tsx'), 'utf8');
     assert.equal(src.split('redirectTo: `${window.location.origin}/auth/callback`,').length - 1, 1);
     assert.equal(src.split('emailRedirectTo: `${window.location.origin}/auth/callback`,').length - 1, 1);
-    assert.ok(src.indexOf('rememberNext();') < src.indexOf('signInWithOAuth('), '구글 로그인 전에 저장');
-    assert.ok(src.lastIndexOf('rememberNext();') < src.indexOf('supabase.auth.signUp('), '이메일 가입 전에 저장');
+    assert.ok(src.indexOf('rememberNext(`/${locale}`);') < src.indexOf('signInWithOAuth('), '구글 로그인 전에 저장');
+    assert.ok(src.lastIndexOf('rememberNext(`/${locale}`);') < src.indexOf('supabase.auth.signUp('), '이메일 가입 전에 저장');
     assert.match(src, /const next = nextFromUrl\(\);\s*\n\s*if \(next\.startsWith\('\/api\/'\)\) \{ window\.location\.assign\(next\); return; \}\s*\n\s*router\.push\(next \|\| '\/'\);/);
   });
 

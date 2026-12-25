@@ -4,6 +4,7 @@ import { useState, useCallback } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Link, useRouter } from "@/i18n/routing";
 import { useTier } from "@/contexts/TierContext";
+import { WEB_TRIAL_DAYS } from '@/lib/stripeTrial';
 import DowngradeToFreeModal from "@/components/DowngradeToFreeModal";
 
 import {
@@ -205,6 +206,16 @@ export default function PricingPage() {
     const proOriginal = isAnnual ? proFoundingMonthly : proPriceMonthly;
     const elitePrice = isAnnual ? eliteAnnualMonthly : eliteFoundingMonthly;
     const eliteOriginal = isAnnual ? eliteFoundingMonthly : elitePriceMonthly;
+
+    // 7일 무료 체험 안내 — 결제 세션과 같은 날수(lib/stripeTrial). 이미 구독 중이면 안 보인다.
+    const trialNote = (plan: 'pro' | 'elite') => (tier === 'pro' || tier === 'elite') ? null : (
+        <p className="mb-3 text-center text-sm text-slate-200 leading-relaxed">
+            <span className="block font-bold text-white">{t('trialTitle', { days: WEB_TRIAL_DAYS })}</span>
+            {t(isAnnual ? 'trialThenYear' : 'trialThenMonth', {
+                price: isAnnual ? (plan === 'pro' ? proAnnualMonthly : eliteAnnualMonthly) * 12 : plan === 'pro' ? proFoundingMonthly : eliteFoundingMonthly,
+            })}
+        </p>
+    );
 
     // ============================================================
     // FEATURE MATRIX DATA
@@ -500,12 +511,15 @@ export default function PricingPage() {
                                 {upgradeLoading ? '...' : t("downgradeCta")}
                             </button>
                         ) : (
+                            <>
+                            {trialNote('pro')}
                             <button
                                 onClick={() => handlePlanClick('pro')}
                                 className="w-full py-3.5 rounded-lg text-sm font-bold uppercase tracking-wider bg-gradient-to-r from-amber-500 to-amber-600 text-black hover:brightness-110 transition-all shadow-[0_0_20px_rgba(245,158,11,0.15)] font-jakarta"
                             >
                                 {t("proCta")}
                             </button>
+                            </>
                         )}
                     </div>
 
@@ -570,12 +584,15 @@ export default function PricingPage() {
                                 {upgradeLoading ? '...' : t("upgradeCta")} {!upgradeLoading && <ArrowRight className="w-4 h-4" />}
                             </button>
                         ) : (
+                            <>
+                            {trialNote('elite')}
                             <button
                                 onClick={() => handlePlanClick('elite')}
                                 className="w-full py-4 rounded-lg text-sm font-bold uppercase tracking-wider bg-gradient-to-r from-cyan-500 to-cyan-600 text-black hover:brightness-110 transition-all shadow-[0_0_30px_rgba(34,211,238,0.2)] flex items-center justify-center gap-2 font-jakarta"
                             >
                                 {t("eliteCta")} <ArrowRight className="w-4 h-4" />
                             </button>
+                            </>
                         )}
                     </div>
                 </div>

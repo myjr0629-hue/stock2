@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Mail, Lock, Loader2, AlertCircle, User, Check } from 'lucide-react';
 import Link from 'next/link';
 import { safeNext, nextCookieString } from '@/lib/auth/safeNext';
@@ -14,11 +14,12 @@ function nextFromUrl(): string {
     return safeNext(new URLSearchParams(window.location.search).get('next'), '');
 }
 /** 구글·이메일 가입은 /auth/callback 을 거친다 — redirectTo 는 그대로 두고 돌아갈 곳은 짧은 쿠키로 넘긴다(safeNext.ts). */
-function rememberNext() {
-    try { document.cookie = nextCookieString(nextFromUrl(), window.location.protocol === 'https:'); } catch { /* 쿠키 불가 → 예전처럼 홈 */ }
+function rememberNext(fallback: string) {
+    try { document.cookie = nextCookieString(nextFromUrl() || fallback, window.location.protocol === 'https:'); } catch { /* 쿠키 불가 → 예전처럼 홈 */ }
 }
 export default function LoginPage() {
     const t = useTranslations('auth');
+    const locale = useLocale();
     const tLegal = useTranslations('legal');
     const router = useRouter();
     const [isLogin, setIsLogin] = useState(true);
@@ -48,7 +49,7 @@ export default function LoginPage() {
         setLoading(true);
         setError(null);
 
-        rememberNext();
+        rememberNext(`/${locale}`);
         const { error } = await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
@@ -84,7 +85,7 @@ export default function LoginPage() {
                 router.refresh();
             }
         } else {
-            rememberNext(); // 이메일 확인 링크 → /auth/callback 이 이어받는다(같은 브라우저·30분 안)
+            rememberNext(`/${locale}`); // 이메일 확인 링크 → /auth/callback 이 이어받는다(같은 브라우저·30분 안)
             const { error, data } = await supabase.auth.signUp({
                 email,
                 password,

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { publicBase } from '@/lib/net/publicBase';
+import { markPageView } from '@/lib/marketing/pageViewMark';
 
 // pricing/page.tsx 가 'use client' 라 메타데이터를 export 할 수 없다 → 레이아웃에서 준다.
 // 2026-08-22 실측: 이 페이지 제목·설명이 홈과 «완전히 동일»했다(둘 다 루트 layout 값).
@@ -31,6 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   };
 }
 
-export default function PricingLayout({ children }: { children: ReactNode }) {
+export default async function PricingLayout({ children, params }: { children: ReactNode; params: Promise<{ locale: string }> }) {
+  await markPageView('pricing', (await params).locale); // 사람 페이지뷰 — 응답 뒤 집계
   return children;
 }
