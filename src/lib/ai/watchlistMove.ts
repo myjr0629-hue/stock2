@@ -175,6 +175,16 @@ function isRecap(title: string, f: Pick<MoveFacts, 'ticker' | 'date' | 'change'>
         || [...title.matchAll(/(\d+\.\d+)\s?%/g)].some(([, n]) => Math.abs(Number(n) - Math.abs(f.change)) < 0.06);
 }
 
+// Yahoo republishes write-ups of quarterly fund letters: "Meta Platforms (META) Shares Soared Following Launch of ..."
+// printed on Dec 24 about a move in September. The feed gives no author, but the form is fixed: the ticker in
+// parentheses and the performance in the past tense. Same-day coverage there is in the present tense or names the day.
+const LETTER_PAST = /\b(?:soared|surged|jumped|rallied|climbed|rose|gained|advanced|rebounded|fell|declined|dropped|slid|slipped|sank|tumbled|plunged|slumped|lagged|lifted|drove|pressured|detracted|contributed|benefited|outperform(?:s|ed|ance)?|underperform(?:s|ed|ance)?)\b|\bweighed (?:down )?on\b/i;
+const NAMES_TODAY = /\b(?:today|this morning|(?:mon|tues|wednes|thurs|fri)day)\b|\d(?:\.\d+)?\s?%/i;
+export function isLetterRecap(a: Pick<MoveArticle, 'title' | 'source' | 'host'>) {
+    return (/(?:^|\.)yahoo\.com$/i.test(a.host ?? '') || /yahoo|insider monkey/i.test(a.source))
+        && /\([A-Z]{1,5}(?:[.-][A-Z])?\)/.test(a.title) && LETTER_PAST.test(a.title) && !NAMES_TODAY.test(a.title);
+}
+
 export function inWindow(a: MoveArticle, f: Pick<MoveFacts, 'start' | 'end' | 'ticker' | 'date' | 'session' | 'change'>) {
     const ms = Date.parse(a.publishedAt);
     return /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(a.publishedAt)
@@ -211,6 +221,7 @@ export function buildMoveFacts(f: WhyFacts, at: number, articles: MoveArticle[],
         // "Closed higher" printed before today's close describes an earlier session.
         if (SAYS_CLOSED.test(a.title) && Date.parse(a.publishedAt) < etWallTimeToMs(date, sessionCloseMinutes(date))) return false;
         if (session !== 'pre' && /\bpre[- ]?market\b/i.test(a.title)) return false;
+        if (isLetterRecap(a)) return false;
         if (isCompanyTitle(ticker, a.title)) hasCompany = true;
         else if (!moveDirection(ticker, a.title, change, 'sector', date)) return false;
         const key = a.title.trim().toLowerCase().replace(/\s+/g, ' ');
