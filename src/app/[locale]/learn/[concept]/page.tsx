@@ -158,15 +158,6 @@ export default async function ConceptPage(
         </section>
       ))}
 
-      {concept === 'max-pain' && (
-        <section>
-          <h2 style={S.h2}>{MAX_PAIN_LIST[lc].h}</h2>
-          <div style={S.chips}>
-            {MAX_PAIN_TICKERS.map((x) => <a key={x} href={`/${lc}/flow/${x}`} style={S.chip}>{x} {MAX_PAIN_LIST[lc].word}</a>)}
-          </div>
-        </section>
-      )}
-
       <div style={S.ctaBox}>
         {/* ★ 개념 페이지는 «노출이 유일하게 오르는» 표면인데 여기엔 앱 링크가
             아예 없었다 — 읽고 나가는 것 말고 갈 곳이 없었다. 앱 스마트링크를
@@ -190,6 +181,15 @@ export default async function ConceptPage(
         )}
         <a href={`/${lc}/tickers`} style={S.cta2}>{t.tickers} →</a>
       </div>
+
+      {concept === 'max-pain' && (
+        <section>
+          <h2 style={S.h2}>{MAX_PAIN_LIST[lc].h}</h2>
+          <div style={S.chips}>
+            {MAX_PAIN_TICKERS.map((x) => <a key={x} href={`/${lc}/flow/${x}`} style={S.chip}>{x} {MAX_PAIN_LIST[lc].word}</a>)}
+          </div>
+        </section>
+      )}
 
       <div style={S.relH}>{t.more}</div>
       {c.related.map((r) => (
