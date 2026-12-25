@@ -78,13 +78,18 @@ t('lastChangeAt 이어받기 규칙 유지', () => {
     assert.match(job, /prevPrice === null\)[\s\S]*?quote\.lastChangeAt = quote\.updatedAt/);
     assert.match(job, /quote\.lastChangeAt = prev\?\.lastChangeAt/);
 });
-t('수집 함수 본문은 옛 라우트(git origin/main)와 한 글자도 다르지 않다', () => {
+t('수집 함수 본문은 의도한 변경 말고는 옛 라우트와 한 글자도 다르지 않다', () => {
     let old = '';
     try { old = require('node:child_process').execSync('git show fd91c7ba9:src/app/api/cron/market-feed/route.ts', { cwd: ROOT, encoding: 'utf8' }); } catch { console.log('    (git 기록 없음 — 건너뜀)'); return; }
     const cut = (s: string, a: RegExp, b: RegExp) => { const i = s.search(a); const j = s.search(b); return s.slice(i, j); };
     const oldBody = cut(old, /async function fetchOneQuote/, /export async function GET/);
     const newBody = cut(job, /export async function fetchOneQuote/, /export const FEAR_GREED_ID/).replace(/^export async function/gm, 'async function');
-    assert.equal(newBody.trim(), oldBody.trim());
+    // 2026-12-25 의도한 변경(직전 거래일 종가를 날짜로 확인 — tests/rolledPrevClose.test.ts)만 걷어내고 나머지를 옛 본문과 대조한다
+    const dated = newBody
+        .replace(/ {20}const stamps: number\[\][\s\S]*?\n {20}\}\);\n/, '')
+        .replace(/if \(dated != null\) \{\n {24}prevClose = dated;\n {20}\} else if \(idx >= 0\)/, 'if (idx >= 0)');
+    assert.notEqual(dated, newBody);
+    assert.equal(dated.trim(), oldBody.trim());
 });
 
 console.log('4) 라우트·워커 배선');

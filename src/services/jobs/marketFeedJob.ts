@@ -1,6 +1,7 @@
 import { setInCache, getFromCache } from '@/services/redisClient';
 import { YAHOO_CACHE_KEYS, type YahooQuote } from '@/services/yahooFinanceHub';
 import { reconcileIndexQuote } from '@/lib/indexQuoteReconcile';
+import { prevCloseFromDaily } from '@/lib/rolledPrevClose';
 import { captureFuturesCashClose } from '@/services/futuresCashClose';
 
 /**
@@ -131,6 +132,13 @@ export async function fetchOneQuote(symbol: string): Promise<YahooQuote | null> 
                 if (fallbackRes.ok) {
                     const fallbackData = await fallbackRes.json();
                     const closes = fallbackData?.chart?.result?.[0]?.indicators?.quote?.[0]?.close || [];
+                    const stamps: number[] = fallbackData?.chart?.result?.[0]?.timestamp || [];
+                    // 날짜로 확인된 직전 거래일 종가가 있으면 그것이 정본이다. 없을 때만 아래 추정 경로.
+                    const dated = prevCloseFromDaily({
+                        symbol,
+                        marketTimeSec: typeof meta.regularMarketTime === 'number' ? meta.regularMarketTime : null,
+                        daily: stamps.map((ts, k) => ({ ts, c: closes[k] })),
+                    });
                     const validCloses = closes.filter((c: number | null) => c !== null && c > 0.01);
                     // Walk back past bars that are effectively the SAME session as `price`
                     // (verified live: ^GSPC daily series ends [..., 7483.23, 7483.24] — Yahoo
@@ -139,7 +147,9 @@ export async function fetchOneQuote(symbol: string): Promise<YahooQuote | null> 
                     // genuinely flat prior day (≥0.01% move) selectable.
                     let idx = validCloses.length - 1;
                     while (idx >= 0 && Math.abs(validCloses[idx] - price) / price < 0.0001) idx--;
-                    if (idx >= 0) {
+                    if (dated != null) {
+                        prevClose = dated;
+                    } else if (idx >= 0) {
                         const dailyPick = validCloses[idx];
                         // Guard the missing-session daily series: if Yahoo gave a usable
                         // previousClose that DISAGREES with the daily pick by >0.5%, the daily
