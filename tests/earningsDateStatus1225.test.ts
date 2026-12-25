@@ -25,4 +25,8 @@ t('확정 — 공지일을 말한다 · 만료·표식 없음·일정 없음은 
 t('공지 간격은 회사 보도자료·공시, 2~90일만', () => {
   for (const c of CONFIRMED_EARNINGS) { const a = announcedAhead(c); if (a != null) assert.ok(a >= 2 && a <= 90 && c.sourceKind !== 'news-citing-ir' && c.sourceKind !== 'ir-site'); }
 });
+t('공지 목록에 올라도 회사 이름을 잃지 않는다(SPCX)', () => {
+  const { nameWithTicker } = require('../src/lib/seo/earningsPage');
+  assert.equal(nameWithTicker('SPCX', 'en'), 'SpaceX (SPCX)'); assert.match(nameWithTicker('SPCX', 'ko'), /^.+\(SPCX\)$/); assert.match(nameWithTicker('SPCX', 'ja'), /^.+\(SPCX\)$/);
+});
 console.log(n + '건 통과');

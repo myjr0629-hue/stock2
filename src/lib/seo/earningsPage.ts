@@ -50,7 +50,8 @@ export function companyNames(ticker: string): { en: string; ko: string; ja: stri
   const c = EARNINGS_COMPANIES[ticker];
   if (c) return { en: c.en, ko: c.ko, ja: c.ja };
   if (COMPANY_NAMES[ticker]) return COMPANY_NAMES[ticker];
-  const en = isDatePage(ticker) && EARNINGS_INDEX_NAMES.get(ticker);
+  // 공지 목록에 올라 «채점표 종목»이 돼도 이름을 잃지 않는다(12/25 SPCX 제목에서 «SpaceX»가 빠졌던 일)
+  const en = EARNINGS_INDEX_NAMES.get(ticker);
   return en ? { en, ko: tickerName(ticker, 'ko', en), ja: tickerName(ticker, 'ja', en) } : null;
 }
 
