@@ -398,6 +398,7 @@ export async function GET(request: NextRequest) {
   // ★2026-09-23 실측: 소셜 클릭의 81% 가 PC 였다(2일 83클릭 중 67). PC 에서 apps.apple.com 을 열면
   //   폰에 설치할 방법이 없다 — 발행을 늘려도 설치가 안 늘던 기계적 원인. 자세한 근거는 desktopHandoff.ts.
   //   ★2026-10-04 단순화: QR·«폰으로 보내기»는 12일 QR 1·보내기 0 이라 지웠다 — Play 원격 설치 버튼 + «App Store 에서 SIGNUM HQ 검색» 안내만.
+  //   ★2026-12-26 아이폰 칸의 QR 은 되살렸고, iPadOS(맥 UA)는 App Store 로 바로 보낸다(근거 desktopHandoff.ts).
   //   ⚠ 반드시 no-store + Vary: User-Agent — CDN 이 이 HTML 을 폰에게 주면 폰이 스토어로 못 간다.
   try {
     const html = await desktopHandoffHtml({
@@ -406,6 +407,7 @@ export async function GET(request: NextRequest) {
       lang: visitorLang(fromTag, request.nextUrl.searchParams.get('l'), request.headers.get('accept-language')),
       // PC 에서 Play 웹 «설치» → 내 폰 선택 = 원격 설치. 획득 보고서에서 따로 보이게 utm_medium=pc_play
       playStoreUrl: playUrlWithReferrer(PLAY_STORE_URL, fromTag || 'desktop', 'signum', 'pc_play', undefined, campaignId),
+      appStoreUrl: appleStoreUrl(APP_STORE_URL, fromTag, 'signum'),
     });
     return new NextResponse(html, previewResponseInit());
   } catch {

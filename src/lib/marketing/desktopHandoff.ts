@@ -27,6 +27,10 @@ import { COMEBACK_MONTHS, COMEBACK_PRICES, isComebackCode } from '@/lib/app/come
  *   안드로이드에는 Play 웹 «설치»(PC 에서 눌러 내 폰에 원격 설치, utm_medium=pc_play) 버튼 하나만 둔다.
  *   예전 QR·보내기 링크로 폰에서 들어오는 요청(via=qr|send)은 /app 이 여전히 따로 센다(이미 퍼진 링크 대비).
  *
+ * ★2026-12-26 아이폰 칸에 QR 만 되살렸다(검색 안내는 그대로). 10/4 의 «12일에 QR 1»은 사람 클릭이 4건뿐인 때의 값이라 실패 근거가 못 된다.
+ *   지금은 사람으로 판정된 PC 클릭이 2주 약 77건인데 아이폰 사용자는 이름을 직접 쳐야만 했다. 판독 1/9 mkt:attr:qr:<태그>.
+ *   iPadOS(맥 UA)는 여기로 떨어지면 스토어로 갈 길이 없었다 → 터치 되는 «맥»은 App Store 로 바로 보낸다(코드 화면과 같은 방식).
+ *
  * 안전: 이 응답은 사람(PC)에게만 간다. 미리보기 봇은 라우트 앞단에서 이미 갈라진다.
  *       반드시 `no-store` + `Vary: User-Agent` 로 내보낸다 — CDN 이 이 HTML 을 캐시해 «폰»에게 주면
  *       폰 사용자가 스토어로 못 간다(2026-09-20 봇 HTML 캐시 사고와 같은 구조, §bot-branch-html-gets-cached-for-humans).
@@ -37,7 +41,7 @@ const SITE = 'https://www.signumhq.com';
 type Txt = {
   h1: string; lead: string; note: string;
   andTitle: string; andBtn: string; andHelp: string;
-  iosTitle: string; iosText: string;
+  iosTitle: string; iosScan: string; iosText: string;
 };
 const T: Record<PreviewLang, Txt> = {
   en: {
@@ -48,7 +52,8 @@ const T: Record<PreviewLang, Txt> = {
     andBtn: 'Install from Google Play',
     andHelp: 'On this computer, click Install and pick your phone — it installs straight to your phone (same Google account).',
     iosTitle: 'iPhone?',
-    iosText: 'Open the App Store on your iPhone and search for',
+    iosScan: 'Point your iPhone camera here to open the App Store.',
+    iosText: 'Or search the App Store for',
   },
   ko: {
     h1: 'SIGNUM HQ 를 폰에 설치하세요',
@@ -58,7 +63,8 @@ const T: Record<PreviewLang, Txt> = {
     andBtn: 'Google Play 에서 설치',
     andHelp: '이 PC 에서 [설치]를 누르고 내 휴대폰을 고르면 폰에 바로 설치됩니다(같은 Google 계정).',
     iosTitle: '아이폰이라면',
-    iosText: '아이폰에서 App Store 를 열고 이렇게 검색하세요',
+    iosScan: '아이폰 카메라로 비추면 App Store 가 열립니다.',
+    iosText: '또는 App Store 에서 이렇게 검색하세요',
   },
   ja: {
     h1: 'SIGNUM HQ をスマホに入れる',
@@ -68,7 +74,8 @@ const T: Record<PreviewLang, Txt> = {
     andBtn: 'Google Playでインストール',
     andHelp: 'このPCで[インストール]を押してスマホを選ぶと、スマホに直接インストールされます(同じGoogleアカウント)。',
     iosTitle: 'iPhoneなら',
-    iosText: 'iPhoneでApp Storeを開いて、こう検索してください',
+    iosScan: 'iPhoneのカメラで読み取ってください。',
+    iosText: 'または、App Storeでこう検索してください',
   },
 };
 
@@ -79,20 +86,29 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
 
+/** PC 화면 QR 의 주소 — 같은 스마트링크 + via=qr(원래 태그로 집계되고 QR 은 mkt:attr:qr 로 따로 센다). */
+export function handoffScanUrl(fromTag: string | null, lang: PreviewLang): string {
+  return `${SITE}/app?from=${encodeURIComponent(fromTag || 'desktop')}&l=${lang}&via=qr`;
+}
+
 export async function desktopHandoffHtml(opts: {
   fromTag: string | null;
   lang: PreviewLang;
   playStoreUrl: string;
+  /** iPadOS(맥 UA)만 여기로 바로 보낸다. */
+  appStoreUrl: string;
 }): Promise<string> {
-  const { lang, playStoreUrl } = opts;
+  const { fromTag, lang, playStoreUrl, appStoreUrl } = opts;
   const t = T[lang];
   const copy = COPY.signum[lang];
   const card = `${SITE}/promo/card-app-${lang}.png`;
+  const qr = await QRCode.toString(handoffScanUrl(fromTag, lang), { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0b1220', light: '#ffffff' } });
 
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${esc(t.h1)}</title>
+<script>if(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))location.replace(${JSON.stringify(appStoreUrl)})</script>
 <meta property="og:title" content="${esc(copy.title)}"><meta property="og:image" content="${card}">
 <style>
 :root{--ink:#0b1220;--sub:#51607a;--line:#e3e8f0;--bg:#f5f7fb;--card:#ffffff;--accent:#1f6feb}
@@ -108,6 +124,8 @@ h1{font-size:30px;line-height:1.2;margin:0 0 10px;letter-spacing:-.01em}
 .primary{display:block;text-align:center;padding:12px 14px;border-radius:10px;background:var(--ink);color:#fff;text-decoration:none;font-weight:700}
 .primary:hover,.primary:focus-visible{background:var(--accent);outline:none}
 .help{font-size:12.5px;color:var(--sub);margin:8px 0 0}
+.qr{width:148px;margin:0 auto 8px}.qr svg{display:block;width:100%;height:auto;border-radius:8px}
+.scan{margin:0 0 14px;font-size:13.5px;text-align:center}
 .search{margin:0;font-size:13.5px;color:var(--sub)}
 .name{display:block;margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-weight:700;font-size:17px;text-align:center;user-select:all}
 .note{font-size:13px;color:var(--sub);margin:16px 0 0;text-align:center}
@@ -121,6 +139,8 @@ h1{font-size:30px;line-height:1.2;margin:0 0 10px;letter-spacing:-.01em}
 <a class="primary" href="${esc(playStoreUrl)}" target="_blank" rel="noopener">${esc(t.andBtn)}</a>
 <p class="help">${esc(t.andHelp)}</p></div>
 <div class="sec"><h2>${esc(t.iosTitle)}</h2>
+<div class="qr" role="img" aria-label="${esc(t.iosScan)}">${qr}</div>
+<p class="scan">${esc(t.iosScan)}</p>
 <p class="search">${esc(t.iosText)}</p>
 <span class="name">${esc(APP_SEARCH_NAME)}</span></div>
 <p class="note">${esc(t.note)}</p>
