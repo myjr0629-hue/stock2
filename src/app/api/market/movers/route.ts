@@ -6,6 +6,13 @@ import { applyRegularClose, byGainers, byLosers, byTradingValue, hasMoverSet, is
 import { tryBackgroundLock, releaseBackgroundLock, ageSec } from '@/lib/cache/staleLock';
 
 export const dynamic = 'force-dynamic';
+/**
+ * 50초는 «이 API 만 쓰는 값»이어야 한다 — 한도가 같은 API 끼리는 한 서버에 묶인다. [2026-12-26]
+ *   하루 12번 이 API 가 서버째 멈춰(CPU 거의 0, 전 종목 파일을 펼치는 때) 300초 한도를 채우면서
+ *   같은 서버에 있던 시세·종목·관심목록·차트 요청까지 504 로 끊었다. 떼어 두면 멈춰도 여기서 끝난다.
+ *   평소 계산은 7~9초, 전 종목 파일 받기 시한은 25초.
+ */
+export const maxDuration = 50;
 
 // ⚠️ 2026-09-05: 여기 `getSpark(up)` 이 **방향별 고정 배열 2개**를 돌려주고 있었다.
 //    상승 종목은 전부 같은 우상향 지그재그, 하락 종목은 전부 같은 우하향 —
