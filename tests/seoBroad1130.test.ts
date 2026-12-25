@@ -38,4 +38,21 @@ for (const locale of ['en', 'ko', 'ja'] as const) {
   assert.doesNotMatch(calendar.metaDesc({ range: '', n: null }), /\d|undefined/);
   assert.ok(calendar.metaDesc({ range: '11/30–12/4', n: 14 }).includes('14'));
 }
+// 2026-12-26 영어 제목·설명은 무슨 종목인지 말한다(이름을 모르면 예전처럼 티커만)
+{
+  const news = { ...empty, price: 448.65, hasNews: true, maxPain: 440 };
+  const smh = stockMetadata('en', 'SMH', news);
+  assert.equal(smh.title, 'SMH ETF Price Today (Semiconductor ETF) & Why It Moved | SIGNUM');
+  assert.equal(smh.description, 'SMH (Semiconductor ETF) price: $448.65. See why it moved, with the news behind it. Max pain $440, options walls and institutional flow.');
+  const none = stockMetadata('en', 'ABCDEF', news);
+  assert.equal(none.title, 'ABCDEF Stock Price Today & Why It Moved — News | SIGNUM');
+  assert.doesNotMatch(none.title + none.description, /\(\)|undefined|null/);
+  assert.doesNotMatch(stockMetadata('en', 'SMH', { ...news, maxPain: null }).description, /Max pain/);
+  const { companyNameEntries } = require('../src/lib/app/tickerNames');
+  for (const { ticker } of companyNameEntries()) {
+    const meta = stockMetadata('en', ticker, { price: 1234.56, hasAi: true, hasNews: true, earningsDate: 'Jan 30', hasExpectedMove: true, maxPain: 1234.5 });
+    assert.ok(meta.title.length <= 70, meta.title);
+    assert.ok(meta.description.length <= 165, meta.description.length + meta.description);
+  }
+}
 console.log('종목 메타 3개 언어 · 데이터 조합 · 길이 · ETF · 주간 일정 통과');

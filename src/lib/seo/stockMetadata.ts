@@ -1,4 +1,5 @@
 import { isEtf } from './etfSet';
+import { tickerName } from '@/lib/app/tickerNames';
 
 /** Inputs come from the public page's freshness checks and company-announced earnings window. */
 type StockFacts = {
@@ -7,6 +8,8 @@ type StockFacts = {
   hasNews: boolean;
   earningsDate: string | null; // localized month and day, in US Eastern time
   hasExpectedMove: boolean;
+  /** 지금 판본의 맥스페인만(지난 값은 넘기지 않는다) — 영어 설명에만 쓴다 */
+  maxPain?: number | null;
 };
 
 export function stockMetadata(locale: string, ticker: string, facts: StockFacts) {
@@ -41,14 +44,22 @@ export function stockMetadata(locale: string, ticker: string, facts: StockFacts)
     return { title: `${title} | SIGNUM`, description };
   }
 
+  // 2026-12-26 «smh» 검색에 주 5,045번 노출(7.9위)되고 클릭 0 — 무슨 종목인지·지금 얼마인지·무엇을 보여 주는지를 사람 문장으로 쓴다.
   const asset = etf ? 'ETF' : 'Stock';
+  const name = tickerName(ticker, 'en');
   const topics = [hasAi && 'AI', hasNews && 'News', date && 'Earnings'].filter(Boolean).join(', ');
-  const title = `${ticker} ${asset} Price Today${why ? ' & Why It Moved' : ''}${topics ? ` — ${topics}` : ''} | SIGNUM`;
+  const titleOf = (n: boolean, t: boolean) =>
+    `${ticker} ${asset} Price Today${n && name ? ` (${name})` : ''}${why ? ' & Why It Moved' : ''}${t && topics ? ` — ${topics}` : ''} | SIGNUM`;
+  // 길면 꼬리(주제)부터, 그다음 이름을 뺀다. 실적이 가까우면 «Earnings» 가 이름보다 먼저다
+  const title = [titleOf(true, true), ...(date ? [] : [titleOf(true, false)])].find((x) => x.length <= 65) ?? titleOf(false, true);
+  const who = name ? `${ticker} (${name})` : ticker;
+  const maxPain = facts.maxPain && facts.maxPain > 0 ? '$' + facts.maxPain.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '';
   const description = [
-    price ? `Latest ${ticker} ${asset.toLowerCase()} price ${price}.` : `Track the ${ticker} ${asset.toLowerCase()} price in the SIGNUM app.`,
-    hasAi && 'AI move summary.', hasNews && 'Stock news.',
-    date && `Earnings date ${date} ET.`,
-    move ? 'Options-implied earnings move and institutional flow.' : 'Explore institutional flow and options positioning.',
+    price ? `${who} ${etf ? '' : 'stock '}price: ${price}.` : `Track the ${who} ${etf ? '' : 'stock '}price.`,
+    why && `See why it moved${hasAi && hasNews ? ', with news and an AI read' : hasNews ? ', with the news behind it' : ', with an AI read'}.`,
+    date && `Earnings: ${date} ET.`,
+    move ? 'Options-implied move and institutional flow.'
+      : maxPain ? `Max pain ${maxPain}, options walls and institutional flow.` : 'Options levels and institutional flow.',
   ].filter(Boolean).join(' ');
   return { title, description };
 }
