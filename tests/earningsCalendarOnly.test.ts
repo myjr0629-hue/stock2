@@ -152,8 +152,9 @@ const EXTRA = LIB.CALENDAR_ONLY_EARNINGS.map((c) => c.ticker);
   // 11/26: 11/9 뒤 갱신 0 으로 11/20~ 대상 0 → LOW·CRWD·ZS·SYM·DELL·WDAY·DE(8-K 원문)·12/1~12/17 회사 일정 공지 11종목(유니버스 안 18종목)을 더해 해시를 갱신했다 — 캘린더 전용 종목은 여전히 0
   // 12/18: JPM·C·WFC 2027-01-14 회사 공지(장전)를 지난 10월 항목 뒤에 덧붙여 해시를 갱신했다 — FMP amc 오류 덮기 · 캘린더 전용 종목은 여전히 0
   // 12/24: ORCL 12/14 회사 일정 공지(장 마감 후) 추가 · MU 12/17 시간대를 실적 보도자료 공개 시각으로 채워 해시를 갱신했다 — 캘린더 전용 종목은 여전히 0
+  // 12/25: 1월 회사 일정 공지 VLO·CHTR·REGN 추가로 해시를 갱신했다 — 캘린더 전용 종목은 여전히 0
   await t('CONFIRMED_EARNINGS(영수증 크론·SEO·오늘 볼 것·알림) 해시 = 고정값 · 캘린더 전용 종목 0', () => {
-    assert.equal(sha(CONF.CONFIRMED_EARNINGS.map((x) => `${x.ticker}|${x.date}|${x.hour}`)), '7ec1bb02aec3ad3a7dc8759dae01b60d8d6112a02526dc68965631ff13cdd206');
+    assert.equal(sha(CONF.CONFIRMED_EARNINGS.map((x) => `${x.ticker}|${x.date}|${x.hour}`)), '29819b7028128a394e47dc85e2436cb96989b1f7704c388ab60f5c80c707bfd0');
     for (const x of EXTRA) assert.ok(!CONF.CONFIRMED_EARNINGS.some((c) => c.ticker === x), `${x} 가 공통 공지 목록에 있다`);
   });
 
