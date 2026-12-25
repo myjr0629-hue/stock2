@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaLink, santaScore, santaSeason, santaStats, signed } from '../src/lib/seo/santaRally';
+import { SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaLink, santaScore, santaSeason, santaStats, signed, YEAR_EDGE } from '../src/lib/seo/santaRally';
 
 const stub = (path: string, exports: unknown) => { const id = require.resolve(path); require.cache[id] = { id, filename: id, loaded: true, exports } as any; };
 let hist: { dates: string[]; closes: number[] } | null = null;
@@ -50,6 +50,9 @@ test('세 언어 화면 — 시작 전·진행·종료', async () => {
       Date.now = () => at('2026-12-24T12:00:00Z'); hist = null;
       const html = renderToStaticMarkup(await page.default(props)), meta: any = await page.generateMetadata(props);
       assert.match(html, /data-state="before"/); assert.equal(html.match(/app\?from=seo_santa/g)?.length, 1); assert.equal(html.match(/<rect/g)?.length, 76);
+      const [last, first] = { ko: ['12월 31일', '1월 4일'], en: ['Dec 31', 'Jan 4'], ja: ['12月31日', '1月4日'] }[l]!;
+      assert.ok(html.includes(last) && html.includes(first) && !html.includes('undefined'), l);
+      assert.equal(YEAR_EDGE.last.early.up + YEAR_EDGE.last.late.up, YEAR_EDGE.last.up); assert.equal(YEAR_EDGE.last.early.n + YEAR_EDGE.last.late.n, YEAR_EDGE.last.n);
       assert.match(meta.title, /2026/); assert.ok(!/%/.test(meta.title)); assert.equal(meta.robots, undefined); assert.equal(Object.keys(meta.alternates.languages).length, 4);
       if (l !== 'ja') assert.ok(!/[ぁ-ゟ゠-ヿ]/.test(html));
       if (l !== 'ko') assert.ok(!/[가-힣]/.test(html));
