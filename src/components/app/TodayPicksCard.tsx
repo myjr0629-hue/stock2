@@ -53,12 +53,14 @@ export function emph(text: string, cls: string): ReactNode[] {
 /** 한 행 — 티커·종류·기준일 / 핵심 숫자 / AI 해설(AI 가 쓴 줄에만 «✦ AI» 표식). 대시보드 카드(상위 2개)와 전체 페이지(5개)가 같은 행을 쓴다 */
 export function TodayPickRow({ p, ui, onOpen, locked = false, locale }: { locked?: boolean; locale: string; p: PickView; ui: UiCopy; onOpen: (ticker: string, id: string) => void }) {
   const copy = wlCopy(toWlLocale(locale));
+  // 정정으로 근거가 빠진 항목은 서버가 이유 칸에 «핵심 숫자»를 그대로 넣어 보낸다 — 같은 문장을 두 번 그리지 않는다
+  const sameLine = !p.ai && p.why === p.what;
   return (
     <button
       type="button"
       className={s.row}
       data-kind={p.kind}
-      aria-label={locked ? copy.chipLockAria(`${p.ticker} ${p.label}. ${p.what}`) : `${p.ticker}, ${p.label}. ${p.what}. ${p.why}`}
+      aria-label={locked ? copy.chipLockAria(`${p.ticker} ${p.label}. ${p.what}`) : `${p.ticker}, ${p.label}. ${p.what}${sameLine ? '' : `. ${p.why}`}`}
       onClick={() => {
         if (!locked) onOpen(p.ticker, p.id);
         else if (!gateLockedFeature(p.kind === 'econ' ? null : p.ticker)) wlUI.openPaywall();
@@ -73,7 +75,7 @@ export function TodayPickRow({ p, ui, onOpen, locked = false, locale }: { locked
           <span className={`${s.asof} num`}>{p.asOf}</span>
         </span>
         <span className={`${s.what} num`}>{emph(p.what, s.em)}</span>
-        {locked ? <span className={s.why}><ProLockMark /></span> :
+        {locked ? <span className={s.why}><ProLockMark /></span> : sameLine ? null :
         <span className={`${s.why} ${p.ai ? '' : s.whyRule}`}>
           {p.ai && <span className={s.aiTag} role="img" aria-label={ui.aiAria}><i aria-hidden="true">✦</i>AI</span>}
           <span className={s.whyTx}>{emph(p.why, s.em)}</span>
