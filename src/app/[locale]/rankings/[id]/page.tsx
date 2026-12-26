@@ -114,6 +114,8 @@ export default async function RankingDetail({ params, searchParams }: { params: 
     const sp = await searchParams;
     const gift = giftEnabled() ? giftToken(Array.isArray(sp?.gift) ? sp.gift[0] : sp?.gift) : null;
 
+    const appHref = withGift(`https://www.signumhq.com/app?from=${share.fromShare ? `share&l=${l}` : `seo_rank_${id.replace(/-/g, '_')}`}`, gift);
+
     return (
         <main style={{ maxWidth: 860, margin: '0 auto', padding: '28px 18px 64px' }}>
             {share.fromShare && <ShareLanding app="signum" surface="rank" locale={l} via={share.via} variant="card" giftToken={gift} />}
@@ -126,7 +128,7 @@ export default async function RankingDetail({ params, searchParams }: { params: 
                 <span style={{ fontSize: 12, color: '#7b8496', border: '1px solid #dfe4ec', borderRadius: 999, padding: '2px 9px' }}>{phase}</span>
             </div>
 
-            {id === 'maxpain-gap' && <MaxPainTable locale={l} />}
+            {id === 'maxpain-gap' && <MaxPainTable locale={l} cta={{ href: appHref, text: u.cta }} />}
 
             <h2 style={{ fontSize: 16, margin: '22px 0 6px', fontWeight: 750 }}>{u.how}</h2>
             <p style={{ color: '#4b5563', lineHeight: 1.7, margin: 0 }}>{c.what}</p>
@@ -164,7 +166,7 @@ export default async function RankingDetail({ params, searchParams }: { params: 
             </div>
 
             <p style={{ margin: '28px 0 0', fontSize: 15 }}>
-                <a href={withGift(`https://www.signumhq.com/app?from=${share.fromShare ? `share&l=${l}` : `seo_rank_${id.replace(/-/g, '_')}`}`, gift)} style={{ fontWeight: 700 }}>{u.cta} →</a>
+                <a href={appHref} style={{ fontWeight: 700 }}>{u.cta} →</a>
             </p>
         </main>
     );

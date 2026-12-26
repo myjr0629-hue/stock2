@@ -14,7 +14,7 @@ const T = {
 } as const;
 const usd = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
-export async function MaxPainTable({ locale }: { locale: Loc }) {
+export async function MaxPainTable({ locale, cta }: { locale: Loc; cta: { href: string; text: string } }) {
   const now = Date.now(), last = etLastClosedSessionDate(now);
   const sv = await peekStructureLevelsDetailed(MAX_PAIN_TICKERS, [], undefined, { refresh: false }).catch(() => null);
   const rows = (await Promise.all(MAX_PAIN_TICKERS.map(async (ticker) => {
@@ -49,6 +49,7 @@ export async function MaxPainTable({ locale }: { locale: Loc }) {
         ))}</tbody>
       </table>
       <p style={{ color: '#8a93a3', fontSize: 13, lineHeight: 1.6, margin: '10px 0 0' }}>{t.note}</p>
+      <a href={cta.href} rel="noopener" style={{ display: 'block', textAlign: 'center', background: '#17191E', color: '#fff', textDecoration: 'none', fontWeight: 800, borderRadius: 12, padding: '13px 16px', marginTop: 16 }}>{cta.text} →</a>
     </section>
   );
 }
