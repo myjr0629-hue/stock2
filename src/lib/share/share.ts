@@ -17,6 +17,8 @@
 // ============================================================================
 
 export type ShareSurface = 'ticker' | 'rank' | 'uc' | 'wim'
+  // ★2026-12-27 앱 히트맵 → 공개 /{l}/heatmap(그날 70칸이 공유 그림으로 붙는다)
+  | 'heat'
   // ★2026-10-06 «친구에게 PRO 1개월 선물»(lib/gift) — gift_set = 설정 카드 · gift_dash = 대시보드 맨 아래 단추. tap·sent 만(받은 쪽은 /app?from=gift 가 센다)
   | 'gift_set' | 'gift_dash'
   // ★2026-10-14 공유 카드(lib/invite) — sh_pick = ✦AI 오늘 볼 것 항목 · sh_line = 내 종목 ✦AI 한 줄 · sh_earn = 실적 옵션 반영 변동폭 행. tap·sent(보낸 쪽) · open(받은 쪽 카드 페이지, 서버가 센다)

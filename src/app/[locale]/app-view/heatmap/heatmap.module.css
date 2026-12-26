@@ -25,6 +25,11 @@
    자간 .2em 까지 붙어 더 흐렸다(대표 지적 2026-09-07: 「SECTOR MAP 이 너무 작다」).
    9.5px + 자간 .16em. 뒤로가기 줄이라 폭은 남는다 — 잘림 없음. */
 .hmEy{font-size:9.5px;letter-spacing:.16em;font-weight:800;color:#a9bcd6}
+/* 공유 — 랭킹 카드의 공유 아이콘과 같은 모양·누름 영역 44px. 줄 높이는 그대로(뒤로가기와 같은 26px) */
+.hmShare{position:relative;margin-left:auto;flex:0 0 auto;width:26px;height:26px;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;background:none;color:#94a8c6;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.hmShare::after{content:'';position:absolute;inset:-9px}
+.hmShare:active{background:rgba(255,255,255,.08)}
 
 /* 범례 — 15단계 색이 무엇을 뜻하는지 한 줄로 */
 .hmScale{display:flex;align-items:center;gap:7px;padding:0 16px 9px}

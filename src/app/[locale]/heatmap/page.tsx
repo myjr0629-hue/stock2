@@ -4,6 +4,8 @@ import { publicBase } from '@/lib/net/publicBase';
 import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import { toLoc } from '@/lib/earningsWeek';
 import { markPageView } from '@/lib/marketing/pageViewMark';
+import { ShareLanding } from '@/components/share/ShareLanding';
+import { readShareQuery } from '@/lib/share/shareQuery';
 import { TodayPicksShare } from '@/components/share/TodayPicksShare';
 import { FLOW_TICKERS } from '@/lib/seo/flowTickers';
 import { HM_COPY, HM_LOCALES, buildHeatmap, loadHeatmap, heatColor, pctText, type HmCell } from '@/lib/seo/heatmapPage';
@@ -60,6 +62,7 @@ a.hm-c:focus-visible{outline:2px solid #17191E;outline-offset:1px}
 export default async function HeatmapPublicPage({ params }: Props) {
   const l = toLoc((await params).locale), t = HM_COPY[l], base = publicBase();
   await markPageView('heatmap', l);
+  const share = await readShareQuery();
   const v = buildHeatmap(await loadHeatmap(base));
   const tag = l === 'ko' ? 'ko-KR' : l === 'ja' ? 'ja-JP' : 'en-US';
   const day = new Intl.DateTimeFormat(tag, { month: l === 'en' ? 'short' : 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${v.date}T00:00:00Z`));
@@ -71,6 +74,7 @@ export default async function HeatmapPublicPage({ params }: Props) {
   return (
     <main className="hm" lang={l}>
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
+      {share.fromShare && <ShareLanding app="signum" surface="heat" locale={l} via={share.via} variant="card" />}
       <div className="hm-k">SIGNUM HQ</div>
       <h1>{t.h1}</h1>
       <p className="hm-lead">{t.lead}</p>
@@ -91,7 +95,7 @@ export default async function HeatmapPublicPage({ params }: Props) {
       ))}
       <div className="hm-app">
         <b>{t.appT}</b>
-        <a href={`${base}/app?from=seo_heatmap`} rel="noopener">{t.app}</a>
+        <a href={`${base}/app?from=${share.fromShare ? `share&l=${l}` : 'seo_heatmap'}`} rel="noopener">{t.app}</a>
         <p>{t.appNote}</p>
       </div>
       <h2>{t.faqT}</h2>

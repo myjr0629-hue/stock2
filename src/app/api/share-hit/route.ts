@@ -24,7 +24,7 @@ import { GIFT_BLOCK_METRICS } from '@/lib/gift/giftAnnounce';
 // ============================================================================
 
 const EVENTS = new Set(['tap', 'sent', 'open', 'click']);
-const SURFACES = new Set(['ticker', 'rank', 'uc', 'wim', 'sh_pick', 'sh_line', 'sh_earn', 'gift_set', 'gift_dash', 'gift_pop']);   // gift_* = «친구에게 PRO 1개월 선물»(2026-10-06, lib/gift) · sh_* = 공유 카드 3종(2026-10-14, lib/invite)
+const SURFACES = new Set(['ticker', 'rank', 'uc', 'wim', 'heat', 'sh_pick', 'sh_line', 'sh_earn', 'gift_set', 'gift_dash', 'gift_pop']);   // gift_* = «친구에게 PRO 1개월 선물»(2026-10-06, lib/gift) · sh_* = 공유 카드 3종(2026-10-14, lib/invite)
 const VIAS = new Set(['ios', 'android', 'web', 'na']);
 // ★2026-10-27 선물 안내(gift_pop) 전용 — 어디서 띄웠나(at:*) · 막힌 이유(block:*, 실행당 사유마다 1회). 닫힌 목록, 다른 표면엔 받지 않는다.
 //   키 = share:<at:dash|at:earn|at:report|block:<사유>>:gift_pop:<via>:<ET날짜> — 하루 합계 숫자만(식별자 없음). 읽기: scripts/mkt-gift.js

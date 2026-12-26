@@ -9,6 +9,7 @@ import { fillSnapshotChanges, snapshotChangesFromResponse } from '../src/lib/app
 import { averageMeasured, measuredOrNull } from '../src/lib/app/intelMissing';
 import { coverageTitle } from '../src/lib/app/intelSessionChange';
 import { shownRegularSessionDate } from '../src/lib/marketCalendar';
+import { HM_COPY } from '../src/lib/seo/heatmapPage';
 
 const source = ts.createSourceFile('heatmap.tsx', fs.readFileSync(`${__dirname}/../src/app/[locale]/app-view/heatmap/page.tsx`, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const code = source.statements.filter(n => !ts.isImportDeclaration(n)).map(n => n.getText(source).replace(/^export default /, '')).join('\n');
@@ -24,6 +25,7 @@ function render(rows: any[], time = sunday, session = 'closed', isHoliday = fals
         useRouter: () => ({ push() {}, back() {} }), useParams: () => ({ locale: 'ko' }),
         useIntelSharedDataForApp: () => ({ m7: rows }), useMarketStatus: () => ({ status: { session, isHoliday } }),
         useStarLongPress: () => () => ({}), useAppWatchlist: () => ({ has: () => false }),
+        HM_COPY, ShareButton: ({ path, text }: any) => React.createElement('i', { 'data-share': path, 'data-text': text }),
         AppTickerLogo: () => null, LogoWithBadge: ({ children }: any) => children, lpRowClass: '',
         s: new Proxy({}, { get: (_, key) => String(key) }),
     };
@@ -136,4 +138,10 @@ test('집계 가능 종목이 8개 이하로 줄어도 양 끝 영역·전체 �
         assert.equal(new Set(ranked).size, current);
         assert.match(html, new RegExp(`${current}/10`));
     }
+});
+
+test('공유 아이콘: 직전 거래일 실측이 있을 때만, 공개 히트맵으로 보낸다', () => {
+    const html = render([quote('A', { changePct: 1.2, missingFields: [] })]);
+    assert.match(html, /data-share="\/ko\/heatmap"/); assert.match(html, /data-text="미국주식 히트맵 · M7 테크 \+1\.2%"/);
+    assert.doesNotMatch(render([filled()]), /data-share/);
 });

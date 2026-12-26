@@ -23,6 +23,8 @@ import { LogoWithBadge } from '@/components/app/watchlist/StarButton';
 import { useStarLongPress, lpRowClass } from '@/components/app/watchlist/useLongPress';
 import { useAppWatchlist } from '@/lib/app/watchlist';
 import s from './heatmap.module.css';
+import { ShareButton } from '@/components/share/ShareButton';
+import { HM_COPY } from '@/lib/seo/heatmapPage';
 import { averageMeasured, measuredOrNull } from '@/lib/app/intelMissing';
 import { coverageTitle } from '@/lib/app/intelSessionChange';
 import { shownRegularSessionDate } from '@/lib/marketCalendar';
@@ -204,6 +206,16 @@ export default function HeatmapPage() {
           <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
         <span className={s.hmEy}>{t.back}</span>
+        {ready && flat.length > 0 && (() => {
+          const l = locale === 'ko' || locale === 'ja' ? locale : 'en';
+          const rated = sorted.filter((b) => b.avg != null);
+          const ends = rated.length > 1 ? [rated[0], rated[rated.length - 1]] : rated;
+          return (
+            <ShareButton className={s.hmShare} surface="heat" locale={l} path={`/${l}/heatmap`} iconSize={15}
+              title={`${HM_COPY[l].h1} — SIGNUM HQ`}
+              text={[HM_COPY[l].h1, ...ends.map((b) => `${label(b)} ${fp1(b.avg)}`)].join(' · ')} />
+          );
+        })()}
       </div>
       <div className={s.hmHead}>
         {/* ★ [2026-09-08] 세션 상태가 아예 없었다(대표 지적: 「히트맵이 휴일을
