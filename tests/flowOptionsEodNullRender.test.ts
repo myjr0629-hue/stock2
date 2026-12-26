@@ -29,13 +29,13 @@ const js = ts.transpileModule(`(${activityBlocks[0].getText(page)})()`, {
 
 function screen(optionsEod: any, locale = 'en'): string {
     const element = vm.runInNewContext(js, {
-        optionsEod, locale, exports: {},
+        optionsEod, locale, exports: {}, optionExpiryJudge: () => () => false,
         require: (id: string) => {
             assert.equal(id, 'react/jsx-runtime');
             return require(id);
         },
     });
-    return renderToStaticMarkup(element);
+    return renderToStaticMarkup(element).replace(/\u00a0/g, ' ');
 }
 
 const originalFetch = globalThis.fetch;
@@ -83,12 +83,23 @@ async function test(name: string, fn: () => Promise<void>) {
         for (const [locale, volume, title] of [['ko', '거래', '이상 옵션 활동'], ['en', 'vol', 'Unusual options activity'], ['ja', '出来', '異常オプション活動']]) {
             const html = screen(body, locale);
             assert.ok(html.includes(title));
-            assert.ok(html.includes(`${volume} 500 · OI —`));
-            assert.ok(html.includes(`${volume} 500 · OI ${(1234).toLocaleString()}`));
+            assert.ok(html.includes(`${volume} 10/16 500 · OI —`));
+            assert.ok(html.includes(`${volume} 10/16 500 · OI ${(1234).toLocaleString()}`));
             assert.equal((html.match(/class="/g) || []).length, 1, 'card remains visible');
             assert.equal((html.match(/ · OI /g) || []).length, 2, 'neither row is hidden');
             assert.doesNotMatch(html, / · OI 0|NaN|undefined|>null</);
         }
+    });
+
+    await test('1-6: 만기된 계약은 목록에 없다 · 거래량은 제 날짜(레코드 date) · 전부 만기면 그렇게 말한다', async () => {
+        collect([5000, 1234], [1000, 1000]);
+        const body = await response();
+        body.contracts[0].expired = true;
+        const html = screen(body);
+        assert.equal((html.match(/ · OI /g) || []).length, 1);
+        assert.ok(html.includes('vol 10/16 500'));
+        body.contracts.forEach((c: any) => { c.expired = true; });
+        assert.ok(screen(body).includes('No unexpired contracts'));
     });
 
     await test('control: observed OI zero stays 0; positive OI keeps its existing number format', async () => {
@@ -96,8 +107,8 @@ async function test(name: string, fn: () => Promise<void>) {
         const body = await response();
         assert.equal(body.contracts[0].openInterest, 0);
         const html = screen(body);
-        assert.ok(html.includes('vol 500 · OI 0'));
-        assert.ok(html.includes(`vol 500 · OI ${(1234).toLocaleString()}`));
+        assert.ok(html.includes('vol 10/16 500 · OI 0'));
+        assert.ok(html.includes(`vol 10/16 500 · OI ${(1234).toLocaleString()}`));
         assert.equal((html.match(/ · OI /g) || []).length, 2);
     });
 
@@ -111,7 +122,7 @@ async function test(name: string, fn: () => Promise<void>) {
         assert.ok(positive >= 0 && negative > positive);
         assert.ok(html.includes('Opening') && html.includes('Closing') && html.includes('Intraday'));
         assert.equal((html.match(/ · OI /g) || []).length, 3);
-        assert.ok(html.includes('vol 500 · OI 500'));
+        assert.ok(html.includes('vol 10/16 500 · OI 500'));
         assert.doesNotMatch(html, / · OI —/);
     });
 

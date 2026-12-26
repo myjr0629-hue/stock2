@@ -1711,7 +1711,12 @@ export default function AppFlowPage() {
     ? liveGammaFlip
     : parseFloat((liveGammaFlip || '').replace(/[^0-9.]/g, '')) || 0;
   const overviewDirection = compositeScore >= 20 ? 'bullish' : compositeScore <= -20 ? 'bearish' : 'neutral';
-  const overviewSignal = flowCopy.signals[overviewDirection];
+  // [2026-12-27] «균형»은 콜·풋 거래량을 쟀을 때만 할 수 있는 말이다 — 결측이면 결측이라고 말한다(중립 문구가 기본값이 되지 않게).
+  const overviewSignal = overviewDirection === 'neutral' && callPct == null
+    ? { ...flowCopy.signals.neutral, title: '—', body: locale === 'ko' ? '콜·풋 거래량을 아직 확인하지 못해 균형 여부를 판단하지 않습니다.'
+      : locale === 'ja' ? 'コール・プットの出来高が未確認のため、均衡かどうかは判断しません。'
+      : 'Call and put volume is not available yet, so no balance call is made.' }
+    : flowCopy.signals[overviewDirection];
   const overviewAccent = overviewDirection === 'bullish'
     ? '#10b981'
     : overviewDirection === 'bearish'
@@ -1870,7 +1875,10 @@ export default function AppFlowPage() {
     // ★ 의존성은 «무엇을 볼 것인가»만. 수치는 ref 로 읽으므로 여기 넣지 않는다.
   }, [ticker, effectiveSession, locale, aiReady, opiKnown, flowGamma.gammaRegime, flowGamma.modelVersion, aiRetry]);
 
-  const convictionLabel = Math.abs(compositeScore) >= 45 || opiExtreme(opi)
+  // 거래량(콜·풋 비중)을 모르면 확신도를 매기지 않는다 — OPI 하나로 «HIGH CONVICTION» 이 되던 자리(12/25 휴장일 체인)
+  const convictionLabel = callPct == null
+    ? '—'
+    : Math.abs(compositeScore) >= 45 || opiExtreme(opi)
     ? flowCopy.highConviction
     : Math.abs(compositeScore) >= 20 || (squeezeProb != null && squeezeProb >= 55)
     ? flowCopy.mediumConviction
@@ -1913,7 +1921,8 @@ export default function AppFlowPage() {
     ? { text: '—', bias: null }
     : { text: cpText(pcCallVol, pcPutVol), bias: pcBiasOf(pcCallVol, pcPutVol) };
   const cpOi = oiAll ? { text: cpText(oiAll.callOI, oiAll.putOI), bias: pcBiasOf(oiAll.callOI, oiAll.putOI) } : { text: '—', bias: null as PcBias | null };
-  const regimeInsightText = flowCopy.regimeInsight
+  // 결측(«—»)을 «…에 가깝습니다» 문장에 끼우지 않는다 — 아는 값만 적는다
+  const regimeInsightText = (callPct == null ? 'IV Rank {ivRank}%, P/C {pcRatio}' : flowCopy.regimeInsight)
     .replace('{ivRank}%', ivRankVal != null ? `${ivRankVal}%` : ivNotProvided ? notProvidedText(locale) : ivCollectingNow ? ivRankCollectingText(locale) : '--%')
     .replace('{ivRank}', `${ivRankVal ?? '--'}`)
     .replace('{pcRatio}', pcText)
@@ -2646,7 +2655,8 @@ export default function AppFlowPage() {
 
             {/* ── Row 3: Option Metrics — MAX PAIN / GAMMA FLIP / NET PREMIUM(순 프리미엄 = 콜 − 풋) ── */}
             {(() => {
-              const mpDiff = maxPainVal > 0 ? ((displayPrice - maxPainVal) / maxPainVal) * 100 : 0;
+              // 현재가 기준 (맥스페인 − 현재가) ÷ 현재가 — 커맨드·내 종목과 같은 식(예전엔 분모가 맥스페인이라 같은 종목이 5.06% / 4.8% 로 갈렸다)
+              const mpDiff = maxPainVal > 0 && displayPrice > 0 ? ((maxPainVal - displayPrice) / displayPrice) * 100 : 0;
               const gammaFlipNum = typeof liveGammaFlip === 'number'
                 ? liveGammaFlip
                 : parseFloat((liveGammaFlip || '').replace(/[^0-9.]/g, '')) || 0;
@@ -2661,7 +2671,7 @@ export default function AppFlowPage() {
                       <LevelValue value={maxPainVal} meta={levelMeta} field="maxPain" locale={locale} dash="$—" />
                     </span>
                     {maxPainVal > 0 && (
-                      <span className={s.heroMetricSub} style={{ color: Math.abs(mpDiff) <= 1.5 ? 'var(--amber)' : mpDiff > 0 ? 'var(--red)' : 'var(--green)' }}>
+                      <span className={s.heroMetricSub} style={{ color: Math.abs(mpDiff) <= 1.5 ? 'var(--amber)' : mpDiff > 0 ? 'var(--green)' : 'var(--red)' }}>
                         {mpDiff >= 0 ? '+' : ''}{mpDiff.toFixed(2)}% {locale === 'ko' ? '괴리' : locale === 'ja' ? '乖離' : 'gap'}
                       </span>
                     )}
@@ -2826,7 +2836,7 @@ export default function AppFlowPage() {
         const money = c.notional >= 1e9 ? `$${(c.notional / 1e9).toFixed(1)}B` : `$${(c.notional / 1e6).toFixed(0)}M`;
         const expShort = String(c.expiration || '').slice(2).replace(/-/g, '/');
         return (
-          <div style={{ padding: '10px 14px 0' }}>
+          <div style={{ padding: '10px 14px 12px' }}>
             <button
               type="button"
               onClick={() => { setActiveTab('whale-flow'); }}
@@ -3098,7 +3108,7 @@ export default function AppFlowPage() {
                   backdropFilter: 'blur(12px)',
                   WebkitBackdropFilter: 'blur(12px)'
                 }}>
-                  <div style={{ font: 'var(--f-micro)', fontWeight: 800, color: 'var(--app-lbl-anchor)', marginBottom: '5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <div style={{ font: 'var(--f-micro)', fontWeight: 800, color: 'var(--app-lbl-anchor)', marginBottom: '5px', lineHeight: 1.25 }}>
                     {item.label}
                   </div>
                   <div style={{ font: 'var(--f-micro)', fontWeight: 900, color: item.color, lineHeight: 1.25, minHeight: '22px' }}>
@@ -4133,8 +4143,14 @@ export default function AppFlowPage() {
             {optionsEod && (optionsEod.contracts || []).length > 0 && (() => {
               const L = (ko: string, en: string, ja: string) => ({ ko, en, ja }[locale as 'ko' | 'en' | 'ja'] ?? en);
               const cs: any[] = optionsEod.contracts;
-              const withDelta = cs.filter((c) => c.oiChange != null);
-              const rows = (withDelta.length ? withDelta : cs)
+              // 이미 만기된 계약은 «신규 진입»이 아니다 — 종합 탭 카드(openingPositions)와 같은 규칙
+              const isExpired = optionExpiryJudge(Date.now());
+              const live = cs.filter((c) => c.expired !== true && !isExpired(c.expiration));
+              const withDelta = live.filter((c) => c.oiChange != null);
+              // 증감은 prevDate 세션, 거래량은 레코드 date 세션 — 날짜가 다르면 거래량에 제 날짜를 붙인다
+              const volDay = optionsEod.prevDate && optionsEod.date && optionsEod.date !== optionsEod.prevDate
+                ? ` ${Number(optionsEod.date.slice(5, 7))}/${Number(optionsEod.date.slice(8, 10))}` : '';
+              const rows = (withDelta.length ? withDelta : live)
                 .slice()
                 .sort((a, b) => Math.abs(b.oiChange ?? 0) - Math.abs(a.oiChange ?? 0))
                 .slice(0, 8);
@@ -4194,8 +4210,9 @@ export default function AppFlowPage() {
                             <span style={{ display: 'block', fontSize: 12, fontWeight: 900, fontFamily: 'ui-monospace, monospace', fontVariantNumeric: 'tabular-nums', color: opening ? accent : 'rgba(203,213,225,.85)', whiteSpace: 'nowrap' }}>
                               {c.oiChange == null ? '—' : `${c.oiChange > 0 ? '+' : ''}${nf(c.oiChange)}`}
                             </span>
-                            <span style={{ display: 'block', fontSize: 9, color: 'var(--app-lbl-aux)', fontFamily: 'ui-monospace, monospace', whiteSpace: 'nowrap' }}>
-                              {L('거래', 'vol', '出来')} {nf(c.volume)} · OI {nf(c.openInterest)}
+                            <span style={{ display: 'block', fontSize: 9, color: 'var(--app-lbl-aux)', fontFamily: 'ui-monospace, monospace' }}>
+                              {/* 자리가 모자라면 «·» 에서만 줄이 바뀐다(좁은 폭·큰 수) */}
+                              {`${L('거래', 'vol', '出来')}${volDay} ${nf(c.volume)}`.replace(/ /g, '\u00a0')} · {`OI ${nf(c.openInterest)}`.replace(/ /g, '\u00a0')}
                             </span>
                           </span>
                         </div>
@@ -4203,7 +4220,10 @@ export default function AppFlowPage() {
                     })}
                   </div>
 
-                  {!withDelta.length && <div style={{ marginTop: 10, fontSize: 10, color: 'var(--app-lbl-aux)' }}>
+                  {!live.length && <div style={{ fontSize: 10, color: 'var(--app-lbl-aux)' }}>
+                    {L('만기가 남은 계약 없음', 'No unexpired contracts', '満期前の契約なし')}
+                  </div>}
+                  {live.length > 0 && !withDelta.length && <div style={{ marginTop: 10, fontSize: 10, color: 'var(--app-lbl-aux)' }}>
                     {L('직전 계약별 OI 미수집 · 증감을 판정할 실제 기준선 없음', 'Previous contract OI not collected · no observed change baseline', '前回の契約別OI未収集・増減判定の実測基準なし')}
                   </div>}
                   <div style={{ marginTop: 10, fontSize: 10, lineHeight: 1.5, color: 'var(--app-lbl-aux)' }}>
@@ -4254,7 +4274,7 @@ export default function AppFlowPage() {
                           {institutionalTotalLabel}
                         </span>
                         <span className="tnum" style={{ fontSize: '28px', lineHeight: 1.05, fontWeight: 950, color: '#ffffff', letterSpacing: '-0.02em', marginTop: '4px', display: 'block' }}>
-                          {whaleMeta == null && institutionalTotal === 0 ? (locale === 'ko' ? '집계 관측 없음' : locale === 'ja' ? '集計観測なし' : 'No aggregate observation') : formatCompactMoney(whaleTotalVol, 2)}
+                          {whaleMeta == null && institutionalTotal === 0 ? '—' : formatCompactMoney(whaleTotalVol, 2)}
                         </span>
                       </div>
                       <span style={{ fontSize: '9px', color: '#8da3c7', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.05em', paddingBottom: '3px', whiteSpace: 'nowrap' }}>
@@ -4264,7 +4284,7 @@ export default function AppFlowPage() {
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '12px' }}>
                       <div style={{ minWidth: 0, padding: '9px 10px', borderRadius: '10px', background: 'rgba(16,185,129,0.075)', border: '1px solid rgba(16,185,129,0.15)' }}>
                         <div style={{ fontSize: '9px', color: '#91a6ca', fontWeight: 850, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{whaleCopy.whaleOptions}</div>
-                        <div className="tnum" style={{ marginTop: '3px', fontSize: '14px', fontWeight: 950, color: '#10f2b0' }}>{whaleMeta == null ? (locale === 'ko' ? '집계 관측 없음' : locale === 'ja' ? '集計観測なし' : 'No aggregate observation') : formatCompactMoney(whaleDayTotal, 1)}</div>
+                        <div className="tnum" style={{ marginTop: '3px', fontSize: '14px', fontWeight: 950, color: '#10f2b0' }}>{whaleMeta == null ? '—' : formatCompactMoney(whaleDayTotal, 1)}</div>
                       </div>
                       <div style={{ minWidth: 0, padding: '9px 10px', borderRadius: '10px', background: 'rgba(34,211,238,0.075)', border: '1px solid rgba(34,211,238,0.15)' }}>
                         <div style={{ fontSize: '9px', color: '#91a6ca', fontWeight: 850, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{whaleCopy.darkBlocks}</div>
@@ -4364,7 +4384,7 @@ export default function AppFlowPage() {
                     transition: 'all 0.2s ease',
                   }}
                 >
-                  {whaleCopy.whaleTab} <span className="tnum" style={{ opacity: 0.8 }}>{whaleMeta == null ? (locale === 'ko' ? '집계 관측 없음' : locale === 'ja' ? '集計観測なし' : 'No aggregate observation') : whaleDayCount}</span>
+                  {whaleCopy.whaleTab} <span className="tnum" style={{ opacity: 0.8 }}>{whaleMeta == null ? '—' : whaleDayCount}</span>
                 </button>
                 <button
                   onClick={() => setFlowTab('darkpool')}
@@ -4390,7 +4410,7 @@ export default function AppFlowPage() {
                 {flowPreviewStats.map((item) => (
                   <div key={item.label} style={{ minWidth: 0, padding: '10px 9px', borderRadius: '10px', background: `linear-gradient(155deg, ${item.color}12, rgba(15,23,42,0.3))`, border: `1px solid ${item.color}22` }}>
                     <div style={{ fontSize: '9px', color: '#91a6ca', fontWeight: 850, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</div>
-                    <div className="tnum" style={{ color: item.color, fontSize: '13px', fontWeight: 950, marginTop: '5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.value}</div>
+                    <div className="tnum" style={{ color: item.color, fontSize: '13px', fontWeight: 950, marginTop: '5px', lineHeight: 1.2 }}>{item.value}</div>
                   </div>
                 ))}
               </div>
@@ -4404,7 +4424,10 @@ export default function AppFlowPage() {
                 locale={locale}
                 title={whaleCopy.chainTitle}
                 subtitle={whaleCopy.chainSubtitle}
-                teaser={{ label: whaleCopy.freePreview, value: `${flowTab === 'whale' ? (whaleMeta == null ? '—' : whaleDayCount) : insiderStats.count} ${whaleCopy.prints} / ${flowTab === 'whale' ? (whaleMeta == null ? '—' : formatCompactMoney(whaleBasis === 'eod-volume' ? whaleDayTotal : largestWhalePrint ?? 0, 1)) : formatCompactMoney(insiderStats.largest, 1)}` }}
+                teaser={{ label: whaleCopy.freePreview, value: flowTab === 'whale' && whaleMeta == null && openingPositions[0]
+                  // 체결 집계가 없으면 같은 화면의 실제 신규 포지션 한 건(위 «이상 옵션 활동»과 같은 값)
+                  ? `${openingPositions[0].type === 'call' ? 'C' : 'P'} $${openingPositions[0].strike} +${openingPositions[0].oiChange.toLocaleString()}`
+                  : `${flowTab === 'whale' ? (whaleMeta == null ? '—' : whaleDayCount) : insiderStats.count} ${whaleCopy.prints} / ${flowTab === 'whale' ? (whaleMeta == null ? '—' : formatCompactMoney(whaleBasis === 'eod-volume' ? whaleDayTotal : largestWhalePrint ?? 0, 1)) : formatCompactMoney(insiderStats.largest, 1)}` }}
                 ctaLabel={whaleCopy.unlockCta}
                 previewChipLabel={whaleCopy.freePreview}
                 ticker={ticker}

@@ -3,6 +3,7 @@ import { fetchMassive, fetchMassiveAll, CACHE_POLICY } from './massiveClient';
 import { getMarketStatusSSOT } from './marketStatusProvider';
 import { getFromCache, setInCache } from './redisClient';
 import { peekExtendedSessionCloses, isTradeInExtSession } from './extendedSessionClose';
+import { settleProbeForSession } from './optionHolidayChainService';
 import { etDateOf, pickWeeklyOptionExpiry, rebaseOptionProbe, shownRegularSessionDate } from '@/lib/marketCalendar';
 
 // [Phase 24.1] Central Data Hub Structure
@@ -445,7 +446,8 @@ export const CentralDataHub = {
             let usedLambdaCache = false;
 
             try {
-                const lambdaCache = rebaseOptionProbe(await getFromCache<any>(`polygon:snapshot:probe:${ticker}`));
+                // 휴장일 날짜로 저장된 체인은 직전 거래일 체인으로 되돌린다(거래일 체인은 그대로)
+                const lambdaCache = await settleProbeForSession(ticker, rebaseOptionProbe(await getFromCache<any>(`polygon:snapshot:probe:${ticker}`)), { fetch: true });
                 // ★ 배열의 «존재»가 아니라 «내용»을 본다.
                 //
                 //   JS 에서 빈 배열 `[]` 은 truthy 다. 예전 게이트는
