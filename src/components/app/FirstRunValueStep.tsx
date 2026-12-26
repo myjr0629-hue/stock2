@@ -185,7 +185,14 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
   };
 
   // 고르기 전에도 값어치가 보이게 — 실적 임박 기본 선택이 없는 날의 빈 자리
-  const sample = data.defaultPicks?.length === 0 || touched.current ? data.sample : null;
+  // 실적 달력이 늦으면(최대 12초 + 재시도) 준비된 예시가 있어도 빈 화면이었다 — 2.5초를 넘기면 예시부터. 달력이 오면 기본 선택이 그 자리를 채운다(예전과 같다)
+  const [calLate, setCalLate] = useState(false);
+  useEffect(() => {
+    if (!active || data.defaultPicks) return;
+    const id = window.setTimeout(() => setCalLate(true), 2500);
+    return () => window.clearTimeout(id);
+  }, [active, data.defaultPicks]);
+  const sample = data.defaultPicks?.length === 0 || touched.current || (calLate && !data.defaultPicks) ? data.sample : null;
   const sampleSeen = useRef(false);
   const sampleOn = active && !!sample && picks.length === 0;
   useEffect(() => {
