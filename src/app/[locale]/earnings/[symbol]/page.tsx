@@ -3,6 +3,7 @@
 //   문구·판정은 lib/seo/earningsPage.ts, 읽기는 services/earningsPageService.ts(저장본만 · 공급사 호출 0).
 //   색인 기준을 충족하지 못하면 noindex,follow — 사이트맵도 같은 판정(indexableTickers)으로만 싣는다.
 // ============================================================================
+import { PAST_COPY, moveText, pastReports, pastStats } from '@/lib/seo/earningsHistory';
 import { whyLink } from '@/components/seo/WhyLink';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { BANKS, bankLink } from '@/lib/seo/bankEarnings';
@@ -123,6 +124,12 @@ const CSS = `
 .ep-badge{display:inline-block;border:1px solid #64748b;border-radius:6px;padding:1px 8px;font-size:13px}
 .ep-badge[data-range="within"]{color:#166534;border-color:#166534;background:#f0fdf4}
 .ep-badge[data-range="outside"]{color:#9a3412;border-color:#9a3412;background:#fff7ed}
+.ep-past{width:100%;border-collapse:collapse;font-size:14px;border-top:1px solid #E7E3DA}
+.ep-past th{font-size:11.5px;font-weight:700;color:#8A939E;text-align:left;padding:8px 2px}
+.ep-past td{padding:10px 2px;border-top:1px solid #EEE9E0}
+.ep-past th:last-child,.ep-past td:last-child{text-align:right;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ep-past td[data-dir="up"]{color:#166534}
+.ep-past td[data-dir="down"]{color:#B91C1C}
 .ep-note{font-size:12.5px;color:#7C848E;margin:10px 0 0}
 .ep-sec dl.ep-read{margin:0}
 .ep-read dt{font-size:14px;font-weight:800;margin-top:10px}
@@ -166,7 +173,10 @@ export default async function EarningsTickerPage(props: Props) {
   });
   // 첫 질문(발표일은 언제) 바로 뒤에 «확정됐나요» — 회사 공지 기록이 있는 종목만
   const statusFaq = dateStatusFaq(name, ticker, upcoming, l, nowMs);
-  const faq = statusFaq ? [baseFaq[0]!, statusFaq, ...baseFaq.slice(1)] : baseFaq;
+  const past = pastReports(ticker, view.history, nowMs);
+  const pastC = PAST_COPY[l];
+  const stats = past.length ? pastStats(past) : null;
+  const faq = [baseFaq[0]!, ...(statusFaq ? [statusFaq] : []), ...baseFaq.slice(1), ...(stats ? [pastC.faq(name, stats)] : [])];
   const beyond = view.history.filter((r) => r.beyond).length;
   const href = earningsAppHref(ticker, l);
   const hasFlow = isFlowTicker(ticker) && FLOW_SET.has(ticker);
@@ -252,6 +262,26 @@ export default async function EarningsTickerPage(props: Props) {
       </div>
 
       {cta}
+
+      {stats && (
+        <section className="ep-sec" aria-labelledby="ep-past">
+          <h2 id="ep-past">{pastC.title(past.length)}</h2>
+          <p className="ep-sum">{pastC.summary(stats, longDate(stats.max.date, l))}</p>
+          <table className="ep-past">
+            <thead><tr>{pastC.col.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+            <tbody>
+              {past.map((r) => (
+                <tr key={r.date}>
+                  <td>{longDate(r.date, l)}</td>
+                  <td>{pastC.hour[r.hour]}</td>
+                  <td data-dir={r.pct >= 0.05 ? 'up' : r.pct <= -0.05 ? 'down' : 'flat'}>{moveText(r.pct)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="ep-note">{pastC.note}</p>
+        </section>
+      )}
 
       <section className="ep-sec" aria-labelledby="ep-hist">
         <h2 id="ep-hist">{c.histT}</h2>

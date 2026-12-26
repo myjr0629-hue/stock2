@@ -133,7 +133,7 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
     assert.ok(hk.includes('주가가 오른다는 뜻인가요, 내린다는 뜻인가요?') && hk.includes('방향은 담겨 있지 않습니다'), 'ko direction FAQ');
     const ld = JSON.parse(hk.match(/<script type="application\/ld\+json">(.*?)<\/script>/)![1]);
     const faqLd = ld['@graph'].find((x: any) => x['@type'] === 'FAQPage');
-    assert.equal(faqLd.mainEntity.length, 5);
+    assert.equal(faqLd.mainEntity.filter((q: any) => !/실적 발표 뒤 보통 얼마나/.test(q.name)).length, 5);
     assert.ok(faqLd.mainEntity.some((q: any) => /한국 시간으로 몇 시/.test(q.name)));
     const hj = await html('ja', T);
     assert.ok(hj.includes('決算発表日・予想変動幅と実際</h1>') && hj.includes('日本時間で何時ですか') && hj.includes('class="ep-local">日本時間 '));
