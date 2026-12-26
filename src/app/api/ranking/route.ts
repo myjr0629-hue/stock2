@@ -67,6 +67,9 @@ const hist = async (table: string, ticker: string, days: number) => {
     return table === TABLES.GEX_HISTORY ? rows.filter(isCollectorRow) : rows;
 };
 
+const marketStealthOf = (dp: Record<string, any>) =>
+    median(Object.values(dp).map((x) => x.stealth).filter((v) => typeof v === 'number'));
+
 async function pool25<T, R>(items: T[], fn: (x: T) => Promise<R>): Promise<R[]> {
     const out: R[] = new Array(items.length); let i = 0;
     await Promise.all(Array.from({ length: Math.min(5, items.length) }, async () => {
@@ -310,7 +313,7 @@ export async function GET(req: NextRequest) {
             if (dpMeta.carried) skipped['이월(다른 세션)'] = dpMeta.carried;
             const list = Object.values(dp) as any[];
             const mktVolRatio = median(list.map((x) => x.volRatio).filter((v) => typeof v === 'number' && v > 0)) ?? 1;
-            const mktStealth = median(list.map((x) => x.stealth).filter((v) => typeof v === 'number')) ?? 50;
+            const mktStealth = marketStealthOf(dp) ?? 50;
 
             for (const [t, r] of Object.entries(dp) as [string, any][]) {
                 if (spec.id === 'darkpool-volume') {
@@ -520,6 +523,8 @@ export async function GET(req: NextRequest) {
             ...(poolSize ? { _pool: pool } : {}),
             // 마감 후 블록은 «어느 마감»의 순위인지 싣는다 — 화면은 이걸 날짜 칩으로 그린다
             ...(spec.needsPostClose ? { session: dpMeta.date, state: dpMeta.state } : {}),
+            // 그날 시장 전체의 은밀 점수 중앙값 — 홈 카드의 눈금이 읽는다(순위에 든 종목이 없어도 값은 있다)
+            ...(spec.id === 'stealth' ? { marketStealth: marketStealthOf(dp) } : {}),
         };
     }
 

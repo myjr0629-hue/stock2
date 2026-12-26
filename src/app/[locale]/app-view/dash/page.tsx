@@ -1,6 +1,8 @@
 'use client';
 
 import { signedPercent } from '@/lib/app/displayNumbers';
+import { stealthMarketMedian } from '@/lib/app/stealthMarket';
+import { fetchResponseWithDeadline } from '@/lib/app/requestDeadline';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -648,7 +650,8 @@ export default function AppDashPage() {
   /* 9차 신규 — 오늘의 발견 · 괴리 시그널 (둘 다 UC 피드 한 콜) */
   const [ucCards, setUcCards] = useState<UcCard[]>([]);
   const [ucReady, setUcReady] = useState(false);
-  const [ucMeta, setUcMeta] = useState<{ marketAvg: number | null; date: string | null }>({ marketAvg: null, date: null });
+  const [ucMeta, setUcMeta] = useState<{ marketStealth: number | null; date: string | null }>({ marketStealth: null, date: null });
+  const stealthDay = useRef<string | null>(null);
   const [sectors, setSectors] = useState<SectorItem[]>([]);
   const [sectorsReady, setSectorsReady] = useState(false);
   const [briefingReady, setBriefingReady] = useState(false);
@@ -1847,12 +1850,20 @@ export default function AppDashPage() {
             if (cards.length && takes('uc')) {
               setUcCards(cards);
               setUcReady(true);
-              // 시장 평균·기준일은 카드 안에 실려 온다 — 없으면 «없는 채로» 둔다.
-              const withMoney = cards.find((c) => c.money?.darkPoolMarketAvg != null);
-              setUcMeta({
-                marketAvg: withMoney?.money?.darkPoolMarketAvg ?? null,
-                date: withMoney?.money?.darkPoolDate ?? null,
-              });
+              // 기준일은 카드 안에 실려 온다 — 없으면 «없는 채로» 둔다.
+              // ★ 눈금은 막대와 같은 지표(은밀 점수의 시장 중앙값)여야 한다. 카드에 실린 darkPoolMarketAvg 는 «장외 비중 %» 평균이라 쓰지 않는다.
+              const date = cards.find((c) => c.money?.darkPoolStealth != null && c.money?.darkPoolDate)?.money?.darkPoolDate ?? null;
+              setUcMeta((prev) => (prev.date === date ? prev : { marketStealth: null, date }));
+              // 하루 한 번 바뀌는 값 — 같은 마감일의 값을 이미 받았으면 30초 갱신마다 다시 묻지 않는다. 카드 그리기를 붙잡지도 않는다.
+              if (date && stealthDay.current !== date) {
+                void (async () => {
+                  const rk = await fetchResponseWithDeadline('/api/ranking?run=stealth', 15_000, { cache: 'no-store' });
+                  const v = rk.ok ? stealthMarketMedian(await rk.json(), date) : null;
+                  if (cancelled || v == null) return;
+                  stealthDay.current = date;
+                  setUcMeta((prev) => (prev.date === date ? { marketStealth: v, date } : prev));
+                })().catch(() => { /* 못 받으면 눈금 없이 «—» */ });
+              }
             }
           } catch {
             // silent fail — 섹션 자체가 안 그려진다(빈 껍데기를 남기지 않는다)
@@ -2368,8 +2379,8 @@ export default function AppDashPage() {
                     <b className={n9.e9DrT}>{c.ticker}</b>
                     <span className={n9.e9DrBar}>
                       <i className={n9.e9DrFill} style={{ width: `${Math.max(0, Math.min(100, v))}%` }} />
-                      {ucMeta.marketAvg != null && (
-                        <i className={n9.e9DrMed} style={{ left: `${Math.max(0, Math.min(100, ucMeta.marketAvg))}%` }} />
+                      {ucMeta.marketStealth != null && (
+                        <i className={n9.e9DrMed} style={{ left: `${ucMeta.marketStealth}%` }} />
                       )}
                     </span>
                     <b className={`${n9.e9DrV} num`}>{v}</b>
@@ -2380,9 +2391,7 @@ export default function AppDashPage() {
             </div>
             <div className={n9.e9DiscFoot}>
               <span>{c9.discTally(discAcc, discDis)}</span>
-              {ucMeta.marketAvg != null && (
-                <span className="num">{c9.marketAvg} {ucMeta.marketAvg}</span>
-              )}
+              <span className="num">{c9.marketAvg} {ucMeta.marketStealth ?? '—'}</span>
             </div>
           </div>
         </div>
