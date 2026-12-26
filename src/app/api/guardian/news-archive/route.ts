@@ -10,6 +10,7 @@
 // ============================================================================
 import { NextRequest, NextResponse } from 'next/server';
 import { getFromCache } from '@/services/redisClient';
+import { isLawFirmAdItem } from '@/services/guardian/lawFirmAd';
 import {
     ARCHIVE_RETURN_CAP, ARCHIVE_WINDOW_MS, DIGEST_REDIS_KEY,
     inWindow, normLocale, readableIn, readPulseArchive, toArchiveItem, toLean,
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
     let source: NewsArchiveResponse['source'] = 'archive';
     let rows: ArchiveItem[] = [];
     try {
-        rows = (await readPulseArchive(now)).filter((it) => readableIn(it, locale));
+        rows = (await readPulseArchive(now)).filter((it) => readableIn(it, locale) && !isLawFirmAdItem(it));
     } catch (e) {
         console.warn('[NewsArchive] read failed:', e);
     }
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
         try {
             const digest = await getFromCache<{ items?: DigestLikeItem[] }>(DIGEST_REDIS_KEY);
             const fromDigest = (digest?.items || []).map(toArchiveItem).filter((x): x is ArchiveItem => !!x);
-            rows = inWindow(fromDigest, now).filter((it) => readableIn(it, locale));
+            rows = inWindow(fromDigest, now).filter((it) => readableIn(it, locale) && !isLawFirmAdItem(it));
             source = rows.length ? 'digest' : 'empty';
         } catch {
             source = 'empty';

@@ -22,6 +22,7 @@ import { publicBase } from '@/lib/net/publicBase';
 import { guardYears, yearsIn } from '@/lib/newsYearGuard';
 import { checkAmounts } from '@/lib/ai/amountGuard';
 import { newsDigestGate } from '@/lib/ai/ladderGates';
+import { isLawFirmAd, isLawFirmAdItem } from '@/services/guardian/lawFirmAd';
 import { fmpEtToIso } from '@/lib/fmpTime';
 import { pacingKnobs, effectiveDigestIntervalMin } from '@/lib/ai/creditPacing';
 import { withFreshTier, isFreshTierSkipped } from '@/lib/ai/freshTier';
@@ -572,6 +573,8 @@ export async function GET(req: NextRequest) {
     let existingDigest: NewsDigest | null = null;
     try {
         existingDigest = await getFromCache<NewsDigest>(REDIS_KEY);
+        // 저장본 출구 — 이미 저장된 로펌 모집 광고도 여기서 걸러 모든 응답 경로(캐시·증가분·누적)에 같이 적용한다
+        if (existingDigest?.items) existingDigest = { ...existingDigest, items: existingDigest.items.filter(it => !isLawFirmAdItem(it)) };
     } catch { /* ignore cache miss */ }
 
     // Return cached if not refreshing and cache has items
@@ -620,7 +623,9 @@ export async function GET(req: NextRequest) {
         + `FMPstock=${stockArticles.length}(${newest(stockArticles)}분) `
         + RSS_FEEDS.map((f, i) => `${f.tag}=${rssPools[i].length}(${newest(rssPools[i])}분)`).join(' '));
 
-    const articles = mergeAndDeduplicate(polygonArticles, fmpArticles, stockArticles, ...rssPools);
+    // 로펌의 소송 모집 광고는 뉴스가 아니다 — 모델에 넘기기 전에 뺀다(실제 소송 뉴스는 남는다: services/guardian/lawFirmAd)
+    const articles = mergeAndDeduplicate(polygonArticles, fmpArticles, stockArticles, ...rssPools)
+        .filter(a => !isLawFirmAd({ title: a.title, body: a.description }));
 
     // 풀별 신선도를 «밖에서» 잴 수 있게 한다 — 안 그러면 「왜 옛날 뉴스냐」를 매번 짐작하게 된다.
     if (debugSources) {
