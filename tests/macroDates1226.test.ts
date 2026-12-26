@@ -1,6 +1,6 @@
 // 2027 연준·물가·고용 일정 — 요일·개수·현지 시각이 본문과 같다
 import assert from 'node:assert/strict';
-import { CPI_2027, FOMC_2027, JOBS_2027, macroBlocks, macroLink, OPEX_2027, WITCHING_2027, opexRows } from '../src/lib/seo/macroDates2027';
+import { CPI_2027, FOMC_2027, JOBS_2027, macroBlocks, macroLink, OPEX_2027, WITCHING_2027, opexRows, opexLink } from '../src/lib/seo/macroDates2027';
 import { isNonTradingDay } from '../src/lib/marketCalendar';
 import { CONCEPTS } from '../src/lib/seo/concepts';
 const wd = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
@@ -20,7 +20,7 @@ for (const l of ['en', 'ko', 'ja'] as const) {
   const c = CONCEPTS[l]['fomc-cpi-jobs-dates-2027'];
   assert.ok(c.title.length <= 60 && c.desc.length <= 185); assert.ok(!/undefined|NaN|null/.test(JSON.stringify(macroBlocks(l))));
 }
-assert.ok(macroLink('ko')); assert.equal(macroLink('en', Date.parse('2027-12-12T00:00:00Z')), null);
+assert.ok(macroLink('ko')); assert.ok(opexLink('ja', Date.parse('2027-12-17T20:00:00Z'))); assert.equal(opexLink('ja', Date.parse('2027-12-19T00:00:00Z')), null); assert.equal(macroLink('en', Date.parse('2027-12-12T00:00:00Z')), null);
 // 옵션 만기 — 셋째 금요일, 휴장이면 직전 거래일
 OPEX_2027.forEach((d, i) => {
   const first = new Date(Date.UTC(2027, i, 1)).getUTCDay();

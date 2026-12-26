@@ -1,4 +1,5 @@
 // 맥스페인 순위 화면의 «많이 찾는 종목» 표 — 값은 종목 화면(/flow/{T})과 같은 원천·같은 문(displayLevels), 공급사 호출 없음
+import { opexLink } from '@/lib/seo/macroDates2027';
 import { MAX_PAIN_TICKERS, maxPainGap } from '@/lib/seo/maxPainTickers';
 import { peekStructureLevelsDetailed } from '@/services/structureService';
 import { displayLevels } from '@/lib/optionLevelGate';
@@ -48,7 +49,7 @@ export async function MaxPainTable({ locale, cta }: { locale: Loc; cta: { href: 
           </tr>
         ))}</tbody>
       </table>
-      <p style={{ color: '#8a93a3', fontSize: 13, lineHeight: 1.6, margin: '10px 0 0' }}>{t.note}</p>
+      <p style={{ color: '#8a93a3', fontSize: 13, lineHeight: 1.6, margin: '10px 0 0' }}>{t.note}{opexLink(locale, now) && <> <a href={`/${locale}/learn/options-expiration-dates-2027`} style={{ color: '#5b6472' }}>{opexLink(locale, now)}</a></>}</p>
       <a href={cta.href} rel="noopener" style={{ display: 'block', textAlign: 'center', background: '#17191E', color: '#fff', textDecoration: 'none', fontWeight: 800, borderRadius: 12, padding: '13px 16px', marginTop: 16 }}>{cta.text} →</a>
     </section>
   );

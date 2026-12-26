@@ -47,3 +47,9 @@ export function macroLink(l: Loc, now = Date.now()): string | null {
   if (etDateOf(now) > CPI_2027[CPI_2027.length - 1]) return null;
   return { en: '2027 FOMC, CPI and jobs report dates', ko: '2027년 FOMC·CPI·고용 발표 일정', ja: '2027年 FOMC・CPI・雇用統計の日程' }[l];
 }
+
+/** 옵션 만기일 화면으로 가는 문구 — 2027년 마지막 만기(12/17)가 지나면 사라진다 */
+export function opexLink(l: Loc, now = Date.now()): string | null {
+  if (etDateOf(now) > OPEX_2027[OPEX_2027.length - 1]) return null;
+  return { en: '2027 options expiration and triple witching dates', ko: '2027년 옵션 만기일·세 마녀의 날', ja: '2027年 オプション満期日・メジャーSQ' }[l];
+}
