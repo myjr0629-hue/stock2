@@ -169,7 +169,10 @@ const SECTOR_HISTORY_BARS = 30;
 /** 백분위로 보정하려면 최소 이만큼의 과거 창이 있어야 한다. */
 const MIN_ROTATION_WINDOWS = 12;
 
-const REAL_ETF_SECTORS = new Set(['XLK', 'XLC', 'XLY', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLP', 'XLRE', 'XLU']);
+// ★2026-12-27 SMH·HACK·ICLN 도 실제로 거래되는 ETF 다. 이 목록에 빠져 5일 표를 «구성 종목 종가 평균»으로 만들었고,
+//   그 마지막 값이 AI 글에 «SMH» 등락으로 들어가 같은 화면의 실제 ETF 등락(흐름 지도·자금 지도)과 어긋났다.
+//   자체 묶음은 AI_PWR·SAFE_HAVEN 둘뿐이다.
+const REAL_ETF_SECTORS = new Set(['XLK', 'XLC', 'XLY', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLP', 'XLRE', 'XLU', 'SMH', 'HACK', 'ICLN']);
 
 async function fetch5DaySectorData(): Promise<Record<string, { closes: number[]; volumes: number[]; dates: string[] }>> {
     // Check cache

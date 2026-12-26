@@ -221,9 +221,25 @@ test('sectorEngine adds actual 5D bar date without changing rotation computation
   const old = engine.calculateRotationIntensityV2(flows, { SMH: series });
   const next = engine.calculateRotationIntensityV2(flows, { SMH: { ...series, dates: ['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15', '2026-10-16'] } });
   assert.equal(next.fiveDayData.SMH.asOf, '2026-10-16');
-  assert.equal(next.fiveDayData.SMH.basis, 'equalWeight', 'preserve and disclose the engine’s existing constituent-average 5D basis');
+  assert.equal(next.fiveDayData.SMH.basis, 'ETF', 'SMH is a listed ETF: its own daily bars, not a constituent average');
   assert.equal(next.fiveDayData.SMH.isBounce, true); assert.equal(next.score, old.score);
   assert.equal(next.fiveDayData.SMH.cumReturn, old.fiveDayData.SMH.cumReturn);
+});
+test('sectorEngine 5D series: listed ETFs use their own bars, only the two custom baskets are averaged', async () => {
+  const defs = sectorDefinitions(), asked = [], day = i => Date.parse(`2026-12-${String(16 + i).padStart(2, '0')}T05:00:00Z`);
+  const own = { SMH: [451.68, 448.65] };
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/services/guardian/sectorEngine.ts'), 'utf8') + '\nexport const __fetch = fetch5DaySectorData;';
+  const mod = { exports: {} };
+  const stubs = { '@/services/massiveClient': { fetchMassive: async url => { const t = url.split('/ticker/')[1].split('/')[0]; asked.push(t);
+    const c = own[t] || [100, 90]; return { results: c.map((x, i) => ({ c: x, v: 10, t: day(i) })) }; } }, '@/services/universePolicy': { SECTOR_MAP: defs } };
+  const js = require('typescript').transpileModule(src, { compilerOptions: { module: 1, target: 9 } }).outputText;
+  new Function('require', 'module', 'exports', js)(n => stubs[n] || {}, mod, mod.exports);
+  const series = await mod.exports.__fetch();
+  assert.deepEqual(series.SMH.closes, own.SMH);
+  for (const id of Object.keys(defs)) assert.equal(asked.includes(id), !['AI_PWR', 'SAFE_HAVEN'].includes(id), id);
+  // 5일 표의 마지막 값 = 실제 ETF 전일 대비(코어 change 와 같은 값)
+  const out = mod.exports.calculateRotationIntensityV2([{ id: 'SMH', name: 'x', change: -0.671, volume: 1 }], { SMH: series.SMH });
+  assert.equal(out.fiveDayData.SMH.changes.at(-1), -0.671);
 });
 test('report PRE measurement extract replay: semiconductor bounce and NQ-relative strength', () => {
   const fixture = require('./fixtures/money-map-report-pre-1019.json'), time = fixture.asOf;
