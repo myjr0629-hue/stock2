@@ -6,6 +6,7 @@ import { markPageView } from '@/lib/marketing/pageViewMark';
 import { getCloseHistory } from '@/services/intrinioClient';
 import { MH_LOCALES, dateText, mhLoc, type MhLoc } from '@/lib/seo/marketHours';
 import { EARLY_YEAR, fifthTradingDay, SANTA_FIRST_YEAR, SANTA_NEXT_YEAR, SANTA_RETURNS, santaScore, santaSeason, santaStats, signed, YEAR_EDGE, type SantaScore, type SantaSeason } from '@/lib/seo/santaRally';
+import { macroLink } from '@/lib/seo/macroDates2027';
 
 export const dynamic = 'force-dynamic';
 
@@ -187,6 +188,7 @@ export default async function SantaRallyPage({ params }: { params: Promise<{ loc
       <h2>{t.more}</h2>
       <div className="sr-more">
         <a href={`/${l}/market-hours`}>{t.hours}</a>
+        {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
         <a href={`/${l}/why/market`}>{t.why}</a>
       </div>
       <footer>{t.disc}</footer>

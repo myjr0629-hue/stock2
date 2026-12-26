@@ -2,6 +2,7 @@
 //   FOMC: federalreserve.gov/monetarypolicy/fomccalendars.htm (이틀째 = 성명 발표일, * = 경제전망 함께)
 //   CPI·고용: bls.gov/schedule/news_release/cpi.htm · empsit.htm (모두 08:30 ET)
 //   바뀌면 여기만 고친다. 2027년 12월에 2028년으로 갱신.
+import { etDateOf } from '../marketCalendar';
 import { localWhenText, longDate } from './earningsPage';
 
 type Loc = 'ko' | 'en' | 'ja';
@@ -29,4 +30,10 @@ export function macroBlocks(l: Loc): MacroBlock[] {
     { id: 'cpi', h: { en: 'CPI release dates, 2027', ko: '2027년 소비자물가지수(CPI) 발표일', ja: '2027年 消費者物価指数（CPI）発表日' }[l], rows: rel(CPI_2027) },
     { id: 'jobs', h: { en: 'Jobs report dates, 2027', ko: '2027년 고용보고서(비농업 고용) 발표일', ja: '2027年 雇用統計の発表日' }[l], rows: rel(JOBS_2027) },
   ];
+}
+
+/** 다른 화면에서 이 일정으로 가는 문구 — 2027년 마지막 발표(12/10)가 지나면 사라진다 */
+export function macroLink(l: Loc, now = Date.now()): string | null {
+  if (etDateOf(now) > CPI_2027[CPI_2027.length - 1]) return null;
+  return { en: '2027 FOMC, CPI and jobs report dates', ko: '2027년 FOMC·CPI·고용 발표 일정', ja: '2027年 FOMC・CPI・雇用統計の日程' }[l];
 }

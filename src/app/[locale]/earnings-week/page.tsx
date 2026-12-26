@@ -25,6 +25,7 @@ import { CalendarAdd } from '@/components/seo/CalendarAdd';
 import { earningsIcsPath, earningsIcsTitle } from '@/lib/seo/earningsIcs';
 import { EarningsWeekShare } from '@/components/share/EarningsWeekShare';
 import { EarningsWeekSubscribe } from '@/components/earnings/EarningsWeekSubscribe';
+import { macroLink } from '@/lib/seo/macroDates2027';
 
 // (layout 이 headers() 를 읽어 매 요청 동적 렌더다 — 신선도는 서비스의 60초 메모 + 마지막 정상본이 정한다)
 export const dynamic = 'force-dynamic';
@@ -333,6 +334,7 @@ export default async function EarningsWeekPage({ params }: Params) {
           <a href={`/${l}/options-flow`}>{c.moreOf}</a>
           {santaLink(l) && <a href={`/${l}/santa-rally`}>{santaLink(l)}</a>}
           {bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
+          {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
           <a href={`/${l}/tickers`}>{c.moreAll}</a>
         </div>
       </section>

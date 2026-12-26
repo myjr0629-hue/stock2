@@ -8,6 +8,7 @@ import { etDateOf } from '@/lib/marketCalendar';
 import { MH_LOCALES, answerText, calendarYears, dateText, dstDays, holidaySearchText, hoursRow, marketNow, mhLoc, nameText, specialDays, type MhLoc } from '@/lib/seo/marketHours';
 import { CalendarAdd } from '@/components/seo/CalendarAdd';
 import { icsPath } from '@/lib/seo/marketCalendarIcs';
+import { macroLink } from '@/lib/seo/macroDates2027';
 
 export const dynamic = 'force-dynamic';
 
@@ -178,7 +179,7 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
 
       <h2>{t.more}</h2>
       <div className="mh-more">
-        <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{{ en: '2027 FOMC, CPI and jobs report dates', ko: '2027년 FOMC·CPI·고용 발표 일정', ja: '2027年 FOMC・CPI・雇用統計の日程' }[l]}</a>
+        {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
         <a href={`/${l}/santa-rally`}>{{ en: 'Santa Claus rally: dates and odds', ko: '산타랠리 기간과 확률', ja: 'サンタクロースラリーの期間と確率' }[l]}</a>
         <a href={`/${l}/why`}>{t.why}</a>
         <a href={`/${l}/earnings-week`}>{t.earnings}</a>

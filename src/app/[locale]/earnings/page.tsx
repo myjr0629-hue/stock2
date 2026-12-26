@@ -18,6 +18,7 @@ import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import EarningsAppBar from '@/components/seo/EarningsAppBar';
 import { etDateOf } from '@/lib/marketCalendar';
 import type { ScorecardRow } from '@/lib/earnings/earningsScorecard';
+import { macroLink } from '@/lib/seo/macroDates2027';
 
 export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ locale: string }> };
@@ -207,6 +208,7 @@ export default async function EarningsHubPage({ params }: Props) {
         <a href={`/${l}/receipts/earnings`}>{c.moreReceipts}</a>
         <a href={`/${l}/learn/earnings-expected-move`}>{c.moreLearn}</a>
         {bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
+        {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
       </div>
 
       <EarningsAppBar href={earningsStickyHref(null, l)} line={c.stickyHubLine} sub={c.stickySub} button={c.stickyBtn} closeLabel={c.stickyClose} />

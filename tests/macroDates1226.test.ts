@@ -1,6 +1,6 @@
 // 2027 연준·물가·고용 일정 — 요일·개수·현지 시각이 본문과 같다
 import assert from 'node:assert/strict';
-import { CPI_2027, FOMC_2027, JOBS_2027, macroBlocks } from '../src/lib/seo/macroDates2027';
+import { CPI_2027, FOMC_2027, JOBS_2027, macroBlocks, macroLink } from '../src/lib/seo/macroDates2027';
 import { CONCEPTS } from '../src/lib/seo/concepts';
 const wd = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
 assert.equal(FOMC_2027.length, 8); assert.equal(CPI_2027.length, 12); assert.equal(JOBS_2027.length, 12);
@@ -18,4 +18,5 @@ for (const l of ['en', 'ko', 'ja'] as const) {
   const c = CONCEPTS[l]['fomc-cpi-jobs-dates-2027'];
   assert.ok(c.title.length <= 60 && c.desc.length <= 185); assert.ok(!/undefined|NaN|null/.test(JSON.stringify(macroBlocks(l))));
 }
+assert.ok(macroLink('ko')); assert.equal(macroLink('en', Date.parse('2027-12-12T00:00:00Z')), null);
 console.log('2027 경제 일정 통과', get('ja', 'fomc')[1]);
