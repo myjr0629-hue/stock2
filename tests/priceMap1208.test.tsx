@@ -11,12 +11,12 @@ assert.equal(/className=/.test(src), false, 'iOS 15.0~15.3 @layer — 인라인 
 
 const text = (h: string) => h.replace(/<[^>]*>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 
-// ① 거리는 위 칸과 같은 기준(감마 = (현재−플립)/현재, 맥스페인 괴리 = (현재−MP)/MP) · 소수 둘째 자리
+// ① 거리는 위 칸과 같은 기준(감마 = (현재−플립)/현재, 맥스페인 괴리 = (현재−MP)/현재) · 소수 둘째 자리
 const below = renderToStaticMarkup(<PriceMap price={130.87} maxPain={141} gammaFlip={147} vwap={129.86} low={126.5} high={132.5} locale="ko" />);
 assert.match(below, /data-price-map/);
 assert.equal(gammaFlipDistancePct(130.87, 147)!.toFixed(2), '-12.33');
 assert.match(text(below), /감마 플립 \$147 아래\(−12\.33%\) — 이 가격을 넘나들면 딜러 헤지 방향이 바뀝니다/);
-assert.match(text(below), /맥스페인 \$141 .*괴리 −7\.18%/);
+assert.match(text(below), /맥스페인 \$141 .*괴리 −7\.74%/);
 assert.match(text(below), /거래량 가중 평균가\(VWAP\) \$129\.86 대비 \+0\.78% — 평균 체결 단가보다 위입니다/);
 const en = renderToStaticMarkup(<PriceMap price={450.2} maxPain={445} gammaFlip={438} vwap={460} locale="en" />);
 assert.match(text(en), /Above the \$438 gamma flip \(\+2\.71%\) — crossing it switches the direction of dealer hedging/);

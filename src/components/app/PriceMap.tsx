@@ -14,6 +14,7 @@
 //   · 현재가 핀은 속이 빈 고리 — 가까운 지표 선이 가려지지 않는다.
 
 import type { CSSProperties } from 'react';
+import { maxPainGapPct } from '@/lib/app/maxPainGap';
 import { signedPercent } from '@/lib/app/displayNumbers';
 import { gammaFlipDistancePct } from '@/lib/gammaFlipDistance';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
@@ -97,7 +98,7 @@ export function PriceMap({ price, maxPain, gammaFlip, vwap, low, high, locale }:
             lines.push({ c: VIOLET, text: Math.abs(gfD) < AT_PCT ? L.gfAt(level(gf), d) : L.gfSide(level(gf), d, gfD > 0) });
         }
     }
-    if (mp != null) lines.push({ c: AMBER, text: L.mpLine(level(mp), pct2(((price - mp) / mp) * 100)) });
+    if (mp != null) lines.push({ c: AMBER, text: L.mpLine(level(mp), pct2(maxPainGapPct(price, mp) ?? 0)) });
     if (vw != null) {
         const dv = vwapDistancePct(price, vw);
         if (dv != null) lines.push({ c: CYAN, text: L.vwapLine(money(vw), pct2(dv), Math.abs(dv) < AT_PCT, dv > 0) });

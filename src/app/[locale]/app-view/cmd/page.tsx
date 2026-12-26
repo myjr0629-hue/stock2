@@ -2,6 +2,7 @@
 
 import { compactUsd, signedPercent } from '@/lib/app/displayNumbers';
 import { pivotLevels } from '@/lib/app/pivotLevels';
+import { maxPainGapPct } from '@/lib/app/maxPainGap';
 
 import { commandBatchIv, commandUnifiedIv, retainCommandIv, commandIvDateText, type CommandIvObservation } from '@/lib/app/commandIv';
 import { useState, useEffect, useMemo, useCallback, Suspense, useRef, Fragment, useId } from 'react';
@@ -3696,7 +3697,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
               <LevelValue value={data.premium.maxPain} meta={data.premium.levelMeta} field="maxPain" locale={locale} dash="$—" />
             </span>
             {data.premium.maxPain > 0 && displayPrice > 0 && (() => {
-              const mpDiff = ((displayPrice - data.premium.maxPain) / data.premium.maxPain) * 100;
+              const mpDiff = maxPainGapPct(displayPrice, data.premium.maxPain) ?? 0;
               return (
                 <span className={s.heroMetricSub} style={{ color: Math.abs(mpDiff) <= 1.5 ? 'var(--amber)' : mpDiff > 0 ? 'var(--red)' : 'var(--green)' }}>
                   {signedPercent(mpDiff, 2)} {locale === 'ko' ? '괴리' : locale === 'ja' ? '乖離' : 'gap'}
