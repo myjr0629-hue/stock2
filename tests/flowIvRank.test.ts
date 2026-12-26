@@ -114,7 +114,7 @@ async function harness(options: { data?: any; iv?: any; now?: string; delayed?: 
         c.squeezeFallbackCurrent = value('squeezeFallbackCurrent', c);
         c.squeezeReading = value('squeezeReading', { ...c, flowSqueeze });
         const squeeze = value('squeezeProb', c);
-        const sentence = value('regimeInsightText', { ...c, flowCopy: value('APP_FLOW_COPY', ctx).ko, pcText: '0.62', callPct: 61, premiumBiasLabel: '중립' });
+        const sentence = value('regimeInsightText', { ...c, flowCopy: value('APP_FLOW_COPY', ctx).ko, pcText: '0.62', premiumBiasLabel: '중립' });
         return { rank, squeeze, sentence, rankCell: run(`(${rankCell})`, c), squeezeCell: run(`(${squeezeCell})`, { ...c, squeezeProb: squeeze }), unavailable: c.ivNotProvided, collecting: c.ivCollectingNow };
     }
     return {

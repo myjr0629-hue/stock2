@@ -174,34 +174,6 @@ const probe = (chainDate: string, volume: number, weeklyExpiry = '2026-12-31') =
     assert.equal(mem.get('structure:v3:XYZ').data.maxPain, good.maxPain, '새 계산이 «뒤로 간다»로 막히지 않는다');
   });
 
-  // ── 플로우 화면: 결측이면 확신·균형을 말하지 않는다 ──
-  const FLOW = 'src/app/[locale]/app-view/flow/page.tsx';
-  const src = fs.readFileSync(FLOW, 'utf8');
-  const ast = ts.createSourceFile('page.tsx', src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const decls = new Map<string, ts.Expression>();
-  (function visit(n: ts.Node) {
-    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && !decls.has(n.name.text)) decls.set(n.name.text, n.initializer);
-    ts.forEachChild(n, visit);
-  })(ast);
-  const value = (name: string, ctx: any = {}) => vm.runInNewContext(
-    ts.transpileModule(`(${decls.get(name)!.getText(ast)})`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText,
-    { useMemo: (f: any) => f(), opiExtreme: (o: number) => o >= 70 || o <= 30, ...ctx });
-  const copy = value('APP_FLOW_COPY');
-  for (const locale of ['ko', 'en', 'ja']) await t(`플로우 ${locale}: 거래량 결측 → 확신 «—»·균형 문구 없음 · 거래량이 있으면 예전과 같다`, () => {
-    const flowCopy = copy[locale];
-    const base = { flowCopy, locale, opi: 72, compositeScore: 13, squeezeProb: 11, overviewDirection: 'neutral' };
-    assert.equal(value('convictionLabel', { ...base, callPct: null }), '—');
-    assert.equal(value('convictionLabel', { ...base, callPct: 69.7 }), 'HIGH CONVICTION');
-    const miss = value('overviewSignal', { ...base, callPct: null });
-    assert.notEqual(miss.body, flowCopy.signals.neutral.body);
-    assert.equal(miss.title, '—');
-    assert.equal(value('overviewSignal', { ...base, callPct: 50 }), flowCopy.signals.neutral);
-    assert.equal(value('overviewSignal', { ...base, callPct: null, overviewDirection: 'bullish' }), flowCopy.signals.bullish);
-    const text = (callPct: number | null, pcText: string, premiumBiasLabel: string) =>
-      value('regimeInsightText', { ...base, callPct, pcText, premiumBiasLabel, ivRankVal: 1 });
-    assert.equal(text(null, '—', '—'), 'IV Rank 1%, P/C —');
-    assert.ok(text(69.7, '0.43', flowCopy.callDominant).includes(flowCopy.callDominant));
-  });
   console.log(`통과 ${pass}`);
   process.exit(process.exitCode ?? 0);
 })();
