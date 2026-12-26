@@ -9,6 +9,14 @@ import { publicBase } from '@/lib/net/publicBase';
 import { RANKINGS, byId, specCopy } from '@/lib/rankings/registry';
 import { loadRankingSnapshot, describeItem, emptyText } from '@/lib/rankings/present';
 import { rankingBadgePhase } from '@/lib/rankings/badge';
+import { MaxPainTable } from '@/components/seo/MaxPainTable';
+
+// «max pain today» 검색에 답하는 화면(2026-12-26) — 이 순위만 제목·설명을 따로 쓴다
+const MAX_PAIN_META = {
+    en: { title: 'Max Pain Today: SPY, QQQ, NVDA, TSLA & More | SIGNUM HQ', description: 'Current options max pain for popular stocks and ETFs next to their price, with the gap and expiry, plus the US stocks furthest from max pain.' },
+    ko: { title: '오늘의 맥스페인 — SPY·QQQ·엔비디아·테슬라 외 | SIGNUM HQ', description: '많이 찾는 미국 주식·ETF의 현재 맥스페인을 주가·차이·옵션 만기와 함께 봅니다. 맥스페인에서 가장 멀리 떨어진 종목 순위도 있습니다.' },
+    ja: { title: '本日のマックスペイン一覧 — SPY・QQQ・NVDA・TSLAほか | SIGNUM HQ', description: 'よく検索される米国株・ETFの現在のマックスペインを、株価・差・オプション満期と一緒に確認できます。マックスペインから最も離れた銘柄のランキングも掲載。' },
+} as const;
 
 // ============================================================================
 // /[locale]/rankings/[id] — 랭킹 «하나»에 대한 페이지.
@@ -54,11 +62,12 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     const base = publicBase();
     const url = `${base}/${l}/rankings/${id}`;
     const name = spec.name[l];
-    const title = l === 'ko' ? `${name} — 오늘의 미국 주식 랭킹 | SIGNUM HQ`
+    const own = id === 'maxpain-gap' ? MAX_PAIN_META[l] : null;
+    const title = own ? own.title : l === 'ko' ? `${name} — 오늘의 미국 주식 랭킹 | SIGNUM HQ`
         : l === 'ja' ? `${name} — 本日の米国株ランキング | SIGNUM HQ`
             : `${name} — Today’s US Stock Ranking | SIGNUM HQ`;
     // ⚠️ 2026-09-28: 여기 spec.what(한국어 원문)이 그대로 들어가 /en·/ja 22장의 메타 설명·OG 가 한국어였다.
-    const description = specCopy(spec, l).what.slice(0, 300);
+    const description = own?.description ?? specCopy(spec, l).what.slice(0, 300);
     return {
         title, description,
         alternates: {
@@ -116,6 +125,8 @@ export default async function RankingDetail({ params, searchParams }: { params: 
                 <h1 style={{ fontSize: 29, lineHeight: 1.25, margin: 0, fontWeight: 800 }}>{spec.name[l]}</h1>
                 <span style={{ fontSize: 12, color: '#7b8496', border: '1px solid #dfe4ec', borderRadius: 999, padding: '2px 9px' }}>{phase}</span>
             </div>
+
+            {id === 'maxpain-gap' && <MaxPainTable locale={l} />}
 
             <h2 style={{ fontSize: 16, margin: '22px 0 6px', fontWeight: 750 }}>{u.how}</h2>
             <p style={{ color: '#4b5563', lineHeight: 1.7, margin: 0 }}>{c.what}</p>

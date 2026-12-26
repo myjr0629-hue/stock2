@@ -178,6 +178,7 @@ const common = {
     '@/lib/net/publicBase': { publicBase: () => 'http://fixture' },
     '@/lib/rankings/registry': registry, '@/lib/rankings/badge': badge,
     '@/lib/marketing/pageViewMark': { markPageView: async () => {} },
+    '@/components/seo/MaxPainTable': { MaxPainTable: () => null },
     '@/components/share/ShareLanding': {},
     '@/lib/giftShare/config': { giftEnabled: () => false, withGift: x => x },
     '@/lib/share/shareQuery': { readShareQuery: async () => ({ fromShare: false }) },

@@ -17,6 +17,7 @@ import { notFound } from 'next/navigation';
 import { publicBase } from '@/lib/net/publicBase';
 import { CONCEPTS, CONCEPT_SLUGS, type ConceptSlug } from '@/lib/seo/concepts';
 import { markPageView } from '@/lib/marketing/pageViewMark';
+import { MAX_PAIN_TICKERS } from '@/lib/seo/maxPainTickers';
 
 export const revalidate = 86400;
 
@@ -59,7 +60,6 @@ const UI: Record<Loc, { back: string; more: string; tickers: string; disc: strin
 };
 
 // 2026-12-26 검색어가 «{종목} max pain» 꼴로 온다 — 개념을 읽은 사람이 바로 그 종목 값으로 가게 한다(전부 현재 맥스페인이 있는 종목, 12/26 확인)
-const MAX_PAIN_TICKERS = ['SPY', 'QQQ', 'NVDA', 'TSLA', 'AAPL', 'AMD', 'MSFT', 'AMZN', 'META', 'GOOGL', 'PLTR', 'COIN', 'MSTR', 'MARA', 'RIVN', 'SOFI', 'SMCI', 'NOK', 'NIO', 'IONQ', 'INTC', 'TSM', 'SMH', 'GLD'];
 const MAX_PAIN_LIST: Record<Loc, { h: string; word: string }> = {
   en: { h: 'Max pain by ticker', word: 'max pain' },
   ko: { h: '종목별 맥스페인', word: '맥스페인' },
@@ -175,6 +175,9 @@ export default async function ConceptPage(
         )}
         {concept === 'options-flow' && (
           <a href={`/${lc}/options-flow`} style={S.cta2}>{t.flowLeaders} →</a>
+        )}
+        {concept === 'max-pain' && (
+          <a href={`/${lc}/rankings/maxpain-gap`} style={S.cta2}>{{ en: 'Max pain today: popular tickers', ko: '오늘의 맥스페인: 많이 찾는 종목', ja: '本日のマックスペイン：よく検索される銘柄' }[lc]} →</a>
         )}
         {concept === 'earnings-expected-move' && (
           <a href={`/${lc}/earnings-week`} style={S.cta2}>{{ en: 'Earnings this week', ko: '이번 주 실적', ja: '今週の決算' }[lc]} →</a>
