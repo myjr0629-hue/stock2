@@ -202,6 +202,12 @@ const probe = (chainDate: string, volume: number, weeklyExpiry = '2026-12-31') =
     assert.equal(text(null, '—', '—'), 'IV Rank 1%, P/C —');
     assert.ok(text(69.7, '0.43', flowCopy.callDominant).includes(flowCopy.callDominant));
   });
+  await t('플로우 Max Pain 거리 = (맥스페인 − 현재가) ÷ 현재가', () => {
+    const d = value('mpDiff', { maxPainVal: 135, displayPrice: 141.83 });
+    assert.equal(d.toFixed(2), '-4.82');
+    assert.equal(value('mpDiff', { maxPainVal: 0, displayPrice: 141.83 }), 0);
+    assert.equal(value('mpDiff', { maxPainVal: 135, displayPrice: 0 }), 0);
+  });
   console.log(`통과 ${pass}`);
   process.exit(process.exitCode ?? 0);
 })();
