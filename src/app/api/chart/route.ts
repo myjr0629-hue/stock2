@@ -126,7 +126,8 @@ export async function GET(request: Request) {
     //   프로덕션 트래픽이 계속 그 값으로 덮어써서 «고쳤는데 그대로»가 된다.
     // v4 — 창 기준을 UTC→ET 로 바꾸고 세션 수로 자르므로 «내용»이 달라진다.
     //      키를 안 올리면 옛 페이로드가 200 OK 로 계속 나간다.
-    const cacheKey = `chart:v5:${symbol}:${range}`;
+    // v6(1일 제외) — 일봉이 분할 보정되므로 옛 값을 섞지 않는다. 1일은 VWAP 등 다른 읽는 곳이 v5 를 본다.
+    const cacheKey = `chart:${range === '1d' ? 'v5' : 'v6'}:${symbol}:${range}`;
 
     /** 백그라운드 갱신. 응답을 붙잡지 않는다. */
     const refreshInBackground = () => {
