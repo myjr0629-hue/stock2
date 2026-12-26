@@ -1,3 +1,4 @@
+import { alignVerdictFlip } from './gammaFlipText';
 import { createHash } from 'node:crypto';
 import type { PromptVariant } from '@/lib/ai/promptVariant';
 import { fmpFetch } from '@/lib/fmpClient';
@@ -580,8 +581,10 @@ export class GuardianDataHub {
         // ★2026-10-28 T2 출구에서 Tactical 글을 복구 글로 바꿨으면 장후 표식도 내린다(복구 글엔 선물 사실이 없을 수 있다 — 5분 뒤 다시 계산, 관문 10280621 ①)
         if (r.repaired.includes('realityInsight') && context.tacticalFutures === true) context = { ...context, tacticalFutures: false };
         const up = core ? await IntelligenceNode.offHoursRotationUpgrade(r.verdict, locale, nums, () => offHoursRotationContext(core, locale), (job) => CORE_DEPS.background?.(job) ?? false) : null;
-        if (up) return { ...context, verdict: up };
-        return r.changed ? { ...context, verdict: r.verdict } : context;
+        // ★2026-12-27 글의 Gamma Flip 숫자를 같은 응답의 방어 카드 값에 맞춘다(탈락이 아니라 숫자 교정 — gammaFlipText)
+        const checked = up ?? (r.changed ? r.verdict : context.verdict);
+        const verdict = alignVerdictFlip(checked, context.gammaShield);
+        return verdict === context.verdict ? context : { ...context, verdict };
     }
 
     /**
