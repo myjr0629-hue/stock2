@@ -39,11 +39,27 @@ export const CONCEPT_SLUGS = [
   'google-sheets-earnings-date',
   // [2026-12-26] «bank earnings january 2027» — 회사가 공지한 날짜 표(lib/seo/bankEarnings). 2월에 4월 실적 문구로 바꾼다.
   'bank-earnings-dates',
+  // [2026-12-26] «FOMC 2027 dates»·«CPI release dates 2027»·«2027년 FOMC 일정 한국시간» — 공식 일정표(lib/seo/macroDates2027). 2027년 12월에 2028년으로.
+  'fomc-cpi-jobs-dates-2027',
 ] as const;
 export type ConceptSlug = (typeof CONCEPT_SLUGS)[number];
 
 export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   en: {
+    'fomc-cpi-jobs-dates-2027': {
+      slug: 'fomc-cpi-jobs-dates-2027',
+      title: '2027 FOMC, CPI and Jobs Report Dates (Official Schedule)',
+      desc: 'All 8 FOMC meetings and every CPI and jobs report release date in 2027, taken from the Federal Reserve and Bureau of Labor Statistics schedules.',
+      h1: '2027 FOMC, CPI and jobs report dates',
+      lead: 'The Fed\'s first rate decision of 2027 is on Wednesday, January 27. Before it come the December jobs report on Friday, January 8 and the December CPI on Wednesday, January 13. All dates below are from the official Federal Reserve and BLS schedules.',
+      sections: [
+        { h: 'What time are they released?', p: 'The Fed usually publishes its rate decision at 2:00 PM ET on the second day of the meeting, and the press conference starts at 2:30 PM. CPI and the jobs report come out at 8:30 AM ET, one hour before the US market opens.' },
+        { h: 'Which meetings include new projections?', p: 'March, June, September and November. At those meetings the Fed also publishes its economic projections, including the chart of where each official expects rates to go, known as the dot plot.' },
+        { h: 'Why stocks move on these days', p: 'Interest rates affect how much investors will pay for future profits, so a surprise in inflation or hiring can move the whole market within minutes. Growth stocks and small caps often move the most.' },
+        { h: 'Can the dates change?', p: 'Yes. The Fed calls each meeting date tentative until the meeting before it, and the BLS can move a release. We checked both schedules on December 26, 2026.' },
+      ],
+      related: ['bank-earnings-dates', 'market-selloff'],
+    },
     'bank-earnings-dates': {
       slug: 'bank-earnings-dates',
       title: 'US Bank Earnings Dates, January 2027 (Q4 2026)',
@@ -202,6 +218,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ko: {
+    'fomc-cpi-jobs-dates-2027': {
+      slug: 'fomc-cpi-jobs-dates-2027',
+      title: '2027년 FOMC 일정·미국 CPI·고용 발표일 (한국 시간)',
+      desc: '2027년 FOMC 회의 8번과 미국 소비자물가지수(CPI), 고용보고서 발표일을 한국 시간으로 정리했습니다. 미국 연준과 노동통계국 공식 일정 기준입니다.',
+      h1: '2027년 FOMC·CPI·고용보고서 일정',
+      lead: '2027년 첫 금리 결정은 한국 시간 1월 28일(목) 새벽 4시에 나옵니다. 그 전에 12월 고용보고서가 1월 8일(금), 12월 소비자물가지수가 1월 13일(수) 밤 10시 30분에 발표됩니다. 모두 미국 연준과 노동통계국의 공식 일정입니다.',
+      sections: [
+        { h: '한국 시간으로 몇 시인가요?', p: '금리 결정은 보통 회의 이틀째 미국 동부 시간 오후 2시에 나옵니다. 한국 시간으로는 다음 날 새벽 4시, 서머타임 기간(2027년 3월 14일~11월 6일)에는 새벽 3시입니다. 물가와 고용은 밤 10시 30분, 서머타임에는 밤 9시 30분에 나옵니다.' },
+        { h: '점도표가 나오는 회의는?', p: '3월, 6월, 9월, 11월입니다. 이때 연준 위원들이 앞으로 금리를 어떻게 보는지 담은 점도표와 경제전망을 함께 발표합니다.' },
+        { h: '이날 주가가 크게 움직이는 이유', p: '금리는 투자자가 기업의 미래 이익에 얼마를 낼지를 바꿉니다. 물가나 고용이 예상과 다르면 몇 분 안에 시장 전체가 움직이기도 하고, 성장주와 소형주가 더 크게 흔들리는 일이 많습니다.' },
+        { h: '날짜가 바뀔 수도 있나요?', p: '네. 연준은 직전 회의에서 확정하기 전까지 날짜를 잠정 일정으로 두고, 노동통계국도 발표일을 옮길 수 있습니다. 두 곳의 일정은 2026년 12월 26일에 확인했습니다.' },
+      ],
+      related: ['bank-earnings-dates', 'market-selloff'],
+    },
     'bank-earnings-dates': {
       slug: 'bank-earnings-dates',
       title: '미국 은행주 실적 발표일 2027년 1월 (4분기)',
@@ -360,6 +390,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ja: {
+    'fomc-cpi-jobs-dates-2027': {
+      slug: 'fomc-cpi-jobs-dates-2027',
+      title: '2027年 FOMC日程・米国CPI・雇用統計の発表日（日本時間）',
+      desc: '2027年に開かれる8回のFOMCと、米国の消費者物価指数（CPI）・雇用統計の発表日を日本時間でまとめました。FRBと米労働統計局の公式日程に基づいています。',
+      h1: '2027年のFOMC・CPI・雇用統計の日程',
+      lead: '2027年最初の金利発表は、日本時間1月28日（木）の午前4時です。その前に、12月分の雇用統計が1月8日（金）、12月分のCPIが1月13日（水）の22:30に発表されます。いずれもFRBと米労働統計局の公式日程です。',
+      sections: [
+        { h: '日本時間では何時？', p: '金利は通常、会合2日目の米東部時間14時に発表されます。日本時間では翌日の午前4時、米国の夏時間（2027年3月14日〜11月6日）は午前3時です。CPIと雇用統計は22:30、夏時間は21:30に発表されます。' },
+        { h: 'ドットチャートが出る会合は？', p: '3月、6月、9月、11月です。この4回は、FRB高官が今後の金利をどう見ているかを示すドットチャートと経済見通しも公表されます。' },
+        { h: 'この日に株価が大きく動く理由', p: '金利が変わると、投資家が企業の将来の利益に払う値段も変わります。物価や雇用が予想と違うと、数分で市場全体が動くことがあります。成長株や小型株は特に大きく動きがちです。' },
+        { h: '日程は変わる？', p: '変わることがあります。FRBは直前の会合で確定するまで各会合を暫定日程としており、米労働統計局も発表日を変更する場合があります。どちらの日程も2026年12月26日に確認しました。' },
+      ],
+      related: ['bank-earnings-dates', 'market-selloff'],
+    },
     'bank-earnings-dates': {
       slug: 'bank-earnings-dates',
       title: '米国銀行株の決算日 2027年1月（10〜12月期）',

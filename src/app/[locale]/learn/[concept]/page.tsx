@@ -19,6 +19,7 @@ import { CONCEPTS, CONCEPT_SLUGS, type ConceptSlug } from '@/lib/seo/concepts';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { MAX_PAIN_TICKERS } from '@/lib/seo/maxPainTickers';
 import { bankRows } from '@/lib/seo/bankEarnings';
+import { macroBlocks } from '@/lib/seo/macroDates2027';
 import { etClock } from '@/lib/marketSession';
 
 export const revalidate = 86400;
@@ -68,7 +69,7 @@ const MAX_PAIN_LIST: Record<Loc, { h: string; word: string }> = {
   ja: { h: '銘柄別マックスペイン', word: 'マックスペイン' },
 };
 
-const EARN_PAGES = new Set<string>(['google-sheets-earnings-date', 'bank-earnings-dates']);
+const EARN_PAGES = new Set<string>(['google-sheets-earnings-date', 'bank-earnings-dates', 'fomc-cpi-jobs-dates-2027']);
 const SHEETS_CTA: Record<Loc, { cta: string; note: string }> = {
   en: { cta: 'See why your own stocks moved', note: 'SIGNUM HQ for iPhone and Android · Free to start' },
   ko: { cta: '내 종목이 움직인 이유 보기', note: 'SIGNUM HQ 앱 · 아이폰·안드로이드 · 무료로 시작' },
@@ -176,6 +177,20 @@ export default async function ConceptPage(
           ))}
         </div>
       )}
+
+      {concept === 'fomc-cpi-jobs-dates-2027' && macroBlocks(lc).map((b) => (
+        <section key={b.id}>
+          <h2 style={S.h2}>{b.h}</h2>
+          <div style={S.rows}>
+            {b.rows.map((r) => (
+              <div key={r.key} style={S.row}>
+                <b style={S.rowName}>{r.label}</b>
+                <span style={S.rowDate}>{r.date}<small style={S.rowWhen}>{r.when}</small></span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
 
       {c.sections.map((s) => (
         <section key={s.h}>
