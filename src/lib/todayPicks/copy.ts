@@ -107,7 +107,7 @@ export function whatText(f: PickFacts, loc: Loc): string {
 }
 
 /** +5.2% / −3.1% (하이픈 대신 마이너스가 아니라 ASCII «-» — 푸시·검사와 같은 글자) */
-export const signedPct = (n: number): string => `${n > 0 ? '+' : n < 0 ? '-' : ''}${pct1(Math.abs(n))}%`;
+export const signedPct = (n: number): string => `${Math.abs(n) < 0.05 ? '' : n > 0 ? '+' : '-'}${pct1(Math.abs(n))}%`;
 
 // ── 규칙 해설(AI 가 못 쓰면 이것이 나간다 — 숫자 없이 «무엇을 재는 값인가»만) ──────────────────────────────────────────
 

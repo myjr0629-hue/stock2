@@ -173,6 +173,7 @@ function elements(tree) {
     if (!tree || typeof tree !== 'object') return [];
     return [tree, ...elements(tree.props?.children)];
 }
+const compileAny = file => compile(file, new Proxy({}, { has: () => true, get: () => ({}) }));
 const common = {
     'react/jsx-runtime': jsx, 'next/link': { default: 'a', __esModule: true },
     '@/lib/net/publicBase': { publicBase: () => 'http://fixture' },
@@ -183,6 +184,9 @@ const common = {
     '@/lib/giftShare/config': { giftEnabled: () => false, withGift: x => x },
     '@/lib/share/shareQuery': { readShareQuery: async () => ({ fromShare: false }) },
     '@/lib/rankings/engine': engine,
+    '@/lib/seo/datasetDescription': compileAny('src/lib/seo/datasetDescription.ts'),
+    '@/components/app/SessionErrorMark': { SessionErrorMark: () => null },
+    '@/lib/app/displayNumbers': compileAny('src/lib/app/displayNumbers.ts'),
 };
 for (const locale of ['ko', 'en', 'ja']) for (const failure of ['503', 'network', 'json']) {
     test(`조회 실패 실제 상세 JSX: ${locale} ${failure}, 결측 유지·세션 독립·호출 수 유지`, async () => {

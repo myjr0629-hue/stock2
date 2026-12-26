@@ -14,6 +14,7 @@ import { netPremiumOf, premiumLabel } from '../src/lib/premiumFlow';
 import { commandUnifiedIv, commandIvDateText, retainCommandIv } from '../src/lib/app/commandIv';
 import { compactUsd } from '../src/lib/app/displayNumbers';
 import { gammaFlipDistancePct } from '../src/lib/gammaFlipDistance';
+import { signedPercent } from '../src/lib/app/displayNumbers';
 import { computeUnifiedVolatilityRegime, computeVolatilityRegime } from '../src/lib/metrics/volatilityRegime';
 import { resolveCommandVolatilityObservation, formatObservationTime } from '../src/lib/commandVolatilityObservation';
 import { carriedConvictionDate, commandConvictionRaw, convictionInputsOf, retainConvictionInputs, scoreCommandConviction } from '../src/lib/commandConviction';
@@ -42,7 +43,7 @@ function run(code: string, context: Record<string, unknown> = {}): any {
         target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React,
     } }).outputText;
     return vm.runInNewContext(js, {
-        React, commandScores, carriedConvictionDate, commandConvictionRaw, retainConvictionInputs, convictionInputsOf, scoreCommandConviction, normalizeVwap, vwapDistancePct, netPremiumOf, gammaFlipDistancePct, compactUsd, useMemo: (fn: () => unknown) => fn(),
+        React, signedPercent, commandScores, carriedConvictionDate, commandConvictionRaw, retainConvictionInputs, convictionInputsOf, scoreCommandConviction, normalizeVwap, vwapDistancePct, netPremiumOf, gammaFlipDistancePct, compactUsd, useMemo: (fn: () => unknown) => fn(),
         computeUnifiedVolatilityRegime, resolveCommandVolatilityObservation, formatObservationTime,
         tDashboard: (key: string) => key, iv30Level: null, batchIv: {}, ticker: 'TEST', locale: 'ko', commandIvDateText,
         commandUnifiedIv: (ticker: string, unified: any) => commandUnifiedIv(ticker, unified, IV_NOW),

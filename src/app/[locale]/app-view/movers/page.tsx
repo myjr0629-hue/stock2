@@ -1,5 +1,6 @@
 'use client';
 
+import { signedPercent } from '@/lib/app/displayNumbers';
 import { useState, useEffect, Suspense, useMemo, useRef } from 'react';
 import { useLocale } from 'next-intl';
 import { useRouter } from '@/i18n/routing';
@@ -279,7 +280,8 @@ function MoversPageContent() {
     const displayVolume = item.volume;
     const displayValue = item.value || displayVolume * item.price;
     const up = displayChangePercent >= 0;
-    const chgText = `${up ? '+' : ''}${displayChangePercent.toFixed(2)}%`;
+    const chgText = signedPercent(displayChangePercent, 2);
+    const flat = Math.abs(displayChangePercent) < 0.005;
     // 거래대금·거래량은 day.v 가 비면 prevDay.v 로 떨어진다 → 프리마켓엔 «전일» 수치다.
     const metric = activeTab === 'value'
       ? `${withPrev(t.val)} ${fmtValue(displayValue)}`
@@ -299,7 +301,7 @@ function MoversPageContent() {
         <LogoWithBadge on={myList.has(item.ticker)}><AppTickerLogo symbol={item.ticker} size={18} /></LogoWithBadge>
         <b className={s.mvT}>{item.ticker}</b>
         <span className={`${s.mvS} num`}>{metric}</span>
-        <b className={`${s.mvP} num ${up ? s.mvGr : s.mvRd}`}>{chgText}</b>
+        <b className={`${s.mvP} num ${flat ? '' : up ? s.mvGr : s.mvRd}`}>{chgText}</b>
         <span className={`${s.mvPx} num`}>${fmtPrice(displayPrice)}</span>
       </a>
     );

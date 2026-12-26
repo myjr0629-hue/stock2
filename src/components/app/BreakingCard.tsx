@@ -14,6 +14,7 @@
 //    자리도 차지하지 않는다 — 기존 화면에 영향 0.
 // ============================================================================
 
+import { signedPercent } from '@/lib/app/displayNumbers';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
@@ -78,7 +79,7 @@ const T: Record<Loc, Record<string, string>> = {
   },
 };
 
-const pct = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+const pct = (v: number) => signedPercent(v, 2);
 
 export function BreakingCard({ locale }: { locale: string }) {
   const loc = norm(locale);

@@ -14,6 +14,7 @@
 //   갱신되면 갈아끼운다(빈 화면으로 기다리게 하지 않는다).
 // ============================================================================
 
+import { signedPercent } from '@/lib/app/displayNumbers';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
@@ -149,7 +150,7 @@ function readRow(id: string, it: Record<string, any>, locale: string, nt = false
     }
     case 'maxpain-gap':
     case 'gamma-flip':
-      return { v: Number.isFinite(it.gapPct) ? `${it.gapPct > 0 ? '+' : ''}${Number(it.gapPct).toFixed(1)}%` : '—',
+      return { v: Number.isFinite(it.gapPct) ? signedPercent(Number(it.gapPct), 1) : '—',
                sub: it.price != null && it.level != null
                  ? `$${Number(it.price).toLocaleString(undefined, { maximumFractionDigits: 2 })} → $${Number(it.level).toLocaleString()}` : L(it.label) };
     case 'money-vs-oi': {
@@ -173,7 +174,7 @@ function readRow(id: string, it: Record<string, any>, locale: string, nt = false
       return { v: Number.isFinite(it.today) ? `${Number(it.today).toFixed(1)}%` : '—',
                sub: [Number.isFinite(it.baseline) ? `${usual} ${Number(it.baseline).toFixed(1)}%` : null,
                      Number.isFinite(it.deviationPp)
-                       ? `${it.deviationPp > 0 ? '+' : ''}${Number(it.deviationPp).toFixed(1)}pp` : null,
+                       ? signedPercent(Number(it.deviationPp), 1).replace('%', 'pp') : null,
                      Number.isFinite(it.percentile) ? `p${Math.round(it.percentile)}` : null]
                      .filter(Boolean).join(' · ') };
     }

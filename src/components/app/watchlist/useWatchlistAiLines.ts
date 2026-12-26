@@ -8,6 +8,7 @@
 //   실패해도 줄을 안 그릴 뿐이다 — 다른 칸(가격·지도·칩)은 이 요청과 무관하다.
 // ============================================================================
 
+import { signedPercent } from '@/lib/app/displayNumbers';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { textIntegrityReasons } from '@/lib/ai/textIntegrity';
 import { SHARE_ORIGIN, type ShareVia } from '@/lib/share/share';
@@ -38,7 +39,7 @@ export function tickerWhyShare(ticker: string, loc: AiLineLocale, session: strin
   const w = slot?.why;
   if (!slot || now - slot.at >= AI_LINES_TTL_MS || pct == null || !Number.isFinite(pct) ||
       !whyFits(w, session, pct, now) || w.shareUntil == null || !Number.isFinite(w.shareUntil) || w.shareUntil <= now || !w.why.trim()) return null;
-  const title = ticker + ' ' + (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
+  const title = ticker + ' ' + signedPercent(pct, 2);
   return { title, text: title + '\n' + w.why, url: `${SHARE_ORIGIN}/${loc}/why/${ticker}?from=share_why&via=${via}` };
 }
 

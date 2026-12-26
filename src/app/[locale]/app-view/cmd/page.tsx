@@ -1,6 +1,6 @@
 'use client';
 
-import { compactUsd } from '@/lib/app/displayNumbers';
+import { compactUsd, signedPercent } from '@/lib/app/displayNumbers';
 import { pivotLevels } from '@/lib/app/pivotLevels';
 
 import { commandBatchIv, commandUnifiedIv, retainCommandIv, commandIvDateText, type CommandIvObservation } from '@/lib/app/commandIv';
@@ -1085,7 +1085,7 @@ function AnalystConsensus({
           </span>
           <span className={s.analystTargetPrice}>{hasTarget ? `$${analyst.target.toFixed(2)}` : '—'}</span>
           <span className={s.analystTargetUpside} style={{ color: !hasUpside ? 'var(--text-muted)' : isUpside ? 'var(--green)' : 'var(--red)' }}>
-            {hasUpside ? `${isUpside ? '+' : ''}${upsidePct}%` : '—'}
+            {hasUpside ? signedPercent(Number(upsidePct), 1) : '—'}
           </span>
         </div>
         {analyst.targetHigh > 0 && (
@@ -1527,7 +1527,7 @@ function EarningsCardPremium({ raw, locale = 'en' }: { raw: EarnRaw | null; loca
           {raw.lastSurprise && (
             <div className={s.premInfoPill}>
               <span style={{ color: raw.lastSurprise.surprisePct >= 0 ? '#34d399' : '#f87171', fontWeight: 800 }}>
-                {raw.lastSurprise.surprisePct >= 0 ? 'Beat' : 'Miss'} {raw.lastSurprise.surprisePct >= 0 ? '+' : ''}{raw.lastSurprise.surprisePct.toFixed(1)}%
+                {raw.lastSurprise.surprisePct >= 0 ? 'Beat' : 'Miss'} {signedPercent(raw.lastSurprise.surprisePct, 1)}
               </span>
             </div>
           )}
@@ -1550,7 +1550,7 @@ function EarningsCardPremium({ raw, locale = 'en' }: { raw: EarnRaw | null; loca
                     const cur = raw.currentEps, fwd = raw.forwardEps;
                     if (cur == null || cur === 0 || fwd == null) return null;
                     const g = ((fwd - cur) / Math.abs(cur)) * 100;
-                    return <span style={{ fontSize: '10px', fontWeight: 800, color: g >= 0 ? 'var(--green)' : 'var(--red)', fontVariantNumeric: 'tabular-nums' }}>{g >= 0 ? '▲ +' : '▼ '}{g.toFixed(0)}% YoY</span>;
+                    return <span style={{ fontSize: '10px', fontWeight: 800, color: g >= 0 ? 'var(--green)' : 'var(--red)', fontVariantNumeric: 'tabular-nums' }}>{Math.abs(g) >= 0.5 && (g > 0 ? '▲ ' : '▼ ')}{signedPercent(g, 0)} YoY</span>;
                   })()}
                 </div>
                 <svg className={s.premForwardChart} viewBox="0 0 44 22">
@@ -1574,7 +1574,7 @@ function EarningsCardPremium({ raw, locale = 'en' }: { raw: EarnRaw | null; loca
                     const cur = raw.currentRevenue, fwd = raw.forwardRevenue;
                     if (cur == null || cur === 0 || fwd == null) return null;
                     const g = ((fwd - cur) / Math.abs(cur)) * 100;
-                    return <span style={{ fontSize: '10px', fontWeight: 800, color: g >= 0 ? 'var(--green)' : 'var(--red)', fontVariantNumeric: 'tabular-nums' }}>{g >= 0 ? '▲ +' : '▼ '}{g.toFixed(0)}% YoY</span>;
+                    return <span style={{ fontSize: '10px', fontWeight: 800, color: g >= 0 ? 'var(--green)' : 'var(--red)', fontVariantNumeric: 'tabular-nums' }}>{Math.abs(g) >= 0.5 && (g > 0 ? '▲ ' : '▼ ')}{signedPercent(g, 0)} YoY</span>;
                   })()}
                 </div>
                 <svg className={s.premForwardChart} viewBox="0 0 44 22">
@@ -1816,7 +1816,7 @@ function RelatedPeersLive({ tickers, currentPrice, locale }: { tickers: any[]; c
                 {displayPrice > 0 ? `$${displayPrice < 10 ? displayPrice.toFixed(2) : displayPrice < 1000 ? displayPrice.toFixed(1) : Math.round(displayPrice)}` : '—'}
               </span>
               <span className={s.peerChange} style={{ color: displayChange > 0 ? 'var(--green)' : displayChange < 0 ? 'var(--red)' : 'var(--text-muted)' }}>
-                {displayPrice > 0 && displayChange != null ? `${displayChange > 0 ? '+' : ''}${displayChange.toFixed(2)}%` : '—'}
+                {displayPrice > 0 && displayChange != null ? signedPercent(displayChange, 2) : '—'}
               </span>
             </button>
           );
@@ -3149,7 +3149,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
     let obvDir: 'up' | 'down' | 'flat' = 'flat';
     let obvBadge: string | null = null;
     if (obv && obv.slopePct != null) {
-      obvValue = `${obv.slopePct > 0 ? '+' : ''}${obv.slopePct.toFixed(1)}%`;
+      obvValue = signedPercent(obv.slopePct, 1);
       obvDir = obv.slopePct > 0 ? 'up' : obv.slopePct < 0 ? 'down' : 'flat';
       obvBadge = obv.divergence === 'BULL' ? L('가격↓ 자금↑', 'Price↓ Flow↑', '価格↓ 資金↑')
         : obv.divergence === 'BEAR' ? L('가격↑ 자금↓', 'Price↑ Flow↓', '価格↑ 資金↓')
@@ -3519,8 +3519,8 @@ function CmdDetail({ ticker }: { ticker: string }) {
             <span className={`${s.p2Price} ${flash ? s[`flash-${flash}`] : ''}`}>
               {displayPrice > 0 ? `$${displayPrice.toFixed(2)}` : '—'}
             </span>
-            <span className={`${s.p2Chg} ${!changeKnown ? '' : up ? s.pos : s.neg}`}>
-              {changeKnown ? <>{up ? '▲' : '▼'} {up ? '+' : ''}{displayChangePct.toFixed(2)}%</> : '—'}
+            <span className={`${s.p2Chg} ${!changeKnown || Math.abs(displayChangePct) < 0.005 ? '' : up ? s.pos : s.neg}`}>
+              {changeKnown ? <>{Math.abs(displayChangePct) >= 0.005 && (up ? '▲ ' : '▼ ')}{signedPercent(displayChangePct, 2)}</> : '—'}
             </span>
           </div>
           {hasExt && (
@@ -3530,7 +3530,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
               <span className={s.heroExtPrice}>${badge.activeExtPrice.toFixed(2)}</span>
               {/* ★ 기준선이 없으면 등락률은 «계산 불가»다. 0.00% 라고 쓰면 거짓말이다. */}
               <span className={s.heroExtChange} style={{ color: !badge.activeExtPctKnown ? 'var(--text-muted)' : badge.activeExtPct >= 0 ? 'var(--green)' : 'var(--red)' }}>
-                {!badge.activeExtPctKnown ? '—' : `${badge.activeExtPct >= 0 ? '+' : ''}${badge.activeExtPct.toFixed(2)}%`}
+                {!badge.activeExtPctKnown ? '—' : signedPercent(badge.activeExtPct, 2)}
               </span>
               {extAsOfText && <span className={s.heroExtAsOf}>{extAsOfText}</span>}
             </div>
@@ -3618,7 +3618,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
                   <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-dim, #94a3b8)' }}>
                     {locale === 'ko' ? '시장 평균 ' : locale === 'ja' ? '市場平均 ' : 'mkt avg '}{mkt!.toFixed(1)}%
                     <span style={{ color: gap >= 0 ? 'var(--green)' : 'var(--red)', marginLeft: 4 }}>
-                      {gap >= 0 ? '+' : ''}{gap.toFixed(1)}%p
+                      {signedPercent(gap, 1)}p
                     </span>
                   </span>
                 )}
@@ -3699,7 +3699,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
               const mpDiff = ((displayPrice - data.premium.maxPain) / data.premium.maxPain) * 100;
               return (
                 <span className={s.heroMetricSub} style={{ color: Math.abs(mpDiff) <= 1.5 ? 'var(--amber)' : mpDiff > 0 ? 'var(--red)' : 'var(--green)' }}>
-                  {mpDiff >= 0 ? '+' : ''}{mpDiff.toFixed(2)}% {locale === 'ko' ? '괴리' : locale === 'ja' ? '乖離' : 'gap'}
+                  {signedPercent(mpDiff, 2)} {locale === 'ko' ? '괴리' : locale === 'ja' ? '乖離' : 'gap'}
                 </span>
               );
             })()}
@@ -3716,7 +3716,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
                   {gfDiff >= 0
                     ? (locale === 'ko' ? '상회' : locale === 'ja' ? '上回る' : 'above')
                     : (locale === 'ko' ? '하회' : locale === 'ja' ? '下回る' : 'below')
-                  } ({gfDiff >= 0 ? '+' : ''}{gfDiff.toFixed(2)}%)
+                  } ({signedPercent(gfDiff, 2)})
                 </span>
               );
             })()}
@@ -3769,7 +3769,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
                   <div className={s.vitalSub} style={{ color: vwapColor }}>
                     {vwapDiff >= 0
                       ? (locale === 'ko' ? '상회' : locale === 'ja' ? '上回る' : 'above')
-                      : (locale === 'ko' ? '하회' : locale === 'ja' ? '下回る' : 'below')} {vwapDiff >= 0 ? '+' : ''}{vwapDiff.toFixed(2)}%
+                      : (locale === 'ko' ? '하회' : locale === 'ja' ? '下回る' : 'below')} {signedPercent(vwapDiff, 2)}
                   </div>
                   <div className={s.bar}><i style={{ width: `${Math.min(100, Math.max(6, 50 + vwapDiff * 8))}%`, background: vwapColor }} /></div>
                 </>
@@ -3860,7 +3860,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
                 {hasPrem && (
                   <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 5, minWidth: 0 }}>
                     <span style={{ font: '700 14px/1 var(--f-mono)', fontVariantNumeric: 'tabular-nums', color: pc }}>
-                      {vp!.spread! > 0 ? '+' : ''}{vp!.spread!.toFixed(1)}<span style={{ fontSize: 9, opacity: .7 }}>%p</span>
+                      {signedPercent(vp!.spread!, 1).slice(0, -1)}<span style={{ fontSize: 9, opacity: .7 }}>%p</span>
                     </span>
                     <span style={chip(pc)}>{premVerdict}</span>
                   </span>
@@ -4257,7 +4257,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
                           <>{locale === 'ko' ? '시장 평균 ' : locale === 'ja' ? '市場平均 ' : 'mkt avg '}
                           <span className="text-slate-300 font-bold">{d.marketAvg!.toFixed(1)}%</span>
                           {' '}<span className={gap >= 0 ? 'text-emerald-400 font-extrabold' : 'text-rose-400 font-extrabold'}>
-                            {gap >= 0 ? '+' : ''}{gap.toFixed(1)}%p
+                            {signedPercent(gap, 1)}p
                           </span></>
                         )}
                         {d.volRatio != null && <> · {locale === 'ko' ? '물량 ' : locale === 'ja' ? '出来高 ' : 'vol '}

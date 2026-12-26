@@ -10,6 +10,7 @@ import { StarButton } from '@/components/app/watchlist/StarButton';
 import { ShareButton } from '@/components/share/ShareButton';
 import { SHARE_ORIGIN } from '@/lib/share/share';
 import { coveringSheet } from '@/lib/app/coveringSheet';
+import { signedPercent } from '@/lib/app/displayNumbers';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { fetchResponseWithDeadline } from '@/lib/app/requestDeadline';
 import { tickerName } from '@/lib/app/tickerNames';
@@ -19,7 +20,7 @@ import { parseWhyBoard, pickWhyBoard, sectorLabel, whyBoardCompare, whyBoardStam
 import s from './WhyBoardCard.module.css';
 
 const FRESH_MS = 5 * 60_000;
-const pct = (n: number, d = 2) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(d)}%`;
+const pct = (n: number, d = 2) => signedPercent(n, d);
 const tone = (n: number) => (n > 0 ? s.up : n < 0 ? s.dn : s.flat);
 
 // 다른 화면에 갔다 와도 바로 그리도록 이 실행 동안 기억한다

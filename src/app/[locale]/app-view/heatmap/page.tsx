@@ -14,6 +14,7 @@
 // ★ 안전영역/탭 신뢰성은 app-view/layout.tsx 가 처리한다. 여기서 env() 를 다시 쓰지 않는다.
 // ============================================================================
 
+import { signedPercent } from '@/lib/app/displayNumbers';
 import { useState, useMemo, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useIntelSharedDataForApp, type IntelQuote } from '@/hooks/useIntelSharedData';
@@ -125,8 +126,8 @@ export default function HeatmapPage() {
   const sessionDate = shownRegularSessionDate();
   const [sel, setSel] = useState<string | null>(null);
 
-  const fp1 = (v: number | null) => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + '%';
-  const fp2 = (v: number | null) => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2) + '%';
+  const fp1 = (v: number | null) => signedPercent(v, 1);
+  const fp2 = (v: number | null) => signedPercent(v, 2);
   const label = (d: (typeof SECTORS)[number]) =>
     locale === 'ko' ? d.ko : locale === 'ja' ? d.ja : d.en;
 

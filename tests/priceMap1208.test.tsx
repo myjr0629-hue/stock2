@@ -15,12 +15,12 @@ const text = (h: string) => h.replace(/<[^>]*>/g, ' ').replace(/&#x27;/g, "'").r
 const below = renderToStaticMarkup(<PriceMap price={130.87} maxPain={141} gammaFlip={147} vwap={129.86} low={126.5} high={132.5} locale="ko" />);
 assert.match(below, /data-price-map/);
 assert.equal(gammaFlipDistancePct(130.87, 147)!.toFixed(2), '-12.33');
-assert.match(text(below), /감마 플립 \$147 아래\(-12\.33%\) — 이 가격을 넘나들면 딜러 헤지 방향이 바뀝니다/);
-assert.match(text(below), /맥스페인 \$141 .*괴리 -7\.18%/);
+assert.match(text(below), /감마 플립 \$147 아래\(−12\.33%\) — 이 가격을 넘나들면 딜러 헤지 방향이 바뀝니다/);
+assert.match(text(below), /맥스페인 \$141 .*괴리 −7\.18%/);
 assert.match(text(below), /거래량 가중 평균가\(VWAP\) \$129\.86 대비 \+0\.78% — 평균 체결 단가보다 위입니다/);
 const en = renderToStaticMarkup(<PriceMap price={450.2} maxPain={445} gammaFlip={438} vwap={460} locale="en" />);
 assert.match(text(en), /Above the \$438 gamma flip \(\+2\.71%\) — crossing it switches the direction of dealer hedging/);
-assert.match(text(en), /-2\.13% vs the VWAP \$460\.00 — below the average price paid/);
+assert.match(text(en), /−2\.13% vs the VWAP \$460\.00 — below the average price paid/);
 
 // ② 2차 관문 — 근거가 약하거나 PRO 잠금 안의 해석은 지도에서 말하지 않는다
 for (const h of [below, en]) {

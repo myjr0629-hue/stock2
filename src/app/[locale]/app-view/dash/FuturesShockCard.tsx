@@ -1,5 +1,6 @@
 'use client';
 
+import { signedPercent } from '@/lib/app/displayNumbers';
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { rcAppUserId } from '@/lib/app/watchlistAlerts';
@@ -21,7 +22,7 @@ const COPY = {
 } as const;
 
 export type ActiveShock = Extract<CardData, { active: true }>;
-const signed = (n: number) => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
+const signed = (n: number) => signedPercent(n, 2);
 const etTime = (at: number, locale: Locale) => new Intl.DateTimeFormat(locale, {
   timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }).format(new Date(at)) + ' ET';

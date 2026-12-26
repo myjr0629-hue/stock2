@@ -14,6 +14,7 @@
 //   · 현재가 핀은 속이 빈 고리 — 가까운 지표 선이 가려지지 않는다.
 
 import type { CSSProperties } from 'react';
+import { signedPercent } from '@/lib/app/displayNumbers';
 import { gammaFlipDistancePct } from '@/lib/gammaFlipDistance';
 import { formatLevelPrice } from '@/lib/optionLevelGate';
 import { vwapDistancePct } from '@/lib/vwap';
@@ -37,7 +38,7 @@ const NEAR_LIMIT = 0.35;  // 현재가에서 35% 넘게 떨어진 값은 축을 
 const pos = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const money = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const level = (v: number) => `$${formatLevelPrice(v)}`;
-const pct2 = (v: number) => `${v > 0 ? '+' : v < 0 ? '-' : ''}${Math.abs(v).toFixed(2)}%`;
+const pct2 = (v: number) => signedPercent(v, 2);
 
 const COPY = {
     ko: {

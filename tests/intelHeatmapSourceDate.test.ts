@@ -10,6 +10,7 @@ import { averageMeasured, measuredOrNull } from '../src/lib/app/intelMissing';
 import { coverageTitle } from '../src/lib/app/intelSessionChange';
 import { shownRegularSessionDate } from '../src/lib/marketCalendar';
 import { HM_COPY } from '../src/lib/seo/heatmapPage';
+import { signedPercent } from '../src/lib/app/displayNumbers';
 
 const source = ts.createSourceFile('heatmap.tsx', fs.readFileSync(`${__dirname}/../src/app/[locale]/app-view/heatmap/page.tsx`, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const code = source.statements.filter(n => !ts.isImportDeclaration(n)).map(n => n.getText(source).replace(/^export default /, '')).join('\n');
@@ -20,7 +21,7 @@ const filled = (date = '2026-10-15', ticker = 'A', change = -2) => fillSnapshotC
 
 function render(rows: any[], time = sunday, session = 'closed', isHoliday = false) {
     const deps = {
-        React, averageMeasured, measuredOrNull, coverageTitle, shownRegularSessionDate: () => shownRegularSessionDate(time),
+        React, signedPercent, averageMeasured, measuredOrNull, coverageTitle, shownRegularSessionDate: () => shownRegularSessionDate(time),
         useState: (v: any) => [v === false ? true : v, () => {}], useMemo: (f: any) => f(), useEffect() {},
         useRouter: () => ({ push() {}, back() {} }), useParams: () => ({ locale: 'ko' }),
         useIntelSharedDataForApp: () => ({ m7: rows }), useMarketStatus: () => ({ status: { session, isHoliday } }),

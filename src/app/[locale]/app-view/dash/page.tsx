@@ -1,5 +1,6 @@
 'use client';
 
+import { signedPercent } from '@/lib/app/displayNumbers';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -209,8 +210,7 @@ function fmtPrice(n: number): string {
 }
 
 function fmtChg(n: number): string {
-  const sign = n >= 0 ? '+' : '';
-  return `${sign}${n.toFixed(2)}%`;
+  return signedPercent(n, 2);
 }
 
 function avgChange(items: PulseItem[]): number {
@@ -278,7 +278,7 @@ function sessionQuote(quote: any, fallbackSession?: string): { px: number; pct: 
 }
 
 function parsePctText(value: string): number | null {
-  const parsed = Number(String(value).replace('%', '').replace('+', '').trim());
+  const parsed = Number(String(value).replace('%', '').replace('+', '').replace('−', '-').trim());
   return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -425,7 +425,7 @@ function fmtMacroChg(chg: number | null, unit: MacroItem['unit']): string {
   if (chg == null || !Number.isFinite(chg) || !unit) return '—';
   if (unit === 'bp') return fmtBp(chg);
   if (chg === 0) return '—';
-  return `${chg > 0 ? '+' : ''}${chg.toFixed(2)}%`;
+  return signedPercent(chg, 2);
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -1362,11 +1362,10 @@ export default function AppDashPage() {
             const raw = t.changePercent;
             const has = typeof raw === 'number' && Number.isFinite(raw);
             const pctVal = has ? raw : 0;
-            const sign = pctVal >= 0 ? '+' : '';
             return {
               sym: t.ticker,
               px: typeof t.price === 'number' && t.price > 0 ? t.price.toFixed(2) : '—',
-              chg: has ? `${sign}${pctVal.toFixed(2)}%` : '—',
+              chg: has ? signedPercent(pctVal, 2) : '—',
               up: pctVal >= 0,
               // ⚠️ 2026-09-05: `t.spark || [5,6,7,8,9]` 였다. 그런데 API 가 항상 상수
               //    배열을 줬으므로(movers/route.ts 옛 getSpark) 이 폴백은 애초에
@@ -1384,12 +1383,11 @@ export default function AppDashPage() {
               const previous = prev.find(p => p.sym === item.sym);
               const previousPct = previous ? parsePctText(previous.chg) : null;
               if (previous && previousPct != null && Math.abs(previousPct) >= 0.0001) {
-                const sign = previousPct >= 0 ? '+' : '';
                 return {
                   ...item,
                   px: item.px !== '0.00' ? item.px : previous.px,
                   up: previousPct >= 0,
-                  chg: `${sign}${previousPct.toFixed(2)}%`,
+                  chg: signedPercent(previousPct, 2),
                   spark: previous.spark,
                 };
               }
@@ -2213,9 +2211,10 @@ export default function AppDashPage() {
                 // 소켓 틱도 시세와 같은 기준(p.base — 직전 정규장 종가)으로 — 소켓이 붙든 끊기든 같은 카드는 같은 기준(대표 9/30)
                 const chg = useWs ? (oneNumberPct(wsData.price, p.base) ?? wsData.changePct) : p.chg;
                 const up = chg != null && chg >= 0;
+                const flat = chg == null || Math.abs(chg) < 0.005;   // 화면 글자가 0.00% 면 방향도 없다
                 return (
                   <div key={p.sym} suppressHydrationWarning
-                       className={`${n9.e9Ix} ${chg == null ? '' : up ? n9.gr : n9.rd}`}>
+                       className={`${n9.e9Ix} ${flat ? '' : up ? n9.gr : n9.rd}`}>
                     <span className={n9.e9IxTop}>
                       <span className={n9.e9IxBadge}
                             style={{ background: IX_BADGE[p.sym]?.bg || '#1b2b45',
@@ -2228,8 +2227,8 @@ export default function AppDashPage() {
                       : flashStates[p.sym] === 'down' ? n9.flashDown : ''}`}>
                       {p.noData && !useWs ? '—' : p.sym === 'VIX' ? px.toFixed(2) : fmtPrice(px)}
                     </span>
-                    <span className={`${n9.e9IxP} num ${chg == null ? '' : up ? n9.gr : n9.rd}`}>
-                      {(p.noData && !useWs) || chg == null ? '—' : <>{up ? '▲' : '▼'} {up ? '+' : ''}{chg.toFixed(2)}%</>}
+                    <span className={`${n9.e9IxP} num ${flat ? '' : up ? n9.gr : n9.rd}`}>
+                      {(p.noData && !useWs) || chg == null ? '—' : <>{!flat && (up ? '▲ ' : '▼ ')}{signedPercent(chg, 2)}</>}
                     </span>
                   </div>
                 );
@@ -2327,8 +2326,8 @@ export default function AppDashPage() {
                       </span>
                       <span className={n9.e9ScN}>{sectorLabel(sec.name, locale)}</span>
                     </span>
-                    <span className={`${n9.e9ScP} num ${pct != null && pct > 0 ? n9.gr : pct != null && pct < 0 ? n9.rd : n9.mut}`}>
-                      {pct == null ? '—' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`}
+                    <span className={`${n9.e9ScP} num ${pct != null && pct >= 0.005 ? n9.gr : pct != null && pct <= -0.005 ? n9.rd : n9.mut}`}>
+                      {signedPercent(pct, 2)}
                     </span>
                   </div>
                 );
@@ -2533,9 +2532,10 @@ export default function AppDashPage() {
                 const useWs = shouldUseWsQuote(mv.sym, wsData);
                 const displayPx = useWs ? wsData.price.toFixed(2) : mv.px;
                 const displayChg = useWs
-                  ? `${wsData.changePct >= 0 ? '+' : ''}${wsData.changePct.toFixed(2)}%`
+                  ? signedPercent(wsData.changePct, 2)
                   : mv.chg;
                 const isUp = displayChg.startsWith('+');
+                const isDown = displayChg.startsWith('−');
                 return (
                   <a key={mv.sym} className={`${n9.e9Mv} ${lpRowClass}`} role="button" tabIndex={0}
                      onClick={() => router.push(`/app-view/cmd?t=${mv.sym}`)}
@@ -2552,10 +2552,10 @@ export default function AppDashPage() {
                               const mn = Math.min(...a), mx = Math.max(...a), rg = mx - mn || 1;
                               return `${(i / (a.length - 1)) * 76},${20 - ((v - mn) / rg) * 16 - 2}`;
                             }).join(' ')}
-                            fill="none" stroke={isUp ? '#34d399' : '#f87171'} strokeWidth="1.5" strokeLinejoin="round" />
+                            fill="none" stroke={isDown ? '#f87171' : '#34d399'} strokeWidth="1.5" strokeLinejoin="round" />
                         </svg>
                       : <span className={n9.e9MvSpark} />}
-                    <b className={`${n9.e9MvP} num ${isUp ? n9.gr : n9.rd}`}>{displayChg}</b>
+                    <b className={`${n9.e9MvP} num ${isUp ? n9.gr : isDown ? n9.rd : ''}`}>{displayChg}</b>
                     {/* [2026-09-08] flashStates 는 계산만 하고 «그리는 쪽»이 없었다.
                         선언부 한 곳에서만 쓰이고 화면엔 전달되지 않았다(조용한 누락).
                         9차 재설계 때 옛 dash.module.css 의 플래시 규칙이 안 넘어왔다. */}
