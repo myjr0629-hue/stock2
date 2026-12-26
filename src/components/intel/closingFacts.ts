@@ -67,3 +67,9 @@ export function sortRotation<T extends RotationRow>(rows: readonly T[] | null | 
     if (list.some(r => rowValue(r) == null)) return list;
     return list.sort((a, b) => (side === 'leaders' ? 1 : -1) * ((rowValue(b) as number) - (rowValue(a) as number)));
 }
+
+/** 상승·하락 종목 수 — 그날 저장본에 있는 종목 전부. 등락을 못 잰 종목은 total 에만 남는다(보합은 상승 쪽, 예전과 같다) */
+export function countMoves(changes: readonly (number | null | undefined)[]): { gainers: number; losers: number; total: number } {
+    const measured = changes.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    return { gainers: measured.filter(v => v >= 0).length, losers: measured.filter(v => v < 0).length, total: changes.length };
+}

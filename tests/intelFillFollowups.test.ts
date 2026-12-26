@@ -1,4 +1,5 @@
 /** 무네트워크 재현: 실제 앱 훅·페이지의 AST를 실행해 표시 경로까지 확인한다. */
+import { countMoves } from '../src/components/intel/closingFacts';
 import { measuredWhale } from '../src/components/intel/sectorCardFacts';
 import { totalNetGex, gammaFacts, gammaLabel, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import assert from 'node:assert/strict';
@@ -262,11 +263,11 @@ t('nightly 중간2: 이전 날짜 보충은 칸에만 유지, Intel 평균·W/L�
         ts.forEachChild(n, visit);
     };
     visit(page);
-    const breadth = run(['breadthRows', 'breadthValues', 'totalGainers', 'totalLosers'].map(name => `const ${decl(page, name).getText(page)};`).join('\n') + '\nreturn [totalGainers, totalLosers, breadthValues.length];', {
-        SECTOR_CONFIGS: [{ id: 'test' }], getSectorQuotes: () => rows, sessionChangeOrNull, sessionDate: date,
-        datedReports: { test: { keyStocksData: rows } }, closingDate: date,
-        reportCache: { old: { gainers: 99, losers: 99 } },
-    });
+    // 리포트 탭 승패는 «그날 저장본의 섹터 종목 전부»로 센다 — 실제 저장식(closeUniverse)과 집계식을 그대로 실행한다
+    const closeUniverse = run(`return (${decl(page, 'closeUniverse').initializer!.getText(page)});`, { sessionChangeOrNull, raw: { keyStocksData: rows }, closingDate: date });
+    const countExpr = (find(page, n => ts.isVariableDeclaration(n) && n.name.getText(page).includes('totalGainers')) as ts.VariableDeclaration).initializer!.getText(page);
+    const counted = run(`return ${countExpr};`, { countMoves, datedReports: { test: { closeUniverse } } });
+    const breadth = [counted.gainers, counted.losers, counted.gainers + counted.losers];
     assert.deepEqual(breadth, [0, 1, 1]);
 });
 

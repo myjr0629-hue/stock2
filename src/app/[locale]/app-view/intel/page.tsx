@@ -7,7 +7,7 @@ import { ClosingNarrative } from '@/components/intel/ClosingNarrative';
 import type { CloseEvent } from '@/components/intel/ClosingVisuals';
 import { SECTOR_APP_COPY } from '@/lib/app/intelSectorCopy';
 import { ClosingSectorRotation } from '@/components/intel/ClosingSectorRotation';
-import { closingGexText, nextEventLines, sortRotation, withoutHolidayEvents, withoutHolidayLines } from '@/components/intel/closingFacts';
+import { closingGexText, countMoves, nextEventLines, sortRotation, withoutHolidayEvents, withoutHolidayLines } from '@/components/intel/closingFacts';
 import { closingTickers, renderClosingText } from '@/components/intel/closingReportText';
 import type { ClosingNarrative as Narrative } from '@/lib/ai/closingReport';
 import React, { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -306,6 +306,8 @@ interface SectorReportData {
   newsItems?: AppNewsDigestItem[];
   newsSentimentOverall?: string;
   riskNotes?: string[];
+  /** 장마감 리포트 — 그날 저장본에 있는 «섹터 종목 전부»의 등락·GEX(행 목록은 설정 종목이라 일부가 빠진다) */
+  closeUniverse?: { changes: Array<number | null>; gex: Array<number | null | undefined> };
 }
 
 interface StockAiAnalysis {
@@ -2598,7 +2600,12 @@ function AppIntelContent() {
       const data = res.ok ? await res.json() : null;
       const raw = buildSnapshotReport(data, sec.id, closingDate);
       // Closing reports never merge live quotes, option batches or the live sector cache.
-      return { id: sec.id, report: raw ? closingReportForApp(raw, sec.id, appLocale, closingDate) : null };
+      // 승패·GEX 합계는 본문(크로스 섹터 요약)이 말하는 것과 같은 «저장본의 섹터 종목 전부»로 센다 — 설정 종목만 세면 3승 0패처럼 일부가 말없이 빠진다.
+      const closeUniverse = raw ? {
+        changes: raw.keyStocksData.map(q => sessionChangeOrNull(q, closingDate)),
+        gex: raw.keyStocksData.map(q => q.gex),
+      } : undefined;
+      return { id: sec.id, report: raw ? { ...closingReportForApp(raw, sec.id, appLocale, closingDate), closeUniverse } : null };
     })).then(results => {
       if (!active) return;
       const reports: Record<string, SectorReportData> = {};
@@ -3143,11 +3150,9 @@ function AppIntelContent() {
                 const gammaInsight = gamma?.insight?.[L] || gamma?.insight?.en || '';
                 const gRegimeColor = gamma?.regime === 'LONG' ? '#10b981' : gamma?.regime === 'SHORT' ? '#ef4444' : '#f59e0b';
                 const keyLevels = (brief.outlook?.keyLevels || []).slice(0, 4);
-                // W/L uses only the dated rows shown in the closing sector cards.
-                const breadthRows = Object.values(datedReports).flatMap(report => report.keyStocksData);
-                const breadthValues = breadthRows.map(q => sessionChangeOrNull(q, closingDate!)).filter((v): v is number => v != null);
-                const totalGainers = breadthValues.filter(v => v >= 0).length;
-                const totalLosers = breadthValues.filter(v => v < 0).length;
+                // W/L uses every dated row stored for the sectors (the same universe the brief text counts).
+                const { gainers: totalGainers, losers: totalLosers, total: totalNames } = countMoves(Object.values(datedReports).flatMap(report => report.closeUniverse?.changes ?? []));
+                const storedGex = totalNetGex(Object.values(datedReports).flatMap(report => report.closeUniverse?.gex ?? []));
                 return (
                   <div style={{
                     background: 'linear-gradient(135deg, rgba(16,185,129,0.04) 0%, rgba(139,92,246,0.04) 100%)',
@@ -3202,7 +3207,7 @@ function AppIntelContent() {
                           {(totalGainers > 0 || totalLosers > 0) && (
                             <>
                               <span style={{ fontSize: '10px', color: 'var(--text-muted)', opacity: 0.4 }}>·</span>
-                              <span title={coverageTitle(breadthValues.length, breadthRows.length)} style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                              <span title={coverageTitle(totalGainers + totalLosers, totalNames)} style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>
                                 <span style={{ color: '#10b981' }}>{totalGainers}W</span>
                                 <span style={{ margin: '0 2px', opacity: 0.3 }}>/</span>
                                 <span style={{ color: '#ef4444' }}>{totalLosers}L</span>
@@ -3255,7 +3260,7 @@ function AppIntelContent() {
                       {/* Options Snapshot — regime gauge + PCR bar (visual, text insight kept) */}
                       {gamma && (() => {
                         const reg = gamma.regime || '—';
-                        const gexVal = closingGexText(gamma.totalGexLabel, null, formatGex);
+                        const gexVal = closingGexText(gamma.totalGexLabel, storedGex, formatGex);
                         const tip = reg === 'SHORT' ? { x: 21.9, y: 36 } : reg === 'LONG' ? { x: 98.1, y: 36 } : { x: 60, y: 14 };
                         const pcr = typeof gamma.avgPcr === 'number' ? gamma.avgPcr : null;
                         const pcrPos = pcr != null ? Math.max(0, Math.min(1, (pcr - 0.5) / 1.0)) * 100 : 50;
@@ -3544,6 +3549,7 @@ function AppIntelContent() {
                   ? (locale === 'ko' ? '실시간' : locale === 'ja' ? '速報' : 'LIVE')
                   : (locale === 'ko' ? '장마감 리포트' : locale === 'ja' ? '引け後レポート' : 'CLOSE REPORT');
                 const isExpanded = expandedReport === sec.id;
+                const moves = countMoves(cached.closeUniverse?.changes ?? []);
                 const sentimentColor = cached.sentiment.includes('BULL') ? '#10b981' : cached.sentiment.includes('BEAR') ? '#ef4444' : '#f59e0b';
                 const sentimentBg = cached.sentiment.includes('BULL') ? 'rgba(16, 185, 129, 0.1)' : cached.sentiment.includes('BEAR') ? 'rgba(239, 68, 68, 0.1)' : 'rgba(245, 158, 11, 0.1)';
                 const regimeColor = cached.dominantRegime === 'LONG' ? '#10b981' : cached.dominantRegime === 'SHORT' ? '#ef4444' : '#f59e0b';
@@ -3680,11 +3686,11 @@ function AppIntelContent() {
                             })()}
                           </span>
                           {/* W/L mini row */}
-                          {(cached.gainers > 0 || cached.losers > 0) && (
-                            <span title={coverageTitle(cached.gainers + cached.losers, cached.keyStocksData.length)} style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 500 }}>
-                              <span style={{ color: '#10b981' }}>{cached.gainers}W</span>
+                          {(moves.gainers > 0 || moves.losers > 0) && (
+                            <span title={coverageTitle(moves.gainers + moves.losers, moves.total)} style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 500 }}>
+                              <span style={{ color: '#10b981' }}>{moves.gainers}W</span>
                               <span style={{ margin: '0 3px', opacity: 0.3 }}>/</span>
-                              <span style={{ color: '#ef4444' }}>{cached.losers}L</span>
+                              <span style={{ color: '#ef4444' }}>{moves.losers}L</span>
                             </span>
                           )}
                         </div>

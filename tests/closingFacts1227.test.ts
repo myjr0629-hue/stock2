@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { closingGexText, nextEventLines, sortRotation, withoutHolidayEvents, withoutHolidayLines } from '../src/components/intel/closingFacts';
+import { closingGexText, countMoves, nextEventLines, sortRotation, withoutHolidayEvents, withoutHolidayLines } from '../src/components/intel/closingFacts';
 
 const fmt = (v: number) => `${v > 0 ? '+' : '-'}${(Math.abs(v) / 1e6).toFixed(1)}M`;
 // ① GEX — 실제 운영 라벨 두 가지. «Net» 같은 낱말은 나오지 않는다
@@ -18,6 +18,10 @@ assert.equal(w[0].sector, 'Bio Pulse', '원본 배열은 그대로');
 assert.deepEqual(sortRotation([{ change: '−0.40%' }, { change: '-0.95%' }], 'laggards').map(r => r.change), ['-0.95%', '−0.40%']);
 assert.deepEqual(sortRotation([{ change: 'n/a' }, { change: '+2%' }], 'leaders').map(r => r.change), ['n/a', '+2%']);
 assert.deepEqual(sortRotation(null, 'leaders'), []);
+
+// ③ 승패 — 저장본의 종목 전부(클라우드 6승 1패) · 못 잰 종목은 total 에만
+assert.deepEqual(countMoves([2.79, 2.67, 2.62, 2.6, 1.87, 0.84, -0.02]), { gainers: 6, losers: 1, total: 7 });
+assert.deepEqual(countMoves([0, null, -1]), { gainers: 1, losers: 1, total: 3 });
 
 // ④ 휴장일 일정 — 성탄절 CFTC 는 빼고 다음 거래일 일정은 남긴다
 const events = [
