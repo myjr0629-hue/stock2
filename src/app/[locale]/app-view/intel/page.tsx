@@ -40,7 +40,7 @@ import { pcrColor, optionsAsOfNote, latestOptionsAsOf } from '@/lib/app/intelOpt
 import { APP_SECTOR_STOCKS, SECTOR_ID_TO_HOOK_KEY } from '@/lib/app/intelSectorLists';
 import { applySectorBrief } from '@/lib/app/intelSectorBrief';
 import { getStockAnalyticalBrief } from '@/lib/app/intelStockBrief';
-import { measuredWhale } from '@/components/intel/sectorCardFacts';
+import { measuredWhale, pickLeadStock } from '@/components/intel/sectorCardFacts';
 import { averageMeasured, isFieldMissing, measuredOrNull, missingSignature } from '@/lib/app/intelMissing';
 import { sessionChangeOrNull, coverageTitle, hasRegularChange, regularIntelRow } from '@/lib/app/intelSessionChange';
 import { snapshotChangeOrNull } from '@/lib/app/intelSnapshotChange';
@@ -2280,11 +2280,7 @@ function AppIntelContent() {
     const avgWhale = safeAverage(quotes.map(q => measuredWhale(q) ?? 0).filter(v => v > 0));   // 방향 재료(순 프리미엄)가 없는 50 은 평균에 넣지 않는다
     const avgSqueeze = averageMeasured(quotes.map(q => measuredOrNull(q, 'squeezeScore')));   // [10/19 N3] 실제 0 포함 · 결측 제외 · 잰 종목이 없으면 null(«—»)
     const dominantRegime = gammaLabel(totalGex);
-    const topStock = [...quotes].sort((a, b) => {
-      const alphaDiff = (b.alphaScore || 0) - (a.alphaScore || 0);
-      if (alphaDiff !== 0) return alphaDiff;
-      return Math.abs(b.changePct || 0) - Math.abs(a.changePct || 0);
-    })[0];
+    const topStock = pickLeadStock(quotes, avgChangeOfQuotes(quotes, sessionDate));
 
     const biasScore =
       (gainers - losers) +
@@ -2640,11 +2636,7 @@ function AppIntelContent() {
     const avgImpliedMove = safeAverage(quotes.map(q => q.impliedMovePct || 0).filter(v => v > 0));
     const gammaLong = quotes.filter(q => gammaLabel(q.gex) === 'LONG').length;
     const gammaShort = quotes.filter(q => gammaLabel(q.gex) === 'SHORT').length;
-    const topStock = [...quotes].sort((a, b) => {
-      const alphaDiff = (b.alphaScore || 0) - (a.alphaScore || 0);
-      if (alphaDiff !== 0) return alphaDiff;
-      return Math.abs(b.changePct || 0) - Math.abs(a.changePct || 0);
-    })[0] || null;
+    const topStock = pickLeadStock(quotes, change);   // 오른 섹터에서 내린 종목이 «주도»로 뜨지 않게 같은 방향 안에서 고른다
     // ★ [3차] 카드 «AI 해석» 줄도 서버 스냅샷 글(엔진 목록 종목)이 아니라 설정 목록 행에서 만든 관찰 문장
     const cachedRaw = reportCache[sec.id];
     const cached = cachedRaw ? viewReportForApp(cachedRaw, sec.id, quotes, appLocale, sessionDate) : undefined;
