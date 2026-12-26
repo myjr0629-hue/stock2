@@ -487,7 +487,7 @@ async function adaptedChain(lambda, rtRows, eodDate = '2026-10-20', { revisitAt,
             return { ok: true, status: 200, json: async () => ({ contracts: pages[i], next_page: i + 1 < pages.length ? String(i + 1) : null }) };
         }, num: x => typeof x === 'number' && Number.isFinite(x) ? x : null,
         dateToMs: d => Date.parse(d + 'T00:00:00Z'),
-        fetchChainPagesIntrinio: async () => ({ rows, pages: 1, keys: ['chain'] }),
+        fetchChainPagesIntrinio: async () => ({ rows, pages: 1, keys: ['chain'] }), isHolidayChainDate: () => false, chainSessionOf: d => d,
         cachedChain: async () => ({ chain: rows }), followChainPages: async (_s, _e, ch) => ch,
         chainDateOf: () => eodDate, console: { warn() {} } };
     const producer = compile(`${declaration(file, 'greekNumber')}\n${declaration(file, 'callIntrinio')}\n${declaration(file, realtimeName)}\n${declaration(file, chainName)}; exports.run = ${chainName};`, {}, globals).run;

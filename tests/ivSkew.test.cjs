@@ -271,7 +271,7 @@ test('actual adapter keeps EOD null/zero before compatibility defaults and realt
         num: x => typeof x === 'number' && Number.isFinite(x) ? x : null,
         fetchChainPagesIntrinio: async () => ({ rows: fixtures, missing: false, truncated: false, keys: [], pages: 1 }),
         getRealtimeGreeksIntrinio: async () => ({ greeks: new Map([['X0', { implied_volatility: 0.9, gamma: 0.8 }]]) }),
-        dateToMs: () => Date.parse(`${date}T20:00:00Z`),
+        dateToMs: () => Date.parse(`${date}T20:00:00Z`), isHolidayChainDate: () => false, chainSessionOf: d => d,
     });
     const result = await getOptionChainSnapshotIntrinio('TEST', { expiration: expiry, underlyingPrice: 100 });
     assert.deepEqual(plain(result.results.map(c => c._intrinio.eod.iv)), [null, 0, 0.25]);

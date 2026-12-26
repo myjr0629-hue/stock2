@@ -12,6 +12,7 @@
  * 정본 문서: .agent/INTRINIO_MIGRATION.md / INTRINIO_MIGRATION_WORKLOG.md
  */
 
+import { chainSessionOf, isHolidayChainDate } from '@/lib/optionHolidayChain';
 import { repairIntrinioRealtimeTimes, repairVendorEpochMs } from "@/lib/vendorTime";
 import { getFromCache, setInCache } from "./redisClient";
 import { observationMonthsAgo } from "@/lib/economicSeries";
@@ -1404,7 +1405,35 @@ export async function getRealtimeGreeksIntrinio(
  *     대조에서 MU 670·META 476 계약이 한 번에 전부 왔다. 50행사가 = 100계약 같은 정상 체인을 오탐할 뿐이다.
  */
 const CHAIN_MAX_PAGES = 10;
+/**
+ * [2026-12-27] 휴장 평일의 «최신» 레코드는 직전 거래일 사본에 거래량만 0 이다(lib/optionHolidayChain) — 그 거래일을 지정해 다시 받는다.
+ * 한 번 확인하면 10분 동안은 거래일을 먼저 물어 호출이 두 배가 되지 않는다. 못 받으면 최신 레코드를 그대로 준다(미결제약정은 같다).
+ * 거래일 레코드·날짜 지정 요청은 예전과 같은 호출·같은 결과다.
+ */
+const HOLIDAY_PIN_MS = 10 * 60 * 1000;
+let holidayPin: { session: string; until: number } | null = null;
 async function fetchChainPagesIntrinio(sym: string, exp: string, date?: string) {
+    if (date) return fetchChainPagesOnce(sym, exp, date);
+    const settled = async (session: string) => {
+        const r = await fetchChainPagesOnce(sym, exp, session);
+        return !r.missing && r.rows.some((x) => x?.prices?.date === session) ? r : null;
+    };
+    const pinned = holidayPin && Date.now() < holidayPin.until ? holidayPin.session : null;
+    if (pinned) {
+        const r = await settled(pinned);
+        if (r) return r;
+    }
+    const latest = await fetchChainPagesOnce(sym, exp);
+    let got = '';
+    for (const x of latest.rows) if (typeof x?.prices?.date === 'string' && x.prices.date > got) got = x.prices.date;
+    if (!isHolidayChainDate(got)) return latest;
+    const session = chainSessionOf(got);
+    if (session === pinned) return latest;   // 방금 물었는데 못 받았다
+    const r = await settled(session);
+    if (r) holidayPin = { session, until: Date.now() + HOLIDAY_PIN_MS };
+    return r ?? latest;
+}
+async function fetchChainPagesOnce(sym: string, exp: string, date?: string) {
     const rows: any[] = [];
     const keys = new Set<string>();
     let next: string | null = null;
@@ -1445,8 +1474,8 @@ export async function getOptionExpirationsEodIntrinio(ticker: string, afterExclu
     return (expData.expirations as unknown[]).filter((e): e is string => typeof e === 'string').sort();
 }
 /** 한 만기의 EOD 체인 행 전부(페이지 포함) — missing(행 0)·truncated(중간 실패·페이지 상한) 표식 그대로 */
-export async function getOptionChainEodRowsIntrinio(ticker: string, exp: string) {
-    return fetchChainPagesIntrinio(ticker.toUpperCase(), exp);
+export async function getOptionChainEodRowsIntrinio(ticker: string, exp: string, date?: string) {
+    return fetchChainPagesIntrinio(ticker.toUpperCase(), exp, date);
 }
 
 /**
@@ -1465,7 +1494,7 @@ export async function probeVendorEodDate(): Promise<string | null> {
             const x = row && row.prices && row.prices.date;
             if (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && (!d || x > d)) d = x;
         }
-        if (d) return d;
+        if (d) return chainSessionOf(d);   // 휴장일 레코드는 새 판본이 아니다
     }
     return null;
 }
@@ -1580,7 +1609,8 @@ export async function getOptionChainSnapshotIntrinio(
                     low: num(p.low) ?? 0,
                     close: num(p.close) ?? 0,
                     last: num(p.close) ?? 0,
-                    volume: num(p.volume) ?? 0,
+                    // 휴장일 레코드의 0 은 관측이 아니다(거래일을 지정해 못 받았을 때만 여기까지 온다)
+                    volume: isHolidayChainDate(p.date) ? null : num(p.volume) ?? 0,
                     vwap: num(p.mark) ?? num(p.close) ?? 0,
                     change: 0,
                     change_percent: 0,

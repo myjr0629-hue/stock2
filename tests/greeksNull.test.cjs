@@ -55,10 +55,10 @@ function harness(adapter, rows, realtime = []) {
         const api = module.exports;
         return { call: () => api.getOptionChain('TEST', { expiration: expiry, underlyingPrice: 100 }), calls };
     }
-    const names = ['num', 'greekNumber', 'CHAIN_MAX_PAGES', 'fetchChainPagesIntrinio',
+    const names = ['num', 'greekNumber', 'CHAIN_MAX_PAGES', 'HOLIDAY_PIN_MS', 'holidayPin', 'fetchChainPagesIntrinio', 'fetchChainPagesOnce',
         'getRealtimeGreeksIntrinio', 'getOptionChainSnapshotIntrinio'];
     const ctx = execute(declarations('src/services/intrinioClient.ts', names), {
-        callIntrinio, dateToMs: d => Date.parse(d), process: { env: {} },
+        callIntrinio, dateToMs: d => Date.parse(d), process: { env: {} }, isHolidayChainDate: () => false, chainSessionOf: d => d,
     });
     return { call: () => ctx.exports.getOptionChainSnapshotIntrinio('TEST', { expiration: expiry, underlyingPrice: 100 }),
         api: ctx.exports, calls };

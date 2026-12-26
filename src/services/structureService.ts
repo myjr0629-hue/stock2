@@ -25,6 +25,8 @@ export {
 } from "@/lib/optionLevelGate";
 export type { OptionLevels, DisplayLevels, LevelField, LevelProfile } from "@/lib/optionLevelGate";
 
+import { chainSessionOf } from "@/lib/optionHolidayChain";
+import { settleProbeForSession } from "@/services/optionHolidayChainService";
 import { atmStraddleImpliedMove, holdSessionLiveMove, wallRangePct } from "@/lib/impliedMove";
 import { isTradingDay, readSessionArchiveMany, saveSessionArchive } from "@/lib/sessionArchive";
 
@@ -378,7 +380,7 @@ function versionState(r: { v: StoredVersion | null; meta: ProbeMeta | null; lega
 //   기준 = 판본을 저장할 때 본 가장 늦은 체인 날짜(공급사가 이미 내보낸 세션 — 앞으로만 민다). 판본 읽기(mget)에 같이 실린다.
 //   감지 = 판본을 «새로 받아» 저장할 때(수집 경로) 그 체인이 받을 때부터 2세션 이상 늦었고 기준이 최신이면 → 그날 기록 키 + 운영 로그 한 줄.
 // ════════════════════════════════════════════════════════════════════════════
-const ymd10 = (d: unknown): string | null => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null);
+const ymd10 = (d: unknown): string | null => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d) ? chainSessionOf(d.slice(0, 10)) : null);
 let vendorEodMemo: { date: string | null; at: number } = { date: null, at: 0 };
 const VENDOR_EOD_MEMO_MS = 10 * 60 * 1000;
 
@@ -435,6 +437,7 @@ function staleOfVersion(v: StoredVersion, vendorEod: string | null, now = Date.n
 
 /** 계산 결과를 판본으로 저장(await — 응답 뒤 갱신에서도 쓰기가 끝나야 한다). 체인 판본이 뒤로 가면 저장하지 않는다. */
 async function storeVersion(ticker: string, data: any, timestamp: number, prevChainDate: string | null | undefined, ttlSec = STRUCTURE_V3_TTL_SEC): Promise<boolean> {
+    prevChainDate = chainSessionOf(prevChainDate);
     if (prevChainDate && !(typeof data?.chainDate === 'string' && data.chainDate >= prevChainDate)) {
         console.warn(`[structure] ${ticker}: 새 계산의 체인 ${data?.chainDate ?? '없음'} < 지금 판본 ${prevChainDate} — 저장하지 않는다(판본은 뒤로 가지 않는다)`);
         return false;
@@ -543,7 +546,8 @@ async function readProbeMeta(ticker: string): Promise<ProbeMeta | null> {
 function chainBehindProbe(data: any, meta: ProbeMeta | null): string | null {
     if (!meta || !data) return null;
     const exp = data.expiration;
-    const want = (exp && meta.chainDates?.[exp]) || (exp && exp === meta.weeklyExpiry ? meta.chainDate : null);
+    // 판본표가 휴장일이어도 그 체인은 직전 거래일 것이다 — 판본이 «뒤처졌다»고 계속 다시 계산하지 않는다
+    const want = chainSessionOf((exp && meta.chainDates?.[exp]) || (exp && exp === meta.weeklyExpiry ? meta.chainDate : null));
     if (!want) return null;
     const have = data.chainDate;
     if (!have) return `체인 날짜 없음(판본표 ${want})`;   // 이 수리 전에 계산된 값 — 한 번 다시 계산한다
@@ -813,7 +817,8 @@ async function getStructureDataImpl(
     try {
         const rawProbe = await getFromCache<any>(`polygon:snapshot:probe:${ticker}`);
         // 요청한 만기가 수집기의 주간 만기 그대로면 그 사본을 쓰고, 아니면 기준 만기로 맞춘다
-        const lambdaCache = requestedExp && rawProbe?.weeklyExpiry === requestedExp ? rawProbe : rebaseOptionProbe(rawProbe);
+        // 휴장일 날짜로 저장된 체인은 직전 거래일로 되돌린다(미결제약정은 같다 · 공급사 호출은 늘리지 않는다)
+        const lambdaCache: any = await settleProbeForSession(ticker, requestedExp && rawProbe?.weeklyExpiry === requestedExp ? rawProbe : rebaseOptionProbe(rawProbe));
         if (lambdaCache && lambdaCache._ts && (Date.now() - lambdaCache._ts) < 259200000 // 72h max (weekend preservation)
             && lambdaCache.exactResults && lambdaCache.exactResults.length > 0
             && lambdaCache.weeklyExpiry) {

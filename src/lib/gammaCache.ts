@@ -1,3 +1,4 @@
+import { settleStoredStructure } from './optionHolidayChain';
 import { normalizeGuardianSnapshot } from './guardianGamma';
 import { GAMMA_MODEL_VERSION, GAMMA_SIGN, gammaStateFromNet, isGammaSqueezeAt, noCrossType, rescoreGamma, squeezeRiskOf } from './gammaModel';
 import { conformStructure, flipDirectionOf, gammaCrossings, levelsAt, profileOf } from './optionLevelGate';
@@ -97,6 +98,9 @@ export function fromPreviousKey(key: string, value: any) {
     return key.startsWith('guardian:') ? normalizeGuardianSnapshot(value) : convertStructureEdition(value, true);
 }
 
+/** 구조 판본을 읽는 모든 문이 지나는 자리 — 휴장일 날짜로 저장된 판본의 기준일을 직전 거래일로 읽는다. */
+export const settleEdition = <T>(key: string, value: T): T => key.startsWith('structure:') ? settleStoredStructure(value) : value;
+
 export async function readGammaEditions<T>(keys: string[], read: (keys: string[]) => Promise<(T | null)[]>) {
     const current = await read(keys);
     const misses: { index: number; key: string }[] = [];
@@ -109,5 +113,5 @@ export async function readGammaEditions<T>(keys: string[], read: (keys: string[]
         const old = await read(misses.map(m => m.key));
         misses.forEach(({ index }, i) => { current[index] = fromPreviousKey(keys[index], old[i]); });
     }
-    return current;
+    return keys.map((k, i) => settleEdition(k, current[i]));
 }

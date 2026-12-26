@@ -821,10 +821,11 @@ const gammaEditionKey = (key: string) => key.startsWith('structure:') || key.sta
 
 export async function getFromCache<T>(key: string): Promise<T | null> {
     const current = await getSingleCache<T>(key);
-    if (current != null || !gammaEditionKey(key)) return current;
-    const { previousGammaKey, fromPreviousKey } = await import('../lib/gammaCache');
+    if (!gammaEditionKey(key)) return current;
+    const { previousGammaKey, fromPreviousKey, settleEdition } = await import('../lib/gammaCache');
+    if (current != null) return settleEdition(key, current);
     const old = previousGammaKey(key);
-    return old ? fromPreviousKey(key, await getSingleCache(old)) : null;
+    return old ? settleEdition(key, fromPreviousKey(key, await getSingleCache(old))) : null;
 }
 
 async function getSingleCache<T>(key: string): Promise<T | null> {
