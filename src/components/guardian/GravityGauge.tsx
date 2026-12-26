@@ -379,6 +379,7 @@ export default function GravityGauge({ score, loading, session, components, rlsi
 
     // 앱: «RLSI» 제목이 눈금 «50» 과 겹치지 않게 제목 줄을 따로 둔다(웹 데스크톱은 칸 높이가 고정이라 그대로)
     const titleRow = appBlank ? 24 : 0;
+    const timeline = useMemo(() => timelineWithCurrent(rlsiHistory, score), [rlsiHistory, score]);
 
     return (
         <div className="flex flex-col items-center h-full relative p-2 pt-1">
@@ -523,19 +524,19 @@ export default function GravityGauge({ score, loading, session, components, rlsi
 
 
             {/* [V10.0] Guardian Score Timeline — ECG-style with insights */}
-            {rlsiHistory && rlsiHistory.length >= 2 && !loading && (
+            {timeline && timeline.length >= 2 && !loading && (
                 <div className="w-full max-w-[290px] border-t border-slate-800/50 pt-2 mt-1">
                     <div className="flex items-center justify-between mb-1">
                         <span className="text-[12px] font-bold uppercase tracking-[0.15em] text-slate-300 font-jakarta">SCORE TIMELINE</span>
-                        <span className="text-[12px] font-mono text-slate-300 font-jakarta">{rlsiHistory.length} pts</span>
+                        <span className="text-[12px] font-mono text-slate-300 font-jakarta">{timeline.length} pts</span>
                     </div>
-                    <ScoreTimeline history={rlsiHistory} currentScore={animatedScore} />
+                    <ScoreTimeline history={timeline} currentScore={animatedScore} />
                 </div>
             )}
 
             {/* Trend Insight — full card width */}
-            {rlsiHistory && rlsiHistory.length >= 4 && !loading && (
-                <TimelineInsight history={rlsiHistory} />
+            {timeline && timeline.length >= 4 && !loading && (
+                <TimelineInsight history={timeline} />
             )}
             </div>
 
@@ -547,6 +548,16 @@ export default function GravityGauge({ score, loading, session, components, rlsi
 }
 
 // [V10.0] Guardian Score Timeline — ECG-Style Premium Component
+/**
+ * 타임라인의 오른쪽 끝(NOW)은 게이지와 같은 값이어야 한다. 기록은 정규장에만 쌓여, 장외에 점수가 다시 계산되면
+ * 게이지 47 · 타임라인 45~45 처럼 갈렸다. 마지막 기록이 지금 점수와 다를 때만 «지금» 한 점을 덧붙인다(같으면 그대로).
+ */
+export function timelineWithCurrent(history: { time: string; score: number }[] | undefined, score: number, nowIso = new Date().toISOString()) {
+    if (!history?.length || !Number.isFinite(score) || score <= 0) return history;
+    const current = Math.round(score);
+    return Math.round(history[history.length - 1].score) === current ? history : [...history, { time: nowIso, score: current }];
+}
+
 /** 분위 이름표 — 선이 서로 가까우면(글자 높이 8px 미만) 한 번만 쓴다: P95·P75·P25·P5 가 한 자리에 겹치던 것 */
 export function percentileLabels(lines: { label: string; y: number }[]): { label: string; y: number }[] {
     const out: { label: string; y: number }[] = [];
