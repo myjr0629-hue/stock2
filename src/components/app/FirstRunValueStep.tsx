@@ -25,6 +25,7 @@ import { fmtMD, fmtPrice, fmtSignedPct, type WlLocale } from '@/lib/app/watchlis
 import { tickerName } from '@/lib/app/tickerNames';
 import { levelOutOfRangeText } from '@/lib/optionLevelGate';
 import { IMPLIED_LABEL } from '@/lib/earnings/earningsImplied';
+import { shellPlatform } from '@/lib/app/legalOneTap';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { hapticNotification } from '@/lib/native/capacitorBridge';
 import base from './AppFirstRunOnboarding.module.css';
@@ -193,6 +194,17 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
     return () => window.clearTimeout(id);
   }, [active, data.defaultPicks]);
   const sample = data.defaultPicks?.length === 0 || touched.current || (calLate && !data.defaultPicks) ? data.sample : null;
+  // [2026-12-27] 안드 — 실적 임박 종목이 없는 날은 빈 채로 시작해 주 버튼이 꺼져 있었다. 이유가 준비된 예시 종목을 기본 선택으로 골라 둔다.
+  //   실적 기본 선택과 같은 규칙: 아무것도 안 건드렸을 때 한 번만, 다른 종목을 누르면 그 종목으로 바뀐다(pickFromSuggestions). iOS 는 그대로.
+  const sampleTicker = sample?.t ?? null;
+  useEffect(() => {
+    if (!active || !sampleTicker || dfltDone.current || touched.current || shellPlatform() !== 'android') return;
+    dfltDone.current = true;
+    defaultsOnly.current = true;
+    setDflt([sampleTicker]);
+    setPicks([sampleTicker]);
+    trackFunnel('onb_pick', { src: 'onb_dflt' });
+  }, [active, sampleTicker]);
   const sampleSeen = useRef(false);
   const sampleOn = active && !!sample && picks.length === 0;
   useEffect(() => {
