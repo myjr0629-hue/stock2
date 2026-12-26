@@ -66,6 +66,12 @@ const MAX_PAIN_LIST: Record<Loc, { h: string; word: string }> = {
   ja: { h: '銘柄別マックスペイン', word: 'マックスペイン' },
 };
 
+const SHEETS_CTA: Record<Loc, { cta: string; note: string }> = {
+  en: { cta: 'See why your own stocks moved', note: 'SIGNUM HQ for iPhone and Android · Free to start' },
+  ko: { cta: '내 종목이 움직인 이유 보기', note: 'SIGNUM HQ 앱 · 아이폰·안드로이드 · 무료로 시작' },
+  ja: { cta: '自分の銘柄が動いた理由を見る', note: 'SIGNUM HQアプリ · iPhone・Android · 無料で始める' },
+};
+
 export async function generateStaticParams() {
   return LOCALES.flatMap((l) => CONCEPT_SLUGS.map((c) => ({ locale: l, concept: c })));
 }
@@ -131,6 +137,7 @@ export default async function ConceptPage(
     lead: { fontSize: 17, color: '#3A424C', margin: '0 0 30px' },
     h2: { fontSize: 19, fontWeight: 850 as any, margin: '30px 0 8px' },
     p: { fontSize: 16, color: '#3A424C', margin: 0 },
+    code: { fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 13, lineHeight: 1.6, color: '#17191E', background: '#FAF8F3', border: '1px solid #E7E3DA', borderRadius: 12, padding: '14px 16px', margin: '10px 0 0', whiteSpace: 'pre-wrap' as const, overflowWrap: 'anywhere' as const, userSelect: 'all' as const },
     chips: { display: 'flex', flexWrap: 'wrap' as const, gap: 8, marginTop: 10 },
     chip: { fontSize: 14, fontWeight: 700, color: '#17191E', textDecoration: 'none', border: '1px solid #E7E3DA', borderRadius: 10, padding: '9px 12px', whiteSpace: 'nowrap' as const },
     ctaBox: { margin: '34px 0 0', padding: '16px 18px', background: '#FAF8F3', border: '1px solid #E7E3DA', borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 8 } as const,
@@ -155,6 +162,7 @@ export default async function ConceptPage(
         <section key={s.h}>
           <h2 style={S.h2}>{s.h}</h2>
           <p style={S.p}>{s.p}</p>
+          {s.code && <pre style={S.code}>{s.code}</pre>}
         </section>
       ))}
 
@@ -166,8 +174,8 @@ export default async function ConceptPage(
             페이지뷰만 늘고 설치가 안 는다(다크풀 페이지가 이미 적어 둔 규칙이다).
             from 태그는 `[a-z0-9_]` 만 허용된다 — 슬러그의 하이픈을 지워야
             install referrer 가 에러 없이 삼켜지지 않는다. */}
-        <a style={S.cta} href={`${base}/app?from=seo_learn_${concept.replace(/-/g, '')}`} rel="noopener">{t.appCta} →</a>
-        <p style={S.appNote}>{t.appNote}</p>
+        <a style={S.cta} href={`${base}/app?from=seo_learn_${concept.replace(/-/g, '')}`} rel="noopener">{concept === 'google-sheets-earnings-date' ? SHEETS_CTA[lc].cta : t.appCta} →</a>
+        <p style={S.appNote}>{concept === 'google-sheets-earnings-date' ? SHEETS_CTA[lc].note : t.appNote}</p>
         {/* 다크풀 개념을 읽고 온 사람에게 「오늘 실제로 그런 종목」을 바로 준다.
             순위표는 이 개념 페이지의 자연스러운 다음 단계다. */}
         {concept === 'dark-pool' && (
@@ -181,6 +189,9 @@ export default async function ConceptPage(
         )}
         {concept === 'earnings-expected-move' && (
           <a href={`/${lc}/earnings-week`} style={S.cta2}>{{ en: 'Earnings this week', ko: '이번 주 실적', ja: '今週の決算' }[lc]} →</a>
+        )}
+        {concept === 'google-sheets-earnings-date' && (
+          <a href={`/${lc}/earnings`} style={S.cta2}>{{ en: 'Earnings calendar', ko: '실적 캘린더', ja: '決算カレンダー' }[lc]} →</a>
         )}
         <a href={`/${lc}/tickers`} style={S.cta2}>{t.tickers} →</a>
       </div>

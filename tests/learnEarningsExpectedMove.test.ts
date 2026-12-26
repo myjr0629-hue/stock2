@@ -13,7 +13,7 @@ const page = require('../src/app/[locale]/learn/[concept]/page');
 const list = require('../src/app/[locale]/learn/page');
 const slug = 'earnings-expected-move';
 (async () => {
-  assert.deepEqual(CONCEPT_SLUGS, ['dark-pool', 'max-pain', 'gamma-exposure', 'call-wall', 'put-call-ratio', 'options-flow', 'open-interest', slug, 'market-selloff']);
+  assert.deepEqual(CONCEPT_SLUGS, ['dark-pool', 'max-pain', 'gamma-exposure', 'call-wall', 'put-call-ratio', 'options-flow', 'open-interest', slug, 'market-selloff', 'google-sheets-earnings-date']);
   const params = await page.generateStaticParams();
   for (const locale of ['en', 'ko', 'ja'] as const) {
     const concept = CONCEPTS[locale][slug];

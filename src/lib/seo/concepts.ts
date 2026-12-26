@@ -15,7 +15,8 @@
 //       이길 이유가 없다. 임계값·해석은 우리 화면이 쓰는 것과 같아야 한다.
 // ============================================================================
 
-export type ConceptSection = { h: string; p: string };
+/** code — 그대로 복사해 쓰는 수식(있을 때만) */
+export type ConceptSection = { h: string; p: string; code?: string };
 export type Concept = {
   slug: string;
   title: string;
@@ -34,11 +35,27 @@ export const CONCEPT_SLUGS = [
   //   (/learn/put-call-ratio 157노출), 미결제약정은 우리 화면의 「신규 포지션 감지」가
   //   바로 그 계산인데 설명 페이지가 없었다. 경쟁 도구도 이 구분을 잘 안 쓴다.
   'open-interest', 'earnings-expected-move', 'market-selloff',
+  // [2026-12-26] «google sheets earnings date» — GOOGLEFINANCE 에 실적일 항목이 없어 검색하지만 바로 답하는 화면이 없었다.
+  'google-sheets-earnings-date',
 ] as const;
 export type ConceptSlug = (typeof CONCEPT_SLUGS)[number];
 
 export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   en: {
+    'google-sheets-earnings-date': {
+      slug: 'google-sheets-earnings-date',
+      title: 'Google Sheets Earnings Date Formula for US Stocks',
+      desc: 'GOOGLEFINANCE has no earnings date field. Paste one formula and each ticker in your sheet links to its next earnings date. No add-on, no script.',
+      h1: 'Earnings dates in Google Sheets, with one formula',
+      lead: 'GOOGLEFINANCE returns price, P/E and EPS, but it has no field for the next earnings date. This formula puts a link next to every ticker in your sheet, and the link opens that stock’s earnings date.',
+      sections: [
+        { h: 'Set up the sheet', p: 'Type Ticker in A1, Earnings in B1 and Why it moved in C1. List your tickers from A2 down, for example NVDA, MU and JPM. Lowercase works too.' },
+        { h: 'Formula for the earnings date', p: 'Paste this in B2, then copy it down as far as your tickers go. Rows with no ticker stay blank.', code: '=IF(TRIM(A2)="","",HYPERLINK("https://www.signumhq.com/en/earnings/"&UPPER(TRIM(A2)),"Earnings date"))' },
+        { h: 'Formula for why the stock moved', p: 'Paste this in C2 and copy it down. The page gives the reported reason for a recent move with its source, or says that no report was found.', code: '=IF(TRIM(A2)="","",HYPERLINK("https://www.signumhq.com/en/why/"&UPPER(TRIM(A2)),"Why it moved"))' },
+        { h: 'What this formula does not do', p: 'It opens a page. It does not pull the date or the price into the cell. ETFs such as SPY have no earnings page, and some smaller stocks are not covered. Companies can move an earnings date, so check the investor relations page before you trade around it.' },
+      ],
+      related: ['earnings-expected-move', 'market-selloff'],
+    },
     'dark-pool': {
       slug: 'dark-pool',
       title: 'What Is Dark Pool Volume? How to Read Off-Exchange Trading',
@@ -169,6 +186,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ko: {
+    'google-sheets-earnings-date': {
+      slug: 'google-sheets-earnings-date',
+      title: '구글 시트에 미국주식 실적 발표일 넣는 수식',
+      desc: 'GOOGLEFINANCE에는 실적 발표일 항목이 없습니다. 수식 하나를 붙여 넣으면 시트의 종목마다 다음 실적 발표일 화면이 열립니다. 부가 기능과 스크립트가 필요 없습니다.',
+      h1: '구글 시트에서 미국주식 실적 발표일 바로 열기',
+      lead: 'GOOGLEFINANCE 함수는 주가, PER, EPS를 가져오지만 다음 실적 발표일 항목은 없습니다. 아래 수식을 넣으면 종목 옆에 링크가 생기고, 누르면 그 종목의 실적 발표일이 열립니다.',
+      sections: [
+        { h: '시트 준비', p: 'A1에 종목, B1에 실적 발표일, C1에 움직인 이유라고 적습니다. A2부터 아래로 종목 코드를 적습니다. 예: NVDA, MU, JPM. 소문자로 적어도 됩니다.' },
+        { h: '실적 발표일 수식', p: 'B2에 붙여 넣고 종목이 있는 줄까지 아래로 복사합니다. 종목이 없는 줄은 빈칸으로 남습니다.', code: '=IF(TRIM(A2)="","",HYPERLINK("https://www.signumhq.com/ko/earnings/"&UPPER(TRIM(A2)),"실적 발표일"))' },
+        { h: '움직인 이유 수식', p: 'C2에 붙여 넣고 아래로 복사합니다. 최근 움직임을 설명한 보도와 출처가 나오고, 확인된 보도가 없으면 없다고 나옵니다.', code: '=IF(TRIM(A2)="","",HYPERLINK("https://www.signumhq.com/ko/why/"&UPPER(TRIM(A2)),"이유 보기"))' },
+        { h: '이 수식이 하지 않는 것', p: '화면을 여는 링크입니다. 날짜나 주가를 칸 안으로 가져오지는 않습니다. SPY 같은 ETF에는 실적 화면이 없고, 일부 작은 종목은 다루지 않습니다. 발표일은 바뀔 수 있으니 매매 전에는 회사 IR 페이지에서도 확인하세요.' },
+      ],
+      related: ['earnings-expected-move', 'market-selloff'],
+    },
     'dark-pool': {
       slug: 'dark-pool',
       title: '다크풀 비중이란? 장외 거래 읽는 법',
@@ -299,6 +330,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ja: {
+    'google-sheets-earnings-date': {
+      slug: 'google-sheets-earnings-date',
+      title: 'スプレッドシートで米国株の決算日を開く数式',
+      desc: 'GOOGLEFINANCEには決算日の項目がありません。数式を1つ貼るだけで、シートの銘柄ごとに次の決算日のページを開けます。拡張機能もスクリプトも不要です。',
+      h1: 'Googleスプレッドシートから米国株の決算日を開く',
+      lead: 'GOOGLEFINANCE関数は株価やPER、EPSを取得できますが、次の決算日の項目はありません。この数式を貼ると銘柄の横にリンクができ、押すとその銘柄の決算日が開きます。',
+      sections: [
+        { h: 'シートの準備', p: 'A1に銘柄、B1に決算日、C1に動いた理由と入力します。A2から下に銘柄コードを入れます。例：NVDA、MU、JPM。小文字でも開きます。' },
+        { h: '決算日の数式', p: 'B2に貼り、銘柄がある行まで下にコピーします。銘柄がない行は空欄のままです。', code: '=IF(TRIM(A2)="","",HYPERLINK("https://www.signumhq.com/ja/earnings/"&UPPER(TRIM(A2)),"決算日を見る"))' },
+        { h: '動いた理由の数式', p: 'C2に貼り、下にコピーします。最近の値動きを説明する報道と出典が表示されます。確認できる報道がない場合は、その旨を表示します。', code: '=IF(TRIM(A2)="","",HYPERLINK("https://www.signumhq.com/ja/why/"&UPPER(TRIM(A2)),"理由を見る"))' },
+        { h: 'この数式でできないこと', p: 'ページを開くためのリンクです。日付や株価をセルに取り込むことはできません。SPYなどのETFには決算ページがなく、一部の小型株は未対応です。決算日は変わることがあるので、売買の前に企業のIRページでも確認してください。' },
+      ],
+      related: ['earnings-expected-move', 'market-selloff'],
+    },
     'dark-pool': {
       slug: 'dark-pool',
       title: 'ダークプール比率とは？取引所外取引の読み方',
