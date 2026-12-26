@@ -5,6 +5,8 @@
 // 8 components + adaptive VIX dampening + contrarian Z-Score reversal.
 
 import { fetchMassive } from "@/services/massiveClient";
+import { isNonTradingDay } from "@/lib/marketCalendar";
+import { etClock } from "@/lib/marketSession";
 import { getTreasuryYields } from "@/services/fedApiClient";
 import { getMacroSnapshotSSOT } from "@/services/macroHubProvider";
 import { getMarketBreadth, BreadthSnapshot } from "./breadthEngine";
@@ -109,7 +111,7 @@ export function getMarketSession(): MarketSession {
     const minute = et.getMinutes();
     const day = et.getDay();
 
-    if (day === 0 || day === 6) return 'CLOSED';
+    if (day === 0 || day === 6 || isNonTradingDay(etClock().date)) return 'CLOSED';
 
     const time = hour * 100 + minute;
     if (time >= 400 && time < 930) return 'PRE';
@@ -354,53 +356,28 @@ function calculateVolatilityScore(vix: number, vixTermStructure: number): number
     return Math.max(0, Math.min(100, Math.round(score)));
 }
 
-// === Pre-market ETF Snapshot ===
-async function getETFPremarketData(tickers: string[]): Promise<{ avgChange: number; upRatio: number }> {
-    try {
-        const tickerStr = tickers.join(',');
-        const data = await fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${tickerStr}`, {}, true);
-
-        if (!data.tickers || data.tickers.length === 0) return { avgChange: 0, upRatio: 0.5 };
-
-        let totalWeightedChange = 0, totalWeight = 0, upCount = 0, validCount = 0;
-        for (const t of data.tickers) {
-            const change = t.todaysChangePerc || 0;
-            const volume = t.day?.v || t.min?.v || 10;
-            if (volume > 100) {
-                const weight = Math.max(1, Math.log10(volume));
-                totalWeightedChange += (change * weight);
-                totalWeight += weight;
-                validCount++;
-                if (change > 0) upCount++;
-            }
-        }
-        return {
-            avgChange: totalWeight > 0 ? totalWeightedChange / totalWeight : 0,
-            upRatio: validCount > 0 ? (upCount / validCount) : 0.5
-        };
-    } catch {
-        return { avgChange: 0, upRatio: 0.5 };
+// === Price Action Sentiment ===
+/** 대형주 가운데 오른 비중(거래량 로그 가중). 장이 멈춘 시간에는 실시간 거래량이 비어 오는데, 그때는 마지막 정규장 등락을 같은 비중으로 센다.
+ *  12/26: 거래량이 없다고 모두 버려 0.5(중립)로 둔갑했고, 종가 기준 90점이던 날이 장이 닫히자 50점이 됐다. */
+export function upShare(tickers: any[] | null | undefined, live: boolean): number {
+    let totalWeight = 0, upWeight = 0;
+    for (const t of tickers ?? []) {
+        const change = t?.todaysChangePerc;
+        if (typeof change !== 'number' || !Number.isFinite(change)) continue;
+        const volume = t.day?.v || t.min?.v || 0;
+        if (live && volume <= 1000) continue;
+        const weight = Math.max(1, Math.log10(Math.max(1, volume)));
+        totalWeight += weight;
+        if (change > 0) upWeight += weight;
     }
+    return totalWeight > 0 ? upWeight / totalWeight : 0.5;
 }
 
-// === Price Action Sentiment ===
-async function getPriceActionSentiment(): Promise<number> {
+async function getPriceActionSentiment(live: boolean): Promise<number> {
     try {
         const tickers = ['NVDA', 'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'META', 'TSLA', 'QQQ', 'SPY', 'IWM'];
         const data = await fetchMassive(`/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${tickers.join(',')}`, {}, true);
-        if (!data.tickers || data.tickers.length === 0) return 0.5;
-
-        let totalWeight = 0, upWeight = 0;
-        for (const t of data.tickers) {
-            const change = t.todaysChangePerc || 0;
-            const volume = t.day?.v || t.min?.v || 10;
-            if (volume > 1000) {
-                const weight = Math.max(1, Math.log10(volume));
-                totalWeight += weight;
-                if (change > 0) upWeight += weight;
-            }
-        }
-        return totalWeight > 0 ? (upWeight / totalWeight) : 0.5;
+        return upShare(data.tickers, live);
     } catch {
         return 0.5;
     }
@@ -468,21 +445,11 @@ export async function calculateRLSI(
 
     try {
         // === 1. Parallel Data Fetch ===
-        let priceActionRaw: number;
-        let momentumRaw: number;
-
-        if (session === 'PRE' || session === 'CLOSED') {
-            const etfData = await getETFPremarketData(['QQQ', 'SPY', 'IWM', 'NVDA', 'AAPL', 'MSFT', 'AMZN']);
-            priceActionRaw = etfData.upRatio;
-            momentumRaw = 1 + (etfData.avgChange / 100);
-        } else {
-            const [priceAction, momentum] = await Promise.all([
-                getPriceActionSentiment(),
-                getQQQMomentum()
-            ]);
-            priceActionRaw = priceAction;
-            momentumRaw = momentum;
-        }
+        // 장이 닫혀도 같은 자로 잰다 — 예전엔 PRE·CLOSED 만 다른 식(당일 등락)을 써서 마감과 함께 점수가 5점쯤 꺼졌다(12/26).
+        const [priceActionRaw, momentumRaw] = await Promise.all([
+            getPriceActionSentiment(session === 'REG'),
+            getQQQMomentum()
+        ]);
 
         // Universal data fetching
         const [yields, macro, breadth, yahooData, fgData] = await Promise.all([
