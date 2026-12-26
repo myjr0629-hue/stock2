@@ -34,7 +34,7 @@ export function isPhoneUa(ua: string): boolean {
 }
 
 /** 우리 앱(네이티브 셸) 안인가 — PromoCodeChip·PhLaunchBanner 와 같은 판정(Capacitor 우선, 쿠키·html 클래스 폴백). */
-function detectNative(): boolean {
+export function detectNative(): boolean {
     try { if (require("@capacitor/core").Capacitor.isNativePlatform()) return true; } catch { /* 웹 */ }
     try {
         if (typeof document === "undefined") return false;
@@ -45,8 +45,8 @@ function detectNative(): boolean {
 }
 
 // 클라이언트에서만 아는 값(UA·쿠키)을 하이드레이션 불일치 없이 읽는다 — 서버·하이드레이션 스냅샷은 false(PC 모습), 그 뒤 실제 값.
-const noSubscribe = () => () => {};
-const getFalse = () => false;
+export const noSubscribe = () => () => {};
+export const getFalse = () => false;
 const getPhone = () => isPhoneUa(navigator.userAgent);
 
 /** 폰 띠 스마트링크 — 새 from 태그(클릭 집계 mkt:attr:hit:home_sticky:*). */
@@ -56,12 +56,12 @@ export const APP_STICKY_HREF = '/app?from=home_sticky';
 export function phoneAppHref(pathname: string | null | undefined): string | null {
     const path = (pathname || '').replace(/^\/(?:ko|en|ja)(?=\/|$)/, '').replace(/\/+$/, '');
     if (path === '') return pathname ? APP_STICKY_HREF : null;
-    const page = /^\/(dashboard|flow|intel|intel-guardian|portfolio|watchlist)$/.exec(path)?.[1];
+    const page = /^\/(dashboard|flow|intel|intel-guardian|portfolio|watchlist|login)$/.exec(path)?.[1];
     return page ? `/app?from=web_${page.replace('-', '_')}_sticky` : null;
 }
 
 /** 폰 띠 문구 — 가격·«무료 체험» 약속 없음. 375px 에서 영문·일문이 한 줄에 들어가도록 버튼 하나만(보조 문구 없음). */
-const APP_CTA: Record<'ko' | 'en' | 'ja', string> = {
+export const APP_CTA: Record<'ko' | 'en' | 'ja', string> = {
     ko: '앱으로 무료 시작',
     en: 'Start free in the app',
     ja: 'アプリで無料で始める',

@@ -16,11 +16,12 @@
  * </GuestWall>
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { Shield, ArrowRight, Eye, Lock, Zap } from 'lucide-react';
 import { Link } from '@/i18n/routing';
 import { useTier } from '@/contexts/TierContext';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { APP_CTA, detectNative, getFalse, isPhoneUa, noSubscribe } from '@/components/landing/StickyFoundingBar';
 
 // ============================================================
 // CONSTANTS
@@ -45,6 +46,9 @@ function setGuestVisits(count: number): void {
     document.cookie = `${GUEST_VISIT_COOKIE}=${count};path=/;expires=${expires.toUTCString()};SameSite=Lax`;
 }
 
+/** 폰 웹(우리 앱 안 제외) — 앱은 가입 없이 쓸 수 있어 가림막에서 앱으로도 갈 수 있게 한다(2026-12-27). */
+const onPhoneWeb = () => isPhoneUa(navigator.userAgent) && !detectNative();
+
 // ============================================================
 // COMPONENT
 // ============================================================
@@ -57,6 +61,8 @@ interface GuestWallProps {
 export function GuestWall({ children, pageName }: GuestWallProps) {
     const { isLoggedIn, loading } = useTier();
     const t = useTranslations('gate');
+    const locale = useLocale();
+    const phoneWeb = useSyncExternalStore(noSubscribe, onPhoneWeb, getFalse);
     const [visits, setVisits] = useState(0);
     const [isBlocked, setIsBlocked] = useState(false);
 
@@ -152,6 +158,18 @@ export function GuestWall({ children, pageName }: GuestWallProps) {
                             >
                                 {t('guestWallCta')} <ArrowRight className="w-4 h-4" />
                             </Link>
+
+                            {phoneWeb && (
+                                <a
+                                    href="/app?from=web_wall"
+                                    className="mt-3 w-full flex items-center justify-center gap-2 py-3.5 rounded-xl
+                                        bg-gradient-to-r from-amber-500 to-amber-600 text-black
+                                        text-sm font-black uppercase tracking-wider whitespace-nowrap
+                                        hover:brightness-110 transition-all"
+                                >
+                                    {APP_CTA[locale === 'ko' || locale === 'ja' ? locale : 'en']} <ArrowRight className="w-4 h-4" />
+                                </a>
+                            )}
 
                             {/* 보장 */}
                             <p className="text-center text-sm text-slate-400 mt-3 flex items-center justify-center gap-1.5">

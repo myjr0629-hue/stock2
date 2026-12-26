@@ -12,9 +12,9 @@ test('홈은 예전 태그 그대로', () => {
 test('아래 메뉴 화면마다 자기 태그(영문·숫자·밑줄 40자 이하)', () => {
   assert.equal(phoneAppHref('/dashboard'), '/app?from=web_dashboard_sticky');
   assert.equal(phoneAppHref('/ja/intel-guardian/'), '/app?from=web_intel_guardian_sticky');
-  for (const p of ['dashboard', 'flow', 'intel', 'intel-guardian', 'portfolio', 'watchlist'])
+  for (const p of ['dashboard', 'flow', 'intel', 'intel-guardian', 'portfolio', 'watchlist', 'login'])
     assert.match(phoneAppHref(`/en/${p}`)!, /^\/app\?from=[a-z0-9_]{1,40}$/);
 });
 test('자체 설치 버튼이 있는 화면·결제·모르는 주소는 그대로 없음', () => {
-  for (const p of ['/flow/NVDA', '/ticker', '/earnings', '/earnings/NVDA', '/pricing', '/why/NVDA', '/enterprise', '/login', null, undefined]) assert.equal(phoneAppHref(p), null);
+  for (const p of ['/flow/NVDA', '/ticker', '/earnings', '/earnings/NVDA', '/pricing', '/why/NVDA', '/enterprise', '/signup', null, undefined]) assert.equal(phoneAppHref(p), null);
 });
