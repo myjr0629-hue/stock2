@@ -11,6 +11,7 @@
 // ============================================================================
 import { santaLink } from '@/lib/seo/santaRally';
 import { isUsMarketHoliday } from '@/lib/marketCalendar';
+import { bankLink } from '@/lib/seo/bankEarnings';
 import type { Metadata } from 'next';
 import { after } from 'next/server';
 import { publicBase } from '@/lib/net/publicBase';
@@ -331,6 +332,7 @@ export default async function EarningsWeekPage({ params }: Params) {
           <a href={`/${l}/dark-pool`}>{c.moreDp}</a>
           <a href={`/${l}/options-flow`}>{c.moreOf}</a>
           {santaLink(l) && <a href={`/${l}/santa-rally`}>{santaLink(l)}</a>}
+          {bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
           <a href={`/${l}/tickers`}>{c.moreAll}</a>
         </div>
       </section>

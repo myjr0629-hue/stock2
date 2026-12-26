@@ -1,6 +1,6 @@
 // 은행 실적 발표일 화면 — 본문에 적은 날짜가 회사 공지 목록과 같고, 공지 없는 은행은 표에 넣지 않는다
 import assert from 'node:assert/strict';
-import { bankRows, BANKS } from '../src/lib/seo/bankEarnings';
+import { bankLink, bankRows, BANKS } from '../src/lib/seo/bankEarnings';
 import { CONFIRMED_EARNINGS } from '../src/lib/earningsConfirmed';
 import { CALENDAR_ONLY_EARNINGS } from '../src/lib/earningsCalendarOnly';
 import { CONCEPTS } from '../src/lib/seo/concepts';
@@ -19,4 +19,5 @@ for (const l of ['en', 'ko', 'ja'] as const) {
   const c = CONCEPTS[l]['bank-earnings-dates'];
   assert.ok(c.title.length <= 60 && c.desc.length <= 185, `${l} ${c.title.length} ${c.desc.length}`);
 }
+assert.match(bankLink('en', Date.parse('2027-01-31T20:00:00Z'))!, /January 2027/); assert.equal(bankLink('ko', Date.parse('2027-02-01T20:00:00Z')), null);
 console.log('은행 실적 발표일 통과');

@@ -1,6 +1,7 @@
 // 미국 은행·금융주 다음 실적 발표일 — 회사가 직접 공지한 날짜만(lib/earningsConfirmed · 공통 유니버스 밖은 lib/earningsCalendarOnly). 공급사 호출·추정일 없음. (2026-12-26 «bank earnings january 2027»)
 import { CONFIRMED_EARNINGS } from '../earningsConfirmed';
 import { CALENDAR_ONLY_EARNINGS } from '../earningsCalendarOnly';
+import { etDateOf } from '../marketCalendar';
 import { clock12, localWhenText, longDate, nameWithTicker } from './earningsPage';
 
 type Loc = 'ko' | 'en' | 'ja';
@@ -22,4 +23,10 @@ export function bankRows(loc: Loc, today: string): BankRow[] {
   }
   const at = (t: string) => NOTICES.filter((x) => x.ticker === t && x.date >= from).map((x) => x.date).sort()[0];
   return out.sort((a, b) => at(a.ticker).localeCompare(at(b.ticker)) || BANKS.indexOf(a.ticker as never) - BANKS.indexOf(b.ticker as never));
+}
+
+/** 실적 화면들에서 은행 발표일 표로 가는 문구 — 본문이 2027년 1월 기준이라 마지막 발표가 지나면(1/31) 사라진다 */
+export function bankLink(l: Loc, now = Date.now()): string | null {
+  if (etDateOf(now) > '2027-01-31') return null;
+  return { en: 'US bank earnings dates, January 2027', ko: '2027년 1월 미국 은행주 실적 발표일', ja: '2027年1月 米国銀行株の決算日' }[l];
 }

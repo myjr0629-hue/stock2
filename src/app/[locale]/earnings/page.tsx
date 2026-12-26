@@ -4,6 +4,7 @@
 //   읽기는 services/earningsPageService.ts 한 벌(저장본만 · 공급사 호출 0).
 // ============================================================================
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
+import { bankLink } from '@/lib/seo/bankEarnings';
 import type { Metadata } from 'next';
 import { CalendarAdd } from '@/components/seo/CalendarAdd';
 import { earningsIcsPath, earningsIcsTitle } from '@/lib/seo/earningsIcs';
@@ -205,6 +206,7 @@ export default async function EarningsHubPage({ params }: Props) {
         <a href={`/${l}/earnings-week`}>{c.moreWeek}</a>
         <a href={`/${l}/receipts/earnings`}>{c.moreReceipts}</a>
         <a href={`/${l}/learn/earnings-expected-move`}>{c.moreLearn}</a>
+        {bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
       </div>
 
       <EarningsAppBar href={earningsStickyHref(null, l)} line={c.stickyHubLine} sub={c.stickySub} button={c.stickyBtn} closeLabel={c.stickyClose} />
