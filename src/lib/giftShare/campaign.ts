@@ -78,7 +78,7 @@ export async function claimCampaign(store: GiftStore, input: {
   const keys = [k.on, `${p}:batches:${os}`, k.day(day, os), k.total(os), k.ip(day, input.ip), `${p}:ledger`, k.from(day),
     k.device(input.device), `${p}:recipient:device:${input.device}`];
   if (input.account) keys.push(k.account(input.account), `${p}:recipient:account:${input.account}`);
-  const from = /^[a-z0-9_]{1,24}$/.test(input.from) ? input.from : 'direct';
+  const from = /^[a-z0-9_]{1,40}$/.test(input.from) ? input.from : 'direct';
   let result: unknown;
   try {
     result = await store.eval(CAMPAIGN_LUA, keys, [now, os, c.endsAt, c.day[os], c.total[os], c.ipDay, c.reserve[os], p,

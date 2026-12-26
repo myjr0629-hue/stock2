@@ -44,7 +44,7 @@ export function refKey(app: RefApp, from: string, day: string, vercelEnv = proce
 
 export async function recordRef(app: RefApp, fromRaw: string | null, device: RefDevice, bucket: RefBucket): Promise<void> {
   const from = (fromRaw || '').toLowerCase();
-  if (!/^[a-z0-9_]{1,24}$/.test(from)) return; // 태그 없는 클릭은 기존 카운터와 똑같이 세지 않는다
+  if (!/^[a-z0-9_]{1,40}$/.test(from)) return; // 태그 없는 클릭은 기존 카운터와 똑같이 세지 않는다
   try {
     const key = refKey(app, from, etDate());
     const cur = await getFromCache<Record<string, number>>(key);

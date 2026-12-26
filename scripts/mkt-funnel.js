@@ -173,7 +173,7 @@ function allTags() {
   const out = new Set(['home', 'seo', 'seo_sg', 'seo_uc', 'seo_wim', 'seo_darkpool', 'share', 'reddit_bio', 'quora_bio', 'x_reply', 'github_profile', 'bluesky_bio']);
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(ROOT, '.agent/marketing/channels.json'), 'utf8'));
-    for (const c of (Array.isArray(raw) ? raw : raw.channels || [])) for (const t of [c.id, c.tag]) if (/^[a-z0-9_]{1,24}$/.test(t || '')) out.add(t);
+    for (const c of (Array.isArray(raw) ? raw : raw.channels || [])) for (const t of [c.id, c.tag]) if (/^[a-z0-9_]{1,40}$/.test(t || '')) out.add(t);
   } catch { /* 채널표 없음 */ }
   try {
     const txt = fs.readFileSync(path.join(ROOT, '.agent/marketing/clicks-cache.json'), 'utf8');
@@ -652,9 +652,9 @@ async function installRows(ns, dates, knownTags, read, miss) {
   const slots = 256; // clickHuman.CLICK_INDEX_SLOTS
   const index = await read(dates.flatMap(day => Array.from({ length: slots }, (_, i) => `${clk}:idx:${day}:${i}`)), miss);
   const jobs = dates.flatMap((day, i) => {
-    const tags = new Set([...knownTags, ...channels.keys()].filter(tag => /^[a-z0-9_]{1,24}$/.test(tag)));
+    const tags = new Set([...knownTags, ...channels.keys()].filter(tag => /^[a-z0-9_]{1,40}$/.test(tag)));
     for (const slot of index.slice(i * slots, (i + 1) * slots)) {
-      for (const entry of Object.keys(slot || {})) if (/^sg:[a-z0-9_]{1,24}$/.test(entry)) tags.add(entry.slice(3));
+      for (const entry of Object.keys(slot || {})) if (/^sg:[a-z0-9_]{1,40}$/.test(entry)) tags.add(entry.slice(3));
     }
     return [...tags].map(tag => [day, tag]);
   });

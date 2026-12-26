@@ -23,7 +23,7 @@ export type ShareKind = 'pick' | 'line' | 'earn';
 export const SHARE_KINDS: readonly ShareKind[] = ['pick', 'line', 'earn'];
 export const isShareKind = (x: unknown): x is ShareKind => typeof x === 'string' && (SHARE_KINDS as readonly string[]).includes(x);
 
-/** 스마트링크 태그 — 기존 클릭 집계가 그대로 센다(FROM_RE ^[a-z0-9_]{1,24}$ 안). */
+/** 스마트링크 태그 — 기존 클릭 집계가 그대로 센다(FROM_RE ^[a-z0-9_]{1,40}$ 안). */
 export const SHARE_FROM: Record<ShareKind, string> = { pick: 'share_pick', line: 'share_line', earn: 'share_earn' };
 /** 공유 퍼널 비콘 표면(/api/share-hit · lib/share/share ShareSurface) */
 export const SHARE_SURFACE = { pick: 'sh_pick', line: 'sh_line', earn: 'sh_earn' } as const;

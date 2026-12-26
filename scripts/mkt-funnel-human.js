@@ -80,7 +80,7 @@ const GROUPS = {
     biz: [],                                                                 // [locale]/why/business/page.tsx — 설치 버튼 없음(문의 메일)
 };
 const groups = Object.keys(GROUPS).filter((g) => !ONLY || g === ONLY);
-const tooLong = learnTags.filter((t) => !/^[a-z0-9_]{1,24}$/.test(t));   // clickHuman 은 24자 넘는 태그를 세지 않는다
+const tooLong = learnTags.filter((t) => !/^[a-z0-9_]{1,40}$/.test(t));   // clickHuman 은 40자 넘는 태그를 세지 않는다
 
 // /app 착지(참고) — 모든 태그의 clk:sg 사람 칸. 태그 목록은 mkt-clicks-human.js 와 같은 출처.
 const allTags = (() => {
@@ -88,7 +88,7 @@ const allTags = (() => {
     for (const ts of Object.values(GROUPS)) for (const at of ts) out.add(at.split(':')[1]);
     try {
         const raw = JSON.parse(fs.readFileSync(path.join(ROOT, '.agent/marketing/channels.json'), 'utf8'));
-        for (const c of (Array.isArray(raw) ? raw : (raw.channels || []))) for (const t of [c.id, c.tag]) if (/^[a-z0-9_]{1,24}$/.test(t || '')) out.add(t);
+        for (const c of (Array.isArray(raw) ? raw : (raw.channels || []))) for (const t of [c.id, c.tag]) if (/^[a-z0-9_]{1,40}$/.test(t || '')) out.add(t);
     } catch { /* 없으면 기본 목록 */ }
     return [...out];
 })();
@@ -205,6 +205,6 @@ const padS = (s, n) => ' '.repeat(Math.max(0, n - dw(s))) + String(s);
     const top = Object.entries(byTag).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t, n]) => `${t} ${n}`).join(' · ');
     console.log(`\n── /app 스마트링크 사람 착지(참고 · clk:sg 전체 태그) ── iOS ${app.ios} · 안드 ${app.android} · PC ${app.desktop}${top ? '  │ 상위 태그: ' + top : ''}`);
 
-    if (tooLong.length) console.log(`\n⚠ 24자 넘는 학습 태그 ${tooLong.length}개는 clk: 에 기록되지 않는다: ${tooLong.join(', ')}`);
+    if (tooLong.length) console.log(`\n⚠ 40자 넘는 학습 태그 ${tooLong.length}개는 clk: 에 기록되지 않는다: ${tooLong.join(', ')}`);
     if (failed) console.log(`\n⚠ 조회 실패 ${failed}건 — 값이 0 이 아니라 «못 잰 것»이다.`);
 })();

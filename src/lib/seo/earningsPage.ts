@@ -941,7 +941,7 @@ export { toLoc };
 /** 스마트링크 — from 태그는 storeRedirect.normalizeFrom 규칙(소문자·밑줄·24자) 안 */
 export const earningsAppHref = (ticker: string, loc: Loc): string => `/app?from=seo_${ticker.toLowerCase().replace(/-/g, '_')}&l=${loc}`;
 /** 폰 하단 고정 띠(EarningsAppBar)의 스마트링크 — 본문 단추와 «따로» 센다(mkt:attr:hit:seo_<ticker>_sticky). ticker 가 null 이면 허브(seo_earnings_sticky).
- *  from 태그는 /app 의 형식([a-z0-9_]{1,24})에 맞춘다 — 영숫자 밖 글자는 _ 로. */
+ *  from 태그는 /app 의 형식([a-z0-9_]{1,40})에 맞춘다 — 영숫자 밖 글자는 _ 로. */
 export const earningsStickyHref = (ticker: string | null, loc: Loc): string =>
   `/app?from=seo_${ticker ? ticker.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'earnings'}_sticky&l=${loc}`;
 export const earningsPath = (loc: Loc, ticker?: string): string => (ticker ? `/${loc}/earnings/${ticker}` : `/${loc}/earnings`);

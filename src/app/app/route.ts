@@ -79,7 +79,7 @@ async function bump(key: string): Promise<void> {
 
 async function recordHit(fromRaw: string | null, platform?: HitPlatform): Promise<void> {
   const from = (fromRaw || '').toLowerCase();
-  if (!/^[a-z0-9_]{1,24}$/.test(from)) return; // ignore missing / malformed tags
+  if (!/^[a-z0-9_]{1,40}$/.test(from)) return; // ignore missing / malformed tags
   try {
     const day = etDate();
     // 기존 키는 «그대로» 둔다 — 21일치 추세가 여기에 쌓여 있다(형식을 바꾸면 과거가 끊긴다).
@@ -114,21 +114,21 @@ function uaKind(ua: string, acceptLanguage: string | null): string {
 
 async function recordUa(fromRaw: string | null, kind: string) {
     const from = (fromRaw || '').toLowerCase();
-    if (!/^[a-z0-9_]{1,24}$/.test(from)) return;
+    if (!/^[a-z0-9_]{1,40}$/.test(from)) return;
     try { await bump(`mkt:attr:ua:${from}:${kind}:${etDate()}`); } catch { /* 집계 실패가 이동을 막지 않는다 */ }
 }
 
 /** PC 넘겨주기로 «폰에서» 들어온 클릭 — QR(qr)·«폰으로 보내기»(send, 2026-09-30)를 따로 잰다. 넘겨주기가 먹히는지 보려고. */
 async function recordQrHit(fromRaw: string | null, kind: 'qr' | 'send' = 'qr') {
     const from = (fromRaw || '').toLowerCase();
-    if (!/^[a-z0-9_]{1,24}$/.test(from)) return;
+    if (!/^[a-z0-9_]{1,40}$/.test(from)) return;
     try { await bump(`mkt:attr:${kind}:${from}:${etDate()}`); } catch { /* 집계 실패가 이동을 막지 않는다 */ }
 }
 
 /** 코드 링크 클릭 — 일반 클릭과 «따로» 센다. 섞으면 코드가 먹혔는지 영영 못 잰다. */
 async function recordCodeHit(fromRaw: string | null) {
     const from = (fromRaw || '').toLowerCase();
-    if (!/^[a-z0-9_]{1,24}$/.test(from)) return;
+    if (!/^[a-z0-9_]{1,40}$/.test(from)) return;
     try { await bump(`mkt:attr:code:${from}:${etDate()}`); } catch { /* 집계 실패가 이동을 막지 않는다 */ }
 }
 

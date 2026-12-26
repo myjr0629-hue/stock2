@@ -258,7 +258,7 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
     afterCalls.length = 0; await sg.GET(req('/app?from=threads&code=THREADSPRO', UA.mac));
     assert.equal(afterCalls.length, 6);   // ref · clk:sg · hit · ua · code 합계 · clk:code
     assert.equal(clickKey('code', 'threads', '2026-10-04', 'production'), 'clk:code:threads:2026-10-04');
-    for (const bad of ['AB', 'abc-123', 'X'.repeat(25)]) {
+    for (const bad of ['AB', 'abc-123', 'X'.repeat(41)]) {
       const r = await sg.GET(req(`/app?from=home&code=${bad}`, UA.iphone));
       assert.equal(r.headers.get('location'), 'https://apps.apple.com/app/signum-hq-stock-market-intel/id6783130444?ppid=a0522489-c6f8-4050-8e56-bc89b27f0927&pt=129074309&ct=home&mt=8', bad);
     }
@@ -333,3 +333,12 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
   });
   console.log(`\n✅ smartLink: ${n}건 통과`);
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// 12/27 긴 검색 화면 꼬리표도 설치 유입에 남는다(40자까지)
+{
+  const assertLong = require('node:assert/strict');
+  const { playUrlWithReferrer: play } = require('../src/lib/marketing/storeRedirect');
+  const tag = 'seo_learn_optionsexpirationdates2027';
+  assertLong.match(decodeURIComponent(play('https://play.google.com/store/apps/details?id=x', tag)), new RegExp(`utm_source=${tag}`));
+  assertLong.doesNotMatch(decodeURIComponent(play('https://play.google.com/store/apps/details?id=x', 'a'.repeat(41))), /utm_source=a{41}/);
+}

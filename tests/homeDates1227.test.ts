@@ -20,12 +20,13 @@ const Home = require('../src/app/[locale]/(home)/layout').default;
   };
   const all = ['bank-earnings-dates', 'big-tech-earnings-dates', 'fomc-cpi-jobs-dates-2027', 'options-expiration-dates-2027'].map((s) => `/learn/${s}`);
   for (const l of ['ko', 'en', 'ja']) {
-    const at = (xs: string[]) => [...xs, '/earnings'].map((x) => `/${l}${x}`);
+    const at = (xs: string[]) => xs.map((x) => `/${l}${x}`);
     assert.deepEqual(await links(l, '2026-12-27T00:00:00Z'), at(all));
     assert.deepEqual(await links(l, '2027-02-02T00:00:00Z'), at(all.slice(1)));
     assert.deepEqual(await links(l, '2027-03-02T00:00:00Z'), at(all.slice(2)));
     assert.deepEqual(await links(l, '2027-12-13T00:00:00Z'), at(all.slice(3)));
-    assert.deepEqual(await links(l, '2027-12-20T00:00:00Z'), at([]));
+    Date.now = () => Date.parse('2027-12-20T00:00:00Z');
+    assert.doesNotMatch(renderToStaticMarkup(await Home({ children: null, params: Promise.resolve({ locale: l }) })), /<nav/);
   }
   const page = fs.readFileSync(path.join(__dirname, '../src/app/[locale]/(home)/page.tsx'), 'utf8');
   assert.doesNotMatch(page, /bankEarnings|bigTechEarnings|macroDates2027/);
