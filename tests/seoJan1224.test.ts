@@ -40,11 +40,15 @@ let checks = 0;
 const test = async (name: string, run: () => unknown) => { await run(); checks++; console.log('✓ ' + name); };
 
 (async () => {
-  await test('일본어 허브 제목 — 자료의 앞 두 달·決算カレンダー·日本時間, 한국어·영어는 그대로', async () => {
+  await test('일본어 허브 제목 — 자료의 앞 두 달·決算カレンダー·日本時間, 한국어·영어도 달과 일정·calendar', async () => {
     const m = await hub.generateMetadata(at('ja'));
     assert.equal(m.title, '米国株 決算カレンダー 2027年1月・2月 — 発表日・日本時間・予想変動幅 | SIGNUM HQ');
     assert.equal(m.openGraph.title, m.title);
-    for (const l of ['ko', 'en']) assert.equal((await hub.generateMetadata(at(l))).title, EP.EP_COPY[l].hubTitle);
+    assert.equal((await hub.generateMetadata(at('ko'))).title, '미국 주식 실적 발표 일정 2027년 1월·2월 — 발표일·예상 변동폭 | SIGNUM HQ');
+    assert.equal((await hub.generateMetadata(at('en'))).title, 'US Earnings Calendar January & February 2027: Dates & Expected Moves | SIGNUM HQ');
+    assert.equal(EP.hubMonths(['2026-12-30', '2027-01-14', '2027-02-02'], 'en'), 'December 2026 & January 2027');
+    assert.equal(EP.hubMonths(['2026-12-30', '2027-01-14'], 'ko'), '2026년 12월·2027년 1월');
+    assert.equal(EP.hubMonths(['2027-03-11'], 'en'), 'March 2027');
     assert.equal(EP.monthsJa(['2026-12-30', '2027-01-14', '2027-02-02']), '2026年12月・2027年1月');
     assert.equal(EP.monthsJa(['2027-03-11']), '2027年3月');
   });
@@ -66,7 +70,7 @@ const test = async (name: string, run: () => unknown) => { await run(); checks++
     assert.equal((await hub.generateMetadata(at('ja'))).title, '米国株 決算カレンダー 2027年1月・2月 — 発表日・予想変動幅 | SIGNUM HQ');
     pack.cells['JPM|2027-01-14'] = jpm;
     calendar = { ...calendar, rows: [] }; svc._resetEarningsPageMemo();
-    assert.equal((await hub.generateMetadata(at('ja'))).title, EP.EP_COPY.ja.hubTitle);
+    for (const l of ['ja', 'ko', 'en']) assert.equal((await hub.generateMetadata(at(l))).title, EP.EP_COPY[l].hubTitle);
     calendar = saved; svc._resetEarningsPageMemo();
   });
   await test('핵심 종목 — 다음 발표일과 EPS·매출 추정이 본문에 있을 때만 색인하고, 날짜뿐이면 닫아 둔다', async () => {

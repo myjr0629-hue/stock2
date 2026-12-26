@@ -209,7 +209,7 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
     assert.equal(hk.includes(`data-week-ticker="${T}"`), inNext);
     assert.ok(!hk.includes(`data-week-ticker="${N}"`));
     const mk = await hub.generateMetadata({ params: Promise.resolve({ locale: 'ko' }) });
-    assert.match(mk.title, /실적 발표일·예상 변동폭/);
+    assert.match(mk.title, /실적 발표 일정 2027년 1월 — 발표일·예상 변동폭/);
     if (inNext) assert.ok(mk.description.startsWith(`이번 주·다음 주 실적 발표: ${EARNINGS_COMPANIES[T].ko} ${Number(D.slice(5, 7))}/${Number(D.slice(8, 10))}(예정)`), mk.description);
   });
   await test('저장소 장애 — 던지지 않고 «지금 읽지 못함» + noindex(얇은 페이지·거짓 0 금지)', async () => {

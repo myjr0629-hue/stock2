@@ -430,6 +430,15 @@ export function monthsJa(dates: readonly string[]): string {
   const months = [...new Set(dates.map((d) => d.slice(0, 7)))].slice(0, 2);
   return months.map((m, i) => `${i && m.slice(0, 4) === months[0].slice(0, 4) ? '' : `${m.slice(0, 4)}年`}${Number(m.slice(5))}月`).join('・');
 }
+/** 허브 제목용 앞 두 달 — 2027년 1월·2월 / January & February 2027 (해가 바뀌면 각 달에 연도) */
+export function hubMonths(dates: readonly string[], loc: Loc): string {
+  if (loc === 'ja') return monthsJa(dates);
+  const ms = [...new Set(dates.map((d) => d.slice(0, 7)))].slice(0, 2);
+  const sameYear = ms.every((m) => m.slice(0, 4) === ms[0].slice(0, 4));
+  if (loc === 'ko') return ms.map((m, i) => `${i && sameYear ? '' : `${m.slice(0, 4)}년 `}${Number(m.slice(5))}월`).join('·');
+  const name = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+  return ms.map((m, i) => `${name(m)}${sameYear && i < ms.length - 1 ? '' : ` ${m.slice(0, 4)}`}`).join(' & ');
+}
 /** 'HH:MM' → 오전 6시 20분 · 午前6時20分 · 6:20 AM (정각이면 분 생략 — 오후 9시 · 午後9時 · 9:00 PM) */
 export function clock12(hhmm: string, loc: Loc): string {
   const h = Number(hhmm.slice(0, 2)), m = Number(hhmm.slice(3, 5));
@@ -646,6 +655,7 @@ const KO: EpCopy = {
     '발표 전 옵션 예상과 발표 뒤 실제 종가 변동을 나란히 기록합니다.',
   ].filter(Boolean).join(' '),
   hubTitle: '미국 주식 실적 발표일·예상 변동폭 — 종목별 실적 채점표 | SIGNUM HQ',
+  hubMonthTitle: (months) => `미국 주식 실적 발표 일정 ${months} — 발표일·예상 변동폭 | SIGNUM HQ`,
   hubH1: '미국 주식 실적 발표일·예상 변동폭 채점표',
   hubLead: '이번 주·다음 주 미국 주식 실적 발표 일정(한국 시간 포함)과, 실적 발표 때 옵션이 반영한 예상 변동폭만큼 주가가 움직였는지 종목별로 기록합니다.',
   hubUpcomingT: '다가오는 발표 · 예상 변동폭',
@@ -858,6 +868,7 @@ const EN: EpCopy = {
     'Pre-report options pricing next to the actual closing move, report by report.',
   ].filter(Boolean).join(' '),
   hubTitle: 'US Earnings Dates & Expected Moves — Scorecard by Ticker | SIGNUM HQ',
+  hubMonthTitle: (months) => `US Earnings Calendar ${months}: Dates & Expected Moves | SIGNUM HQ`,
   hubH1: 'US earnings dates, expected moves & scorecard',
   hubLead: 'Did US stocks move as much as options priced around earnings? Upcoming expected moves and the latest graded reports, ticker by ticker.',
   hubUpcomingT: 'Upcoming reports · expected move',

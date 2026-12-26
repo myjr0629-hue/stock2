@@ -11,7 +11,7 @@ import { publicBase } from '@/lib/net/publicBase';
 import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import {
   EARNINGS_PAGE_TICKERS, EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, companyNames, earningsPath, earningsStickyHref, expectedText, hubIndexable,
-  confirmedLocalWhen, localWhenText, md, monthsJa, nameWithTicker, recentConfirmedThisWeek, toLoc, upcomingViews, weekWindows, type EpCalendarRow,
+  confirmedLocalWhen, localWhenText, md, hubMonths, nameWithTicker, recentConfirmedThisWeek, toLoc, upcomingViews, weekWindows, type EpCalendarRow,
 } from '@/lib/seo/earningsPage';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import EarningsAppBar from '@/components/seo/EarningsAppBar';
@@ -42,7 +42,7 @@ async function load(locale: string) {
     .sort((a, b) => a.row.date.localeCompare(b.row.date) || (b.pct ?? 0) - (a.pct ?? 0) || a.ticker.localeCompare(b.ticker));
   const l = toLoc(locale), c = EP_COPY[l];
   const title = snap.calendarOk && upcoming.length && c.hubMonthTitle
-    ? c.hubMonthTitle(monthsJa(upcoming.map((v) => v.next!.date)), upcoming.some((v) => confirmedLocalWhen(v.next!, l, nowMs))) : c.hubTitle;
+    ? c.hubMonthTitle(hubMonths(upcoming.map((v) => v.next!.date), l), upcoming.some((v) => confirmedLocalWhen(v.next!, l, nowMs))) : c.hubTitle;
   return { l, title, nowMs, snap, upcoming, graded, thisWeek: inWin(thisWeek), nextWeek: inWin(nextWeek), pastDays: thisWeek[0] < today };
 }
 
