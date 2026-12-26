@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { stockMetadata } from '../src/lib/seo/stockMetadata';
+import { tickerName } from '../src/lib/app/tickerNames';
+import { FLOW_TICKERS } from '../src/lib/seo/flowTickers';
 import { COPY } from '../src/lib/earningsWeek';
 
 const empty = { price: null, hasNews: false, hasAi: false, earningsDate: null, hasExpectedMove: false };
@@ -12,7 +14,9 @@ for (const locale of ['en', 'ko', 'ja'] as const) {
       { ...empty, hasAi: true }, { ...empty, earningsDate: date },
       { price: 123.45, hasAi: true, hasNews: true, earningsDate: date, hasExpectedMove: true }]) {
       const { title, description } = stockMetadata(locale, ticker, facts);
-      assert.ok(title.startsWith(ticker + ' ' + prefix[locale]));
+      // 2026-12-27 한국어·일본어는 «펩시코(PEP) 주가 오늘» — 이름표에 없는 종목은 티커만
+      const name = locale === 'en' ? '' : tickerName(ticker, locale);
+      assert.ok(title.startsWith(`${name ? `${name}(${ticker})` : ticker} ${prefix[locale]}`));
       assert.ok(title.length <= 70 && description.length <= 160);
       assert.doesNotMatch(title, advanced);
       assert.ok(description.search(advanced) > description.indexOf(ticker));
@@ -59,3 +63,19 @@ for (const locale of ['en', 'ko', 'ja'] as const) {
   }
 }
 console.log('종목 메타 3개 언어 · 데이터 조합 · 길이 · ETF · 주간 일정 통과');
+
+// 한국어·일본어 이름 — 모든 종목 화면에서 길이를 지키고, 이름이 티커와 같거나(RTX) 없으면 겹쳐 쓰지 않는다
+{
+  const full = { price: 1234.56, hasAi: true, hasNews: true, earningsDate: '1/30', hasExpectedMove: true };
+  for (const l of ['ko', 'ja'] as const) {
+    for (const t of FLOW_TICKERS) {
+      const m = stockMetadata(l, t, full);
+      assert.ok(m.title.length <= 75 && m.description.length <= 170, `${l} ${t} ${m.title.length}/${m.description.length}`);
+      assert.ok(m.title.includes(t) && !m.title.includes(`${t}(${t})`) && !/ETF\) ?ETF/.test(m.title), m.title);
+    }
+  }
+  assert.equal(stockMetadata('ko', 'PEP', { ...empty, hasNews: true }).title, '펩시코(PEP) 주가 오늘 · 뉴스 | SIGNUM 미국 주식 앱');
+  assert.equal(stockMetadata('ja', 'NVDA', empty).title, 'エヌビディア(NVDA) 株価 今日 | SIGNUM');
+  assert.equal(stockMetadata('ko', 'SMH', empty).title, 'SMH(반도체 ETF) 가격 오늘 | SIGNUM 미국 주식 앱');
+  assert.equal(stockMetadata('ko', 'RTX', empty).title, 'RTX 주가 오늘 | SIGNUM 미국 주식 앱');
+}
