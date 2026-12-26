@@ -27,6 +27,7 @@
 //     ④ 번역은 «기사별»로 저장해(48시간) 이미 번역한 기사는 다시 부르지 않는다 — 캐시를 줄여도 호출이 늘지 않는다.
 // ============================================================================
 import { retainMoveNews } from '@/services/watchlistMoveNews';
+import { isLawFirmAd } from '@/services/guardian/lawFirmAd';
 import { after, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
@@ -343,7 +344,8 @@ async function build(ticker: string, t0: number): Promise<{ payload: any; ttl: n
     // 구글 결과는 금융·통신·경제지·기술 매체만(lib/news/company 허용 목록 — 운동화 블로그·지역 방송·13F 자동 기사 제외)
     const gnews = gnewsAll.filter((a) => isTrustedNewsHost(a.sourceHost));
 
-    const usable = (title: string) => isAboutTicker(title, ticker, names.titleNames) && !FORECAST_HEADLINE.test(title);
+    // 12/27: 로펌의 소송 모집 광고(«…Investors to Secure Counsel…»)도 뺀다 — 회사 이름이 들어 있어 종목 뉴스로 뽑히고 있었다
+    const usable = (title: string) => isAboutTicker(title, ticker, names.titleNames) && !FORECAST_HEADLINE.test(title) && !isLawFirmAd({ title });
     // 원천별 기여 — 밖에서 «어느 원천이 얼마나 새로운가»를 잴 수 있게 싣는다(추가 호출 없음)
     const stat = (arr: RssArticle[]) => {
         const ok = arr.filter((a) => usable(a.title));

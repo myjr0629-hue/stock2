@@ -11,7 +11,10 @@ const ADS = [
     'The Boeing Company (NYSE: BA) Investors: Class Action - GlobeNewswire',
     'Investor Notice: Robbins LLP Informs Investors of the Cerebras Systems Inc. Class Action - Business Wire',
 ];
+ADS.push('INTC UPCOMING DEADLINE: Faruqi & Faruqi, LLP Reminds Intel (INTC) Investors of Securities Class Action Lawsuit Deadline on January 12, 2027');
 const REAL = [
+    'Opinion: Micron Is 2026’s Most Beaten-Down Top-Quality High-Growth Name, Investor Says. The $1,600 Math Only Needs Earnings to Hold',
+    "Robinhood's Retail Investors Have Picked Their Favorite Stock for 2027: It's Historically Cheap, but Comes With an Enormous Catch",
     'Roblox Stock Falls on FTC Lawsuit. Why Growth Is at Risk.',
     'Class Action Lawsuit Could Be A Big Test For ServiceNow Stock (NOW)',
     'US, Canada Trade Negotiators Meet After Trump Sets New Tariff Deadline',
@@ -36,4 +39,5 @@ const digest = fs.readFileSync('src/app/api/guardian/news-digest/route.ts', 'utf
 assert.match(digest, /items: existingDigest\.items\.filter\(it => !isLawFirmAdItem\(it\)\)/);
 assert.match(digest, /\.filter\(a => !isLawFirmAd\(\{ title: a\.title, body: a\.description \}\)\)/);
 assert.equal((fs.readFileSync('src/app/api/guardian/news-archive/route.ts', 'utf8').match(/!isLawFirmAdItem\(it\)/g) || []).length, 2);
+assert.match(fs.readFileSync('src/app/api/live/ticker-news/route.ts', 'utf8'), /const usable = [^\n]*!isLawFirmAd\(\{ title \}\)/);
 console.log('lawFirmAd1227: 통과');
