@@ -3,6 +3,7 @@
 //   문구·판정은 lib/seo/earningsPage.ts, 읽기는 services/earningsPageService.ts(저장본만 · 공급사 호출 0).
 //   색인 기준을 충족하지 못하면 noindex,follow — 사이트맵도 같은 판정(indexableTickers)으로만 싣는다.
 // ============================================================================
+import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { PAST_COPY, moveText, pastReports, pastStats } from '@/lib/seo/earningsHistory';
 import { whyLink } from '@/components/seo/WhyLink';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
@@ -322,6 +323,7 @@ export default async function EarningsTickerPage(props: Props) {
           {hasFlow && <a href={`/${l}/flow/${ticker}`}>{c.moreFlow(ticker)}</a>}
           <a href={earningsPath(l)}>{c.moreHub}</a>
           <a href={`/${l}/earnings-week`}>{c.moreWeek}</a>
+          {stats && <a href={`/${l}/earnings-moves`}>{MOVES_COPY[l].link}</a>}
           <a href={`/${l}/receipts/earnings`}>{c.moreReceipts}</a>
           <a href={`/${l}/learn/earnings-expected-move`}>{c.moreLearn}</a>
           {(BANKS as readonly string[]).includes(ticker) && bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}

@@ -160,6 +160,14 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}/en/heatmap`,
       } },
     });
+    // 실적 뒤 변동폭 순위(12/27)
+    entries.push({
+      url: `${base}/${loc}/earnings-moves`, changeFrequency: 'weekly', priority: 0.8,
+      alternates: { languages: {
+        ...Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}/earnings-moves`])),
+        'x-default': `${base}/en/earnings-moves`,
+      } },
+    });
     // 예상 변동폭 계산기(12/26)
     entries.push({
       url: `${base}/${loc}/tools/expected-move`, changeFrequency: 'monthly', priority: 0.7,

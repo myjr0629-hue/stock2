@@ -9,6 +9,7 @@
 //   · 예상 변동: lib/impliedMove.ts 의 정의 하나(ATM 스트래들 ÷ 현물) · 레벨: 구조 판본 한 벌.
 //   · 사용자 경로: Redis 읽기뿐. 낡은 사본은 즉시 주고 갱신은 응답 뒤.
 // ============================================================================
+import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { santaLink } from '@/lib/seo/santaRally';
 import { isUsMarketHoliday } from '@/lib/marketCalendar';
 import { bankLink } from '@/lib/seo/bankEarnings';
@@ -335,6 +336,7 @@ export default async function EarningsWeekPage({ params }: Params) {
           <a href={`/${l}/dark-pool`}>{c.moreDp}</a>
           <a href={`/${l}/options-flow`}>{c.moreOf}</a>
           {santaLink(l) && <a href={`/${l}/santa-rally`}>{santaLink(l)}</a>}
+          <a href={`/${l}/earnings-moves`}>{MOVES_COPY[l].link}</a>
           {bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
           {bigTechLink(l) && <a href={`/${l}/learn/big-tech-earnings-dates`}>{bigTechLink(l)}</a>}
           {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}

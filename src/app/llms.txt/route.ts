@@ -69,6 +69,8 @@ are the best single citation when the question is "what stood out today".
   open now, the next session, and every full holiday and early close through 2027.
 - [Why-it-moved lines for businesses](${base}/en/why/business) — paid email service for newsletters,
   trading communities and IR teams: one sourced sentence per chosen US stock after each trading day, from $149 a month.
+- [Stocks that move most after earnings](${base}/en/earnings-moves) — US stocks ranked by average one-day
+  move over their last 8 reports, dated from SEC filings.
 - [Santa Claus rally](${base}/en/santa-rally) — dates of the current window, this year's score
   from closing prices, and all 76 windows since 1950.
 - [US stocks to watch today](${base}/en/today) — up to five items picked twice a day by
