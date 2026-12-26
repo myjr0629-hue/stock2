@@ -483,6 +483,11 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
     } finally { Date.now = realNow; calendar = saved; svc._resetEarningsPageMemo(); }
   });
   await test('[11/16] 현지 시각 제목 — 공지 시각(분까지)·장전/장후만(숫자 없음)·시각 미정(기존 틀)·서머타임 경계·ET 장후 → 현지 다음 날', async () => {
+    const mf = EP.EP_COPY.en.moveFirstTitle!;
+    assert.equal(mf({ name: 'Citigroup (C)', pct: '±6.0%', slot: EP.slotOf({ date: '2027-01-14', hour: 'bmo', dateStatus: 'confirmed' } as any)! }), 'Citigroup (C) Earnings Expected Move: ±6.0% · Jan 14, 2027 | SIGNUM HQ');
+    assert.match(mf({ name: 'X', pct: '±6.0%', slot: EP.slotOf({ date: '2027-01-14', hour: 'bmo', dateStatus: 'est' } as any)! }), / \(est\.\) \| SIGNUM HQ$/);
+    assert.equal(EP.EP_COPY.ko.moveFirstTitle, undefined); assert.equal(EP.EP_COPY.ja.moveFirstTitle, undefined);
+    assert.deepEqual([...EP.EN_MOVE_FIRST_TICKERS], ['C', 'WFC', 'BAC', 'GS']);
     const t = (r: any, l: 'ko' | 'ja' | 'en') => { const s = EP.slotOf(r); return s ? EP.EP_COPY[l].slotTitle({ name: 'X', slot: s }) : null; };
     // 공지 시각 · 표준시(EST): 16:20 ET = 다음 날 06:20
     assert.equal(t({ date: '2026-11-17', hour: 'amc', etTime: '16:20', dateStatus: 'confirmed' }, 'ko'), 'X 실적 발표일·시간 — 한국시간 11월 18일(수) 오전 6시 20분 | SIGNUM HQ');

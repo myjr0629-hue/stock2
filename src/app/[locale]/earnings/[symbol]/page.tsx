@@ -17,7 +17,7 @@ import { markPageView } from '@/lib/marketing/pageViewMark';
 import { isFlowTicker } from '@/lib/seo/flowTicker';
 import { FLOW_TICKERS } from '@/lib/seo/flowTickers';
 import {
-  EP_COPY, EP_LOCALES, actualText, assumedSlot, buildEarningsPageView, earningsAppHref, earningsPath, earningsStickyHref, expectedText, impliedAsOf,
+  EN_MOVE_FIRST_TICKERS, EP_COPY, EP_LOCALES, actualText, assumedSlot, buildEarningsPageView, earningsAppHref, earningsPath, earningsStickyHref, expectedText, impliedAsOf,
   isDatePage, isEarningsPageTicker, localWhenText, longDate, md, mdName, nameWithTicker, pageSlot, showActualsGuidance, toLoc, type EarningsPageView,
 } from '@/lib/seo/earningsPage';
 import { fmtEpsUsd, fmtRevUsd } from '@/lib/earnings/earningsBrief';
@@ -67,7 +67,9 @@ function metaParts(view: EarningsPageView, l: Loc, nowMs: number) {
   const slot = known ?? assumed;
   const slotLine = slot ? c.slotLine({ name, slot, pct, asOf: impliedAsOf(view.implied, l) }) : null;
   if (slot && slotLine) {
-    return { title: c.slotTitle({ name, slot }), description: `${slotLine}${l === 'ja' ? '' : ' '}${c.slotDescTail({ last })}`, slotLine, assumedNote: assumed ? c.slotAssumed!(assumed) : null };
+    const title = pct && c.moveFirstTitle && EN_MOVE_FIRST_TICKERS.has(view.ticker)
+      ? c.moveFirstTitle({ name, slot, pct }) : c.slotTitle({ name, slot });
+    return { title, description: `${slotLine}${l === 'ja' ? '' : ' '}${c.slotDescTail({ last })}`, slotLine, assumedNote: assumed ? c.slotAssumed!(assumed) : null };
   }
   return {
     title: c.metaTitle({ name, pct, date, graded: last ? md(last.date, l) : null, reported: rep }),

@@ -581,6 +581,8 @@ export interface EpCopy {
   metaDesc: (d: { name: string; ticker: string; pct: string | null; date: string | null; local: string | null; last: ScorecardRow | null; reported?: string | null }) => string;
   /** 다가오는 발표의 현지 시각을 아는 경우(slotOf ≠ null)의 제목 — «기업명 + 실적 발표 시간 + 현지 시간» 검색어 순서 */
   slotTitle: (d: { name: string; slot: EpSlot }) => string;
+  /** 예상 변동폭을 날짜보다 앞에 둔 제목 — 영어 시험 종목만 */
+  moveFirstTitle?: (d: { name: string; slot: EpSlot; pct: string }) => string;
   /** 같은 경우의 한 줄 — 설명 첫머리·첫 단락 끝(현지 날짜·시각 → 확정/예정·장전/장후 → 예상 변동폭·기준 시각) */
   slotLine: (d: { name: string; slot: EpSlot; pct: string | null; asOf: string | null }) => string;
   /** 회사 공지 전이라 직전 발표의 장전·장후로 정한 날짜라는 안내(assumedSlot 일 때만 · 영어 화면은 쓰지 않는다) */
@@ -829,6 +831,9 @@ const JA: EpCopy = {
   hubWeekPastNote: '今週の過ぎた日付は、企業が告知した発表日程のみ表示します。',
 };
 
+// 12/27: 날짜는 검색 화면이 바로 답한다 — 은행 4곳만 예상 변동폭을 제목 앞에 두고 1/19 에 비교한다. 비교군 JPM·MS 는 그대로
+export const EN_MOVE_FIRST_TICKERS: ReadonlySet<string> = new Set(['C', 'WFC', 'BAC', 'GS']);
+
 // 12/26: 영어 검색은 «{T} implied move»가 많은데(3개월 66회·14~28위) 화면에 이 말이 없었다 — expected move 와 같은 값이라 함께 부른다
 const EN: EpCopy = {
   kicker: 'US stock earnings · Expected vs actual',
@@ -906,6 +911,7 @@ const EN: EpCopy = {
     last ? `Last report (${md(last.date, 'en')}): expected ${expectedText(last.expectedPct)}, actual ${actualText(last.actualPct, last.expectedPct)} — ${last.beyond ? 'outside' : 'within'} the range.` : '',
     'Pre-report options pricing next to the actual closing move, report by report.',
   ].filter(Boolean).join(' '),
+  moveFirstTitle: ({ name, slot, pct }) => `${name} Earnings Expected Move: ${pct} · ${md(slot.etDate, 'en')}, ${slot.etDate.slice(0, 4)}${slot.confirmed ? '' : ' (est.)'} | SIGNUM HQ`,
   // 12/23: 영어 검색어는 «{T} next earnings date»·«… 2027»이 대부분 — Next 와 연도를 제목에
   slotTitle: ({ name, slot }) => `${name} Next Earnings Date & Time: ${md(slot.etDate, 'en')}, ${slot.etDate.slice(0, 4)}, ${slot.etTime ? `${clock12(slot.etTime, 'en')} ET` : slot.hour === 'amc' ? 'After the Close' : 'Before the Open'}${slot.confirmed ? '' : ' (est.)'} | SIGNUM HQ`,
   slotLine: ({ name, slot, pct, asOf }) => [
