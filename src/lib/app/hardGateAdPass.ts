@@ -20,7 +20,16 @@ type AdPassField = typeof adPassFields[number];
 export const AD_PASS_PERSIST_KEYS = adPassFields.map(field => prefix + field);
 export const AD_PASS_CHANGE = 'signum:hg-adpass';
 
-export function adPassDay() { return etDay(new Date(Date.now())); }
+// 버튼은 «오늘 하루 이용»이라고 약속한다 — 하루는 기기 시간대의 날짜다. 앞 글자는 예전 동부 날짜 값과 섞이지 않게 한다.
+export function adPassDay() {
+  const now = new Date(Date.now());
+  return `L${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+// 바꾸기 전에 받은 값(접두사 없는 동부 날짜)은 그때 규칙대로 동부 자정까지만 인정한다.
+function onDay(value: unknown, day: string) {
+  return value === day || (typeof value === 'string' && value === etDay(new Date(Date.now())));
+}
 
 function read(key: AdPassField) {
   try { return window.localStorage.getItem(prefix + key); } catch { return null; }
@@ -33,10 +42,10 @@ function write(key: AdPassField, value: string) {
   } catch { return false; }
 }
 
-export function adPassGranted(day: string) { return read('granted') === day; }
+export function adPassGranted(day: string) { return onDay(read('granted'), day); }
 
 export function recordGateView(day: string) {
-  return write(read('firstView') === day ? 'repeatView' : 'firstView', day);
+  return write(onDay(read('firstView'), day) ? 'repeatView' : 'firstView', day);
 }
 
 export function recordGateCancel() {
@@ -44,13 +53,13 @@ export function recordGateCancel() {
 }
 
 export function canOfferAdPass(day: string) {
-  return !adPassGranted(day) && (read('cancel') === day || read('repeatView') === day);
+  return !adPassGranted(day) && (onDay(read('cancel'), day) || onDay(read('repeatView'), day));
 }
 
 function partialProgress(day: string) {
   try {
     const saved = JSON.parse(read('progress') ?? 'null');
-    if (saved?.day === day && (saved.completed === 1 || saved.completed === 2) &&
+    if (onDay(saved?.day, day) && (saved.completed === 1 || saved.completed === 2) &&
         isHardGateSource(saved.src)) {
       return { completed: saved.completed as number, src: saved.src as HardGateSource };
     }
@@ -82,16 +91,9 @@ export function recordAdPassReward({ day, required }: AdPassOffer, src: HardGate
   return 'progress';
 }
 
-// 현재 미국 동부 자정은 UTC 04시 또는 05시다. 다음 ET 날짜의 두 후보를 날짜로 확인한다.
+// 이용권이 끝나는 때 — 기기 시간대의 다음 날 0시.
 export function nextAdPassMidnight(now: number) {
-  const at = new Date(now);
-  const today = etDay(at);
-  const utcStart = at.setUTCHours(0, 0, 0, 0);
-  for (const hour of [4, 5, 28, 29]) {
-    const candidate = utcStart + hour * 3_600_000;
-    if (candidate > now && etDay(new Date(candidate)) !== today) return candidate;
-  }
-  return utcStart + 48 * 3_600_000;
+  return new Date(now).setHours(24, 0, 0, 0);
 }
 
 // ★12/3 관문 광고 하루 이용 스위치의 마지막 판독값(동기) — 쿠폰 안내 시트가 관문 결제 취소 뒤

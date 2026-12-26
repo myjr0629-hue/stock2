@@ -18,7 +18,8 @@ import { ProPaywall } from './ProPaywall';
 
 export { currentPro, prepareHardGate } from '@/lib/app/hardGateStore';
 
-export function HardGatePaywall({ onGateShown, s1, locale, offers, annualOn, onDone, gateValue, oneStockTicker, ask, askSession, adPassOffer = null, visible = true, src = 'hard_gate' }: {
+export function HardGatePaywall({ gateAsk = false, onGateShown, s1, locale, offers, annualOn, onDone, gateValue, oneStockTicker, ask, askSession, adPassOffer = null, visible = true, src = 'hard_gate' }: {
+  gateAsk?: boolean;
   onGateShown?: () => void;
   s1?: { onShown(): void; onFree(): void };
   ask?: AskMoment; askSession?: OneStockSession; locale: string; offers: PlanOffer[]; annualOn: boolean; gateValue?: GateValue | null; onDone: () => void; adPassOffer?: AdPassOffer | null; visible?: boolean; src?: HardGateSource; oneStockTicker?: string | null;
@@ -40,5 +41,5 @@ export function HardGatePaywall({ onGateShown, s1, locale, offers, annualOn, onD
     const src = ask && askSession?.claimAskEvent(ask, action);
     if (src) trackFunnel('onestock_why', { src });
   }
-  return <ProPaywall onGateShown={onGateShown} gateExit={shellPlatform() === 'android' || shellPlatform() === 'ios' ? gateExit : undefined} dashboardAsk={ask === 'c'} onAskAction={ask ? recordAsk : undefined} dismissAsk={ask === 'a' || ask === 'c' ? askSession?.dismissAsk : undefined} {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
+  return <ProPaywall gateAsk={gateAsk} onGateShown={onGateShown} gateExit={shellPlatform() === 'android' || shellPlatform() === 'ios' ? gateExit : undefined} dashboardAsk={ask === 'c'} onAskAction={ask ? recordAsk : undefined} dismissAsk={ask === 'a' || ask === 'c' ? askSession?.dismissAsk : undefined} {...(pendingBell && { onProConfirmed: onDone })} hardGate gateValue={gateValue} oneStockTicker={oneStockTicker} gateVisible={visible} adPass={adPass} locale={locale} src={src} trialHead annualTrialDefault={annualOn} offers={offers} onClose={onDone} />;
 }

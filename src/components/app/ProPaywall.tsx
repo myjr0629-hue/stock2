@@ -33,6 +33,7 @@ import { usePlayRetry } from './usePlayRetry';
 import { useRestoreTrialFocus } from './useRestoreTrialFocus';
 import { playDiscountId } from '@/lib/app/playRetry';
 import { TrialReminderLine } from './TrialReminderLine';
+import { GateAskCard } from './GateAskCard';
 
 const TRUST_LINE = {
   ko: '오늘은 결제되지 않아요',
@@ -442,7 +443,9 @@ function bfPwHere(): { ios: boolean; preview: boolean } {
 /** ★11/11 체험 만료 뒤 1회 페이월 — 머리·버튼 문구와 «체험 동안 / 무료에서 달라지는 것» 묶음(lib/app/trialExpired). 가격·고지·복원은 그대로 */
 export type PaywallContext = { weekPeriod?: string; priceAnswer?: PreparedPriceOffer; title: string; lede: string; cta: string; sections: { label: string; items: string[] }[] };
 
-export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, day0Route, reverseMoment, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, dashboardAsk = false, locale, onClose, hardGate = false, dismissAsk, onAskAction, gateValue, oneStockTicker, gateVisible = true, adPass, previewPrice, previewPlans, lead = 'ads', alerts = process.env.NEXT_PUBLIC_WATCHLIST_ALERTS === '1', onNavigate, returnFocus, src, day0Route, reverseMoment, keepOpenWhilePro = false, context, subscriptionOnly = false, onProConfirmed, discountOffer, trialHead = false, annualTrialDefault = false, trialAnnounce = false, offers: offersProp }: {
+  /** 기존 사용자 관문만 — 맨 아래에 «왜 아직인지» 한 번 묻는다(스위치 gate-ask:on) */
+  gateAsk?: boolean;
   gateExit?: ReturnType<typeof useGateExitOffer>;
   dashboardAsk?: boolean;
   locale: string;
@@ -1401,6 +1404,7 @@ export function ProPaywall({ onGateShown, onS1Shown, gateExit, dashboardAsk = fa
           <span className={s.dot} data-sep="" aria-hidden="true">{t.and}</span>
           <button type="button" className={s.link} onClick={() => go('privacy')}>{t.privacy}</button>
         </div>
+        {gateAsk && <GateAskCard locale={loc} visible={gateVisible} trial={!!trialDays} blocked={!!retry.prompt} />}
       </div>
       {retry.prompt && <PlayRetrySheet locale={loc} reason={retry.prompt.reason} blocked={retry.blocked} waiting={retry.waiting}
         annual={retryAnnual && {

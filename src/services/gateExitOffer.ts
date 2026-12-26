@@ -1,4 +1,4 @@
-import { adPassDay } from '@/lib/app/hardGateAdPass';
+import { etDay } from '@/lib/app/funnelSchema';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { gateOfferEligible } from '@/lib/app/expiredOffer';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
@@ -10,10 +10,12 @@ import { readTrialRenewalOff } from './trialRenewalOff';
 
 const impressions = 'signumhq.app.gateExitOffer.days';
 
+const today = () => etDay(new Date(Date.now()));
+
 function availableDays() {
   const raw = window.localStorage.getItem(impressions);
   const days: unknown = raw === null ? [] : JSON.parse(raw);
-  if (!Array.isArray(days) || days.length >= 3 || !days.every(day => typeof day === 'string') || days.includes(adPassDay())) return null;
+  if (!Array.isArray(days) || days.length >= 3 || !days.every(day => typeof day === 'string') || days.includes(today())) return null;
   return days;
 }
 
@@ -21,7 +23,7 @@ export function claimGateExitOffer(): boolean {
   try {
     const days = availableDays();
     if (!days) return false;
-    const next = JSON.stringify([...days, adPassDay()]);
+    const next = JSON.stringify([...days, today()]);
     window.localStorage.setItem(impressions, next);
     return window.localStorage.getItem(impressions) === next;
   } catch { return false; }

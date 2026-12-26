@@ -49,7 +49,7 @@ export function useHardGateAdPass(active: boolean) {
       const offer = count ? { day: today, required: count } : null;
       const src = offer && confirmReducedRequirement(offer);
       if (src) trackFunnel('hg_adpass_ok', { src });
-      // 판독 실패 때 새 보상은 제안하지 않고, 이미 받은 당일 이용권은 명시적 off 또는 ET 자정까지 지킨다.
+      // 판독 실패 때 새 보상은 제안하지 않고, 이미 받은 당일 이용권은 명시적 off 또는 기기 시간대의 자정까지 지킨다.
       const passed = count !== 0 && adPassGranted(today);
       setAccess({ offer, passed });
       if (offer || passed) timer = setTimeout(check, Math.max(1, nextAdPassMidnight(Date.now()) - Date.now()));

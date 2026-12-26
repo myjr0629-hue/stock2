@@ -6,7 +6,7 @@ import { getAuthoritativeCache, setAuthoritativeCache, getFromCache, setInCache 
 import { clickDevice } from '@/lib/marketing/clickHuman';
 import { PREVIEW_BOT_RE } from '@/lib/marketing/linkPreview';
 import {
-  EXISTING_GATE_DIAGNOSTICS, isSandboxStage, TRIAL_ROUTES, TRIAL_DROPS, isPlayRetryStage, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
+  EXISTING_GATE_DIAGNOSTICS, isSandboxStage, TRIAL_ROUTES, TRIAL_DROPS, isPlayRetryStage, validGateAsk, validPlayRetry, reverse24Metric, day0OpenRoute, NEWBIE_RANK_SRCS, NEWBIE_D2_SRCS, purchaseDetail, playNoticeArm, cancelCountry, isAndroidLegalEvent, isLegalTimeBucket, isPrepaidHiddenReason, isPrepaidSkipReason, isFirstAction, isFunnelStage, isFunnelSrc, isFunnelPlatform, normalizeVersion, normalizeCode, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, funnelNs, funnelKeys, etDay,
 } from '@/lib/app/funnelSchema';
 
 // ============================================================================
@@ -90,6 +90,13 @@ export async function POST(req: NextRequest) {
       return new NextResponse(null, { status: 204 });
     if (st === 'trial_start_drop' && (p === 'web' || !TRIAL_DROPS.some(drop => drop === s)))
       return new NextResponse(null, { status: 204 });
+    if (st === 'gate_ask_show' || st === 'gate_ask_pick') {
+      // 자기 키만 센다 — 결제 비콘과 같은 버전표를 동시에 덮지 않게.
+      if (validGateAsk(st, s, p)) after(async () => {
+        try { await bump(funnelKeys(funnelNs(process.env.VERCEL_ENV), etDay(), st, s, p).main); } catch { /* 집계 보조 */ }
+      });
+      return new NextResponse(null, { status: 204 });
+    }
     const action = st === 'first_act' ? q.get('act') : null;
     if (st === 'first_act' && !isFirstAction(action)) return new NextResponse(null, { status: 204 });
     const gate = gateFunnelDetail(st, s, q.get('locale'), q.get('variant'), q.get('rcpt'));
