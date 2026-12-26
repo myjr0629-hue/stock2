@@ -14,6 +14,7 @@ import { ValueWall } from '@/components/app/ValueWall';
 import { renderColoredText } from '@/components/guardian/TypewriterText';
 import { useMarketStatus } from '@/hooks/useMarketStatus';
 import { getIsMarketActive, getEffectiveSession } from '@/services/guardian/marketSessionUtils';
+import { signedPct } from '@/components/guardian/signedPct';
 
 const GammaShield = dynamic(() => import('@/components/guardian/mobile/MobileGammaShield'), { ssr: false });
  
@@ -276,8 +277,7 @@ function distancePct(from: number | null | undefined, to: number | null | undefi
 }
 
 function formatDistance(value: number | null): string {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-    return `${value > 0 ? '+' : ''}${value.toFixed(1)}%`;
+    return signedPct(value);
 }
 
 function cleanAiBriefText(text: string): string {

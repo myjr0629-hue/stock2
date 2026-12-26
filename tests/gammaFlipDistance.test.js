@@ -314,13 +314,16 @@ test('Guardian 웹·모바일의 거리 기준 일치, 개편된 IV 스큐는 �
     // IV 스큐 개편 후 제거된 감마 근접 함수를 찾던 검사를 현재 렌더 계약으로 맞춘다.
     const skew = fs.readFileSync(path.join(root, 'src/components/IVSkewCurve.tsx'), 'utf8');
     assert.doesNotMatch(skew, /getGammaFlipSub|L\.gammaFlipSub(?:Close|Above|Below)/);
-    for (const file of ['src/components/guardian/GammaShield.tsx', 'src/components/guardian/mobile/MobileGammaShield.tsx']) {
+    const { signedPct } = require('../src/components/guardian/signedPct');
+    for (const [file, ending] of [['src/components/guardian/GammaShield.tsx', '.toFixed(1)'], ['src/components/guardian/mobile/MobileGammaShield.tsx', '(flipDistance ?? 0)']]) {
         const detail = extract(file, n => ts.isJsxExpression(n)
-            && n.expression?.getText().endsWith('.toFixed(1)')
+            && n.expression?.getText().endsWith(ending)
             && /gammaFlipPoint|flipDistance/.test(n.expression.getText()));
         for (const spot of [105.10, 103.05, 94.90, 100]) {
             const distance = gammaFlipDistancePct(spot, 100);
-            assert.equal(run(`(${detail.slice(1, -1)})`, { currentPrice: spot, gammaFlipPoint: 100, flipDistance: distance }), distance.toFixed(1), file);
+            const shown = run(`(${detail.slice(1, -1)})`, { currentPrice: spot, gammaFlipPoint: 100, flipDistance: distance, signedPct });
+            // 모바일은 부호·% 까지 한 함수(반올림 뒤 부호) — 숫자는 웹과 같다
+            assert.equal(shown.replace(/^\+|%$/g, ''), distance.toFixed(1), file);
         }
     }
 });

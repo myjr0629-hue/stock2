@@ -6,6 +6,7 @@ import { AlertTriangle, Shield } from 'lucide-react';
 import { useLocale } from 'next-intl';
 import { GuardianTooltip } from '../GuardianTooltip';
 import { gammaFlipDistancePct } from '@/lib/gammaFlipDistance';
+import { signedPct } from '@/components/guardian/signedPct';
 
 // === History Data Types ===
 interface GexHistoryPoint {
@@ -1113,7 +1114,7 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                         <div className="rounded-lg bg-slate-900/60 border border-slate-700/50 px-2.5 py-2">
                             <div className="text-[9px] font-black uppercase tracking-[0.1em] text-slate-400">{ui(locale, 'distance')}</div>
                             <div className={`mt-1 text-[13px] font-black tabular-nums ${flipDistance !== null && Math.abs(flipDistance) < 2 ? 'text-amber-300' : 'text-slate-100'}`}>
-                                {flipDistance !== null ? `${formatSigned(Number(flipDistance.toFixed(1)), '%')}` : '--'}
+                                {flipDistance !== null ? signedPct(flipDistance) : '--'}
                             </div>
                         </div>
                         <div className="rounded-lg bg-slate-900/60 border border-slate-700/50 px-2.5 py-2">
@@ -1138,7 +1139,7 @@ export default function GammaShield({ data, isMarketActive }: Props) {
                                     {gammaFlipPoint.toLocaleString()}
                                 </span>
                                 <span className="text-[11px] font-medium font-jakarta text-slate-400 tabular-nums">
-                                    ({currentPrice > gammaFlipPoint ? '+' : ''}{(flipDistance ?? 0).toFixed(1)}%)
+                                    ({signedPct(flipDistance ?? 0)})
                                 </span>
                             </div>
                         </div>
