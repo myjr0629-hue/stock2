@@ -151,59 +151,65 @@ function detectRegime(data: {
 }
 
 // === [V2.0] Z-Score Contrarian Signal ===
-const ZSCORE_HISTORY_KEY = 'rlsi:zscore_history';
+const ZSCORE_HISTORY_KEY = 'rlsi:zscore_history:neutral'; // 12/26 새 이름 — 옛 이력은 보정이 더해진 점수다
 
-async function calculateZScore(currentScore: number): Promise<{
-    zScore: number | null;
-    zSignal: string | null;
-    contrarianAdjustment: number;
-}> {
+async function calculateZScore(currentScore: number) {
     try {
-        const history = await getFromCache<number[]>(ZSCORE_HISTORY_KEY);
-        
-        if (!history || history.length < 10) {
-            // Not enough data for meaningful Z-Score
-            return { zScore: null, zSignal: null, contrarianAdjustment: 0 };
-        }
-        
-        // Use last 20 entries (or all if less)
-        const window = history.slice(-20);
-        const mean = window.reduce((a, b) => a + b, 0) / window.length;
-        const variance = window.reduce((sum, val) => sum + Math.pow(val - mean, 2), 0) / window.length;
-        const stdDev = Math.sqrt(variance);
-        
-        if (stdDev < 1) {
-            // Too little variance, Z-Score not meaningful
-            return { zScore: null, zSignal: null, contrarianAdjustment: 0 };
-        }
-        
-        const zScore = (currentScore - mean) / stdDev;
-        
-        let zSignal: string | null = null;
-        let contrarianAdjustment = 0;
-        
-        // EXTREME FEAR: Z < -2.0 → historical extreme → mean reversion likely
-        if (zScore < -2.5) {
-            zSignal = 'EXTREME_FEAR_REVERSAL';
-            contrarianAdjustment = 10; // Strong reversal boost
-        } else if (zScore < -2.0) {
-            zSignal = 'FEAR_REVERSAL';
-            contrarianAdjustment = 5;  // Moderate reversal boost
-        }
-        // OVERHEATED: Z > +2.0 → historically stretched
-        else if (zScore > 2.5) {
-            zSignal = 'EXTREME_OVERHEATED';
-            contrarianAdjustment = -8;
-        } else if (zScore > 2.0) {
-            zSignal = 'OVERHEATED';
-            contrarianAdjustment = -4;
-        }
-        
-        return { zScore: Number(zScore.toFixed(2)), zSignal, contrarianAdjustment };
+        return zScoreOf(await getFromCache<number[]>(ZSCORE_HISTORY_KEY), currentScore);
     } catch (e) {
         console.warn('[RLSI V2.0] Z-Score calculation failed:', e);
         return { zScore: null, zSignal: null, contrarianAdjustment: 0 };
     }
+}
+
+/** 이력과 비교할 점수는 이력에 쌓는 점수와 «같은 단계»(보정이 중립일 때의 점수)여야 한다.
+ *  12/26: 보정 전 점수를 보정 후 이력과 비교해 늘 2.5점 낮게 보였고, 멈춘 시장에서도 «극단적 공포»가 켜졌다 꺼지며 점수가 41.4↔43.9 로 오갔다. */
+export const neutralRlsi = (dampened: number) => Math.max(0, Math.min(100, dampened + 50 * WEIGHTS.CONTRARIAN_ZSCORE));
+
+export function zScoreOf(history: number[] | null, currentScore: number): {
+    zScore: number | null;
+    zSignal: string | null;
+    contrarianAdjustment: number;
+} {
+    if (!history || history.length < 10) {
+        // Not enough data for meaningful Z-Score
+        return { zScore: null, zSignal: null, contrarianAdjustment: 0 };
+    }
+    
+    // Use last 20 entries (or all if less)
+    const window = history.slice(-20);
+    const mean = window.reduce((a, b) => a + b, 0) / window.length;
+    const variance = window.reduce((sum, val) => sum + Math.pow(val - mean, 2), 0) / window.length;
+    const stdDev = Math.sqrt(variance);
+    
+    if (stdDev < 1) {
+        // Too little variance, Z-Score not meaningful
+        return { zScore: null, zSignal: null, contrarianAdjustment: 0 };
+    }
+    
+    const zScore = (currentScore - mean) / stdDev;
+    
+    let zSignal: string | null = null;
+    let contrarianAdjustment = 0;
+    
+    // EXTREME FEAR: Z < -2.0 → historical extreme → mean reversion likely
+    if (zScore < -2.5) {
+        zSignal = 'EXTREME_FEAR_REVERSAL';
+        contrarianAdjustment = 10; // Strong reversal boost
+    } else if (zScore < -2.0) {
+        zSignal = 'FEAR_REVERSAL';
+        contrarianAdjustment = 5;  // Moderate reversal boost
+    }
+    // OVERHEATED: Z > +2.0 → historically stretched
+    else if (zScore > 2.5) {
+        zSignal = 'EXTREME_OVERHEATED';
+        contrarianAdjustment = -8;
+    } else if (zScore > 2.0) {
+        zSignal = 'OVERHEATED';
+        contrarianAdjustment = -4;
+    }
+    
+    return { zScore: Number(zScore.toFixed(2)), zSignal, contrarianAdjustment };
 }
 
 async function appendZScoreHistory(score: number): Promise<void> {
@@ -579,7 +585,8 @@ export async function calculateRLSI(
         let dampened = baseScore * vixMultiplier;
 
         // === 5. Z-Score Contrarian Adjustment ===
-        const zResult = await calculateZScore(dampened);
+        const neutral = neutralRlsi(dampened);
+        const zResult = await calculateZScore(neutral);
         
         // Apply contrarian Z-Score adjustment (max 5% weight)
         // Scale: ±10 points max adjustment
@@ -593,7 +600,7 @@ export async function calculateRLSI(
         let finalScore = Math.max(0, Math.min(100, dampened));
 
         // Append to Z-Score history (for future calculations)
-        await appendZScoreHistory(finalScore);
+        await appendZScoreHistory(neutral);
 
         // Determine Level
         let level: 'DANGER' | 'NEUTRAL' | 'OPTIMAL' = 'NEUTRAL';
