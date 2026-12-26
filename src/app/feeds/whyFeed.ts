@@ -125,3 +125,20 @@ export async function whyItems(l: Loc, base: string, now: number, channel: 'smar
   }
   return items.join('\n');
 }
+
+const NEWS_WINDOW_MS = 48 * 3600_000;
+
+/** 뉴스 사이트맵 — 종목마다 가장 최근 이유 하나, 화면 제목과 같은 제목. 구글 기준대로 48시간이 지나면 뺀다. */
+export async function newsSitemap(base: string, now: number): Promise<string> {
+  const [moves, market] = await Promise.all([readWhyFeed(now), readWhyMarket(now).catch(() => null)]);
+  const fresh = (at: number) => at <= now && now - at < NEWS_WINDOW_MS;
+  const latest = new Map<string, WhyMove>();
+  for (const m of moves) if (fresh(m.at) && m.at > (latest.get(m.ticker)?.at ?? 0)) latest.set(m.ticker, m);
+  const entry = (l: Loc, slug: string, title: string, at: number) => `<url><loc>${escapeXml(base + whyPath(l, slug))}</loc><news:news><news:publication><news:name>SIGNUM HQ</news:name><news:language>${l}</news:language></news:publication><news:publication_date>${new Date(at).toISOString()}</news:publication_date><news:title>${escapeXml(title)}</news:title></news:news></url>`;
+  const urls = (['en', 'ja', 'ko'] as const).flatMap(l => [
+    ...(market?.modified && market.reason && fresh(market.reason.at) ? [entry(l, 'market', marketHeading(market, l).title, market.reason.at)] : []),
+    ...[...latest.values()].filter(m => moveLanguageFits(m.text[l], m.change)).sort((a, b) => b.at - a.at || a.ticker.localeCompare(b.ticker))
+      .map(m => entry(l, m.ticker, whyHeading({ ticker: m.ticker, current: m, day: m.date, now }, l).title, m.at)),
+  ]).slice(0, 1000);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">${urls.join('\n')}</urlset>`;
+}

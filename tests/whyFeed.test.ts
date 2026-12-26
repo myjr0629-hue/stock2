@@ -268,3 +268,27 @@ test('등록된 언더커런트 피드: «왜 움직였나»가 앞, 카드가 �
     up = false; reset(at(day, '16:00')); assert.deepEqual(await load(), []);
   } finally { globalThis.fetch = saved; }
 });
+
+test('뉴스 사이트맵: 48시간 안의 이유만 종목마다 하나, 화면 제목·확인 시각 그대로 · 읽기 실패로 빈 답은 저장 안 함', async () => {
+  const news = require('../src/app/news-sitemap.xml/route');
+  reset(at(day, '16:00'));
+  const nv = put('NVDA', -4.25);
+  put('NVDA', -2, '2026-12-21', 'closed', '21:00');       // 같은 종목의 전날 이유 → 최신 하나만
+  put('AAPL', 2.33, '2026-12-18', 'closed', '21:00');     // 48시간 지남
+  const res: Response = await news.GET();
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/xml; charset=utf-8');
+  const root = parse(await res.text());
+  assert.equal(root.lookupNamespaceURI('news'), 'http://www.google.com/schemas/sitemap-news/0.9');
+  const urls = Array.from(root.getElementsByTagName('url'));
+  assert.deepEqual(urls.map(u => value(u, 'loc')), ['en', 'ja', 'ko'].map(l => `${base}/${l}/why/NVDA`));
+  assert.deepEqual(urls.map(u => value(u, 'news:language')), ['en', 'ja', 'ko']);
+  assert.equal(value(urls[0], 'news:title'), 'Why Is Nvidia (NVDA) Stock Down Today? Dec 22');
+  assert.equal(value(urls[0], 'news:publication_date'), new Date(nv.at).toISOString());
+  assert.match(res.headers.get('cache-control')!, /s-maxage=600\b/);
+  reset(at(day, '16:10'));
+  failure = 'watchlist';
+  const empty: Response = await news.GET();
+  assert.equal(empty.headers.get('cache-control'), 'no-store');
+  assert.equal(parse(await empty.text()).getElementsByTagName('url').length, 0);
+});
