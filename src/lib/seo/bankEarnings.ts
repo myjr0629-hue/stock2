@@ -1,0 +1,23 @@
+// 미국 은행·금융주 다음 실적 발표일 — 회사가 직접 공지한 날짜만(lib/earningsConfirmed). 공급사 호출·추정일 없음. (2026-12-26 «bank earnings january 2027»)
+import { CONFIRMED_EARNINGS } from '../earningsConfirmed';
+import { clock12, localWhenText, longDate, nameWithTicker } from './earningsPage';
+
+type Loc = 'ko' | 'en' | 'ja';
+export const BANKS = ['JPM', 'BAC', 'WFC', 'C', 'GS', 'MS', 'USB', 'PNC', 'TFC', 'COF', 'SCHW', 'BNY', 'STT', 'NTRS', 'MTB', 'FITB', 'HBAN', 'CFG', 'KEY', 'RF', 'SYF', 'AXP', 'V', 'MA', 'BLK'] as const;
+
+export interface BankRow { ticker: string; name: string; date: string; when: string }
+/** 발표가 아직 앞이거나 지난 7일 안인 것 가운데 회사별 가장 이른 날짜 — 날짜순 */
+export function bankRows(loc: Loc, today: string): BankRow[] {
+  const from = new Date(Date.parse(`${today}T12:00:00Z`) - 7 * 864e5).toISOString().slice(0, 10);
+  const out: BankRow[] = [];
+  for (const ticker of BANKS) {
+    const r = CONFIRMED_EARNINGS.filter((x) => x.ticker === ticker && x.date >= from).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (!r) continue;
+    const et = r.etTime ? `${clock12(r.etTime, 'en')} ET` : r.hour === 'bmo' ? 'Before the open' : r.hour === 'amc' ? 'After the close' : 'Time not announced';
+    const local = localWhenText(r, loc);
+    const when = loc === 'en' ? et : local ?? { ko: '시각 미공지', ja: '時刻未発表' }[loc];
+    out.push({ ticker, name: nameWithTicker(ticker, loc), date: longDate(r.date, loc), when });
+  }
+  const at = (t: string) => CONFIRMED_EARNINGS.filter((x) => x.ticker === t && x.date >= from).map((x) => x.date).sort()[0];
+  return out.sort((a, b) => at(a.ticker).localeCompare(at(b.ticker)) || BANKS.indexOf(a.ticker as never) - BANKS.indexOf(b.ticker as never));
+}

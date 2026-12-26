@@ -37,11 +37,27 @@ export const CONCEPT_SLUGS = [
   'open-interest', 'earnings-expected-move', 'market-selloff',
   // [2026-12-26] «google sheets earnings date» — GOOGLEFINANCE 에 실적일 항목이 없어 검색하지만 바로 답하는 화면이 없었다.
   'google-sheets-earnings-date',
+  // [2026-12-26] «bank earnings january 2027» — 회사가 공지한 날짜 표(lib/seo/bankEarnings). 2월에 4월 실적 문구로 바꾼다.
+  'bank-earnings-dates',
 ] as const;
 export type ConceptSlug = (typeof CONCEPT_SLUGS)[number];
 
 export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   en: {
+    'bank-earnings-dates': {
+      slug: 'bank-earnings-dates',
+      title: 'US Bank Earnings Dates, January 2027 (Q4 2026)',
+      desc: 'When JPMorgan, Citi, Wells Fargo, Morgan Stanley, Bank of America and Goldman Sachs report Q4 2026. Only dates the banks announced themselves.',
+      h1: 'US bank earnings dates for January 2027',
+      lead: 'JPMorgan Chase, Citigroup, Wells Fargo and Morgan Stanley all report on Thursday, January 14, 2027. Bank of America follows on Friday, January 15, and Goldman Sachs on Tuesday, January 19. The table lists only dates that each company has announced.',
+      sections: [
+        { h: 'Why the banks come first', p: 'The large banks close their books quickly, so they open each earnings season. Their results are the first look at how consumers and companies ended the year, and other financial stocks often move with them.' },
+        { h: 'What time the results come out', p: 'The big banks publish before the US market opens at 9:30 AM ET, and the call with analysts starts later the same morning. The first price reaction shows up in premarket trading.' },
+        { h: 'How big a move do options expect?', p: 'Option prices show how far traders expect a stock to move after the report, up or down. Tap a bank in the table to see its expected move, when quotes are available, next to how the stock actually moved after past reports.' },
+        { h: 'If a bank is not in the table', p: 'Either the company has not announced its date or we have not confirmed it yet. US markets are closed on Monday, January 18 for Martin Luther King Jr. Day, so nothing trades that day. A company can still change its date, so check its investor relations page before you trade.' },
+      ],
+      related: ['earnings-expected-move', 'google-sheets-earnings-date'],
+    },
     'google-sheets-earnings-date': {
       slug: 'google-sheets-earnings-date',
       title: 'Google Sheets Earnings Date Formula for US Stocks',
@@ -186,6 +202,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ko: {
+    'bank-earnings-dates': {
+      slug: 'bank-earnings-dates',
+      title: '미국 은행주 실적 발표일 2027년 1월 (4분기)',
+      desc: 'JP모간, 씨티, 웰스파고, 모간스탠리, 뱅크오브아메리카, 골드만삭스의 2026년 4분기 실적 발표일과 한국 시간. 회사가 직접 공지한 날짜만 실었습니다.',
+      h1: '2027년 1월 미국 은행주 실적 발표일',
+      lead: 'JP모간체이스, 씨티그룹, 웰스파고, 모간스탠리가 1월 14일(목)에 함께 발표합니다. 뱅크오브아메리카는 15일(금), 골드만삭스는 19일(화)입니다. 표에는 회사가 직접 공지한 날짜만 있습니다.',
+      sections: [
+        { h: '은행이 먼저 발표하는 이유', p: '대형 은행은 결산이 빨라 실적 시즌을 엽니다. 연말 소비와 기업 자금 사정을 가장 먼저 보여 주는 숫자라서 다른 금융주도 함께 움직이는 일이 많습니다.' },
+        { h: '한국 시간으로 몇 시에 나오나요?', p: '대형 은행은 미국 정규장이 열리기 전에 발표합니다. 1월에는 정규장이 한국 시간 23:30에 열리므로 그날 저녁에 숫자가 나오고, 첫 반응은 프리마켓에서 보입니다.' },
+        { h: '옵션은 얼마나 움직일 것으로 보나요?', p: '옵션 가격에는 발표 뒤 주가가 위나 아래로 얼마나 움직일지에 대한 예상이 들어 있습니다. 표에서 은행을 누르면 호가가 있을 때 예상 변동폭이 나오고, 지난 발표 뒤 실제 등락도 볼 수 있습니다.' },
+        { h: '표에 없는 은행은', p: '회사가 아직 날짜를 공지하지 않았거나 저희가 확인하지 못한 곳입니다. 1월 18일(월)은 마틴 루서 킹의 날로 미국 증시가 쉽니다. 발표일은 바뀔 수 있으니 매매 전에는 회사 IR 페이지에서도 확인하세요.' },
+      ],
+      related: ['earnings-expected-move', 'google-sheets-earnings-date'],
+    },
     'google-sheets-earnings-date': {
       slug: 'google-sheets-earnings-date',
       title: '구글 시트에 미국주식 실적 발표일 넣는 수식',
@@ -330,6 +360,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ja: {
+    'bank-earnings-dates': {
+      slug: 'bank-earnings-dates',
+      title: '米国銀行株の決算日 2027年1月（10〜12月期）',
+      desc: 'JPモルガン、シティ、ウェルズ・ファーゴ、モルガン・スタンレー、バンク・オブ・アメリカ、ゴールドマンの決算日と日本時間。企業が発表した日程だけを掲載しています。',
+      h1: '2027年1月の米国銀行株の決算日',
+      lead: 'JPモルガン・チェース、シティグループ、ウェルズ・ファーゴ、モルガン・スタンレーは1月14日（木）にそろって決算を発表します。バンク・オブ・アメリカは15日（金）、ゴールドマン・サックスは19日（火）です。表には企業が自ら発表した日程だけを載せています。',
+      sections: [
+        { h: '銀行が最初に発表する理由', p: '大手銀行は決算の締めが早く、決算シーズンの先頭に立ちます。年末の消費や企業の資金繰りを最初に示す数字なので、ほかの金融株も一緒に動くことがよくあります。' },
+        { h: '日本時間では何時に出る？', p: '大手銀行は米国の通常取引が始まる前に発表します。1月の取引開始は日本時間23:30なので、その日の夜に数字が出て、最初の反応はプレマーケットに表れます。' },
+        { h: 'オプションはどれくらいの値動きを見込んでいる？', p: 'オプション価格には、発表後に株価が上下どちらかへどれだけ動くかという予想が含まれます。表の銀行を押すと、気配がある場合は予想変動幅が表示され、過去の発表後の実際の騰落も確認できます。' },
+        { h: '表にない銀行は', p: '企業がまだ日程を発表していないか、当社で確認できていない銀行です。1月18日（月）はキング牧師記念日で米国市場は休場です。決算日は変わることがあるので、売買の前に企業のIRページでも確認してください。' },
+      ],
+      related: ['earnings-expected-move', 'google-sheets-earnings-date'],
+    },
     'google-sheets-earnings-date': {
       slug: 'google-sheets-earnings-date',
       title: 'スプレッドシートで米国株の決算日を開く数式',
