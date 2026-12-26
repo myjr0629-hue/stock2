@@ -90,6 +90,8 @@ function Panel({ r, loc, on, onOpen }: { r: WhyBoardRow; loc: WlLocale; on: bool
           <AppTickerLogo symbol={r.t} size={30} />
           <span className={s.who}><b>{r.t}</b>{name && name.toUpperCase() !== r.t && <small>{name}</small>}</span>
           <span className={`${s.big} ${tone(r.ch)} num`}>{pct(r.ch)}</span>
+          {/* 누르면 종목 화면으로 간다는 표시 — 12/20~26 45번 보였는데 누른 사람 0(표시가 없었다) */}
+          <svg className={s.go} width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true"><path d="M1 1l6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </span>
         <span className={s.why}>{r.why}</span>
         {(group || r.market != null) && (
