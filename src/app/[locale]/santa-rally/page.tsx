@@ -2,6 +2,7 @@
 // 올해 성적은 이미 저장된 SPY 확정 종가(getCloseHistory)로만 낸다 — 공급사 호출 0.
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
+import { SP_COPY } from '@/lib/seo/yearReturns';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { getCloseHistory } from '@/services/intrinioClient';
 import { MH_LOCALES, dateText, mhLoc, type MhLoc } from '@/lib/seo/marketHours';
@@ -188,6 +189,7 @@ export default async function SantaRallyPage({ params }: { params: Promise<{ loc
       <h2>{t.more}</h2>
       <div className="sr-more">
         <a href={`/${l}/market-hours`}>{t.hours}</a>
+        <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
         <a href={`/${l}/why/market`}>{t.why}</a>
       </div>

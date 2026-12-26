@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import { toLoc } from '@/lib/earningsWeek';
+import { SP_COPY } from '@/lib/seo/yearReturns';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { ShareLanding } from '@/components/share/ShareLanding';
 import { readShareQuery } from '@/lib/share/shareQuery';
@@ -106,6 +107,7 @@ export default async function HeatmapPublicPage({ params }: Props) {
         <a href={`/${l}/today`}>{t.links.today}</a>
         <a href={`/${l}/rankings`}>{t.links.rankings}</a>
         <a href={`/${l}/market-hours`}>{t.links.hours}</a>
+        <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
       </div>
       <footer>{t.disc}</footer>
     </main>
