@@ -1,0 +1,29 @@
+// 「2026년 가장 많이 오른 미국 주식」 — 계산·자료 이상값·문구·등록
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs';
+import { YEAR_COPY, usd, yearReturns } from '../src/lib/seo/yearReturns';
+import { PV_GROUPS } from '../src/lib/marketing/pageViewHuman';
+import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
+
+test('계산 — 순위·중간값·오른 종목 수·연간 확정 표시', () => {
+  const y = yearReturns({ asOf: '2026-12-31', base: '2025-12-31', spy: [100, 110], rows: { A: [10, 15, '2026-02-02', 9, '2026-03-03', -4], B: [10, 5, '2026-02-03', 20, '2026-03-04', -30], C: [10, 11, '2026-02-04', 5, '2026-03-05', -2] } });
+  assert.deepEqual(y.ranks.map((r) => r.t), ['A', 'C', 'B']); assert.equal(y.up, 2); assert.ok(Math.abs(y.median - 10) < 1e-9); assert.ok(Math.abs(y.spy - 10) < 1e-9);
+  assert.equal(y.bestDays[0]!.t, 'B'); assert.equal(y.worstDays[0]!.t, 'B'); assert.equal(y.full, true);
+  assert.equal(usd(1234.5), '$1,234.50');
+});
+test('실자료 — 분할이 반영됐고(가격 단절 없음) 기업분리 종목은 없다', () => {
+  const y = yearReturns(), by = new Map(y.ranks.map((r) => [r.t, r]));
+  assert.ok(y.ranks.length > 500); assert.equal(y.base, '2025-12-31');
+  for (const [t, from] of [['BKNG', 214.21], ['SNDK', 29.67], ['KLAC', 121.51], ['CVNA', 84.4]] as const) assert.ok(Math.abs(by.get(t)!.from - from) < 0.02, t);
+  for (const t of ['HON', 'FDX', 'APTV', 'SPY']) assert.equal(by.has(t), false, t);
+  assert.ok(y.ranks.every((r) => r.pct > -95 && (r.pct < 300 || r.t === 'MRNA')));
+  assert.ok(y.bestDays.every((d) => d.pct < 90 || d.t === 'MRNA')); assert.ok(y.worstDays.every((d) => d.pct > -47.4));
+});
+test('문구 — 세 언어, 연간 확정 제목, 등록', () => {
+  const a = { n: 533, top: 'Moderna (MRNA)', topPct: '+750.7%', second: 'Sandisk (SNDK)', secondPct: '+194.8%', last: 'NuScale Power (SMR)', lastPct: '−78.6%', spy: '+8.6%', up: 300, median: '+5.0%', asOf: 'Dec 24', full: false };
+  for (const l of ['en', 'ko', 'ja'] as const) { assert.ok(YEAR_COPY[l].desc(a).length < 190, l); assert.equal(YEAR_COPY[l].faq(a).length, 4); assert.doesNotMatch(YEAR_COPY[l].title(30, { ...a, full: true }), /Dec 24/); }
+  assert.ok((PV_GROUPS as readonly string[]).includes('best_stocks'));
+  assert.equal(isFoundingBarExcludedPath('/ko/best-stocks-2026'), true);
+  assert.match(fs.readFileSync('src/app/[locale]/layout.tsx', 'utf8'), /\|best-stocks-2026\|/);
+});

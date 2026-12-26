@@ -5,6 +5,8 @@ import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, earningsPath, longDate, nameWithTicker, toLoc } from '@/lib/seo/earningsPage';
 import { EM_COPY } from '@/lib/seo/expectedMoveTool';
 import { MOVES_COPY, MOVES_POPULAR, avgText, median, rankMoves, type MoveRank } from '@/lib/seo/earningsMoves';
+import { RANK_CSS } from '@/lib/seo/rankPageCss';
+import { YEAR_COPY } from '@/lib/seo/yearReturns';
 
 export const dynamic = 'force-dynamic';
 const TOP = 30, CALM = 10;
@@ -25,32 +27,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     twitter: { card: 'summary_large_image', title, description, images: [`${base}/og-brand.png`] },
   };
 }
-
-const CSS = `
-.mv{max-width:720px;margin:0 auto;padding:28px 16px 64px;font-family:Pretendard,system-ui,-apple-system,'Segoe UI',sans-serif;color:#17191E;line-height:1.6;word-break:keep-all;overflow-wrap:break-word}
-.mv:lang(ja){word-break:normal}
-.mv *{box-sizing:border-box}
-.mv-k{font-size:12px;font-weight:800;color:#C2410C}
-.mv h1{font-size:26px;line-height:1.3;font-weight:900;margin:6px 0 10px}
-.mv h2{font-size:19px;font-weight:850;margin:32px 0 6px}
-.mv h3{font-size:16px;font-weight:800;margin:16px 0 2px}
-.mv p{font-size:15.5px;color:#3A424C;margin:0}
-.mv table{width:100%;border-collapse:collapse}
-.mv th{font-size:12px;font-weight:700;color:#66707B;text-align:left;padding:8px 0}
-.mv td{padding:11px 0;border-top:1px solid #EEE9E0;vertical-align:top}
-.mv .n{width:34px;font-size:14px;font-weight:700;color:#66707B;font-variant-numeric:tabular-nums;padding-top:13px}
-.mv td a{display:block;font-size:15.5px;font-weight:750;line-height:1.4;color:#17191E;text-decoration:none}
-.mv td small{display:block;font-size:13px;color:#66707B;margin-top:2px}
-.mv th:last-child,.mv td:last-child{text-align:right;white-space:nowrap;padding-left:12px}
-.mv td:last-child{font-size:17px;font-weight:850;font-variant-numeric:tabular-nums}
-.mv .note{font-size:13px;color:#66707B;margin-top:12px}
-.mv-app{margin:28px 0 0;padding:16px;border:1px solid #E7E3DA;border-radius:14px;background:#FAF8F3}
-.mv-app b{display:block;font-size:17px;margin-bottom:10px}
-.mv-app a{display:block;text-align:center;background:#17191E;color:#fff;text-decoration:none;font-weight:800;border-radius:12px;padding:13px 16px}
-.mv-app p{font-size:13px;color:#66707B;text-align:center;margin:8px 0 0}
-.mv-more a{display:block;font-size:15.5px;font-weight:700;color:#17191E;text-decoration:none;border-top:1px solid #EEE9E0;padding:12px 0}
-.mv footer{font-size:12.5px;color:#66707B;margin-top:24px;border-top:1px solid #EEE9E0;padding-top:12px}
-`;
 
 export default async function EarningsMovesPage({ params }: { params: Promise<{ locale: string }> }) {
   const l = toLoc((await params).locale), c = MOVES_COPY[l], base = publicBase(), a = facts(l);
@@ -81,7 +57,7 @@ export default async function EarningsMovesPage({ params }: { params: Promise<{ 
   ] };
   return (
     <main className="mv" lang={l}>
-      <style dangerouslySetInnerHTML={{ __html: CSS }} />
+      <style dangerouslySetInnerHTML={{ __html: RANK_CSS }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       <div className="mv-k">{c.kicker}</div>
       <h1>{c.h1}</h1>
@@ -110,6 +86,7 @@ export default async function EarningsMovesPage({ params }: { params: Promise<{ 
       <div className="mv-more">
         <a href={earningsPath(l)}>{c.hub}</a>
         <a href={`/${l}/earnings-week`}>{c.week}</a>
+        <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
         <a href={`/${l}/tools/expected-move`}>{EM_COPY[l].h1}</a>
       </div>
       <footer>{c.disc}</footer>
