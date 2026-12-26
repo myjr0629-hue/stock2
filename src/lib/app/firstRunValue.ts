@@ -91,6 +91,12 @@ interface StoreLike {
   isMemoryOnly(): boolean;
 }
 
+/** 첫 실행에서 담은 종목을 Command·Flow 의 첫 종목으로 — 비워 두면 담지 않은 NVDA 가 열린다. 이미 본 종목이 있으면 그대로 둔다. */
+export function openFirstPick(storage: Pick<Storage, 'getItem' | 'setItem'> | null, picks: readonly string[], has: (tk: string) => boolean) {
+  const first = picks.find(has);
+  try { if (first && storage && !storage.getItem('app-active-ticker')) storage.setItem('app-active-ticker', first); } catch { /* 저장 차단 */ }
+}
+
 /**
  * 고른 종목을 «내 종목»에 담는다 — 저장소에 직접(토스트·진동·평점 요청 없음: 온보딩 안의 담기는 사용자가 «담고 계속»을 눌러 한 것이다).
  * 이미 담긴 종목은 건너뛴다. 한도는 호출자가 준다(무료 5 — 고르는 최대 3 이므로 첫 실행엔 넘지 않는다).

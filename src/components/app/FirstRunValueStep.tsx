@@ -18,7 +18,7 @@ import { cancelAiFollowUps, usePushPreview, useTickerSearch, useValueData } from
 import { FREE_LIMIT, getWatchlistStore } from '@/lib/app/watchlist';
 import { firstRunCopy, type NotifStock } from '@/lib/app/firstRunCopy';
 import {
-  ONB_PICK_MAX, ONB_POPULAR, commitPicks, defaultPickSrc, earningsText, firstNotifStock, impliedBasisLine, impliedPctLabel, pickSrc, pickFromSuggestions, valueSearchScroll,
+  ONB_PICK_MAX, ONB_POPULAR, commitPicks, defaultPickSrc, earningsText, firstNotifStock, impliedBasisLine, impliedPctLabel, openFirstPick, pickSrc, pickFromSuggestions, valueSearchScroll,
   type ValueCard, type OnbEarnings,
 } from '@/lib/app/firstRunValue';
 import { fmtMD, fmtPrice, fmtSignedPct, type WlLocale } from '@/lib/app/watchlistInsights';
@@ -253,6 +253,7 @@ export function FirstRunValueStep({ loc, active, stepLabel, onFinish }: {
     try { storage = window.localStorage; } catch { /* 저장 차단 시 메모리 목록을 사용 */ }
     const store = getWatchlistStore();
     commitPicks(store, picks, FREE_LIMIT, storage);
+    openFirstPick(storage, picks, (tk) => store.has(tk));
     // 계측 — 하루 합계만(고른 수 · 카드 상태). 종목 이름은 싣지 않는다
     const n = pickSrc(picks.length);
     if (n) trackFunnel('onb_pick', { src: n });

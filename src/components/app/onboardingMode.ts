@@ -20,11 +20,15 @@ export function loadOnbMode(): Promise<OnbMode> {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const tid = setTimeout(() => ctl?.abort(), CONFIG_TIMEOUT_MS);
     try {
-      const r = await fetch('/api/app/onboarding-config', ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' });
-      if (!r.ok) return 'legacy';
-      return parseOnbConfig(await r.json()) ?? 'legacy';
-    } catch {
-      return 'legacy';
+      // 일시 실패(통신 오류·5xx·서버가 «slow/error»로 답함)는 같은 5초 안에서 한 번만 다시 읽는다 — 끄기(env·switch)는 바로 따른다.
+      for (let left = 1; ; left--) {
+        const j = await fetch('/api/app/onboarding-config', ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const mode = parseOnbConfig(j);
+        if (mode && j.reason !== 'slow' && j.reason !== 'error') return mode;
+        if (!left || ctl?.signal.aborted) return 'legacy';
+        await new Promise((ok) => setTimeout(ok, 300));
+      }
     } finally {
       clearTimeout(tid);
     }
