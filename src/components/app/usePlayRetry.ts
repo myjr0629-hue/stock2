@@ -6,6 +6,7 @@ import { hardGateRuns } from '@/lib/app/hardGateDelay';
 import { shellPlatform } from '@/lib/app/legalOneTap';
 import { askedPlayRuns, clearPlayReturn, expectPlayReturn, observePlayResume, playAnnualTrial, playDiscountId, playWeekId, readPlayRetrySwitch } from '@/lib/app/playRetry';
 import { couponGuide } from '@/lib/app/couponGuide';
+import { notePlayRetryDay } from '@/lib/app/gateAsk';
 import { getProSnapshot } from '@/lib/app/proEntitlement';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { withinDeadline } from '@/lib/app/requestDeadline';
@@ -74,6 +75,7 @@ export function usePlayRetry(src: FunnelSrc, offers: PlanOffer[], enabled: boole
   useLayoutEffect(() => {
     if (prompt && !invalid && !busy && shown.current !== run) {
       shown.current = run;
+      notePlayRetryDay();
       record('retry_show', src);
     }
   }, [prompt, invalid, busy, run, src]);

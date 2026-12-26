@@ -1,0 +1,48 @@
+/* 기존 관문 맨 아래의 한 번 묻는 질문. 결제 버튼보다 조용하게, 모양은 PlayRetrySheet 결을 따른다. */
+.slot {
+  height: 0;
+  /* 시트를 아래로 늘릴 때 화면 끝에 남길 여백(GateAskCard 가 읽는다) */
+  scroll-margin-bottom: max(20px, var(--app-bottom-safe, 0px));
+}
+.card {
+  box-sizing: border-box;
+  padding: 14px 0 16px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+.choice {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 8px;
+  border-radius: 13px;
+  border: 1px solid #354659;
+  background: #1c2c40;
+  color: #f1f5f9;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.4;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* app-view.css 가 앱 안 버튼의 min-height 를 0 으로 지운다 — 다른 결제 모듈과 같은 방식으로 되살린다. */
+.choice.choice { min-height: 44px !important; }
+.choice + .choice { margin-top: 8px; }
+.choice:active { opacity: .8; }
+.choice:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+.answer {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #d3e1ed;
+  outline: none;
+}
+.title:lang(ko), .choice:lang(ko), .answer:lang(ko) { word-break: keep-all; }

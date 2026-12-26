@@ -10,7 +10,7 @@ import { earnSession, EARN_SRC, newbieD2Session, NEWBIE_D2_SRC } from './earnPus
 import { reverse24, type ReverseMoment } from './reverse24';
 import { reverse24Metric, isSandboxStage } from './funnelSchema';
 import { claimLegalTiming } from './legalTiming';
-import { type PlayCancelReason, isPlayRetryStage, validPlayRetry, day0OpenRoute, type Day0Route, playNoticeArm, purchaseDetail, type PurchaseDetail, type PlayNoticeArm, cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, type GateOffer, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
+import { type PlayCancelReason, isPlayRetryStage, validGateAsk, validPlayRetry, day0OpenRoute, type Day0Route, playNoticeArm, purchaseDetail, type PurchaseDetail, type PlayNoticeArm, cancelCountry, isAndroidLegalEvent, isPrepaidHiddenReason, isPrepaidSkipReason, type PrepaidHiddenReason, type PrepaidSkipReason, isFirstAction, type FirstAction, type GateOffer, gateOfferAtOpen, gateFunnelDetail, notifMystockDetail, normalizeCode, normalizeVersion, isFunnelSrc, type GateVariant, type GateLocale, type FunnelSrc, type FunnelStage, type FunnelPlatform } from '@/lib/app/funnelSchema';
 import { shellPlatform } from './legalOneTap';
 import { rewardFollowUp } from '@/lib/app/adUnlockScope';
 
@@ -102,6 +102,7 @@ export function trackFunnel(stage: FunnelStage, opts: FunnelOptions = {}) {
     const gate = gateFunnelDetail(stage, src, opts.locale, opts.variant, opts.rcpt);
     if (stage === 'gate_value_shown' && !gate) return;
     if (stage === 'first_act' && !isFirstAction(opts.action)) return;
+    if ((stage === 'gate_ask_show' || stage === 'gate_ask_pick') && !validGateAsk(stage, src, plat)) return;
     const arm = playNoticeArm(stage, src, plat, opts.arm);
     const buy = purchaseDetail(stage, plat, opts.plan, opts.trial, opts.currency, opts.locale);
     const buyParams = buy ? `&plan=${buy.plan}&trial=${buy.trial}&currency=${buy.currency}&locale=${buy.locale}` : '';

@@ -62,6 +62,7 @@ export const FUNNEL_STAGES = [
   'trial_start_drop',  // 체험 권한은 왔는데 위에서 세지 않은 까닭(구매당 1회 · 닫힌 값) — 출처 tsd_*
   'hg_all_check', 'hg_all_skip', 'hg_all_diag',
   'hg_cta_ready', 'hg_cta_disabled', 'hg_cta_clipped', 'hg_cta_covered',
+  'gate_ask_show', 'gate_ask_pick', // 기존 관문의 «왜 아직인지» 질문: 첫 답까지 보임(출처 hard_gate_all) · 고른 이유(출처 ga_*)
   'buy_ok', 'buy_cancel', 'buy_err',            // 결제 결과
   'restore_ok', 'restore_none', 'restore_err',  // 복원 결과(none = 복원할 구매 없음)
   'code_open', 'code_cta', 'code_pro',          // 🎟 쿠폰 코드 입력을 열었다 · (안드) 안내 시트의 [계속] = 구독 결제 창 열기(2026-10-06, lib/app/couponGuide.ts)
@@ -116,6 +117,8 @@ export const EXISTING_GATE_DIAGNOSTICS = [
   'hg_rd_leave', 'hg_rd_doc', 'hg_rd_replaced', 'hg_rd_recheck', 'hg_rd_unmount',
 ] as const;
 export type ExistingGateDiagnostic = typeof EXISTING_GATE_DIAGNOSTICS[number];
+export const GATE_ASK_REASONS = ['ga_more', 'ga_renew', 'ga_price', 'ga_value', 'ga_code'] as const;
+export type GateAskReason = typeof GATE_ASK_REASONS[number];
 export const FUNNEL_SRCS = [
   's1_start', ...S1_OUTCOMES,
   ...TRIAL_ROUTES, ...TRIAL_DROPS,
@@ -222,6 +225,7 @@ export const FUNNEL_SRCS = [
   //   tk_bf = 시트 안 블프 줄이 보였다(open) · 연간 단추(cta·code_open·code_pro) · tk_bf_m = 월간 단추(cta·code_open·code_pro — code_pro = 돌아와 «자동 갱신 켜짐»)
   'hg_opt_trial', 'hg_opt_base_free', 'hg_opt_base_none', 'hg_opt_other_free', 'hg_opt_other_none',
   'trial_off_bf', 'tk_bf', 'tk_bf_m', 'tk_u0', 'tk_u2', 'tk_u5',
+  ...GATE_ASK_REASONS, // gate_ask_pick 전용 — 구매 출처로 쓰지 않는다
 ] as const;
 export type FunnelSrc = (typeof FUNNEL_SRCS)[number];
 
@@ -241,6 +245,12 @@ export function reverse24Metric(stage: FunnelStage, src: FunnelSrc, platform: Fu
   const route = src === 'reverse24' && stage === 'open' && (moment === 'detail' || moment === 'save' || moment === 'expiry')
     ? moment : undefined;
   return { arm, metric: stage, route };
+}
+
+/** 질문은 앱의 기존 관문에서만, 이유는 고른 답으로만 온다. 그 밖의 조합은 세지 않는다. */
+export function validGateAsk(stage: FunnelStage, src: FunnelSrc, platform: FunnelPlatform) {
+  return platform !== 'web' && (stage === 'gate_ask_show' ? src === 'hard_gate_all'
+    : stage === 'gate_ask_pick' && GATE_ASK_REASONS.some(reason => reason === src));
 }
 
 export const DAY0_ROUTES = ['detail_timer', 'detail_leave', 'dashboard', 'resume', 'no_stock_timer'] as const;
