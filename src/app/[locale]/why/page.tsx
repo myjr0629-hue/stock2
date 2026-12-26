@@ -5,6 +5,7 @@ import { toLoc } from '@/lib/earningsWeek';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { mdName, nameWithTicker } from '@/lib/seo/earningsPage';
 import { earningsSymbol, percent, timeET, WHY_COPY, whyMetadata, whyPath } from '@/lib/seo/whyPage';
+import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 import { MARKET_COPY } from '@/lib/seo/whyMarket';
 import { readWhyHub } from '@/services/whyPageService';
 import { moveDay } from '@/services/watchlistMovePublic';
@@ -37,6 +38,7 @@ export default async function WhyHub(props: Props) {
       <small>{WHY_COPY[l][m.session]} · {timeET(at, l)}</small>
       <p>{m.text[l]}</p>
     </li>)}</ul>
+    <p><a href={whyPath(l, WHY_BUSINESS_PATH)}>{WHY_BUSINESS_COPY[l].link}</a></p>
     {santaLink(l) && <p><a href={`/${l}/santa-rally`}>{santaLink(l)}</a></p>}
     <a className="cta" href={'/app?from=why_hub_' + l} rel="nofollow">{WHY_COPY[l].app} →<small>{WHY_COPY[l].appSub}</small></a>
   </WhyPage>;

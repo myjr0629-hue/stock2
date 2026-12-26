@@ -61,7 +61,7 @@ const { buildSitemap } = require('../src/lib/seo/sitemap');
 const props = (locale = 'en', symbol = 'NVDA') => ({ params: Promise.resolve({ locale, symbol, ticker: symbol }), searchParams: Promise.resolve({}) });
 const html = async (l = 'en', t = 'NVDA', page = detail) => renderToStaticMarkup(await page.default(props(l, t)));
 const meta = async (t = 'NVDA', l = 'en') => detail.generateMetadata(props(l, t));
-const urls = async (ls?: string[]) => (await buildSitemap(ls)).filter((e: any) => e.url.includes('/why'));
+const urls = async (ls?: string[]) => (await buildSitemap(ls)).filter((e: any) => e.url.includes('/why') && !e.url.endsWith('/why/business'));
 const ld = (h: string) => JSON.parse(h.match(/<script type="application\/ld\+json">(.+?)<\/script>/)![1])['@graph'];
 const line = {
   ko: '반도체 수출 규제가 강화되면서 엔비디아 주가가 하락했습니다.',
