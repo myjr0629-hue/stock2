@@ -4389,7 +4389,7 @@ function CmdDetail({ ticker }: { ticker: string }) {
                     : techSignal.adxBadge}
                   bg={cross === 'GOLDEN' ? 'bg-emerald-950/20' : cross === 'DEAD' ? 'bg-rose-950/20' : 'bg-slate-900/40'}
                   border={cross === 'GOLDEN' ? 'border-emerald-500/20' : cross === 'DEAD' ? 'border-rose-500/20' : 'border-white/[0.06]'}
-                  sub={<>{signalsData.smaLabel || 'SMA 50/200'} · <span className={signalsData.smaDistance >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>{signalsData.smaDistance >= 0 ? '+' : ''}{signalsData.smaDistance}%</span>
+                  sub={<>{signalsData.smaLabel || 'SMA 50/200'} · <span className={signalsData.smaDistance == null ? 'text-slate-300 font-bold' : signalsData.smaDistance >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>{signalsData.smaDistance == null ? '—' : signedPercent(signalsData.smaDistance, 2)}</span>
                     {techSignal.adx ? <> · ADX <span className={techSignal.adxWeak ? 'text-amber-400 font-bold' : 'text-cyan-400 font-bold'}>{techSignal.adx.value.toFixed(0)}</span></> : null}</>}
                   locale={locale}
                 />
