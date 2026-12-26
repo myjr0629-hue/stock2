@@ -121,7 +121,7 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
     assert.ok(mja.description.startsWith(`${EARNINGS_COMPANIES[T].ja}(${T})の決算発表は日本時間${jN}、米国の引け後(NY ${jD}基準・予定日・企業発表前)。オプション価格基準の予想変動幅は±8.4%`), mja.description);
     const men = await page.generateMetadata(props('en', T));
     assert.equal(men.title, `${EARNINGS_COMPANIES[T].en} (${T}) Next Earnings Date & Time: ${EP.md(D, 'en')}, ${D.slice(0, 4)}, After the Close (est.) | SIGNUM HQ`);
-    assert.match(men.description, /^.+ reports earnings on .+ after the close \(estimated date\)\. Options imply a ±8\.4% move/);
+    assert.match(men.description, /^.+ reports earnings on .+ after the close \(estimated date\)\. Implied move from options: ±8\.4%/);
     assert.equal(men.openGraph.title, men.title);
     // 첫 단락(같은 <p> 안) 끝에 같은 한 줄 — 배치는 그대로
     const lead = (await html('ko', T)).match(/<p class="ep-lead">(.*?)<\/p>/)![1];
@@ -413,7 +413,7 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
       assert.equal(pre.en.m.title, `${NV.en} Next Earnings Date & Time: Nov 17, 2026, 4:20 PM ET | SIGNUM HQ`);
       assert.ok(pre.ko.m.description.startsWith(`${NV.ko} 실적 발표 시간은 한국시간 11월 18일(수) 오전 6시 20분(뉴욕 11월 17일 16:20, 회사 공지)입니다. 옵션 가격 기준 예상 변동폭은 ±6.9%(11/17 장중 호가 기준)입니다.`), pre.ko.m.description);
       assert.ok(pre.ja.m.description.startsWith(`${NV.ja}の決算発表は日本時間11月18日(水)午前6時20分(NY 11月17日 16:20・企業発表済み)。`), pre.ja.m.description);
-      assert.ok(pre.en.m.description.startsWith(`${NV.en} reports earnings on Tue, Nov 17, 2026 at 4:20 PM ET (company-confirmed). Options imply a ±6.9% move (Nov 17 live quotes).`), pre.en.m.description);
+      assert.ok(pre.en.m.description.startsWith(`${NV.en} reports earnings on Tue, Nov 17, 2026 at 4:20 PM ET (company-confirmed). Implied move from options: ±6.9% (Nov 17 live quotes).`), pre.en.m.description);
       assert.ok(pre.ja.h.includes('の決算発表は日本時間11月18日(水)午前6時20分'), 'ja lead line');
       assert.ok(pre.ko.h.includes('data-next="2026-11-17"') && pre.ko.h.includes('>다음 실적 발표</h2>'));
       // 12/22 시각 미정 예정일 — ja 는 «いつ？» + 미국 날짜, 일본 시간은 단정하지 않는다

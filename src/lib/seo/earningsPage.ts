@@ -779,10 +779,11 @@ const JA: EpCopy = {
   hubWeekPastNote: '今週の過ぎた日付は、企業が告知した発表日程のみ表示します。',
 };
 
+// 12/26: 영어 검색은 «{T} implied move»가 많은데(3개월 66회·14~28위) 화면에 이 말이 없었다 — expected move 와 같은 값이라 함께 부른다
 const EN: EpCopy = {
   kicker: 'US stock earnings · Expected vs actual',
   h1: (n) => `${n} Next Earnings Date, Expected Move vs Actual`,
-  lead: (n) => `How far the options market priced ${n} stock to move around earnings (the expected move), recorded next to the actual regular-session closing move after the report.`,
+  lead: (n) => `How far the options market priced ${n} stock to move around earnings (the expected move, also called the implied move), recorded next to the actual regular-session closing move after the report.`,
   nextT: 'Next earnings report',
   reportedT: 'Latest earnings report',
   followingLine: (w) => `Next report: ${w}`,
@@ -793,7 +794,7 @@ const EN: EpCopy = {
   statusEst: 'Expected date (not yet announced by the company)',
   estTag: ' (est.)',
   phaseDone: 'Reported · results being tallied — the actual move is graded after the reaction session closes.',
-  moveT: 'Pre-earnings expected move (from options prices)',
+  moveT: 'Pre-earnings expected move (implied move from options prices)',
   moveValue: ({ name, pct, released }) => (released ? `Before the report, options prices implied an earnings move of ${pct} for ${name} stock.` : `Options prices imply an earnings move of ${pct} for ${name} stock.`),
   moveBasis: ({ expiry, session, quote }) => [expiry ? `${md(expiry, 'en')} expiry` : '', session ? `${md(session, 'en')} ${quote === 'live' ? 'live ' : quote === 'eod' ? 'closing ' : ''}quotes` : ''].filter(Boolean).join(' · '),
   moveMethod: {
@@ -814,7 +815,7 @@ const EN: EpCopy = {
   histHorizon: 'The expected range runs to option expiry; the actual figure is one reaction session. An equal move counts as within range.',
   readT: 'How to read these numbers',
   read: [
-    ['Expected move', 'The size the options market priced for the stock’s move around the report. It carries no direction.'],
+    ['Expected move (implied move)', 'The size the options market priced for the stock’s move around the report. It carries no direction.'],
     ['Actual move', 'Before-the-open reports: prior close → report-day close. After-the-close reports: report-day close → next session close. Extended-hours prices are not used.'],
     ['Within · outside range', 'If the absolute actual move is larger than the pre-report expected move, it is outside the range; equal or smaller is within. Frequent misses only mean options often priced a smaller reaction — they do not tell you the next result.'],
   ],
@@ -825,7 +826,7 @@ const EN: EpCopy = {
   faq: ({ name, calendarOk, recordsOk, packOk, moveUnavailable, nextDate, timeLine, pct, method, last, reportedDate, followingDate }) => [
     [`When is ${name}’s next earnings date?`, reportedDate ? `The latest report came out on ${reportedDate}; results are being tallied.${followingDate ? ` The earnings calendar lists the next report on ${followingDate}.` : ''}`
       : nextDate ? `The earnings calendar lists the next report on ${nextDate}.${timeLine ? ` ${timeLine}` : ''}` : calendarOk ? 'The earnings calendar has no next report date yet.' : 'The earnings calendar could not be read right now. Please check back shortly.'],
-    [`What is ${name}’s earnings expected move?`, pct ? `${reportedDate ? `Before the report, options prices implied an expected move of ${pct}.` : `Options prices imply an expected move of ${pct}.`}${method ? ` ${method}` : ''}` : packOk ? moveUnavailable ?? 'No options-implied move to show yet; it appears as the report approaches.' : 'The options-implied move data could not be read right now.'],
+    [`What is ${name}’s implied move (expected move) for earnings?`, pct ? `${reportedDate ? `Before the report, the options-implied move was ${pct}.` : `The options-implied move is ${pct}.`}${method ? ` ${method}` : ''}` : packOk ? moveUnavailable ?? 'No options-implied move to show yet; it appears as the report approaches.' : 'The options-implied move data could not be read right now.'],
     [`Does ${name}’s expected move mean the stock will go up or down?`, `Neither. The expected move is the size the options market priced for the move around the report; it carries no direction.${pct ? ` ${pct} means a move of about that size in either direction ${reportedDate ? 'was' : 'is'} priced into options.` : ''}`],
     [`Did ${name} stock move as much as expected last earnings?`, last ? `For the ${longDate(last.date, 'en')} report, the pre-report expected move was ${expectedText(last.expectedPct)} and the actual regular-session closing move was ${actualText(last.actualPct, last.expectedPct)}, ${last.beyond ? 'outside the expected range' : 'within the expected range'}.` : recordsOk ? 'No complete scorecard record yet.' : 'The scorecard records could not be read right now.'],
   ],
@@ -851,7 +852,7 @@ const EN: EpCopy = {
     : `${name} Next Earnings Date, Expected Move vs Actual | SIGNUM HQ`),
   metaDesc: ({ name, pct, date, last, reported }) => [
     reported ? `${name} reported earnings on ${reported}; results are being tallied.` : date ? `${name} reports earnings next on ${date}.` : '',
-    pct ? (reported ? `Before the report, options implied a ${pct} move.` : `Options imply a ${pct} move.`) : '',
+    pct ? (reported ? `Implied move before the report: ${pct}.` : `Implied move from options: ${pct}.`) : '',
     last ? `Last report (${md(last.date, 'en')}): expected ${expectedText(last.expectedPct)}, actual ${actualText(last.actualPct, last.expectedPct)} — ${last.beyond ? 'outside' : 'within'} the range.` : '',
     'Pre-report options pricing next to the actual closing move, report by report.',
   ].filter(Boolean).join(' '),
@@ -861,7 +862,7 @@ const EN: EpCopy = {
     slot.etTime
       ? `${name} reports earnings on ${longDate(slot.etDate, 'en')} at ${clock12(slot.etTime, 'en')} ET (${slot.confirmed ? 'company-confirmed' : 'estimated'}).`
       : `${name} reports earnings on ${longDate(slot.etDate, 'en')} ${slot.hour === 'amc' ? 'after the close' : 'before the open'} (${slot.confirmed ? 'company-confirmed date' : 'estimated date'}).`,
-    pct ? `Options imply a ${pct} move${asOf ? ` (${asOf})` : ''}.` : '',
+    pct ? `Implied move from options: ${pct}${asOf ? ` (${asOf})` : ''}.` : '',
   ].filter(Boolean).join(' '),
   slotDescTail: ({ last }) => [
     last ? `Last report (${md(last.date, 'en')}): expected ${expectedText(last.expectedPct)}, actual ${actualText(last.actualPct, last.expectedPct)} — ${last.beyond ? 'outside' : 'within'} the range.` : '',
