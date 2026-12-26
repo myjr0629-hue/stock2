@@ -7,6 +7,7 @@ import { ClosingNarrative } from '@/components/intel/ClosingNarrative';
 import type { CloseEvent } from '@/components/intel/ClosingVisuals';
 import { SECTOR_APP_COPY } from '@/lib/app/intelSectorCopy';
 import { ClosingSectorRotation } from '@/components/intel/ClosingSectorRotation';
+import { closingGexText, nextEventLines, sortRotation, withoutHolidayEvents, withoutHolidayLines } from '@/components/intel/closingFacts';
 import { closingTickers, renderClosingText } from '@/components/intel/closingReportText';
 import type { ClosingNarrative as Narrative } from '@/lib/ai/closingReport';
 import React, { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -1498,7 +1499,8 @@ function AppIntelContent() {
   const [crossMacro, setCrossMacro] = useState<{ key: string; value: number; changePct: number; category: string }[]>([]);
   const closingReportTickers = useMemo(() => closingTickers(crossBrief, crossBrief?.optionLevels, crossMacro), [crossBrief, crossMacro]);
   const [vixTerm, setVixTerm] = useState<{ vix: number; vix3m: number; ratio: number; state: string } | null>(null);
-  const [crossEvents, setCrossEvents] = useState<CloseEvent[]>([]);
+  const [crossEventsRaw, setCrossEvents] = useState<CloseEvent[]>([]);
+  const crossEvents = useMemo(() => withoutHolidayEvents(crossEventsRaw), [crossEventsRaw]);   // 휴장일에 잡힌 일정은 그날 나오지 않는다
 
   // Lock background scroll while the full-screen sector report modal is open.
   useEffect(() => {
@@ -3130,11 +3132,14 @@ function AppIntelContent() {
                 const biasColor = brief.outlook?.bias === 'BULLISH' ? '#10b981' : brief.outlook?.bias === 'BEARISH' ? '#ef4444' : '#f59e0b';
                 const summary = brief.marketOverview.summary[locale as 'ko' | 'en' | 'ja'] || brief.marketOverview.summary.en;
                 const drivers = (brief.marketOverview.keyDrivers[locale as 'ko' | 'en' | 'ja'] || brief.marketOverview.keyDrivers.en || []).filter(fxTextAllowed);
-                const catalysts = (brief.outlook?.catalysts?.[locale as 'ko' | 'en' | 'ja'] || brief.outlook?.catalysts?.en || []).filter(fxTextAllowed);
-                const risks = (brief.outlook?.risks?.[locale as 'ko' | 'en' | 'ja'] || brief.outlook?.risks?.en || []).filter(fxTextAllowed);
+                const writtenCatalysts = (brief.outlook?.catalysts?.[locale as 'ko' | 'en' | 'ja'] || brief.outlook?.catalysts?.en || []).filter(fxTextAllowed);
+                const datedCatalysts = withoutHolidayLines(writtenCatalysts, crossEventsRaw);
+                // 촉매가 전부 휴장일 일정이었으면 칸을 비우지 않고 실제로 열리는 다음 일정을 쓴다
+                const catalysts = datedCatalysts.length || !writtenCatalysts.length ? datedCatalysts : nextEventLines(crossEvents, locale);
+                const risks = withoutHolidayLines((brief.outlook?.risks?.[locale as 'ko' | 'en' | 'ja'] || brief.outlook?.risks?.en || []).filter(fxTextAllowed), crossEventsRaw);
                 const rotationInsight = brief.sectorRotation?.rotationInsight?.[locale as 'ko' | 'en' | 'ja'] || brief.sectorRotation?.rotationInsight?.en || '';
                 const L = (locale as 'ko' | 'en' | 'ja');
-                const opportunities = (brief.outlook?.opportunities?.[L] || brief.outlook?.opportunities?.en || []).filter(fxTextAllowed);
+                const opportunities = withoutHolidayLines((brief.outlook?.opportunities?.[L] || brief.outlook?.opportunities?.en || []).filter(fxTextAllowed), crossEventsRaw);
                 const macroChips = (crossMacro || []).filter(m => fxKeyAllowed(m.key));
                 const newsItems = (brief.newsImpact?.items || []).slice(0, 3);
                 const edgeAlerts = (brief.edgeAlerts || []).slice(0, 3);
@@ -3257,7 +3262,7 @@ function AppIntelContent() {
                       {/* Options Snapshot — regime gauge + PCR bar (visual, text insight kept) */}
                       {gamma && (() => {
                         const reg = gamma.regime || '—';
-                        const gexVal = (gamma.totalGexLabel || '-').split(' ')[0];
+                        const gexVal = closingGexText(gamma.totalGexLabel, null, formatGex);
                         const tip = reg === 'SHORT' ? { x: 21.9, y: 36 } : reg === 'LONG' ? { x: 98.1, y: 36 } : { x: 60, y: 14 };
                         const pcr = typeof gamma.avgPcr === 'number' ? gamma.avgPcr : null;
                         const pcrPos = pcr != null ? Math.max(0, Math.min(1, (pcr - 0.5) / 1.0)) * 100 : 50;
@@ -3316,8 +3321,8 @@ function AppIntelContent() {
                             {locale === 'ko' ? '섹터 로테이션' : locale === 'ja' ? 'セクターローテーション' : 'SECTOR ROTATION'}
                           </h3>
                           <ClosingSectorRotation locale={locale} groups={[
-                            { label: locale === 'ko' ? '강세' : 'LEADERS', rows: brief.sectorRotation.winners ?? [] },
-                            { label: locale === 'ko' ? '약세' : 'LAGGARDS', rows: brief.sectorRotation.losers ?? [] },
+                            { label: locale === 'ko' ? '강세' : 'LEADERS', rows: sortRotation(brief.sectorRotation.winners, 'leaders') },
+                            { label: locale === 'ko' ? '약세' : 'LAGGARDS', rows: sortRotation(brief.sectorRotation.losers, 'laggards') },
                           ]} />
                           {rotationInsight && (
                             <div style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.6, marginTop: '8px', fontStyle: 'italic' }}>

@@ -44,7 +44,7 @@ require('../scripts/offline-test-typescript.cjs');
 const { ClosingSectorRotation } = require('../src/components/intel/ClosingSectorRotation');
 const chart = find(intel, n => ts.isJsxSelfClosingElement(n) && n.tagName.getText(intel) === 'ClosingSectorRotation');
 const renderRow = (row, side) => renderToStaticMarkup(run(`return ${chart.getText(intel)};`, {
-  ClosingSectorRotation, require, locale: 'en',
+  ClosingSectorRotation, require, locale: 'en', sortRotation: require('../src/components/intel/closingFacts').sortRotation,
   brief: { sectorRotation: { winners: side === 0 ? [row] : [], losers: side === 1 ? [row] : [] } },
 }));
 const text = html => html.replace(/<[^>]*>/g, '');
