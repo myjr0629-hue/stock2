@@ -119,10 +119,12 @@ const EXTRA = LIB.CALENDAR_ONLY_EARNINGS.map((c) => c.ticker);
     const u = CAL.earningsCalendarUniverse();
     for (const t of Object.keys(want)) assert.equal(u.has(t), false, `${t} 는 공통 유니버스 밖이어야 이 목록이 다룬다`);
     const r = SVC.calendarOnlyAddition([{ ticker: 'AVGO', date: '2026-12-10', hour: 'amc', epsEstimate: null, revenueEstimate: null, quarter: null, year: null }], Date.parse('2026-12-06T15:00:00Z'));
-    const got = Object.fromEntries(r.extra.map((x: any) => [x.ticker, `${x.date}|${x.hour}`]));
+    // 12/26: 1월 회사 공지가 더해져 그 주(12/7~11)만 비교한다
+    const week = r.extra.filter((x: any) => x.date <= '2026-12-11');
+    const got = Object.fromEntries(week.map((x: any) => [x.ticker, `${x.date}|${x.hour}`]));
     assert.deepEqual(got, want);
     assert.equal(r.rows.filter((x: any) => x.ticker === 'AVGO').length, 1, '기존 행 유지');
-    assert.equal(r.rows.length, 7, '기존 1 + 새 6');
+    assert.equal(r.rows.filter((x: any) => x.date <= '2026-12-11').length, 7, '기존 1 + 새 6');
   });
   await t('calendarOnlyEntries — 공통 유니버스·공통 공지 목록 종목은 뺀다', () => {
     const out = LIB.calendarOnlyEntries(new Set(['NVDA']), [entry('AAPL', '2026-11-02', 'amc')], [entry('NVDA', '2026-11-03', 'bmo'), entry('AAPL', '2026-11-02', 'amc'), entry('SHOP', '2026-11-03', 'bmo')]);
