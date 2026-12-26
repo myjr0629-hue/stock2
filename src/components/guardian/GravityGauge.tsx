@@ -923,20 +923,21 @@ function FedWatchMini() {
                     style={{ backgroundImage: 'linear-gradient(rgba(148,163,184,0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.3) 1px, transparent 1px)', backgroundSize: '16px 16px' }} />
                 <div className="relative z-10 px-3 py-2">
                     {/* Row 1: Header */}
-                    <div className="flex items-center justify-between mb-1.5">
-                        <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                             <Landmark className="w-3.5 h-3.5 text-indigo-400/60" />
                             <span className="text-[12px] font-black uppercase tracking-[0.14em] text-white/80 font-jakarta">FEDWATCH</span>
-                        </div>
-                        <div className="flex items-center gap-2">
+                            {/* 기준 시각이 길면(영어·한국어 375폭) 제목 아래 줄로 내려간다 — 제목과 붙거나 FOMC 칩이 꺾이지 않게 */}
                             {asOf && (
                                 <span className={`text-[9.5px] font-mono tabular-nums whitespace-nowrap ${asOfStale ? 'text-amber-400/90' : 'text-slate-500'}`}>{asOf}</span>
                             )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
                             {data.targetRate && (
                                 <span className="text-[10.5px] font-mono text-slate-300">{data.targetRate} bps</span>
                             )}
                             {typeof data.daysUntilFomc === 'number' && (
-                                <span className="text-[10.5px] font-bold font-mono px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-400">
+                                <span className="text-[10.5px] font-bold font-mono px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-400 whitespace-nowrap">
                                     FOMC D-{data.daysUntilFomc}
                                 </span>
                             )}
