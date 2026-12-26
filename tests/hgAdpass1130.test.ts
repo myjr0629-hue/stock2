@@ -8,6 +8,9 @@ import { adPassDay, adPassGranted, completedAdPassAds, confirmReducedRequirement
 import { ONBOARDED_KEY } from '../src/lib/app/trialAnnounce';
 import { proPurchaseState } from '../src/lib/app/proPurchaseState';
 
+// 이용권의 하루는 기기 시간대다. 아래 고정 시각은 동부 자정 기준이라 기기를 동부에 둔다(다른 시간대는 adPassLocalDay1227).
+process.env.TZ = 'America/New_York';
+
 function mockModule(path: string, exports: unknown) {
   const id = require.resolve(path);
   require.cache[id] = { id, filename: id, loaded: true, exports } as Module;
@@ -40,7 +43,7 @@ test('독립 Redis GET은 0·누락·오류는 off, 1~3은 지정 편수, 나머
   assert.deepEqual(await (await GET()).json(), { required: 0, on: false });
 });
 
-test('ET 자정은 서머타임 시작일 23시간·종료일 25시간을 따른다', () => {
+test('동부 기기의 자정은 서머타임 시작일 23시간·종료일 25시간을 따른다', () => {
   assert.equal(nextAdPassMidnight(Date.parse('2026-03-08T05:00:00Z')), Date.parse('2026-03-09T04:00:00Z'));
   assert.equal(nextAdPassMidnight(Date.parse('2026-11-01T04:00:00Z')), Date.parse('2026-11-02T05:00:00Z'));
 });
