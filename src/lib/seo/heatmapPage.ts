@@ -50,13 +50,12 @@ export function buildHeatmap(payload: any, now = Date.now()): HmView {
   return { bands, date, live, asOf, measured: all.length, up: all.filter((c) => (c.p as number) > 0).length, down: all.filter((c) => (c.p as number) < 0).length, top: all[0] ?? null, bottom: all.length > 1 ? all[all.length - 1] : null };
 }
 
-export const pctText = (p: number | null) => p == null ? '—' : `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(1)}%`;
+export const pctText = (p: number | null) => p == null ? '—' : Math.abs(p) < 0.05 ? '0.0%' : `${p > 0 ? '+' : '−'}${Math.abs(p).toFixed(1)}%`;
 
 /** 앱 히트맵과 같은 색 단계 — 흰 글자가 읽히는 농도 */
 export function heatColor(p: number | null): string {
-  if (p == null) return '#5B6470';
+  if (p == null || Math.abs(p) < 0.05) return '#5B6470';
   if (p >= 3) return '#17663B'; if (p >= 1.5) return '#1F7A48'; if (p >= 0.5) return '#2F7D52'; if (p > 0) return '#4A7359';
-  if (p === 0) return '#5B6470';
   if (p > -0.5) return '#8A5A5A'; if (p > -1.5) return '#A04444'; if (p > -3) return '#B03030';
   return '#961C1C';
 }

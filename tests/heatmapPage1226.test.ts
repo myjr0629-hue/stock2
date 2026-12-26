@@ -25,7 +25,7 @@ assert.equal(buildHeatmap(pay('2026-12-28T14:31:00Z', 'REG'), T('2026-12-28T15:1
 // 월요일 프리마켓(08:00 ET): 직전 거래일(12/24) 마감값
 v = buildHeatmap(pay('2026-12-28T12:50:00Z', 'PRE'), T('2026-12-28T13:00:00Z')); assert.equal(v.date, '2026-12-24'); assert.equal(v.measured, 10);
 for (const bad of [null, {}, { sectors: {} }, { sectors: { m7: { data: 'x' } } }]) assert.equal(buildHeatmap(bad, sat).measured, 0);
-assert.equal(pctText(null), '—'); assert.equal(pctText(-1.26), '−1.3%'); assert.equal(pctText(2), '+2.0%');
+assert.equal(pctText(null), '—'); assert.equal(pctText(-1.26), '−1.3%'); assert.equal(pctText(2), '+2.0%'); assert.equal(pctText(-0.02), '0.0%'); assert.equal(pctText(0), '0.0%');
 assert.ok((PV_GROUPS as readonly string[]).includes('heatmap'));
 for (const l of ['en', 'ko', 'ja'] as const) { const c = HM_COPY[l]; assert.ok(c.title.length <= 60 && c.desc.length <= 170); assert.equal(c.faq.length, 4); }
 console.log('✓ public heatmap');
