@@ -1,6 +1,7 @@
 'use client';
 
 import { compactUsd } from '@/lib/app/displayNumbers';
+import { pivotLevels } from '@/lib/app/pivotLevels';
 
 import { commandBatchIv, commandUnifiedIv, retainCommandIv, commandIvDateText, type CommandIvObservation } from '@/lib/app/commandIv';
 import { useState, useEffect, useMemo, useCallback, Suspense, useRef, Fragment, useId } from 'react';
@@ -1621,13 +1622,7 @@ function TechnicalGammaMap({
   gammaFlip: number | null;
 }) {
   // Pivot point calculations
-  const pp = (high + low + price) / 3;
-  const r1 = 2 * pp - low;
-  const s1 = 2 * pp - high;
-  const r2 = pp + (high - low);
-  const s2 = pp - (high - low);
-  const r3 = high + 2 * (pp - low);
-  const s3 = low - 2 * (pp - high);
+  const { pp, r1, r2, r3, s1, s2, s3 } = pivotLevels(high, low, price);
 
   // Group levels and filter nulls — 고가·저가를 못 받았으면 피벗은 전부 $0.00 이 되므로 넣지 않는다
   const rawLevels = !(high > 0 && low > 0) ? [] : [
