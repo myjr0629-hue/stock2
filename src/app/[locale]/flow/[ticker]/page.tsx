@@ -11,6 +11,7 @@
 // Does NOT touch the mobile apps or the app-view UI — a separate discovery surface.
 // ============================================================================
 import { whyLink } from '@/components/seo/WhyLink';
+import { earningsLink } from '@/components/seo/EarningsLink';
 import { readSessionQuote } from '@/services/whyPageService';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { cache } from 'react';
@@ -469,7 +470,7 @@ export default async function FlowTickerPage(
   if (!view) notFound();
   await markPageView('ticker', locale); // 사람 페이지뷰 — 응답 뒤 집계(lib/marketing/pageViewHuman)
   const { data, m, levelsFresh, levelsAsOf, proseFresh, lvl, priceIsClose } = view;
-  const [intent, why] = await Promise.all([getEarn(ticker), whyLink(ticker, locale)]);
+  const [intent, why, earnLink] = await Promise.all([getEarn(ticker), whyLink(ticker, locale), earningsLink(ticker, locale)]);
   const earnings = intent ? intentCopy(intent, locale) : null;
   const l = L[locale] ?? L.en;
   const cards = (data?.cards || []).filter((c) => c.plainTitle);
@@ -755,6 +756,8 @@ export default async function FlowTickerPage(
           <p key={term} style={S.gloss}><strong>{term}</strong> — <span style={{ color: '#55606B' }}>{def}</span></p>
         ))}
       </section>
+
+      {earnLink}
 
       {neighbors.length > 0 && (
         <section>
