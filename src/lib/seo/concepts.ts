@@ -43,11 +43,27 @@ export const CONCEPT_SLUGS = [
   'fomc-cpi-jobs-dates-2027',
   // [2026-12-26] «options expiration calendar 2027»·«triple witching 2027» — NYSE 2027 거래 달력(lib/seo/macroDates2027). 2027년 12월에 2028년으로.
   'options-expiration-dates-2027',
+  // [2026-12-27] «big tech earnings dates january 2027»·«GAFAM 決算 2027年1月 日程» — 저장된 일정으로 만드는 표(lib/seo/bigTechEarnings). 3월에 4월 실적 문구로 바꾼다.
+  'big-tech-earnings-dates',
 ] as const;
 export type ConceptSlug = (typeof CONCEPT_SLUGS)[number];
 
 export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   en: {
+    'big-tech-earnings-dates': {
+      slug: 'big-tech-earnings-dates',
+      title: 'Big Tech Earnings Dates, January–February 2027',
+      desc: 'When Apple, Microsoft, Alphabet, Amazon, Meta, Nvidia, Tesla and Netflix report next, which dates are confirmed, and the move options expect.',
+      h1: 'Big Tech earnings dates for January and February 2027',
+      lead: 'When Apple, Microsoft, Alphabet, Amazon, Meta, Nvidia, Tesla and Netflix report, which dates the companies have confirmed, and how far options expect each stock to move.',
+      sections: [
+        { h: 'Confirmed or estimated?', p: 'A date is marked confirmed only after the company itself announces it. Until then the table shows the earnings calendar date as an estimate, and it switches to confirmed once the announcement is in. A company can still change its date, so check its investor relations page as well.' },
+        { h: 'What time do the results come out?', p: 'If the company has given a time or said before the open or after the close, the table shows that. If it has not announced this report yet, we show the same session as its last report and say so. When a company reports after the close, the first price reaction is in after-hours trading, and the first regular session is the next trading day.' },
+        { h: 'How big a move do options expect?', p: 'The expected move is the size of the swing that option prices imply around the report, up or down. It says nothing about direction. Below it is the last report we recorded: the move options expected then, and how the stock actually closed. Tap a company for the details.' },
+        { h: 'Why these reports move the whole market', p: 'These companies carry a large weight in the S&P 500 and the Nasdaq 100, so a big reaction in one of them can move the index. What they say about AI spending also affects chip makers and other suppliers.' },
+      ],
+      related: ['bank-earnings-dates', 'fomc-cpi-jobs-dates-2027', 'earnings-expected-move'],
+    },
     'options-expiration-dates-2027': {
       slug: 'options-expiration-dates-2027',
       title: 'Options Expiration Dates 2027 and Triple Witching',
@@ -75,7 +91,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'Why stocks move on these days', p: 'Interest rates affect how much investors will pay for future profits, so a surprise in inflation or hiring can move the whole market within minutes. Growth stocks and small caps often move the most.' },
         { h: 'Can the dates change?', p: 'Yes. The Fed calls each meeting date tentative until the meeting before it, and the BLS can move a release. We checked both schedules on December 26, 2026.' },
       ],
-      related: ['bank-earnings-dates', 'options-expiration-dates-2027'],
+      related: ['bank-earnings-dates', 'big-tech-earnings-dates', 'options-expiration-dates-2027'],
     },
     'bank-earnings-dates': {
       slug: 'bank-earnings-dates',
@@ -89,7 +105,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'How big a move do options expect?', p: 'Option prices show how far traders expect a stock to move after the report, up or down. Tap a bank in the table to see its expected move, when quotes are available, next to how the stock actually moved after past reports.' },
         { h: 'If a bank is not in the table', p: 'Either the company has not announced its date or we have not confirmed it yet. US markets are closed on Monday, January 18 for Martin Luther King Jr. Day, so nothing trades that day. A company can still change its date, so check its investor relations page before you trade.' },
       ],
-      related: ['earnings-expected-move', 'google-sheets-earnings-date'],
+      related: ['big-tech-earnings-dates', 'earnings-expected-move', 'google-sheets-earnings-date'],
     },
     'google-sheets-earnings-date': {
       slug: 'google-sheets-earnings-date',
@@ -235,6 +251,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ko: {
+    'big-tech-earnings-dates': {
+      slug: 'big-tech-earnings-dates',
+      title: '빅테크 실적 발표일 2027년 1~2월 (한국 시간)',
+      desc: '애플, 마이크로소프트, 알파벳, 아마존, 메타, 엔비디아, 테슬라, 넷플릭스의 다음 실적 발표일을 한국 시간으로. 확정과 예정을 나누고 옵션 예상 변동폭도 함께 봅니다.',
+      h1: '2027년 1~2월 빅테크 실적 발표일',
+      lead: '애플, 마이크로소프트, 알파벳, 아마존, 메타, 엔비디아, 테슬라, 넷플릭스가 언제 발표하는지 한국 시간으로 모았습니다. 회사가 공지한 날짜와 아직 예정인 날짜를 나눠 표시합니다.',
+      sections: [
+        { h: '확정과 예정은 어떻게 다른가요?', p: '회사가 직접 날짜를 공지한 경우에만 확정으로 표시합니다. 그 전에는 실적 캘린더의 날짜를 예정으로 보여 주고, 공지가 확인되면 확정으로 바꿉니다. 회사가 날짜를 바꿀 수도 있으니 회사 IR 페이지도 함께 확인하세요.' },
+        { h: '한국 시간으로 언제 나오나요?', p: '미국 장 마감 후 발표는 한국 시간으로 다음 날 아침에 나옵니다. 그래서 표의 날짜가 미국 날짜보다 하루 늦습니다. 이번 발표를 아직 공지하지 않은 회사는 지난번과 같은 시간대로 보고 계산했고, 지난번 시간대도 모르면 미국 날짜를 그대로 적었습니다.' },
+        { h: '옵션은 얼마나 움직일 것으로 보나요?', p: '예상 변동폭은 실적 발표 전후로 주가가 위나 아래로 얼마나 움직일지 옵션 가격에 담긴 크기입니다. 방향은 알려 주지 않습니다. 그 아래에는 지난 발표 때의 예상과 실제 종가 변동을 적었습니다. 회사를 누르면 자세히 볼 수 있습니다.' },
+        { h: '빅테크 실적에 시장 전체가 움직이는 이유', p: 'S&P 500과 나스닥 100에서 차지하는 비중이 커서 한 회사가 크게 움직이면 지수도 함께 흔들립니다. AI 투자 계획은 반도체와 관련 부품 회사 주가에도 영향을 줍니다.' },
+      ],
+      related: ['bank-earnings-dates', 'fomc-cpi-jobs-dates-2027', 'earnings-expected-move'],
+    },
     'options-expiration-dates-2027': {
       slug: 'options-expiration-dates-2027',
       title: '2027년 미국 옵션 만기일·세 마녀의 날 일정',
@@ -262,7 +292,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: '이날 주가가 크게 움직이는 이유', p: '금리는 투자자가 기업의 미래 이익에 얼마를 낼지를 바꿉니다. 물가나 고용이 예상과 다르면 몇 분 안에 시장 전체가 움직이기도 하고, 성장주와 소형주가 더 크게 흔들리는 일이 많습니다.' },
         { h: '날짜가 바뀔 수도 있나요?', p: '네. 연준은 직전 회의에서 확정하기 전까지 날짜를 잠정 일정으로 두고, 노동통계국도 발표일을 옮길 수 있습니다. 두 곳의 일정은 2026년 12월 26일에 확인했습니다.' },
       ],
-      related: ['bank-earnings-dates', 'options-expiration-dates-2027'],
+      related: ['bank-earnings-dates', 'big-tech-earnings-dates', 'options-expiration-dates-2027'],
     },
     'bank-earnings-dates': {
       slug: 'bank-earnings-dates',
@@ -276,7 +306,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: '옵션은 얼마나 움직일 것으로 보나요?', p: '옵션 가격에는 발표 뒤 주가가 위나 아래로 얼마나 움직일지에 대한 예상이 들어 있습니다. 표에서 은행을 누르면 호가가 있을 때 예상 변동폭이 나오고, 지난 발표 뒤 실제 등락도 볼 수 있습니다.' },
         { h: '표에 없는 은행은', p: '회사가 아직 날짜를 공지하지 않았거나 저희가 확인하지 못한 곳입니다. 1월 18일(월)은 마틴 루서 킹의 날로 미국 증시가 쉽니다. 발표일은 바뀔 수 있으니 매매 전에는 회사 IR 페이지에서도 확인하세요.' },
       ],
-      related: ['earnings-expected-move', 'google-sheets-earnings-date'],
+      related: ['big-tech-earnings-dates', 'earnings-expected-move', 'google-sheets-earnings-date'],
     },
     'google-sheets-earnings-date': {
       slug: 'google-sheets-earnings-date',
@@ -422,6 +452,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ja: {
+    'big-tech-earnings-dates': {
+      slug: 'big-tech-earnings-dates',
+      title: 'GAFAM・テスラの決算日 2027年1月〜2月（日本時間）',
+      desc: 'アップル、マイクロソフト、アルファベット、アマゾン、メタ、エヌビディア、テスラ、ネットフリックスの次の決算日を日本時間で一覧。確定と予定を分け、オプションの予想変動幅も掲載しています。',
+      h1: '2027年1月〜2月 GAFAM・テスラの決算日',
+      lead: 'アップル、マイクロソフト、アルファベット、アマゾン、メタ、エヌビディア、テスラ、ネットフリックスの決算日を日本時間でまとめました。企業が発表した日付と、まだ予定の日付を分けて表示しています。',
+      sections: [
+        { h: '確定と予定の違いは？', p: '企業が自ら日付を発表した場合だけ「確定」と表示します。それまでは決算カレンダーの日付を「予定」として載せ、発表を確認したら「確定」に切り替えます。日付は変更されることもあるので、企業のIRページも合わせて確認してください。' },
+        { h: '日本時間ではいつ出る？', p: '米国の引け後に発表される決算は、日本時間では翌日の朝に出ます。そのため表の日付は米国の日付より1日後になります。今回の日程をまだ発表していない企業は、前回と同じ時間帯と仮定して計算しています。前回の時間帯も分からない場合は、米国の日付をそのまま載せています。' },
+        { h: 'オプションはどれくらいの値動きを見込んでいる？', p: '予想変動幅は、決算の前後に株価が上下どちらかへどれだけ動くかをオプション価格から読み取った大きさです。方向は示しません。その下に、前回の決算での予想と実際の終値変動を載せています。企業名を押すと詳しく見られます。' },
+        { h: 'なぜ市場全体が動くのか', p: 'S&P500とナスダック100に占める割合が大きいため、1社が大きく動くと指数も揺れます。AI投資の計画は、半導体や関連部品の企業の株価にも影響します。' },
+      ],
+      related: ['bank-earnings-dates', 'fomc-cpi-jobs-dates-2027', 'earnings-expected-move'],
+    },
     'options-expiration-dates-2027': {
       slug: 'options-expiration-dates-2027',
       title: '2027年 米国オプション満期日・メジャーSQの日程',
@@ -449,7 +493,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'この日に株価が大きく動く理由', p: '金利が変わると、投資家が企業の将来の利益に払う値段も変わります。物価や雇用が予想と違うと、数分で市場全体が動くことがあります。成長株や小型株は特に大きく動きがちです。' },
         { h: '日程は変わる？', p: '変わることがあります。FRBは直前の会合で確定するまで各会合を暫定日程としており、米労働統計局も発表日を変更する場合があります。どちらの日程も2026年12月26日に確認しました。' },
       ],
-      related: ['bank-earnings-dates', 'options-expiration-dates-2027'],
+      related: ['bank-earnings-dates', 'big-tech-earnings-dates', 'options-expiration-dates-2027'],
     },
     'bank-earnings-dates': {
       slug: 'bank-earnings-dates',
@@ -463,7 +507,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'オプションはどれくらいの値動きを見込んでいる？', p: 'オプション価格には、発表後に株価が上下どちらかへどれだけ動くかという予想が含まれます。表の銀行を押すと、気配がある場合は予想変動幅が表示され、過去の発表後の実際の騰落も確認できます。' },
         { h: '表にない銀行は', p: '企業がまだ日程を発表していないか、当社で確認できていない銀行です。1月18日（月）はキング牧師記念日で米国市場は休場です。決算日は変わることがあるので、売買の前に企業のIRページでも確認してください。' },
       ],
-      related: ['earnings-expected-move', 'google-sheets-earnings-date'],
+      related: ['big-tech-earnings-dates', 'earnings-expected-move', 'google-sheets-earnings-date'],
     },
     'google-sheets-earnings-date': {
       slug: 'google-sheets-earnings-date',

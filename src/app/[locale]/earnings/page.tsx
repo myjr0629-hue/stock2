@@ -5,6 +5,7 @@
 // ============================================================================
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { bankLink } from '@/lib/seo/bankEarnings';
+import { bigTechLink } from '@/lib/seo/bigTechEarnings';
 import type { Metadata } from 'next';
 import { CalendarAdd } from '@/components/seo/CalendarAdd';
 import { earningsIcsPath, earningsIcsTitle } from '@/lib/seo/earningsIcs';
@@ -209,6 +210,7 @@ export default async function EarningsHubPage({ params }: Props) {
         <a href={`/${l}/receipts/earnings`}>{c.moreReceipts}</a>
         <a href={`/${l}/learn/earnings-expected-move`}>{c.moreLearn}</a>
         {bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
+        {bigTechLink(l) && <a href={`/${l}/learn/big-tech-earnings-dates`}>{bigTechLink(l)}</a>}
         {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
         <a href={`/${l}/tools/expected-move`}>{EM_COPY[l].h1}</a>
       </div>

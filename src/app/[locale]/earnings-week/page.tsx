@@ -12,6 +12,7 @@
 import { santaLink } from '@/lib/seo/santaRally';
 import { isUsMarketHoliday } from '@/lib/marketCalendar';
 import { bankLink } from '@/lib/seo/bankEarnings';
+import { bigTechLink } from '@/lib/seo/bigTechEarnings';
 import type { Metadata } from 'next';
 import { after } from 'next/server';
 import { publicBase } from '@/lib/net/publicBase';
@@ -335,6 +336,7 @@ export default async function EarningsWeekPage({ params }: Params) {
           <a href={`/${l}/options-flow`}>{c.moreOf}</a>
           {santaLink(l) && <a href={`/${l}/santa-rally`}>{santaLink(l)}</a>}
           {bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
+          {bigTechLink(l) && <a href={`/${l}/learn/big-tech-earnings-dates`}>{bigTechLink(l)}</a>}
           {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
         <a href={`/${l}/tools/expected-move`}>{EM_COPY[l].h1}</a>
           <a href={`/${l}/tickers`}>{c.moreAll}</a>

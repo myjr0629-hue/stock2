@@ -6,6 +6,7 @@
 import { whyLink } from '@/components/seo/WhyLink';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { BANKS, bankLink } from '@/lib/seo/bankEarnings';
+import { BIG_TECH, bigTechLink } from '@/lib/seo/bigTechEarnings';
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { publicBase } from '@/lib/net/publicBase';
@@ -294,6 +295,7 @@ export default async function EarningsTickerPage(props: Props) {
           <a href={`/${l}/receipts/earnings`}>{c.moreReceipts}</a>
           <a href={`/${l}/learn/earnings-expected-move`}>{c.moreLearn}</a>
           {(BANKS as readonly string[]).includes(ticker) && bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
+          {(BIG_TECH as readonly string[]).includes(ticker) && bigTechLink(l) && <a href={`/${l}/learn/big-tech-earnings-dates`}>{bigTechLink(l)}</a>}
         </div>
       </section>
 
