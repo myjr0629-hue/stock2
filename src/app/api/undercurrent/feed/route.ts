@@ -9,11 +9,12 @@
 // ============================================================================
 
 import { NextResponse } from 'next/server';
-import { getFromCache, setInCache } from '@/services/redisClient';
+import { getFromCache, mgetFromCache, setInCache } from '@/services/redisClient';
 import {
   reconcileOptionMoney, normLocale, buildSystem, storyPayload, invokeJSON, ucCardsGate, enforceLanguage, enforceAmounts, enforceLean, serveSWR,
 } from '../shared';
 import { getFreshCore } from '../feedCore';
+import { firstVerdict, pulseOf, shareVerdicts } from '../verdict';
 import { pacingKnobs, BASELINE_KNOBS } from '@/lib/ai/creditPacing';
 
 export const dynamic = 'force-dynamic';
@@ -24,13 +25,18 @@ export const maxDuration = 60;
 //   40분으로 늘려 강제 재생성을 3분의 1로 줄인다 — 화면은 여전히 당일치다.
 const FEED_TTL_SEC = BASELINE_KNOBS.ucFeedFreshSec;   // 기본 40분 — 실제 수명은 페이싱 조절기(lib/ai/creditPacing)가 정한다(5~60분)
 
+const feedKey = (loc: string) => `undercurrent:feed:v9:${loc}`; // v9: money reads name the session day, never «yesterday» (2026-09-28) · v8: flush feeds built from the poisoned empty-money core (2026-07-14)
+/** 다른 두 언어의 저장본 카드 — 괴리 판정을 셋이 같게 쓴다(../verdict). 못 읽으면 이 언어 판정만 쓴다. */
+const siblingCards = async (loc: string) =>
+  (await mgetFromCache<any>(['ko', 'en', 'ja'].filter((l) => l !== loc).map(feedKey)).catch(() => [])).map((b) => b?.cards);
+
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const loc = normLocale(searchParams.get('locale'));
   const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '12', 10) || 12, 1), 16);
   const skipCache = searchParams.get('refresh') === '1';
   const knobs = await pacingKnobs();   // 400ms 안에 못 읽으면 기본 값(= 조절기 이전 동작)
-  const cacheKey = `undercurrent:feed:v9:${loc}`; // v9: money reads name the session day, never «yesterday» (2026-09-28) · v8: flush feeds built from the poisoned empty-money core (2026-07-14)
+  const cacheKey = feedKey(loc);
 
   // SWR: a normal request never blocks on generation — stale is served instantly and
   // the client triggers a refresh=1 regeneration. Only an empty cache generates inline.
@@ -87,6 +93,9 @@ ${storyPayload(stories, loc)}`;
       };
     });
 
+    // 4.2) 같은 이야기·같은 돈의 방향이면 처음 판정을 유지한다 — 문장만 다시 쓴다(../verdict)
+    for (const c of cards) c.divergence = c.hasMoneyData && firstVerdict(c, prev?.cards);
+
     // 4.5) language guard — translate any field the model left in English
     // (titles leak through even with the system rule; body text rarely does)
     await enforceLanguage(loc, cards, ['plainTitle', 'whyItMatters', 'moneyRead', 'tag']);
@@ -97,19 +106,15 @@ ${storyPayload(stories, loc)}`;
     const leanFixed = enforceLean(loc, cards, { sourceOf: (i) => ({ title: stories[i]?.title || '' }) });
     if (leanFixed) console.warn(`[UC feed] ${loc}: 방향 모순·깨진 글자 ${leanFixed}칸 교체`);
 
-    // 5) feed-level pulse — the glanceable market mood (lock-in: re-check it)
-    const pulse = {
-      bullish: cards.filter((c) => c.moneyMood === 'bullish').length,
-      cautious: cards.filter((c) => c.moneyMood === 'cautious').length,
-      neutral: cards.filter((c) => c.moneyMood === 'neutral').length,
-      divergences: cards.filter((c) => c.divergence).length,
-    };
+    // 5) 저장은 이 언어 AI 의 판정 — 세 언어 공용 판정과 집계(pulse)는 나갈 때 만든다(아래 shareVerdicts)
 
     // [SCOREBOARD] Persist today's divergence signals so the scoreboard can
     // resolve them at D+3 close ("그때 돈이 맞았나") — the app's trust loop.
     // Deduped by (ticker, ET date) across locales; capped at 200 signals.
     try {
-      const divs = cards.filter((c) => c.divergence && c.money?.price);
+      const judged = cards.map((c) => ({ ...c }));
+      shareVerdicts(judged, await siblingCards(loc));
+      const divs = judged.filter((c) => c.divergence && c.money?.price);
       if (divs.length) {
         const KEY = 'undercurrent:scoreboard:signals:v1';
         const doc = (await getFromCache<any[]>(KEY)) || [];
@@ -130,15 +135,17 @@ ${storyPayload(stories, loc)}`;
     } catch { /* non-critical */ }
 
     // _coreSig powers the AI-skip above (never rendered by the client)
-    return { success: true, locale: loc, count: cards.length, pulse, cards, _coreSig: core.sig };
+    return { success: true, locale: loc, count: cards.length, pulse: pulseOf(cards), cards, _coreSig: core.sig };
   };
 
   try {
     const res = await serveSWR({ key: cacheKey, freshSec: knobs.ucFeedFreshSec, baselineFreshSec: FEED_TTL_SEC, refresh: skipCache, generate });
     if (!res) return NextResponse.json({ success: false, error: 'unavailable', cards: [] }, { status: 503 });
-    await reconcileOptionMoney(loc, (res.body as any)?.cards ?? []);
+    const [siblings] = await Promise.all([siblingCards(loc), reconcileOptionMoney(loc, (res.body as any)?.cards ?? [])]);
     // 캐시(최대 24시간·같은 내용 재사용)에서 나가는 카드도 금액을 다시 본다 — AI 호출 없음
     if (Array.isArray((res.body as any)?.cards)) { enforceAmounts(loc, (res.body as any).cards); enforceLean(loc, (res.body as any).cards); }
+    const cards = (res.body as any)?.cards;
+    if (Array.isArray(cards)) { shareVerdicts(cards, siblings); (res.body as any).pulse = pulseOf(cards); }
     return NextResponse.json({ ...res.body, _cached: true, _stale: res.stale });
   } catch (e: any) {
     return NextResponse.json({ success: false, error: e?.message || 'failed', cards: [] }, { status: 500 });

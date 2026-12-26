@@ -160,6 +160,7 @@ t('소비자 센서스: 앱 표면(app-view·components/app·hooks·lib/app)과 
     'src/stores/dashboardStore.ts',              // 웹 대시보드 스토어
     'src/app/api/undercurrent/shared.ts',        // UC — volumePutCall() 로 뒤집어 쓴다(9/30)
     'src/app/api/undercurrent/feedCore.ts',      // null 검사
+    'src/app/api/undercurrent/verdict.ts',       // UC 공용 판정 — volumePutCall() 로 뒤집어 쓴다(12/27)
     'src/app/api/undercurrent/ticker/route.ts',  // UC — 뒤집어 쓴다
     'src/app/api/wim/today/route.ts',            // WIM — 뒤집어 쓴다
     'src/lib/ai/ucNumbers.ts',                   // UC 숫자 대조(거래량 콜÷풋 후보)
