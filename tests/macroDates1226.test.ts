@@ -11,6 +11,7 @@ const get = (l: 'ko' | 'ja' | 'en', id: string) => macroBlocks(l).find((b) => b.
 assert.equal(get('ko', 'fomc')[0].when, '한국 시간 1월 28일(목) 04:00');
 assert.equal(get('ko', 'fomc')[1].when, '한국 시간 3월 18일(목) 03:00');
 assert.equal(get('ko', 'fomc')[7].when, '한국 시간 11월 18일(목) 04:00');
+assert.equal(get('ko', 'fomc')[6].when, '전략 회의 · 금리 결정 없음'); assert.equal(get('en', 'fomc').filter((r) => /ET$/.test(r.when)).length, 7);
 assert.equal(get('ko', 'cpi')[0].when, '한국 시간 1월 13일(수) 22:30');
 assert.equal(get('ja', 'jobs')[3].when, '日本時間 4月2日(金) 21:30');
 assert.equal(get('en', 'fomc')[1].label, 'March 16–17 + projections'); assert.equal(get('en', 'cpi')[0].label, 'December data');
