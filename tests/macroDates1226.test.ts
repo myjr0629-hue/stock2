@@ -1,6 +1,7 @@
 // 2027 연준·물가·고용 일정 — 요일·개수·현지 시각이 본문과 같다
 import assert from 'node:assert/strict';
-import { CPI_2027, FOMC_2027, JOBS_2027, macroBlocks, macroLink } from '../src/lib/seo/macroDates2027';
+import { CPI_2027, FOMC_2027, JOBS_2027, macroBlocks, macroLink, OPEX_2027, WITCHING_2027, opexRows } from '../src/lib/seo/macroDates2027';
+import { isNonTradingDay } from '../src/lib/marketCalendar';
 import { CONCEPTS } from '../src/lib/seo/concepts';
 const wd = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
 assert.equal(FOMC_2027.length, 8); assert.equal(CPI_2027.length, 12); assert.equal(JOBS_2027.length, 12);
@@ -20,4 +21,14 @@ for (const l of ['en', 'ko', 'ja'] as const) {
   assert.ok(c.title.length <= 60 && c.desc.length <= 185); assert.ok(!/undefined|NaN|null/.test(JSON.stringify(macroBlocks(l))));
 }
 assert.ok(macroLink('ko')); assert.equal(macroLink('en', Date.parse('2027-12-12T00:00:00Z')), null);
+// 옵션 만기 — 셋째 금요일, 휴장이면 직전 거래일
+OPEX_2027.forEach((d, i) => {
+  const first = new Date(Date.UTC(2027, i, 1)).getUTCDay();
+  let day = 1 + ((5 - first + 7) % 7) + 14, x = '';
+  do { x = `2027-${String(i + 1).padStart(2, '0')}-${String(day--).padStart(2, '0')}`; } while (isNonTradingDay(x));
+  assert.equal(d, x);
+});
+assert.ok(WITCHING_2027.every((d) => (OPEX_2027 as readonly string[]).includes(d)));
+assert.equal(opexRows('ko')[5].label, '6월 · 세 마녀의 날'); assert.equal(opexRows('ko')[5].when, '한국 시간 6월 18일(금) 05:00'); assert.equal(opexRows('en')[0].when, '4:00 PM ET');
+for (const l of ['en', 'ko', 'ja'] as const) { const c = CONCEPTS[l]['options-expiration-dates-2027']; assert.ok(c.title.length <= 60 && c.desc.length <= 185); }
 console.log('2027 경제 일정 통과', get('ja', 'fomc')[1]);

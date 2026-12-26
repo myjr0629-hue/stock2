@@ -15,7 +15,7 @@ export interface MacroRow { key: string; label: string; date: string; when: stri
 export interface MacroBlock { id: 'fomc' | 'cpi' | 'jobs'; h: string; rows: MacroRow[] }
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const refMonth = (i: number, l: Loc) => { const m = (i + 11) % 12; return { en: `${MON[m]} data`, ko: `${m + 1}월분`, ja: `${m + 1}月分` }[l]; };
-const when = (date: string, etTime: string, l: Loc) => localWhenText({ date, hour: '', etTime }, l) ?? `${etTime === '14:00' ? '2:00 PM' : '8:30 AM'} ET`;
+const when = (date: string, etTime: string, l: Loc) => localWhenText({ date, hour: '', etTime }, l) ?? `${{ '14:00': '2:00 PM', '08:30': '8:30 AM', '16:00': '4:00 PM' }[etTime]} ET`;
 const md = (ymd: string) => [Number(ymd.slice(5, 7)), Number(ymd.slice(8))] as const;
 const span = (a: string, b: string, l: Loc) => {
   const [m, d] = md(a), [, e] = md(b);
@@ -31,6 +31,15 @@ export function macroBlocks(l: Loc): MacroBlock[] {
     { id: 'cpi', h: { en: 'CPI release dates, 2027', ko: '2027년 소비자물가지수(CPI) 발표일', ja: '2027年 消費者物価指数（CPI）発表日' }[l], rows: rel(CPI_2027) },
     { id: 'jobs', h: { en: 'Jobs report dates, 2027', ko: '2027년 고용보고서(비농업 고용) 발표일', ja: '2027年 雇用統計の発表日' }[l], rows: rel(JOBS_2027) },
   ];
+}
+
+// 2027년 월물 옵션 만기 — NYSE 2027 거래 달력(ICE_NYSE_2027_Yearly_Trading_Calendar.pdf, 12/22 기준)의 노란 칸을 옮김(2026-12-26 확인).
+//   6월은 셋째 금요일(6/18)이 준틴스 대체 휴장이라 목요일. 분기월 넷 = 지수선물·지수옵션·개별주식옵션 동시 만기.
+export const OPEX_2027 = ['2027-01-15', '2027-02-19', '2027-03-19', '2027-04-16', '2027-05-21', '2027-06-17', '2027-07-16', '2027-08-20', '2027-09-17', '2027-10-15', '2027-11-19', '2027-12-17'] as const;
+export const WITCHING_2027: readonly string[] = ['2027-03-19', '2027-06-17', '2027-09-17', '2027-12-17'];
+export function opexRows(l: Loc): MacroRow[] {
+  const w = { en: ' · triple witching', ko: ' · 세 마녀의 날', ja: '・メジャーSQ' }[l];
+  return OPEX_2027.map((d, i) => ({ key: d, label: ({ en: MON[i], ko: `${i + 1}월`, ja: `${i + 1}月` }[l]) + (WITCHING_2027.includes(d) ? w : ''), date: longDate(d, l), when: when(d, '16:00', l) }));
 }
 
 /** 다른 화면에서 이 일정으로 가는 문구 — 2027년 마지막 발표(12/10)가 지나면 사라진다 */

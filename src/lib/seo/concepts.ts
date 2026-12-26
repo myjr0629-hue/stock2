@@ -41,11 +41,27 @@ export const CONCEPT_SLUGS = [
   'bank-earnings-dates',
   // [2026-12-26] «FOMC 2027 dates»·«CPI release dates 2027»·«2027년 FOMC 일정 한국시간» — 공식 일정표(lib/seo/macroDates2027). 2027년 12월에 2028년으로.
   'fomc-cpi-jobs-dates-2027',
+  // [2026-12-26] «options expiration calendar 2027»·«triple witching 2027» — NYSE 2027 거래 달력(lib/seo/macroDates2027). 2027년 12월에 2028년으로.
+  'options-expiration-dates-2027',
 ] as const;
 export type ConceptSlug = (typeof CONCEPT_SLUGS)[number];
 
 export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   en: {
+    'options-expiration-dates-2027': {
+      slug: 'options-expiration-dates-2027',
+      title: 'Options Expiration Dates 2027 and Triple Witching',
+      desc: 'All 12 monthly US stock options expiration dates in 2027 and the four triple witching days, from the NYSE calendar. June moves to Thursday the 17th.',
+      h1: 'US options expiration dates for 2027',
+      lead: 'Monthly US stock options expire on the third Friday, starting with January 15, 2027. June is the exception: the market is closed on Friday, June 18, so options expire on Thursday, June 17.',
+      sections: [
+        { h: 'What is triple witching?', p: 'It is the day when stock index futures, stock index options and single-stock options all expire together. In 2027 it falls on March 19, June 17, September 17 and December 17. Trading volume usually jumps, most of all in the last hour.' },
+        { h: 'What time do the options expire?', p: 'Expiring stock options trade until the market closes at 4:00 PM ET that day. Contracts that finish in the money by at least one cent are normally exercised automatically, so close any position you do not want to turn into shares.' },
+        { h: 'What about weekly options?', p: 'Many large stocks and ETFs also have options that expire every Friday, and a few expire on other days too. The table shows only the monthly contracts, which usually hold the most open interest.' },
+        { h: 'Why expiration can affect the stock price', p: 'Market makers who sold options hedge with shares and adjust those hedges as expiration gets closer. Some traders watch max pain, the price where option buyers would lose the most at expiration. It is a reference point and does not predict where the stock will close.' },
+      ],
+      related: ['max-pain', 'open-interest', 'fomc-cpi-jobs-dates-2027'],
+    },
     'fomc-cpi-jobs-dates-2027': {
       slug: 'fomc-cpi-jobs-dates-2027',
       title: '2027 FOMC, CPI and Jobs Report Dates (Official Schedule)',
@@ -59,7 +75,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'Why stocks move on these days', p: 'Interest rates affect how much investors will pay for future profits, so a surprise in inflation or hiring can move the whole market within minutes. Growth stocks and small caps often move the most.' },
         { h: 'Can the dates change?', p: 'Yes. The Fed calls each meeting date tentative until the meeting before it, and the BLS can move a release. We checked both schedules on December 26, 2026.' },
       ],
-      related: ['bank-earnings-dates', 'market-selloff'],
+      related: ['bank-earnings-dates', 'options-expiration-dates-2027'],
     },
     'bank-earnings-dates': {
       slug: 'bank-earnings-dates',
@@ -116,7 +132,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'When it matters and when it does not', p: 'The pull is strongest in the last days before a monthly expiry on a liquid name with concentrated open interest. It is close to meaningless right after a new cycle opens, or when news is repricing the stock faster than dealers can hedge.' },
         { h: 'How we show it', p: 'We publish max pain next to the current price so the gap is visible at a glance. A wide gap late in an expiry cycle is the setup worth noticing; the same gap on the first day of a cycle usually is not.' },
       ],
-      related: ['gamma-exposure', 'call-wall', 'open-interest'],
+      related: ['gamma-exposure', 'call-wall', 'open-interest', 'options-expiration-dates-2027'],
     },
     'gamma-exposure': {
       slug: 'gamma-exposure',
@@ -219,6 +235,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ko: {
+    'options-expiration-dates-2027': {
+      slug: 'options-expiration-dates-2027',
+      title: '2027년 미국 옵션 만기일·세 마녀의 날 일정',
+      desc: '2027년 미국 주식 월물 옵션 만기일 12번과 세 마녀의 날 4번을 한국 시간과 함께 정리했습니다. 뉴욕증권거래소 달력 기준이며 6월은 17일(목)입니다.',
+      h1: '2027년 미국 옵션 만기일',
+      lead: '미국 주식의 월물 옵션은 매달 셋째 금요일에 만기가 돌아옵니다. 2027년 첫 만기는 1월 15일입니다. 6월만 다릅니다. 셋째 금요일인 18일이 휴장이라 하루 앞선 17일(목)에 만기가 됩니다.',
+      sections: [
+        { h: '세 마녀의 날은 언제인가요?', p: '주가지수 선물, 주가지수 옵션, 개별 주식 옵션이 한꺼번에 만기를 맞는 날입니다. 2027년에는 3월 19일, 6월 17일, 9월 17일, 12월 17일입니다. 거래량이 평소보다 크게 늘고, 특히 마감 전 한 시간에 몰립니다.' },
+        { h: '한국 시간으로 몇 시에 끝나나요?', p: '만기가 된 주식 옵션은 그날 미국 정규장이 끝날 때까지 거래됩니다. 한국 시간으로는 다음 날 새벽 6시, 서머타임에는 새벽 5시입니다. 1센트라도 이익 구간에서 끝난 계약은 보통 자동으로 행사되니, 주식으로 받고 싶지 않다면 그 전에 정리해야 합니다.' },
+        { h: '위클리 옵션은요?', p: '대형주와 ETF 상당수는 매주 금요일에 만기가 되는 옵션도 있고, 일부는 다른 요일에도 만기가 있습니다. 표에는 보통 미결제약정이 가장 많이 쌓이는 월물만 실었습니다.' },
+        { h: '만기일이 주가에 영향을 주는 이유', p: '옵션을 판 시장조성자는 주식으로 위험을 줄이는데, 만기가 가까워질수록 그 물량을 자주 조정합니다. 옵션 매수자의 손실이 가장 커지는 가격인 맥스페인을 참고하는 투자자도 있습니다. 다만 참고 가격일 뿐 종가를 예측하지는 못합니다.' },
+      ],
+      related: ['max-pain', 'open-interest', 'fomc-cpi-jobs-dates-2027'],
+    },
     'fomc-cpi-jobs-dates-2027': {
       slug: 'fomc-cpi-jobs-dates-2027',
       title: '2027년 FOMC 일정·미국 CPI·고용 발표일 (한국 시간)',
@@ -232,7 +262,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: '이날 주가가 크게 움직이는 이유', p: '금리는 투자자가 기업의 미래 이익에 얼마를 낼지를 바꿉니다. 물가나 고용이 예상과 다르면 몇 분 안에 시장 전체가 움직이기도 하고, 성장주와 소형주가 더 크게 흔들리는 일이 많습니다.' },
         { h: '날짜가 바뀔 수도 있나요?', p: '네. 연준은 직전 회의에서 확정하기 전까지 날짜를 잠정 일정으로 두고, 노동통계국도 발표일을 옮길 수 있습니다. 두 곳의 일정은 2026년 12월 26일에 확인했습니다.' },
       ],
-      related: ['bank-earnings-dates', 'market-selloff'],
+      related: ['bank-earnings-dates', 'options-expiration-dates-2027'],
     },
     'bank-earnings-dates': {
       slug: 'bank-earnings-dates',
@@ -289,7 +319,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: '의미 있을 때와 없을 때', p: '월물 만기 직전 며칠, 유동성 있는 종목, 미결제약정이 한 곳에 몰렸을 때 가장 강합니다. 새 사이클이 막 열린 직후나, 딜러가 헤지하는 속도보다 뉴스가 주가를 다시 매기는 속도가 빠를 때는 거의 무의미합니다.' },
         { h: '우리 화면에서', p: '현재가 바로 옆에 맥스페인을 띄워 격차가 한눈에 보이게 했습니다. 만기 사이클 후반의 큰 격차가 눈여겨볼 구도이고, 사이클 첫날의 같은 격차는 보통 아닙니다.' },
       ],
-      related: ['gamma-exposure', 'call-wall', 'open-interest'],
+      related: ['gamma-exposure', 'call-wall', 'open-interest', 'options-expiration-dates-2027'],
     },
     'gamma-exposure': {
       slug: 'gamma-exposure',
@@ -392,6 +422,20 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
   },
 
   ja: {
+    'options-expiration-dates-2027': {
+      slug: 'options-expiration-dates-2027',
+      title: '2027年 米国オプション満期日・メジャーSQの日程',
+      desc: '2027年の米国株オプション（月次）の満期日12回と、メジャーSQにあたる4回を日本時間とともに掲載。NYSEのカレンダーに基づき、6月は17日（木）です。',
+      h1: '2027年の米国オプション満期日',
+      lead: '米国株の月次オプションは毎月第3金曜日に満期を迎えます。2027年の最初の満期日は1月15日です。6月だけは第3金曜日の18日が休場のため、1日早い17日（木）になります。',
+      sections: [
+        { h: '米国のメジャーSQはいつ？', p: '株価指数先物、株価指数オプション、個別株オプションの満期が重なる日で、米国ではトリプルウィッチングと呼ばれます。2027年は3月19日、6月17日、9月17日、12月17日です。売買高が普段より大きく増え、特に引け前の1時間に集中します。' },
+        { h: '日本時間では何時まで？', p: '満期を迎える株式オプションは、その日の米国市場が閉まるまで取引されます。日本時間では翌日の午前6時、夏時間は午前5時です。1セントでも利益が出る状態で終わった契約は通常自動で権利行使されるため、株式で受け取りたくない場合は先に決済しておく必要があります。' },
+        { h: 'ウィークリーオプションは？', p: '大型株やETFの多くには毎週金曜日に満期を迎えるオプションもあり、ほかの曜日に満期があるものもあります。表には、建玉が最も積み上がりやすい月次の満期日だけを載せています。' },
+        { h: '満期日が株価に影響する理由', p: 'オプションを売ったマーケットメイカーは株式でリスクを抑えており、満期が近づくほどその量をこまめに調整します。オプションの買い手の損失が最も大きくなる価格、マックスペインを参考にする投資家もいます。ただし目安の一つで、終値を予測するものではありません。' },
+      ],
+      related: ['max-pain', 'open-interest', 'fomc-cpi-jobs-dates-2027'],
+    },
     'fomc-cpi-jobs-dates-2027': {
       slug: 'fomc-cpi-jobs-dates-2027',
       title: '2027年 FOMC日程・米国CPI・雇用統計の発表日（日本時間）',
@@ -405,7 +449,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'この日に株価が大きく動く理由', p: '金利が変わると、投資家が企業の将来の利益に払う値段も変わります。物価や雇用が予想と違うと、数分で市場全体が動くことがあります。成長株や小型株は特に大きく動きがちです。' },
         { h: '日程は変わる？', p: '変わることがあります。FRBは直前の会合で確定するまで各会合を暫定日程としており、米労働統計局も発表日を変更する場合があります。どちらの日程も2026年12月26日に確認しました。' },
       ],
-      related: ['bank-earnings-dates', 'market-selloff'],
+      related: ['bank-earnings-dates', 'options-expiration-dates-2027'],
     },
     'bank-earnings-dates': {
       slug: 'bank-earnings-dates',
@@ -462,7 +506,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: '効く場面と効かない場面', p: '月限の満期直前の数日、流動性のある銘柄、建玉が一点に集中しているときに最も強く働きます。新しいサイクルが始まった直後や、ディーラーのヘッジより速くニュースが株価を値洗いしているときはほぼ無意味です。' },
         { h: '当社の表示', p: '現在値のすぐ横にマックスペインを置き、乖離が一目で分かるようにしています。満期サイクル後半の大きな乖離が注目すべき構図で、サイクル初日の同じ乖離は通常そうではありません。' },
       ],
-      related: ['gamma-exposure', 'call-wall', 'open-interest'],
+      related: ['gamma-exposure', 'call-wall', 'open-interest', 'options-expiration-dates-2027'],
     },
     'gamma-exposure': {
       slug: 'gamma-exposure',

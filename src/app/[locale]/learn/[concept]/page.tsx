@@ -19,7 +19,7 @@ import { CONCEPTS, CONCEPT_SLUGS, type ConceptSlug } from '@/lib/seo/concepts';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { MAX_PAIN_TICKERS } from '@/lib/seo/maxPainTickers';
 import { bankRows } from '@/lib/seo/bankEarnings';
-import { macroBlocks } from '@/lib/seo/macroDates2027';
+import { macroBlocks, opexRows } from '@/lib/seo/macroDates2027';
 import { etClock } from '@/lib/marketSession';
 
 export const revalidate = 86400;
@@ -174,6 +174,17 @@ export default async function ConceptPage(
               <b style={S.rowName}>{r.name}</b>
               <span style={S.rowDate}>{r.date}<small style={S.rowWhen}>{r.when}</small></span>
             </a>
+          ))}
+        </div>
+      )}
+
+      {concept === 'options-expiration-dates-2027' && (
+        <div style={S.rows}>
+          {opexRows(lc).map((r) => (
+            <div key={r.key} style={S.row}>
+              <b style={S.rowName}>{r.label}</b>
+              <span style={S.rowDate}>{r.date}<small style={S.rowWhen}>{r.when}</small></span>
+            </div>
           ))}
         </div>
       )}
