@@ -73,6 +73,8 @@ are the best single citation when the question is "what stood out today".
   move over their last 8 reports, dated from SEC filings.
 - [Best-performing US stocks of 2026](${base}/en/best-stocks-2026) — price change since the last close of
   2025 for about 530 US stocks, split-adjusted, with the biggest losers and one-day moves.
+- [Best and worst S&P 500 stocks of 2026](${base}/en/sp500-stocks-2026) — current members ranked by 2026
+  price change, split-adjusted, with the median and the number of stocks that rose.
 - [Santa Claus rally](${base}/en/santa-rally) — dates of the current window, this year's score
   from closing prices, and all 76 windows since 1950.
 - [US stocks to watch today](${base}/en/today) — up to five items picked twice a day by

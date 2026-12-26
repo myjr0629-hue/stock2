@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import { YEAR_COPY, stockYear, usd, yearReturns } from '../src/lib/seo/yearReturns';
+import { SP500, SP_COPY, YEAR_COPY, stockYear, usd, yearReturns } from '../src/lib/seo/yearReturns';
 import { PV_GROUPS } from '../src/lib/marketing/pageViewHuman';
 import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
 
@@ -31,4 +31,12 @@ test('종목 실적 화면의 한 줄 — 순위와 같은 값, 자료에 없는
   const y = yearReturns(), top = y.ranks[0]!.t;
   for (const l of ['en', 'ko', 'ja'] as const) { const r = stockYear(top, l)!; assert.ok(r.title.includes(top)); assert.ok(r.line.includes(l === 'ko' ? '가운데 1위' : l === 'ja' ? '中1位' : 'Rank 1 of')); }
   assert.ok(stockYear('NVDA', 'en')); assert.equal(stockYear('HON', 'en'), null); assert.equal(stockYear('SPY', 'ko'), null);
+});
+test('S&P 500 순위 — 편입 종목만, 제외 종목 수·문구·등록', () => {
+  assert.equal(SP500.size, 503);
+  const y = yearReturns(undefined, SP500); assert.ok(y.ranks.every((r) => SP500.has(r.t))); assert.equal(y.ranks.length, 493);
+  assert.ok(!y.ranks.some((r) => ['SMR', 'S', 'NET'].includes(r.t))); assert.equal(yearReturns().ranks.length > y.ranks.length, true);
+  const a = { n: 493, top: 'Moderna (MRNA)', topPct: '+750.7%', second: 'Sandisk (SNDK)', secondPct: '+194.8%', last: 'Fair Isaac (FICO)', lastPct: '−62.4%', spy: '+8.6%', up: 320, median: '+5.0%', asOf: 'Dec 24', full: false };
+  for (const l of ['en', 'ko', 'ja'] as const) { assert.match(SP_COPY[l].title(30, a), /S&P ?500/); assert.ok(SP_COPY[l].desc(a).length < 190, l); assert.notEqual(SP_COPY[l].link, YEAR_COPY[l].link); }
+  assert.ok((PV_GROUPS as readonly string[]).includes('sp500_year')); assert.equal(isFoundingBarExcludedPath('/ja/sp500-stocks-2026'), true);
 });

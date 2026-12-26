@@ -1,6 +1,7 @@
 // 「2026년 가장 많이 오른 미국 주식」 공개 순위의 계산·문구 (2026-12-27).
 //   자료는 yearReturns2026.json 하나(scripts/build-year-returns.py 가 만든다) — 정규장 종가, 확인된 분할만 반영, 배당 제외. 순수 함수.
 import raw from '@/data/yearReturns2026.json';
+import sp from '@/data/sp500.json';
 import { moveText } from '@/lib/seo/earningsHistory';
 import { mdName, nameWithTicker } from '@/lib/seo/earningsPage';
 import type { Loc } from '@/lib/earningsWeek';
@@ -13,7 +14,11 @@ export type DayMove = { t: string; date: string; pct: number };
 const DATA = raw as unknown as Data;
 const pctOf = (a: number, b: number) => (b / a - 1) * 100;
 
-export function yearReturns(d: Data = DATA) {
+/** S&P 500 편입 종목(2026-12-21 편입 변경 반영, 위키백과 구성표 기준 503개 증권) */
+export const SP500: ReadonlySet<string> = new Set(sp.members);
+
+export function yearReturns(d: Data = DATA, only?: ReadonlySet<string>) {
+  if (only) d = { ...d, rows: Object.fromEntries(Object.entries(d.rows).filter(([t]) => only.has(t))) };
   const ranks: YearRank[] = Object.entries(d.rows).map(([t, r]) => ({ t, pct: pctOf(r[0], r[1]), from: r[0], to: r[1] }))
     .sort((a, b) => b.pct - a.pct || a.t.localeCompare(b.t));
   const bestDays: DayMove[] = Object.entries(d.rows).map(([t, r]) => ({ t, date: r[2], pct: r[3] })).sort((a, b) => b.pct - a.pct);
@@ -28,11 +33,12 @@ export function yearReturns(d: Data = DATA) {
 export const usd = (n: number) => `$${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 
 type In = { n: number; top: string; topPct: string; second: string; secondPct: string; last: string; lastPct: string; spy: string; up: number; median: string; asOf: string; full: boolean };
-export const YEAR_COPY: Record<Loc, {
+export type YearCopy = {
   link: string; kicker: string; title: (n: number, a: In) => string; h1: string; desc: (a: In) => string; lead: (a: In) => string;
   topT: (n: number) => string; worstT: (n: number) => string; dayUpT: string; dayDownT: string; col: [string, string]; colDay: [string, string];
   note: (n: number) => string; faqT: string; faq: (a: In) => [string, string][]; appT: string; app: string; appNote: string; more: string; earnings: string; disc: string;
-}> = {
+};
+export const YEAR_COPY: Record<Loc, YearCopy> = {
   en: {
     link: 'Best-performing US stocks of 2026', kicker: '2026 in stocks', h1: 'Best-performing US stocks of 2026',
     title: (n, a) => `Best-Performing US Stocks of 2026: Top ${n} ${a.full ? '(Full Year)' : `(as of ${a.asOf})`}`,
@@ -79,15 +85,65 @@ export const YEAR_COPY: Record<Loc, {
     appT: '株価が動いた理由を一行で見る', app: '無料アプリを入手', appNote: 'iPhone・Android', more: 'あわせて見る', earnings: '銘柄別の決算発表日', disc: '情報提供のみを目的とし、投資助言ではありません。',
   },
 };
+/** S&P 500 편입 종목만 — 최고·최저 순위(/sp500-stocks-2026). 나머지 문구는 위와 같다 */
+export const SP_COPY: Record<Loc, YearCopy> = {
+  en: {
+    ...YEAR_COPY.en, link: 'Best and worst S&P 500 stocks of 2026', kicker: 'S&P 500 in 2026', h1: 'Best and worst S&P 500 stocks of 2026',
+    title: (_, a) => `Best and Worst S&P 500 Stocks of 2026 ${a.full ? '(Full Year)' : `(as of ${a.asOf})`}`,
+    desc: (a) => `S&P 500 stocks ranked by 2026 price change${a.full ? '' : ` through ${a.asOf}`}. Best: ${a.top} ${a.topPct}. Worst: ${a.last} ${a.lastPct}. ${a.up} of ${a.n} are up; the median stock moved ${a.median}.`,
+    lead: (a) => `Price change from the last close of 2025 to the ${a.asOf} close. ${a.up} of ${a.n} members are up. The median stock moved ${a.median}, against ${a.spy} for the index ETF (SPY).`,
+    topT: (n) => `${n} best performers`, worstT: (n) => `${n} worst performers`,
+    note: (n) => `Today’s S&P 500 members, including companies that joined during 2026. ${n} of the 503 listed securities are ranked. The rest are left out: companies that spun off a business or were spun off in 2026, such as Honeywell and FedEx, and one with too short a price history. Closing prices, adjusted for splits, dividends not included.`,
+    faq: (a) => [
+      ['What is the best-performing S&P 500 stock of 2026?', `${a.top}, ${a.topPct} ${a.full ? 'for the year' : `through ${a.asOf}`}. ${a.second} is second at ${a.secondPct}.`],
+      ['What is the worst-performing S&P 500 stock of 2026?', `${a.last}, at ${a.lastPct}.`],
+      ['How many S&P 500 stocks are up in 2026?', `${a.up} of the ${a.n} ranked here. The median stock moved ${a.median}.`],
+      ['Do last year’s losers bounce back?', 'This list cannot tell you. It records what already happened.'],
+    ],
+  },
+  ko: {
+    ...YEAR_COPY.ko, link: '2026년 S&P 500 상승률·하락률 순위', kicker: '2026년 S&P 500', h1: '2026년 S&P 500 상승률·하락률 순위',
+    title: (_, a) => `2026년 S&P 500 상승률·하락률 순위 (${a.full ? '연간 확정' : `${a.asOf} 종가 기준`})`,
+    desc: (a) => `S&P 500 종목의 2026년 주가 순위입니다. ${a.asOf} 종가 기준 1위 ${a.top} ${a.topPct}, 최하위 ${a.last} ${a.lastPct}. ${a.n}종목 중 ${a.up}종목이 올랐고 중간값은 ${a.median}입니다.`,
+    lead: (a) => `2025년 마지막 종가와 ${a.asOf} 종가를 비교했습니다. ${a.n}종목 가운데 ${a.up}종목이 올랐습니다. 중간값은 ${a.median}, 지수 ETF(SPY)는 ${a.spy}입니다.`,
+    topT: (n) => `가장 많이 오른 ${n}종목`, worstT: (n) => `가장 많이 내린 ${n}종목`,
+    note: (n) => `지금 S&P 500에 들어 있는 종목 기준이며 2026년에 새로 편입된 회사도 있습니다. 503개 증권 가운데 ${n}개의 순위입니다. 허니웰, 페덱스처럼 올해 사업을 분리했거나 분리돼 나온 회사와 가격 기록이 짧은 한 곳은 뺐습니다. 정규장 종가에 액면분할을 반영했고 배당은 넣지 않았습니다.`,
+    faq: (a) => [
+      ['2026년 S&P 500에서 가장 많이 오른 종목은?', `${a.top}입니다. ${a.asOf} 종가까지 ${a.topPct}이며, 2위는 ${a.second} ${a.secondPct}입니다.`],
+      ['2026년 S&P 500에서 가장 많이 내린 종목은?', `${a.last}입니다. ${a.lastPct}를 기록했습니다.`],
+      ['오른 종목은 몇 개인가요?', `순위에 넣은 ${a.n}종목 가운데 ${a.up}종목입니다. 중간값은 ${a.median}입니다.`],
+      ['많이 내린 종목은 이듬해 반등하나요?', '이 순위로는 알 수 없습니다. 이미 지나간 결과만 보여 줍니다.'],
+    ],
+  },
+  ja: {
+    ...YEAR_COPY.ja, link: '2026年 S&P500 上昇率・下落率ランキング', kicker: '2026年のS&P500', h1: '2026年 S&P500 上昇率・下落率ランキング',
+    title: (_, a) => `2026年 S&P500 上昇率・下落率ランキング（${a.full ? '年間確定' : `${a.asOf}終値時点`}）`,
+    desc: (a) => `S&P500銘柄の2026年の株価ランキング。${a.asOf}終値で1位は${a.top}の${a.topPct}、最下位は${a.last}の${a.lastPct}。${a.n}銘柄中${a.up}銘柄が上昇し、中央値は${a.median}です。`,
+    lead: (a) => `2025年最後の終値と${a.asOf}の終値を比べました。${a.n}銘柄のうち${a.up}銘柄が上昇。中央値は${a.median}、指数のETF(SPY)は${a.spy}です。`,
+    topT: (n) => `上昇率の上位${n}銘柄`, worstT: (n) => `下落率の上位${n}銘柄`,
+    note: (n) => `現在S&P500に入っている銘柄が対象で、2026年に加わった会社も含みます。503証券のうち${n}証券の順位です。ハネウェルやフェデックスのように今年事業を分離した会社、分離されて上場した会社、価格の記録が短い1社は除いています。通常取引の終値で株式分割は反映済み、配当は含みません。`,
+    faq: (a) => [
+      ['2026年にS&P500で最も上がった銘柄は？', `${a.top}で、${a.asOf}の終値までで${a.topPct}でした。2位は${a.second}の${a.secondPct}です。`],
+      ['2026年にS&P500で最も下がった銘柄は？', `${a.last}で、${a.lastPct}でした。`],
+      ['上がった銘柄はいくつ？', `ここに載せた${a.n}銘柄のうち${a.up}銘柄です。中央値は${a.median}でした。`],
+      ['大きく下がった銘柄は翌年に反発する？', 'この順位からは分かりません。すでに起きた結果だけを示しています。'],
+    ],
+  },
+};
 export const dayText = (d: string, l: Loc) => mdName(d, l);
 /** 회사 이름표에 현지 이름이 없는 순위권 종목 — 이 화면에서만 쓴다 */
-const LOCAL: Record<string, { ko: string; ja: string }> = {
+const LOCAL: Record<string, { ko: string; ja: string; en?: string }> = {
+  ROIV: { ko: '로이반트 사이언스', ja: 'ロイバント・サイエンシズ', en: 'Roivant Sciences' }, FICO: { ko: '페어 아이작', ja: 'フェア・アイザック' }, LEN: { ko: '레나', ja: 'レナー' },
+  ALB: { ko: '앨버말', ja: 'アルベマール' }, LVS: { ko: '라스베이거스 샌즈', ja: 'ラスベガス・サンズ' }, ZTS: { ko: '조에티스', ja: 'ゾエティス' }, WYNN: { ko: '윈 리조트', ja: 'ウィン・リゾーツ' },
+  GIS: { ko: '제너럴 밀스', ja: 'ゼネラル・ミルズ' }, LITE: { ko: '루멘텀', ja: 'ルメンタム' }, IT: { ko: '가트너', ja: 'ガートナー' }, APP: { ko: '앱러빈', ja: 'アップラビン' }, FLEX: { ko: '플렉스', ja: 'フレックス' },
+  PNR: { ko: '펜테어', ja: 'ペンテア' }, GNRC: { ko: '제너랙', ja: 'ジェネラック' }, ON: { ko: '온세미', ja: 'オン・セミコンダクター' }, HOOD: { ko: '로빈후드', ja: 'ロビンフッド' }, CRL: { ko: '찰스리버', ja: 'チャールズ・リバー' }, TRGP: { ko: '타르가 리소시스', ja: 'タルガ・リソーシズ' },
+  FIS: { ko: '피델리티 내셔널 인포메이션', ja: 'フィデリティ・ナショナル・インフォメーション' }, CSGP: { ko: '코스타 그룹', ja: 'コスター・グループ' }, PODD: { ko: '인슐렛', ja: 'インスレット' },
   MRNA: { ko: '모더나', ja: 'モデルナ' }, SNDK: { ko: '샌디스크', ja: 'サンディスク' }, BE: { ko: '블룸 에너지', ja: 'ブルーム・エナジー' },
   STX: { ko: '시게이트', ja: 'シーゲイト' }, WDC: { ko: '웨스턴디지털', ja: 'ウエスタンデジタル' }, HPE: { ko: '휴렛팩커드 엔터프라이즈', ja: 'ヒューレット・パッカード・エンタープライズ' },
   NTAP: { ko: '넷앱', ja: 'ネットアップ' }, SN: { ko: '샤크닌자', ja: 'シャークニンジャ' }, ANET: { ko: '아리스타 네트웍스', ja: 'アリスタネットワークス' },
   ILMN: { ko: '일루미나', ja: 'イルミナ' }, BIIB: { ko: '바이오젠', ja: 'バイオジェン' }, CSCO: { ko: '시스코', ja: 'シスコ' }, RDDT: { ko: '레딧', ja: 'レディット' }, BSX: { ko: '보스턴 사이언티픽', ja: 'ボストン・サイエンティフィック' }, INTU: { ko: '인튜이트', ja: 'インテュイット' },
 };
-export const stockName = (t: string, l: Loc) => (l !== 'en' && LOCAL[t] ? `${LOCAL[t][l]}(${t})` : nameWithTicker(t, l));
+export const stockName = (t: string, l: Loc) => { const n = LOCAL[t]?.[l]; return n ? (l === 'en' ? `${n} (${t})` : `${n}(${t})`) : nameWithTicker(t, l); };
 export { moveText };
 
 /** 종목 실적 화면의 «2026년 주가» 한 줄 — 순위 자료에 없는 종목(기업분리·신규 상장)은 null */
