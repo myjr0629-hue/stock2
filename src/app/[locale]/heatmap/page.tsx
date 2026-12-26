@@ -4,8 +4,9 @@ import { publicBase } from '@/lib/net/publicBase';
 import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import { toLoc } from '@/lib/earningsWeek';
 import { markPageView } from '@/lib/marketing/pageViewMark';
+import { TodayPicksShare } from '@/components/share/TodayPicksShare';
 import { FLOW_TICKERS } from '@/lib/seo/flowTickers';
-import { HM_COPY, HM_LOCALES, buildHeatmap, heatColor, pctText, type HmCell } from '@/lib/seo/heatmapPage';
+import { HM_COPY, HM_LOCALES, buildHeatmap, loadHeatmap, heatColor, pctText, type HmCell } from '@/lib/seo/heatmapPage';
 
 type Props = { params: Promise<{ locale: string }> };
 const path = (l: string) => `/${l}/heatmap`;
@@ -16,8 +17,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: t.title, description: t.desc, robots: INDEX_ROBOTS,
     alternates: { canonical: url, languages: { ...Object.fromEntries(HM_LOCALES.map((x) => [x, `${base}${path(x)}`])), 'x-default': `${base}${path('en')}` } },
-    openGraph: { title: t.title, description: t.desc, url, type: 'website', siteName: 'SIGNUM HQ', images: [`${base}/og-brand.png`] },
-    twitter: { card: 'summary_large_image', title: t.title, description: t.desc, images: [`${base}/og-brand.png`] },
+    openGraph: { title: t.title, description: t.desc, url, type: 'website', siteName: 'SIGNUM HQ' },
+    twitter: { card: 'summary_large_image', title: t.title, description: t.desc },
   };
 }
 
@@ -33,6 +34,10 @@ const CSS = `
 .hm-as{font-size:13px;color:#66707B;margin:6px 0 0}
 .hm-sum{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14.5px;margin:12px 0 0;font-variant-numeric:tabular-nums}
 .hm-sum b{font-weight:800}
+.hm .tp-share{display:flex;align-items:center;gap:10px;margin:12px 0 0}
+.hm .tp-btn{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 16px;border:1px solid #CFC9BB;border-radius:12px;background:#fff;color:#17191E;font:inherit;font-size:14.5px;font-weight:800;cursor:pointer}
+.hm .tp-btn:focus-visible{outline:2px solid #C2410C;outline-offset:1px}
+.hm .tp-note{font-size:13px;color:#66707B}
 .hm-s{margin:18px 0 0}
 .hm-sh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 0 6px}
 .hm-sh h2{font-size:15.5px;margin:0}
@@ -52,17 +57,10 @@ a.hm-c:focus-visible{outline:2px solid #17191E;outline-offset:1px}
 .hm footer{font-size:12.5px;color:#66707B;margin-top:24px;border-top:1px solid #EEE9E0;padding-top:12px}
 `;
 
-async function load(base: string) {
-  try {
-    const r = await fetch(`${base}/api/intel/fast-all?app=1`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(8000) });
-    return r.ok ? await r.json() : null;
-  } catch { return null; }
-}
-
 export default async function HeatmapPublicPage({ params }: Props) {
   const l = toLoc((await params).locale), t = HM_COPY[l], base = publicBase();
   await markPageView('heatmap', l);
-  const v = buildHeatmap(await load(base));
+  const v = buildHeatmap(await loadHeatmap(base));
   const tag = l === 'ko' ? 'ko-KR' : l === 'ja' ? 'ja-JP' : 'en-US';
   const day = new Intl.DateTimeFormat(tag, { month: l === 'en' ? 'short' : 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${v.date}T00:00:00Z`));
   const time = v.asOf ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'America/New_York' }).format(v.asOf) : '';
@@ -84,6 +82,7 @@ export default async function HeatmapPublicPage({ params }: Props) {
           {v.bottom && <span>{t.worst} <b>{v.bottom.t} {pctText(v.bottom.p)}</b></span>}
         </div>
       )}
+      {v.measured > 0 && <TodayPicksShare path="heatmap" locale={l} label={t.share} copiedLabel={t.copied} title={t.h1} text={`${t.h1} · ${v.live ? t.live(time) : day} · ${t.sum(v.up, v.down)}`} />}
       {v.bands.map((b) => (
         <section key={b.id} className="hm-s">
           <div className="hm-sh"><h2>{b[l]}</h2><span>{t.avg} {pctText(b.avg)}</span></div>

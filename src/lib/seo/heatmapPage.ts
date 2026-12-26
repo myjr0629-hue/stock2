@@ -50,6 +50,14 @@ export function buildHeatmap(payload: any, now = Date.now()): HmView {
   return { bands, date, live, asOf, measured: all.length, up: all.filter((c) => (c.p as number) > 0).length, down: all.filter((c) => (c.p as number) < 0).length, top: all[0] ?? null, bottom: all.length > 1 ? all[all.length - 1] : null };
 }
 
+/** 앱이 데워 둔 저장본. 5분에 한 번만 원천을 부른다(화면·공유 그림이 같은 캐시를 쓴다). */
+export async function loadHeatmap(base: string): Promise<any> {
+  try {
+    const r = await fetch(`${base}/api/intel/fast-all?app=1`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(8000) } as RequestInit);
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
 export const pctText = (p: number | null) => p == null ? '—' : Math.abs(p) < 0.05 ? '0.0%' : `${p > 0 ? '+' : '−'}${Math.abs(p).toFixed(1)}%`;
 
 /** 앱 히트맵과 같은 색 단계 — 흰 글자가 읽히는 농도 */
@@ -79,6 +87,7 @@ export const HM_COPY = {
     more: 'Related', links: { today: 'What to watch today', why: 'Why stocks moved', hours: 'US market hours and holidays', rankings: 'Options and dark pool rankings' },
     disc: 'For information only. Not investment advice. Data can be delayed or contain errors.',
     link: 'US stock market heat map',
+    share: 'Share', copied: 'Link copied',
   },
   ko: {
     title: '미국주식 히트맵 — 오늘 섹터별 70종목 등락률',
@@ -98,6 +107,7 @@ export const HM_COPY = {
     more: '함께 보기', links: { today: '오늘 볼 것', why: '왜 움직였나', hours: '미국 증시 시간과 휴장일', rankings: '옵션·다크풀 랭킹' },
     disc: '정보 제공용이며 투자 권유가 아닙니다. 데이터는 지연되거나 오류가 있을 수 있습니다.',
     link: '미국주식 히트맵',
+    share: '공유하기', copied: '링크를 복사했습니다',
   },
   ja: {
     title: '米国株ヒートマップ｜今日のセクター別70銘柄の騰落率',
@@ -117,5 +127,6 @@ export const HM_COPY = {
     more: '関連ページ', links: { today: '今日の注目', why: 'なぜ動いたのか', hours: '米国市場の取引時間と休場日', rankings: 'オプション・ダークプールのランキング' },
     disc: '情報提供を目的としたもので、投資勧誘ではありません。データには遅延や誤りが含まれる場合があります。',
     link: '米国株ヒートマップ',
+    share: '共有する', copied: 'リンクをコピーしました',
   },
 };

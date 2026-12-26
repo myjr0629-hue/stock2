@@ -8,8 +8,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ShareIcon } from '@/components/share/ShareButton';
 import { shareOrCopy, SHARE_ORIGIN } from '@/lib/share/share';
 
-export function TodayPicksShare({ locale, label, copiedLabel, title, text }: {
-  locale: string; label: string; copiedLabel: string; title: string; text: string;
+export function TodayPicksShare({ locale, label, copiedLabel, title, text, path = 'today' }: {
+  locale: string; label: string; copiedLabel: string; title: string; text: string; path?: string;
 }) {
   const [note, setNote] = useState(false);
   const busy = useRef(false);
@@ -20,7 +20,7 @@ export function TodayPicksShare({ locale, label, copiedLabel, title, text }: {
     if (busy.current) return;
     busy.current = true;
     try {
-      const out = await shareOrCopy({ title, text, url: `${SHARE_ORIGIN}/${locale}/today` });
+      const out = await shareOrCopy({ title, text, url: `${SHARE_ORIGIN}/${locale}/${path}` });
       if (out === 'copied') {
         setNote(true);
         window.clearTimeout(timer.current);
