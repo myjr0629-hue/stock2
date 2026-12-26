@@ -29,3 +29,6 @@ assert.equal(pctText(null), '—'); assert.equal(pctText(-1.26), '−1.3%'); ass
 assert.ok((PV_GROUPS as readonly string[]).includes('heatmap'));
 for (const l of ['en', 'ko', 'ja'] as const) { const c = HM_COPY[l]; assert.ok(c.title.length <= 60 && c.desc.length <= 170); assert.equal(c.faq.length, 4); }
 console.log('✓ public heatmap');
+import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
+for (const p of ['/heatmap', '/ja/heatmap', '/en/heatmap/']) assert.equal(isFoundingBarExcludedPath(p), true);
+for (const p of ['/ja/heatmaps', '/ja/today', '/pricing']) assert.equal(isFoundingBarExcludedPath(p), false);
