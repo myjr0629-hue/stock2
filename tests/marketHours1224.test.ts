@@ -66,7 +66,8 @@ test('세 언어 화면·색인·앱 버튼·1월 2일부터 연말 질문 내�
       if (process.env.MH_HTML_DIR) writeFileSync(`${process.env.MH_HTML_DIR}/mh-${l}.html`, `<!doctype html><html lang="${l}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">${html}`);
       Date.now = () => at('2027-01-04T11:00:00Z');
       const later = renderToStaticMarkup(await page.default({ params: Promise.resolve({ locale: l }) }));
-      assert.ok(!/2026/.test(later.replace(/<style>.*?<\/style>/s, '')), l);
+      // 2026년 연간 순위 링크는 해가 바뀐 뒤에도 맞는 이름이라 뺀다
+      assert.ok(!/2026/.test(later.replace(/<style>.*?<\/style>/s, '').replace(/<a href="\/\w\w\/sp500-stocks-2026">.*?<\/a>/s, '')), l);
     }
     assert.ok(seen.includes('market_hours/ko'));
   } finally { Date.now = orig; }
