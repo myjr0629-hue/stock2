@@ -25,6 +25,7 @@ import {
   isSpam, primaryTicker, fetchMoney, hasRealMoney, cleanImage, fetchOptionsOpening,
   type NewsItem, type MoneyData,
 } from './shared';
+import { isAboutCompany } from './aboutCompany';
 
 const CORE_KEY = 'undercurrent:feedcore:v2'; // v2: flush cores poisoned by the empty-money self-call bug (2026-07-14)
 const CORE_FRESH_SEC = 15 * 60;         // same freshness contract as the feed
@@ -94,7 +95,8 @@ async function buildCore(origin: string): Promise<FeedCore> {
   const symbols = [...WELL_KNOWN].join(',');
   const news = await fetchMassive(
     '/v2/reference/news',
-    { ticker: symbols, limit: '120', order: 'desc', sort: 'published_utc' },
+    // 250 = the adapter's cap, still one call: stories tagged with a company they never name are skipped below
+    { ticker: symbols, limit: '250', order: 'desc', sort: 'published_utc' },
     false,
     undefined,
     { cache: 'no-store' as RequestCache },
@@ -108,7 +110,7 @@ async function buildCore(origin: string): Promise<FeedCore> {
   for (const item of results) {
     if (isSpam(item)) continue;
     const t = primaryTicker(item);
-    if (!t || seen.has(t)) continue;
+    if (!t || seen.has(t) || !isAboutCompany(item, t)) continue;
     seen.add(t);
     candidates.push({ item, ticker: t, idx: candidates.length });
   }
