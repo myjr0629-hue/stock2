@@ -12,7 +12,7 @@ import { earningsIcsPath, earningsIcsTitle } from '@/lib/seo/earningsIcs';
 import { publicBase } from '@/lib/net/publicBase';
 import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import {
-  EARNINGS_PAGE_TICKERS, EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, companyNames, earningsPath, earningsStickyHref, expectedText, hubIndexable,
+  EARNINGS_PAGE_TICKERS, EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, companyNames, earningsPath, earningsStickyHref, expectedText, hubIndexable, hubNoticeDesc,
   confirmedLocalWhen, localWhenText, md, hubMonths, nameWithTicker, recentConfirmedThisWeek, toLoc, upcomingViews, weekWindows, type EpCalendarRow,
 } from '@/lib/seo/earningsPage';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
@@ -65,7 +65,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const url = `${base}${earningsPath(l)}`;
   const any = hubIndexable(snap, nowMs);
   const soon = snap.calendarOk ? soonItems([...thisWeek, ...nextWeek], l, c.estTag) : [];
-  const description = soon.length ? `${c.hubSoonDesc(soon)} ${c.hubMetaDesc}` : c.hubMetaDesc;
+  // 12/27: 회사 공지가 있으면 달·현지 시간·대표 종목이 든 설명문, 없으면 기존 문구
+  const description = hubNoticeDesc(l, nowMs) ?? (soon.length ? `${c.hubSoonDesc(soon)} ${c.hubMetaDesc}` : c.hubMetaDesc);
   const images = [{ url: `${base}/${l}/earnings-week/opengraph-image`, width: 1200, height: 630 }];
   return {
     title, description,
@@ -117,7 +118,7 @@ export default async function EarningsHubPage({ params }: Props) {
   const url = `${base}${earningsPath(l)}`;
   const weekList = snap.calendarOk ? [...thisWeek, ...nextWeek] : [];
   const ld = {
-    '@context': 'https://schema.org', '@type': 'CollectionPage', name: title, description: c.hubMetaDesc, url, inLanguage: l,
+    '@context': 'https://schema.org', '@type': 'CollectionPage', name: title, description: hubNoticeDesc(l, nowMs) ?? c.hubMetaDesc, url, inLanguage: l,
     isPartOf: { '@type': 'WebSite', name: 'SIGNUM HQ', url: base }, isAccessibleForFree: true,
     dateModified: new Date(snap.at).toISOString(),
     ...(weekList.length ? {

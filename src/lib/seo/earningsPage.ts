@@ -457,6 +457,34 @@ export function hubMonths(dates: readonly string[], loc: Loc): string {
   const name = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
   return ms.map((m, i) => `${name(m)}${sameYear && i < ms.length - 1 ? '' : ` ${m.slice(0, 4)}`}`).join(' & ');
 }
+/** 허브 설명문에 이름을 올릴 순서 — 검색이 많은 회사부터. 날짜는 여기 적지 않는다(회사 공지에서만 온다) */
+const HUB_DESC_ORDER = ['NVDA', 'TSLA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'NFLX', 'JPM', 'AVGO', 'AMD', 'BAC', 'MU', 'ORCL', 'INTC', 'GS', 'C', 'WFC', 'MS', 'V', 'UNH', 'JNJ', 'COST', 'WMT', 'NKE'];
+/**
+ * 허브 설명문 — 달·현지 시간·대표 종목을 저장된 회사 공지(날짜와 장전·장후가 모두 공지된 앞으로의 발표)에서 만든다.
+ * 한국어·일본어 110자, 영어 160자를 넘으면 종목 수를 줄인다. 공지가 없으면 null(기존 설명문을 쓴다). 순수 함수.
+ */
+export function hubNoticeDesc(l: Loc, nowMs: number, notices: ReadonlyArray<{ ticker: string; date: string; hour: string; etTime?: string }> = CONFIRMED_EARNINGS): string | null {
+  const seen = new Set<string>();
+  const rows = notices.map((c) => ({ ...c, slot: slotOf(c) }))
+    .filter((c): c is typeof c & { slot: EpSlot } => c.slot != null && slotUpcoming(c.slot, nowMs))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .filter((c) => !seen.has(c.ticker) && Boolean(seen.add(c.ticker)))
+    .map((c) => ({ ticker: c.ticker, day: l === 'en' ? c.date : c.slot.localDate }));
+  if (!rows.length) return null;
+  const months = hubMonths(rows.map((r) => r.day), l);
+  const rank = (t: string) => { const i = HUB_DESC_ORDER.indexOf(t); return i < 0 ? HUB_DESC_ORDER.length : i; };
+  const named = [...rows].sort((a, b) => rank(a.ticker) - rank(b.ticker));
+  for (let n = 3; n >= 1; n--) {
+    const items = named.slice(0, n).sort((a, b) => a.day.localeCompare(b.day)).map((r) => `${companyNames(r.ticker)?.[l] ?? r.ticker}${l === 'ja' ? '' : ' '}${mdName(r.day, l)}`);
+    const text = {
+      ko: `미국 주식 ${months} 실적 발표일을 한국 시간으로 모았습니다. ${items.join(', ')} 등. 옵션이 보는 예상 변동폭과 지난번 실제 움직임도 함께 봅니다.`,
+      ja: `米国株の${months}の決算発表日を日本時間で一覧。${items.join('、')}など。オプションが見込む変動幅と前回の実際の値動きも掲載。`,
+      en: `US earnings dates for ${months}: ${items.join(', ')} and more. See the expected move and how each stock moved last time.`,
+    }[l];
+    if (text.length <= (l === 'en' ? 160 : 110)) return text;
+  }
+  return null;
+}
 /** 'HH:MM' → 오전 6시 20분 · 午前6時20分 · 6:20 AM (정각이면 분 생략 — 오후 9시 · 午後9時 · 9:00 PM) */
 export function clock12(hhmm: string, loc: Loc): string {
   const h = Number(hhmm.slice(0, 2)), m = Number(hhmm.slice(3, 5));
