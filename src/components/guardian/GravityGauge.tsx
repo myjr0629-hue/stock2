@@ -377,6 +377,9 @@ export default function GravityGauge({ score, loading, session, components, rlsi
         ],
     }), [normalizedScore, statusText, statusColor, loading]);
 
+    // 앱: «RLSI» 제목이 눈금 «50» 과 겹치지 않게 제목 줄을 따로 둔다(웹 데스크톱은 칸 높이가 고정이라 그대로)
+    const titleRow = appBlank ? 24 : 0;
+
     return (
         <div className="flex flex-col items-center h-full relative p-2 pt-1">
             {/* Header — pinned to top */}
@@ -406,10 +409,10 @@ export default function GravityGauge({ score, loading, session, components, rlsi
             <div className="flex-1 flex flex-col items-center justify-center min-h-0">
 
             {/* ECharts Gauge */}
-            <div className="relative -mt-2 w-full max-w-[280px]" style={{ height: 190 }}>
+            <div className="relative -mt-2 w-full max-w-[280px]" style={{ height: 190 + titleRow, paddingTop: titleRow }}>
                 <ReactECharts
                     option={gaugeOption}
-                    style={{ height: '100%', width: '100%' }}
+                    style={{ height: 190, width: '100%' }}
                     opts={{ renderer: 'canvas' }}
                 />
                 {/* RLSI label overlay */}
@@ -433,7 +436,7 @@ export default function GravityGauge({ score, loading, session, components, rlsi
                                 {/* Icon */}
                                 <Icon className="w-3 h-3 flex-shrink-0 opacity-60" style={{ color: item.color }} />
                                 {/* Label */}
-                                <div className="w-[88px] flex-shrink-0">
+                                <div className="w-[102px] flex-shrink-0">
                                     <div className="text-[12px] font-bold text-white/80 uppercase tracking-wide leading-tight whitespace-nowrap">
                                         {item.label}
                                     </div>
@@ -544,6 +547,17 @@ export default function GravityGauge({ score, loading, session, components, rlsi
 }
 
 // [V10.0] Guardian Score Timeline — ECG-Style Premium Component
+/** 분위 이름표 — 선이 서로 가까우면(글자 높이 8px 미만) 한 번만 쓴다: P95·P75·P25·P5 가 한 자리에 겹치던 것 */
+export function percentileLabels(lines: { label: string; y: number }[]): { label: string; y: number }[] {
+    const out: { label: string; y: number }[] = [];
+    for (const l of lines) {
+        const near = out.find(o => Math.abs(o.y - l.y) < 8);
+        if (near) near.label = `${near.label.split('–')[0]}–${l.label}`;
+        else out.push({ ...l });
+    }
+    return out;
+}
+
 function ScoreTimeline({ history, currentScore }: { history: { time: string; score: number }[]; currentScore: number }) {
     const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
     const W = 280;
@@ -621,6 +635,12 @@ function ScoreTimeline({ history, currentScore }: { history: { time: string; sco
     const p75 = getPercentile(75);
     const p95 = getPercentile(95);
     const showPercentiles = scores.length >= 5; // Need minimum data
+    const percentileLines = [
+        { val: p95, label: 'P95' },
+        { val: p75, label: 'P75' },
+        { val: p25, label: 'P25' },
+        { val: p5, label: 'P5' },
+    ].map(({ val, label }) => ({ label, y: scoreToY(Math.max(minScore, Math.min(maxScore, val))) }));
 
     return (
         <div className="relative">
@@ -690,25 +710,17 @@ function ScoreTimeline({ history, currentScore }: { history: { time: string; sco
                             rx={1}
                         />
                         {/* Dashed lines at P5, P25, P75, P95 */}
-                        {[
-                            { val: p95, label: 'P95' },
-                            { val: p75, label: 'P75' },
-                            { val: p25, label: 'P25' },
-                            { val: p5, label: 'P5' },
-                        ].map(({ val, label }) => {
-                            const y = scoreToY(Math.max(minScore, Math.min(maxScore, val)));
-                            return (
-                                <g key={label}>
-                                    <line x1={0} y1={y} x2={W} y2={y}
-                                        stroke="rgba(129,140,248,0.2)" strokeWidth="0.5" strokeDasharray="2 4" />
-                                    <text x={W - 2} y={y - 2}
-                                        textAnchor="end" fill="rgba(129,140,248,0.4)"
-                                        fontSize="7" fontFamily="monospace" fontWeight="600">
-                                        {label}
-                                    </text>
-                                </g>
-                            );
-                        })}
+                        {percentileLines.map(({ y, label }) => (
+                            <line key={label} x1={0} y1={y} x2={W} y2={y}
+                                stroke="rgba(129,140,248,0.2)" strokeWidth="0.5" strokeDasharray="2 4" />
+                        ))}
+                        {percentileLabels(percentileLines).map(({ y, label }) => (
+                            <text key={label} x={W - 8} y={y - 4}
+                                textAnchor="end" fill="rgba(129,140,248,0.6)"
+                                fontSize="7" fontFamily="monospace" fontWeight="600">
+                                {label}
+                            </text>
+                        ))}
                     </>
                 )}
 

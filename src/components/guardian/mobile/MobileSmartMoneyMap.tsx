@@ -36,47 +36,7 @@ const FT_CX = 180;
 const FT_CY = 206;
 const FT_RING_X = 94;  // horizontal radius (narrower so side labels don't clip)
 const FT_RING_Y = 120; // vertical radius (taller to fill the tall card)
-const LABEL_MIN_R = 25; // Hide details on small bubbles unless focused
 
-// Mapping system sector names to short codes for compact fallback
-const SECTOR_SHORT_CODES: Record<string, string> = {
-    'AI_PWR': 'AI',
-    'SMH': 'SM',
-    'XLK': 'TK',
-    'XLC': 'CM',
-    'ICLN': 'CN',
-    'XLE': 'EN',
-    'XLF': 'FN',
-    'HACK': 'CY',
-    'XLV': 'HC',
-    'SAFE_HAVEN': 'SH',
-    'XLY': 'CD',
-    'XLI': 'ID',
-    'XLB': 'MT',
-    'XLP': 'CS',
-    'XLRE': 'RE',
-    'XLU': 'UT',
-    // English variations
-    'Communication': 'CM',
-    'Communication Services': 'CM',
-    // Korean Fallbacks
-    '기술주': 'TK',
-    '커뮤니케이션': 'CM',
-    '임의소비재': 'CD',
-    '에너지': 'EN',
-    '금융': 'FN',
-    '헬스케어': 'HC',
-    '산업재': 'ID',
-    '소재': 'MT',
-    '필수소비재': 'CS',
-    '부동산': 'RE',
-    '유틸리티': 'UT',
-    'AI 전력망': 'AI',
-    '반도체': 'SM',
-    '사이버보안': 'CY',
-    '클린에너지': 'CN',
-    '안전자산': 'SH',
-};
 
 // Sector Display Labels (Upper text)
 const SECTOR_SHORT_LABELS: Record<string, string> = {
@@ -509,6 +469,22 @@ export default function MobileSmartMoneyMap({
         return 16 + (node.height || 1.0) * 10;
     };
 
+    // 거품과 이름표가 함께 쓰는 크기·위치
+    const labelGeometry = (n: typeof activeNodes[0]) => {
+        const r = getBubbleRadius(n);
+        const isFocus = focusedId === n.id;
+        // Place labels radially: top-half bubbles label upward, bottom-half
+        // downward, so labels point away from the cluster instead of colliding.
+        const labelAbove = !n.isCenter && n.ty < FT_CY - 4;
+        return {
+            isFocus,
+            isDimmed: focusedId !== null && !isFocus,
+            scale: isFocus ? (n.isCenter ? 1.08 : 1.48) : 1,
+            nameY: labelAbove ? -(r + 13) : (r + 14),
+            changeY: labelAbove ? -(r + 25) : (r + 24),
+        };
+    };
+
     const handleNodeClick = (nodeId: string) => {
         if (onSectorSelect) {
             onSectorSelect(nodeId);
@@ -520,14 +496,14 @@ export default function MobileSmartMoneyMap({
         <div className="w-full h-full relative overflow-hidden flex flex-col items-center justify-center" style={{ background: '#0a0e14' }}>
             {/* Tap hint */}
             {!focusedId && (
-                <span className="absolute top-10 right-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest pointer-events-none select-none animate-pulse">
+                <span className={`absolute ${isMarketActive ? 'top-10' : 'bottom-2'} right-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest pointer-events-none select-none animate-pulse`}>
                     Tap Bubble to Focus
                 </span>
             )}
 
             <svg
                 className="w-full h-full select-none touch-none"
-                viewBox={`0 0 ${FT_W} ${FT_H}`}
+                viewBox={`0 ${isMarketActive ? 0 : -12} ${FT_W} ${FT_H}`}   // 장외엔 위쪽 안내문만큼 내린다
                 onClick={(e) => {
                     if (e.target === e.currentTarget) {
                         setFocusedId(null);
@@ -636,24 +612,9 @@ export default function MobileSmartMoneyMap({
 
                 {activeNodes.map(n => {
                     const r = getBubbleRadius(n);
-                    const isFocus = focusedId === n.id;
-                    const isAnyFocused = focusedId !== null;
-                    const isDimmed = isAnyFocused && !isFocus;
-
-                    const scale = isFocus ? (n.isCenter ? 1.08 : 1.48) : 1;
-
-                    const showFullLabel = isFocus || r >= LABEL_MIN_R;
-                    const shortCode = SECTOR_SHORT_CODES[n.id] || n.name.substring(0, 2);
-                    const displayLabel = SECTOR_SHORT_LABELS[n.id] || n.name;
-
-                    // Place labels radially: top-half bubbles label upward, bottom-half
-                    // downward, so labels point away from the cluster instead of colliding.
-                    const labelAbove = !n.isCenter && n.ty < FT_CY - 4;
-                    const nameY = labelAbove ? -(r + 13) : (r + 14);
-                    const changeY = labelAbove ? -(r + 25) : (r + 24);
+                    const { isFocus, isDimmed, scale } = labelGeometry(n);
 
                     const mainColor = n.color || '#ffffff';
-                    const chgColor = n.density >= 0 ? '#34d399' : '#f87171';
 
                     return (
                         <g
@@ -733,29 +694,6 @@ export default function MobileSmartMoneyMap({
                                 );
                             })()}
 
-                            {/* Projected Text underneath the Bubble */}
-                            <g pointerEvents="none">
-                                <text
-                                    textAnchor="middle"
-                                    y={nameY}
-                                    fill="#f1f5f9"
-                                    fontWeight="900"
-                                    letterSpacing="0.04em"
-                                    style={{ font: `800 ${n.isCenter ? 10.5 : 8.5}px Inter, Pretendard, sans-serif` }}
-                                >
-                                    {displayLabel}
-                                </text>
-                                <text
-                                    textAnchor="middle"
-                                    y={changeY}
-                                    fill={chgColor}
-                                    fontWeight="700"
-                                    style={{ font: '700 9px Inter, sans-serif', fontVariantNumeric: 'tabular-nums' }}
-                                >
-                                    {n.density > 0 ? '+' : ''}{n.density.toFixed(1)}%
-                                </text>
-                            </g>
-
                             {isFocus && n.topTickers && n.topTickers.length > 0 && n.topTickers.map((ticker, idx) => {
                                 const baseAngle = -Math.PI / 2;
                                 const fanAngle = baseAngle + idx * (2 * Math.PI / Math.max(1, n.topTickers.length));
@@ -818,6 +756,44 @@ export default function MobileSmartMoneyMap({
                                     </g>
                                 );
                             })}
+                        </g>
+                    );
+                })}
+
+                {/* 섹터 이름·등락은 거품을 «다 그린 뒤» 맨 위에 — 옆 거품이 글자를 덮지 않게(위치·크기는 거품과 같은 변환) */}
+                {activeNodes.map(n => {
+                    const g = labelGeometry(n);
+                    return (
+                        <g
+                            key={`label-${n.id}`}
+                            style={{
+                                transform: `translate(${n.tx}px, ${n.ty}px) scale(${g.scale})`,
+                                transformOrigin: '0px 0px',
+                                transition: 'transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease',
+                            }}
+                            opacity={g.isDimmed ? 0.25 : 1}
+                            pointerEvents="none"
+                            stroke="#0a0e14" strokeWidth="2.5" strokeLinejoin="round" paintOrder="stroke"
+                        >
+                            <text
+                                textAnchor="middle"
+                                y={g.nameY}
+                                fill="#f1f5f9"
+                                fontWeight="900"
+                                letterSpacing="0.04em"
+                                style={{ font: `800 ${n.isCenter ? 10.5 : 8.5}px Inter, Pretendard, sans-serif` }}
+                            >
+                                {SECTOR_SHORT_LABELS[n.id] || n.name}
+                            </text>
+                            <text
+                                textAnchor="middle"
+                                y={g.changeY}
+                                fill={n.density >= 0 ? '#34d399' : '#f87171'}
+                                fontWeight="700"
+                                style={{ font: '700 9px Inter, sans-serif', fontVariantNumeric: 'tabular-nums' }}
+                            >
+                                {n.density > 0 ? '+' : ''}{n.density.toFixed(1)}%
+                            </text>
                         </g>
                     );
                 })}

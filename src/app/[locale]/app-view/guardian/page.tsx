@@ -582,7 +582,7 @@ function GuardianPageContent() {
           }}>
             <div ref={tabsRef} style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+            gridTemplateColumns: 'minmax(max-content, 1fr) repeat(3, minmax(0, 1fr))',   // en «AI Overview» 가 잘리지 않게 첫 칸만 글자 폭 확보
             gap: 5,
             }}>
               {TABS_CONFIG.map(tab => {
@@ -601,7 +601,7 @@ function GuardianPageContent() {
                       gap: 4,
                       height: 44,
                       minHeight: 44,
-                      padding: '0 2px',
+                      padding: '0 5px',
                       background: isActive
                         ? 'linear-gradient(135deg, rgba(6,182,212,0.22), rgba(52,211,153,0.15))'
                         : 'rgba(15,23,42,0.22)',

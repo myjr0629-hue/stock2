@@ -3631,17 +3631,19 @@ function AppIntelContent() {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        gap: '10px',
+                        textAlign: 'left',
                         padding: '16px 16px',
                         background: 'transparent',
                         border: 'none',
                         cursor: 'pointer'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
                         <SectorIcon sectorKey={toCamelCase(sec.id)} color={sec.color} size={20} />
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px' }}>
                           <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text)', lineHeight: 1.2 }}>{displayName}</span>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '3px 6px' }}>
                             <span style={{
                               color: cached.source !== 'app-live' ? '#f59e0b' : '#22d3ee',
                               background: cached.source !== 'app-live' ? 'rgba(245, 158, 11, 0.10)' : 'rgba(34, 211, 238, 0.09)',
@@ -3689,7 +3691,7 @@ function AppIntelContent() {
                           )}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                         <span style={{
                           fontSize: '11px',
                           fontWeight: 800,
