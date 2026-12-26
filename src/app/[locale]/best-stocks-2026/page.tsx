@@ -25,8 +25,8 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return {
     title, description,
     alternates: { canonical: url, languages: { ...Object.fromEntries(EP_LOCALES.map((x) => [x, `${base}${path(x)}`])), 'x-default': `${base}${path('en')}` } },
-    openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ', images: [`${base}/og-brand.png`] },
-    twitter: { card: 'summary_large_image', title, description, images: [`${base}/og-brand.png`] },
+    openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ' },
+    twitter: { card: 'summary_large_image', title, description },
   };
 }
 
