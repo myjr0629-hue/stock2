@@ -7,6 +7,7 @@
 // 다크풀 항목에는 출처 FINRA 를 적는다(FINRA 약관 §2.3 — 무료로 연다).
 // ============================================================================
 import { santaLink } from '@/lib/seo/santaRally';
+import { HM_COPY } from '@/lib/seo/heatmapPage';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -187,6 +188,7 @@ export default async function TodayPage({ params }: Params) {
         <h2>{c.moreT}</h2>
         <div className="tp-more">
           <a href={`/${l}/earnings-week`}>{COPY[l].kicker}</a>
+          <a href={`/${l}/heatmap`}>{HM_COPY[l].link}</a>
           <a href={`/${l}/dark-pool`}>{c.moreDp}</a>
           <a href={`/${l}/options-flow`}>{c.moreOf}</a>
           <a href={`/${l}/market-hours`}>{{ en: 'Market hours & holidays', ko: '휴장일·장 시간', ja: '休場日・取引時間' }[l]}</a>

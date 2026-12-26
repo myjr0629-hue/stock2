@@ -152,6 +152,14 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}/en/tools/read-check`,
       } },
     });
+    // 시장 히트맵(12/26)
+    entries.push({
+      url: `${base}/${loc}/heatmap`, changeFrequency: 'daily', priority: 0.8,
+      alternates: { languages: {
+        ...Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}/heatmap`])),
+        'x-default': `${base}/en/heatmap`,
+      } },
+    });
     // 예상 변동폭 계산기(12/26)
     entries.push({
       url: `${base}/${loc}/tools/expected-move`, changeFrequency: 'monthly', priority: 0.7,

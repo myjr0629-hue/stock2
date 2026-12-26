@@ -10,6 +10,7 @@ import { MARKET_COPY } from '@/lib/seo/whyMarket';
 import { readWhyHub } from '@/services/whyPageService';
 import { moveDay } from '@/services/watchlistMovePublic';
 import { macroLink } from '@/lib/seo/macroDates2027';
+import { HM_COPY } from '@/lib/seo/heatmapPage';
 
 export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ locale: string }> };
@@ -40,6 +41,7 @@ export default async function WhyHub(props: Props) {
       <p>{m.text[l]}</p>
     </li>)}</ul>
     <p><a href={whyPath(l, WHY_BUSINESS_PATH)}>{WHY_BUSINESS_COPY[l].link}</a></p>
+    <p><a href={`/${l}/heatmap`}>{HM_COPY[l].link}</a></p>
     {santaLink(l) && <p><a href={`/${l}/santa-rally`}>{santaLink(l)}</a></p>}
     {macroLink(l) && <p><a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a></p>}
     <a className="cta" href={'/app?from=why_hub_' + l} rel="nofollow">{WHY_COPY[l].app} →<small>{WHY_COPY[l].appSub}</small></a>
