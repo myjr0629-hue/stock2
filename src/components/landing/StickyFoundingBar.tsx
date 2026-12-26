@@ -12,7 +12,7 @@
  *     경쟁하고 가격이 두 개로 보인다. 회사 목표는 «앱 설치»(웹 구독은 주력이 아니다).
  *   · 폰 판정은 마운트 뒤 navigator.userAgent — [locale]/layout 의 서버 판정(isMobileDevice)과 같은 정규식.
  *     서버 렌더·첫 그리기는 그대로(tier 로딩 중엔 어차피 null 이라 PC 띠가 번쩍이지 않는다).
- *   · 폰 띠는 홈(/)에서만 — 폰 레이아웃(모바일 가지)엔 띠가 없던 자리라 다른 화면은 그대로 둔다(PC 는 모든 화면 그대로).
+ *   · 폰 띠는 홈(/)과, 앱으로 가는 링크가 하나도 없던 아래 메뉴 화면들(phoneAppHref)에서만(PC 는 모든 화면 그대로).
  *   · 링크 `/app?from=home_sticky` — 스마트링크가 기기별로 App Store·Play 로 보낸다(새 태그라 클릭이 따로 집계된다).
  *     로케일 접두 없는 일반 <a>(next-intl Link 는 /ko/app 으로 만든다).
  *   · 가격·«무료 체험» 약속은 쓰지 않는다(앱은 무료 설치 · PRO 는 앱 안 결제).
@@ -51,6 +51,14 @@ const getPhone = () => isPhoneUa(navigator.userAgent);
 
 /** 폰 띠 스마트링크 — 새 from 태그(클릭 집계 mkt:attr:hit:home_sticky:*). */
 export const APP_STICKY_HREF = '/app?from=home_sticky';
+
+/** 폰 띠를 그리는 화면과 그 링크. 그 밖의 화면은 null — 자체 설치 버튼이 있는 화면(/flow/<종목>·실적·차트 등)과 겹치지 않게 정확히 이 주소만. */
+export function phoneAppHref(pathname: string | null | undefined): string | null {
+    const path = (pathname || '').replace(/^\/(?:ko|en|ja)(?=\/|$)/, '').replace(/\/+$/, '');
+    if (path === '') return pathname ? APP_STICKY_HREF : null;
+    const page = /^\/(dashboard|flow|intel|intel-guardian|portfolio|watchlist)$/.exec(path)?.[1];
+    return page ? `/app?from=web_${page.replace('-', '_')}_sticky` : null;
+}
 
 /** 폰 띠 문구 — 가격·«무료 체험» 약속 없음. 375px 에서 영문·일문이 한 줄에 들어가도록 버튼 하나만(보조 문구 없음). */
 const APP_CTA: Record<'ko' | 'en' | 'ja', string> = {
@@ -95,10 +103,10 @@ export function StickyFoundingBar() {
         return null;
     }
 
-    // ★ 폰 — 홈에서만 «앱으로 무료 시작» 띠(가격 없음). 다른 화면은 폰 레이아웃에 띠가 없던 그대로.
+    // ★ 폰 — 홈과 아래 메뉴 화면에서만 «앱으로 무료 시작» 띠(가격 없음).
     if (phone) {
-        const isHome = pathname === '/' || /^\/(?:ko|en|ja)\/?$/.test(pathname || '');
-        if (!isHome) return null;
+        const appHref = phoneAppHref(pathname);
+        if (!appHref) return null;
         const cta = APP_CTA[locale === 'ko' || locale === 'ja' ? locale : 'en'];
         return (
             <div
@@ -114,7 +122,7 @@ export function StickyFoundingBar() {
                     style={{ paddingBottom: navOffset ? 8 : `max(8px, env(safe-area-inset-bottom, 8px))` }}>
                     <div className="flex items-center gap-2">
                         <a
-                            href={APP_STICKY_HREF}
+                            href={appHref}
                             className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg
                                 bg-gradient-to-r from-amber-500 to-amber-600 text-black
                                 text-xs font-black uppercase tracking-wider whitespace-nowrap
