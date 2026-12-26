@@ -60,7 +60,7 @@ const perLocale = (tag) => ['ko', 'en', 'ja'].map((l) => `sg:${tag}_${l}`);
 // 페이지군 → 그 페이지의 설치 버튼(앱:from 태그). 페이지 소스의 href 와 같아야 한다.
 const GROUPS = {
     home: ['sg:home', 'uc:home', 'wim:home', 'sg:home_hero'],                // (home)/page.tsx
-    ticker: ['uc:seo_uc', 'sg:seo_sg', 'wim:seo_wim'],                       // flow/[ticker] ctaTag('seo_*')
+    ticker: ['uc:seo_uc', 'sg:seo_sg', 'sg:seo_sg_top', 'wim:seo_wim'],                       // flow/[ticker] ctaTag('seo_*')
     tickers: ['sg:seo_tickers'],
     options_flow: ['sg:seo_optionsflow', 'uc:seo_optionsflow'],
     dark_pool: ['sg:seo_darkpool', 'uc:seo_darkpool', 'wim:seo_darkpool'],

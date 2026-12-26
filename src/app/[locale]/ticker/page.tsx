@@ -10,6 +10,9 @@ import { getFromCache, setInCache } from '@/services/redisClient';
 import { getStockDataLight } from '@/services/marketDataLight';
 import { getStockChartData } from '@/services/stockApi';
 import { calculateWhaleIndex } from '@/services/alphaEngine';
+import EarningsAppBar from '@/components/seo/EarningsAppBar';
+import { EP_COPY } from '@/lib/seo/earningsPage';
+import { toLoc } from '@/lib/earningsWeek';
 
 export const dynamic = 'force-dynamic';
 
@@ -278,6 +281,10 @@ export default async function TickerPage({ params, searchParams }: Props) {
         history: [],
     });
 
+    // 폰 웹에는 앱으로 가는 길이 없었다 — 실적 화면과 같은 하단 «앱 받기» 띠(폰에서만, 앱 안·닫은 뒤 7일은 안 그린다)
+    const appLoc = toLoc(locale);
+    const appBar = EP_COPY[appLoc];
+
     return (
         <TerminalGateWrapper pageName="COMMAND">
             <div className="min-h-screen h-full selection:bg-emerald-500/30 selection:text-emerald-200 font-sans bg-[#050a14] text-slate-200">
@@ -291,6 +298,7 @@ export default async function TickerPage({ params, searchParams }: Props) {
                     />
                 </main>
             </div>
+            <EarningsAppBar href={`/app?from=web_ticker_sticky&l=${appLoc}`} line={appBar.stickyHubLine} sub={appBar.stickySub} button={appBar.stickyBtn} closeLabel={appBar.stickyClose} />
         </TerminalGateWrapper>
     );
 }
