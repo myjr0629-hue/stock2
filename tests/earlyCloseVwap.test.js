@@ -34,7 +34,7 @@ function stockApi(massive = blocked, DateImpl = Date) {
     return load('src/services/stockApi.ts', {
         '@/lib/gammaModel': load('src/lib/gammaModel.ts'),
         '@/lib/marketCalendar': calendar,
-        './extendedSessionClose': blocked,
+        '@/lib/market/splitAdjust': {}, './extendedSessionClose': blocked,
         '@/services/stockTypes': blocked,
         './massiveClient': massive,
         './weekendOptionsCache': blocked,

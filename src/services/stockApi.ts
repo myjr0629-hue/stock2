@@ -3,6 +3,7 @@
 import { signedGamma, gammaStateFromNet, gammaRegimeFromNet } from '@/lib/gammaModel';
 import { isTradeInExtSession } from './extendedSessionClose';
 import { etDateOf, isNonTradingDay, sessionCloseMinutes, shownRegularSessionDate } from '@/lib/marketCalendar';
+import { adjustForSplits, hasSplitLikeJump } from '@/lib/market/splitAdjust';
 import { StockData, OptionData, Range, GemsTicker, Tier01Data, MacroData, NewsItem, analyzeGemsTicker } from "@/services/stockTypes";
 
 export type { StockData, OptionData, Range, GemsTicker, Tier01Data, MacroData, NewsItem };
@@ -1330,6 +1331,13 @@ export async function getRegularSessionMinuteBars(symbol: string, sessionDate: s
   return rows.filter((r: any) => r.etDate === sessionDate && r.session === 'REG');
 }
 
+/** 일봉에 분할로 보이는 단절이 있을 때만 분할 이력을 조회한다. 조회가 실패하면 받은 봉 그대로. */
+async function withSplitAdjustment(symbol: string, rows: any[]): Promise<any[]> {
+  if (!Array.isArray(rows) || !hasSplitLikeJump(rows)) return rows;
+  const res = await fetchMassive('/v3/reference/splits', { ticker: symbol, limit: '20' }, false).catch(() => null);
+  return adjustForSplits(rows, Array.isArray(res?.results) ? res.results : []);
+}
+
 export async function getStockChartData(symbol: string, range: Range = "1d"): Promise<any[]> {
   const now = new Date();
   const to = now.toISOString().split('T')[0];
@@ -1412,7 +1420,8 @@ export async function getStockChartData(symbol: string, range: Range = "1d"): Pr
     else fromDate.setFullYear(etNow.getFullYear() - 5);
 
     const from = fromDate.toISOString().split('T')[0];
-    const rows = await getAggregates(symbol, multiplier, timespan, from, to);
+    const rawRows = await getAggregates(symbol, multiplier, timespan, from, to);
+    const rows = timespan === 'day' ? await withSplitAdjustment(symbol, rawRows) : rawRows;
     if (!wantSessions || !Array.isArray(rows) || rows.length === 0) return rows;
 
     // 세션(ET 날짜) 단위로 뒤에서부터 센다 — 봉 개수로 자르면 시간봉에서 날이 잘린다.

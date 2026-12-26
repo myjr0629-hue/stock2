@@ -355,7 +355,7 @@ test('기존 분봉 조회·세션 분류 재사용: PRE·주말·조기 폐장�
         NOW = RealDate.parse(iso);
         const calls = [];
         const api = load(read('src/services/stockApi.ts'), {
-            '@/lib/marketCalendar': calendar, './extendedSessionClose': blocked,
+            '@/lib/marketCalendar': calendar, '@/lib/market/splitAdjust': {}, './extendedSessionClose': blocked,
             '@/services/stockTypes': blocked, './weekendOptionsCache': blocked,
             './massiveClient': { fetchMassive: async url => {
                 calls.push(url);
@@ -474,7 +474,7 @@ for (const swallow of [false, true]) {
         });
         const massive = load(read('src/services/massiveClient.ts'), { './intrinioRouter': router });
         const api = load(read('src/services/stockApi.ts'), {
-            './massiveClient': massive, '@/lib/marketCalendar': calendar, './extendedSessionClose': {},
+            './massiveClient': massive, '@/lib/marketCalendar': calendar, '@/lib/market/splitAdjust': {}, './extendedSessionClose': {},
             '@/services/stockTypes': {}, './weekendOptionsCache': {},
         });
         const h = harness(current, { ...fixture('IBM', date), vwap: null, vwapDate: null }, 'hit', false, { session: 'regular',
