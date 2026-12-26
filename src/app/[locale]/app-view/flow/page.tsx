@@ -4210,9 +4210,8 @@ export default function AppFlowPage() {
                             <span style={{ display: 'block', fontSize: 12, fontWeight: 900, fontFamily: 'ui-monospace, monospace', fontVariantNumeric: 'tabular-nums', color: opening ? accent : 'rgba(203,213,225,.85)', whiteSpace: 'nowrap' }}>
                               {c.oiChange == null ? '—' : `${c.oiChange > 0 ? '+' : ''}${nf(c.oiChange)}`}
                             </span>
-                            <span style={{ display: 'block', fontSize: 9, color: 'var(--app-lbl-aux)', fontFamily: 'ui-monospace, monospace' }}>
-                              {/* 자리가 모자라면 «·» 에서만 줄이 바뀐다(좁은 폭·큰 수) */}
-                              {`${L('거래', 'vol', '出来')}${volDay} ${nf(c.volume)}`.replace(/ /g, '\u00a0')} · {`OI ${nf(c.openInterest)}`.replace(/ /g, '\u00a0')}
+                            <span style={{ display: 'block', fontSize: 9, color: 'var(--app-lbl-aux)', fontFamily: 'ui-monospace, monospace', whiteSpace: 'nowrap' }}>
+                              {L('거래', 'vol', '出来')}{volDay} {nf(c.volume)} · OI {nf(c.openInterest)}
                             </span>
                           </span>
                         </div>
@@ -4426,7 +4425,7 @@ export default function AppFlowPage() {
                 subtitle={whaleCopy.chainSubtitle}
                 teaser={{ label: whaleCopy.freePreview, value: flowTab === 'whale' && whaleMeta == null && openingPositions[0]
                   // 체결 집계가 없으면 같은 화면의 실제 신규 포지션 한 건(위 «이상 옵션 활동»과 같은 값)
-                  ? `${openingPositions[0].type === 'call' ? 'C' : 'P'} $${openingPositions[0].strike} +${openingPositions[0].oiChange.toLocaleString()}`
+                  ? `${openingPositions[0].type === 'call' ? 'C' : 'P'} $${openingPositions[0].strike} · ${String(openingPositions[0].expiration || '').slice(5)} · OI +${openingPositions[0].oiChange.toLocaleString()}`
                   : `${flowTab === 'whale' ? (whaleMeta == null ? '—' : whaleDayCount) : insiderStats.count} ${whaleCopy.prints} / ${flowTab === 'whale' ? (whaleMeta == null ? '—' : formatCompactMoney(whaleBasis === 'eod-volume' ? whaleDayTotal : largestWhalePrint ?? 0, 1)) : formatCompactMoney(insiderStats.largest, 1)}` }}
                 ctaLabel={whaleCopy.unlockCta}
                 previewChipLabel={whaleCopy.freePreview}
