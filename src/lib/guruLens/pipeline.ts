@@ -1,7 +1,7 @@
 import { Company, LensId, LensResult, LENS_IDS, Snapshot } from './types';
 import { evaluateLenses } from './rules';
-import { publicationHolds } from './guards';
-import type { SourceCache } from './sources';
+import { passCountLimit, publicationHolds } from './guards';
+import type { RewindPrice, SourceCache } from './sources';
 import type { PublicationStore } from './store';
 
 export const HEAD_KEY = 'guru:lens:v1:head';
@@ -38,12 +38,45 @@ export function makeSnapshot(companies: Company[], calls: Snapshot['calls'], now
         lenses: evaluateLenses(companies),
     };
 }
+export interface PriceDriven { lens: LensId; from: number; to: number; unexplained: number }
+/**
+ * Which pass-count changes come from share prices alone?
+ * Re-run the lenses on TODAY's filings with the prices of the previous publication's sessions. What still differs from the
+ * published pass list is a data change; what then differs from today is price movement. Only the second part is ordinary —
+ * a sector sell-off moves many names through «25% below the 52-week high» at once (December 2026: banks,
+ * and every further week only widens the gap to the last published list, so the hold could not clear itself).
+ * A name that cannot be rewound, or whose path contains an implausible one-session jump, counts as unexplained.
+ */
+export function priceDrivenChanges(
+    snapshot: Snapshot, included: Company[], previous: Snapshot, rewind: RewindPrice,
+): PriceDriven[] {
+    const changed = LENS_IDS.filter((id) => previous.lenses[id] && Math.abs(
+        snapshot.lenses[id].passCount - previous.lenses[id].passCount) >= passCountLimit(previous.lenses[id].passCount));
+    if (!changed.length || previous.financialYear !== snapshot.financialYear) return [];
+    const doubtful = new Set<string>();
+    const before = included.map((c) => {
+        const r = rewind(c, previous.companies[c.ticker]?.priceDate || previous.asOf);
+        if (!r?.trusted) doubtful.add(c.ticker);
+        return r?.company ?? c;
+    });
+    const rewound = evaluateLenses(before);
+    const passed = (l: LensResult) => new Set(l.rows.filter((r) => r.passed).map((r) => r.ticker));
+    return changed.map((id) => {
+        const old = passed(previous.lenses[id]), base = passed(rewound[id]), now = passed(snapshot.lenses[id]);
+        const unexplained = new Set([
+            ...[...old, ...base].filter((t) => old.has(t) !== base.has(t)),
+            ...[...base, ...now].filter((t) => base.has(t) !== now.has(t) && doubtful.has(t)),
+        ]);
+        return { lens: id, from: old.size, to: now.size, unexplained: unexplained.size };
+    }).filter((r) => r.unexplained < passCountLimit(r.from));
+}
 /** Quarantine whole tickers, then recalculate ranks/percentiles on the included universe. */
 export function preparePublication(
     candidate: Snapshot,
     companies: Company[],
     previous: Snapshot | null,
     expectedCount = 495,
+    rewind?: RewindPrice,
 ) {
     const diagnostics = publicationHolds(companies, candidate, previous, expectedCount);
     const reasons = new Map<string, NonNullable<Snapshot['excluded']>[number]['reasons']>();
@@ -73,8 +106,12 @@ export function preparePublication(
     ];
     if (excluded.length > expectedCount * 0.2)
         global.push({ code: 'exclusion_ratio', detail: `${excluded.length}/${expectedCount} > 20%` });
-    const holds = [...new Map(global.map((h) => [JSON.stringify(h), h])).values()];
-    return { snapshot, holds };
+    const priceDriven = previous && rewind && global.some((h) => h.code === 'pass_count')
+        ? priceDrivenChanges(snapshot, included, previous, rewind) : [];
+    const explained = new Set<string>(priceDriven.map((r) => r.lens));
+    const holds = [...new Map(global.map((h) => [JSON.stringify(h), h])).values()]
+        .filter((h) => h.code !== 'pass_count' || !explained.has(h.detail.split(':')[0]));
+    return { snapshot, holds, priceDriven };
 }
 /** Distributed lease + atomic multi-key publication in one authoritative store. */
 export async function publishSnapshot(
@@ -84,13 +121,16 @@ export async function publishSnapshot(
     previous: Snapshot | null,
     expectedHead: Head | null,
     expectedCount = 495,
+    rewind?: RewindPrice,
 ) {
-    const { snapshot: next, holds } = preparePublication(candidate, companies, previous, expectedCount);
+    const { snapshot: next, holds, priceDriven } =
+        preparePublication(candidate, companies, previous, expectedCount, rewind);
     const report = {
         universeCount: next.universeCount,
         includedCount: next.includedCount!,
         excluded: next.excluded!,
         passCounts: Object.fromEntries(LENS_IDS.map((id) => [id, next.lenses[id].passCount])),
+        ...(priceDriven.length ? { priceDriven } : {}),
     };
     if (holds.length) return { ...report, published: false as const, reason: 'held', holds };
     if ((previous && next.asOf <= previous.asOf) ||

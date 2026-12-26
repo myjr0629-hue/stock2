@@ -6,6 +6,8 @@ export interface Hold {
     ticker?: string;
     detail: string;
 }
+/** Absolute floor avoids treating a normal 0→1 move as a collapse. 0→10 is held. */
+export const passCountLimit = (previous: number) => Math.max(10, previous * 0.5);
 /** Thresholds are publication safeguards, not investment rules. */
 export function publicationHolds(
     companies: Company[],
@@ -105,8 +107,7 @@ export function publicationHolds(
         )
             add('result_shape', id);
         if (current?.rows.some((r) => r.score !== null && !num(r.score))) add('score', id);
-        // Absolute floor avoids treating a normal 0→1 move as a collapse. 0→10 is held.
-        if (old && current && Math.abs(current.passCount - old.passCount) >= Math.max(10, old.passCount * 0.5))
+        if (old && current && Math.abs(current.passCount - old.passCount) >= passCountLimit(old.passCount))
             add('pass_count', `${id}: ${old.passCount} → ${current.passCount}`);
     }
     return holds;

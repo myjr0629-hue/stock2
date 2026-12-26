@@ -80,6 +80,8 @@ export function alignedBeta(stock: Array<[string, number]>, market: Array<[strin
 interface Chart {
     currency: string;
     closes: Array<[string, number]>;
+    /** Daily highs on the same sessions as `closes` (needed to recompute the 52-week high at an earlier date). */
+    highs: number[];
     high: number;
     splits: Company['splits'];
 }
@@ -103,10 +105,46 @@ export function parseChart(raw: any, today: string): Chart {
     return {
         currency: result.meta?.currency ?? '',
         closes: bars.map((b: any) => [b.date, b.close]),
+        highs: bars.map((b: any) => b.high),
         high: Math.max(...bars.slice(-252).map((b: any) => b.high)),
         splits,
     };
 }
+/** Price-derived inputs from the bars up to index `n` (exclusive). One formula for today and for any earlier session. */
+function priceInputs(p: Chart, spy: Chart, n = p.closes.length) {
+    const closes = p.closes.slice(0, n),
+        last = closes[n - 1],
+        price = last[1];
+    const high = n === p.closes.length ? p.high : Math.max(...p.highs.slice(0, n).slice(-252));
+    const market = n === p.closes.length ? spy.closes : spy.closes.filter(([d]) => d <= last[0]);
+    return {
+        priceDate: last[0],
+        price,
+        offHigh: price / high - 1,
+        ret12m: n > 252 ? price / closes[n - 1 - 252][1] - 1 : null,
+        mom12_1: n > 252 ? closes[n - 22][1] / closes[n - 253][1] - 1 : null,
+        beta: alignedBeta(closes.slice(-260), market.slice(-260)),
+    };
+}
+/** Largest one-session close move that is ordinary for an S&P 500 name. Larger ones (missed split, bad bar) are not trusted
+ * as an explanation for a pass-count change. 25% also catches an unapplied 4:3 split. */
+const TRUSTED_SESSION_MOVE = 0.25;
+/** Same company and filings with the prices of an earlier session, from today's download. Null when it cannot be rebuilt. */
+export type RewindPrice = (company: Company, date: string) => { company: Company; trusted: boolean } | null;
+function rewindFrom(prices: Map<string, Chart>, spy: Chart): RewindPrice {
+    return (company, date) => {
+        const p = prices.get(company.ticker);
+        if (!p || p.highs?.length !== p.closes.length) return null;
+        const n = p.closes.filter(([d]) => d <= date).length;
+        if (n < 253) return null;
+        const moves = p.closes.slice(n).map(([, c], i) => Math.abs(c / p.closes[n - 1 + i][1] - 1));
+        const { priceDate: _, ...inputs } = priceInputs(p, spy, n);
+        return { company: { ...company, ...inputs }, trusted: moves.every((m) => m <= TRUSTED_SESSION_MOVE) };
+    };
+}
+/** Annual frames for the calendar year just ended stay almost empty until the 10-K season. Use a year only once
+ * at least this share of the companies that reported the year before has reported it. */
+const YEAR_COVERAGE = 0.9;
 export async function collectCompanies(
     cache: SourceCache,
     now = new Date(),
@@ -115,9 +153,9 @@ export async function collectCompanies(
     companies: Company[];
     calls: { sec: number; prices: number; paid: number };
     failures: string[];
+    rewind: RewindPrice;
 }> {
-    const date = now.toISOString().slice(0, 10),
-        year = now.getUTCFullYear() - 1;
+    const date = now.toISOString().slice(0, 10);
     const deadline = Date.now() + 240_000,
         calls = { sec: 0, prices: 0, paid: 0 };
     const failures: string[] = [];
@@ -180,6 +218,12 @@ export async function collectCompanies(
         await cache.write(key, selected, 8 * 86400);
         return selected;
     };
+    const filed = async (y: number) => {
+        const fr = await frame('us-gaap', concepts.ni[0], unitOf('ni'), `CY${y}`);
+        return ids.filter((r) => fr[r.cik]).length;
+    };
+    const lastYear = now.getUTCFullYear() - 1;
+    const year = (await filed(lastYear)) < (await filed(lastYear - 1)) * YEAR_COVERAGE ? lastYear - 1 : lastYear;
     const series = new Map<string, Record<Field, Series>>(),
         facts = new Map<string, Map<string, Fact>>();
     ids.forEach((r) => {
@@ -215,7 +259,8 @@ export async function collectCompanies(
         );
     }
     const chart = async (t: string): Promise<Chart | null> => {
-        const key = `guru:source:v1:price:${t}:${date}`;
+        // v2: daily highs added
+        const key = `guru:source:v2:price:${t}:${date}`;
         const hit = await cache.read<Chart>(key);
         if (hit) return hit;
         try {
@@ -250,9 +295,8 @@ export async function collectCompanies(
         const fs = series.get(r.t)!,
             p = prices.get(r.t),
             sh = shareFrames.map((fr) => fr[r.cik]).find(Boolean);
-        const last = p?.closes.at(-1),
-            priceDate = last?.[0] ?? '',
-            price = last?.[1] ?? 0;
+        const at = p ? priceInputs(p, spy) : null,
+            priceDate = at?.priceDate ?? '';
         const adjusted = sh ? splitAdjustedShares(sh.val, sh.end, priceDate, p?.splits ?? []) : null;
         const issues: string[] = [];
         if (!r.reportedCik) issues.push('cik_missing');
@@ -273,8 +317,6 @@ export async function collectCompanies(
                 if (k > 50 || k < 0.02 || ni * eps < 0) issues.push(`net_income_digits:${y}`);
             }
         }
-        const n = p?.closes.length ?? 0,
-            ret = (i: number) => (p && n > i ? price / p.closes[n - 1 - i][1] - 1 : null);
         return {
             ...fs,
             ticker: r.t,
@@ -284,18 +326,18 @@ export async function collectCompanies(
             reportedCik: r.reportedCik,
             year,
             priceDate,
-            price,
+            price: at?.price ?? 0,
             currency: p?.currency ?? '',
             shares: adjusted?.shares ?? null,
             sharesDate: sh?.end ?? null,
             splitMultiplier: adjusted?.multiplier ?? 1,
             splits: p?.splits ?? [],
-            offHigh: p ? price / p.high - 1 : null,
-            ret12m: ret(252),
-            mom12_1: p && n > 252 ? p.closes[n - 22][1] / p.closes[n - 253][1] - 1 : null,
-            beta: p ? alignedBeta(p.closes.slice(-260), spy.closes.slice(-260)) : null,
+            offHigh: at?.offHigh ?? null,
+            ret12m: at?.ret12m ?? null,
+            mom12_1: at?.mom12_1 ?? null,
+            beta: at?.beta ?? null,
             issues,
         };
     });
-    return { companies, calls, failures };
+    return { companies, calls, failures, rewind: rewindFrom(prices, spy) };
 }
