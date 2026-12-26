@@ -19,6 +19,8 @@ import { CONCEPTS, CONCEPT_SLUGS, type ConceptSlug } from '@/lib/seo/concepts';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { MAX_PAIN_TICKERS } from '@/lib/seo/maxPainTickers';
 import { bankRows } from '@/lib/seo/bankEarnings';
+import { bigTechDesc, bigTechLead, bigTechRows, bigTechText } from '@/lib/seo/bigTechEarnings';
+import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import { EM_COPY } from '@/lib/seo/expectedMoveTool';
 import { macroBlocks, opexRows } from '@/lib/seo/macroDates2027';
 import { etClock } from '@/lib/marketSession';
@@ -70,7 +72,14 @@ const MAX_PAIN_LIST: Record<Loc, { h: string; word: string }> = {
   ja: { h: '銘柄別マックスペイン', word: 'マックスペイン' },
 };
 
-const EARN_PAGES = new Set<string>(['google-sheets-earnings-date', 'bank-earnings-dates', 'fomc-cpi-jobs-dates-2027']);
+const EARN_PAGES = new Set<string>(['google-sheets-earnings-date', 'bank-earnings-dates', 'fomc-cpi-jobs-dates-2027', 'big-tech-earnings-dates']);
+/** 날짜가 저장된 일정에서 나오는 화면 — 첫 문단·설명문도 표와 같은 자료로 만든다 */
+const bigTech = async (concept: ConceptSlug, l: Loc) => {
+  if (concept !== 'big-tech-earnings-dates') return null;
+  const nowMs = Date.now();
+  const rows = bigTechRows(l, await readEarningsPageSnapshot(nowMs), nowMs);
+  return { rows, lead: bigTechLead(l, rows, nowMs), desc: bigTechDesc(l, rows, nowMs) };
+};
 const SHEETS_CTA: Record<Loc, { cta: string; note: string }> = {
   en: { cta: 'See why your own stocks moved', note: 'SIGNUM HQ for iPhone and Android · Free to start' },
   ko: { cta: '내 종목이 움직인 이유 보기', note: 'SIGNUM HQ 앱 · 아이폰·안드로이드 · 무료로 시작' },
@@ -88,10 +97,11 @@ export async function generateMetadata(
   if (!isSlug(concept)) return {};
   const lc = loc(locale);
   const c = CONCEPTS[lc][concept];
+  const desc = (await bigTech(concept, lc))?.desc ?? c.desc;
   const base = publicBase();
   return {
     title: `${c.title} | SIGNUM HQ`,
-    description: c.desc,
+    description: desc,
     // 이 층은 Undercurrent 콘텐츠다 — 루트 layout 의 SIGNUM 기본값을 덮는다.
     alternates: {
       canonical: `${base}/${lc}/learn/${concept}`,
@@ -100,8 +110,8 @@ export async function generateMetadata(
         'x-default': `${base}/en/learn/${concept}`,
       },
     },
-    openGraph: { title: c.title, description: c.desc, url: `${base}/${lc}/learn/${concept}`, type: 'article', images: [`${base}/og-brand.png`] },
-    twitter: { card: 'summary_large_image', title: c.title, description: c.desc, images: [`${base}/og-brand.png`] },
+    openGraph: { title: c.title, description: desc, url: `${base}/${lc}/learn/${concept}`, type: 'article', images: [`${base}/og-brand.png`] },
+    twitter: { card: 'summary_large_image', title: c.title, description: desc, images: [`${base}/og-brand.png`] },
   };
 }
 
@@ -113,6 +123,7 @@ export default async function ConceptPage(
   const lc = loc(locale);
   await markPageView('learn', lc); // 사람 페이지뷰 — 응답 뒤 집계(lib/marketing/pageViewHuman)
   const c = CONCEPTS[lc][concept];
+  const big = await bigTech(concept, lc);
   const t = UI[lc];
   const base = publicBase();
   const url = `${base}/${lc}/learn/${concept}`;
@@ -120,7 +131,7 @@ export default async function ConceptPage(
   const jsonLd = [
     {
       '@context': 'https://schema.org', '@type': 'Article', '@id': `${url}#article`,
-      headline: c.h1, description: c.desc, url, inLanguage: lc,
+      headline: c.h1, description: big?.desc ?? c.desc, url, inLanguage: lc,
       articleSection: 'Investing education',
       publisher: { '@type': 'Organization', name: 'SIGNUM HQ', url: base },
       isAccessibleForFree: true,
@@ -148,6 +159,9 @@ export default async function ConceptPage(
     rowName: { fontSize: 15, fontWeight: 750 as any, minWidth: 0 },
     rowDate: { fontSize: 14, textAlign: 'right' as const, whiteSpace: 'nowrap' as const },
     rowWhen: { display: 'block', fontSize: 12.5, color: '#6B7280' },
+    table: { width: '100%', borderCollapse: 'collapse' as const, tableLayout: 'fixed' as const, borderTop: '1px solid #E7E3DA' },
+    th: { fontSize: 12.5, fontWeight: 700, color: '#6B7280', textAlign: 'left' as const, verticalAlign: 'bottom' as const, padding: '9px 8px 9px 0', borderBottom: '1px solid #E7E3DA', lineHeight: 1.4 },
+    td: { fontSize: 14, textAlign: 'left' as const, verticalAlign: 'top' as const, padding: '11px 8px 11px 0', borderBottom: '1px solid #E7E3DA', lineHeight: 1.5, fontWeight: 400 },
     chips: { display: 'flex', flexWrap: 'wrap' as const, gap: 8, marginTop: 10 },
     chip: { fontSize: 14, fontWeight: 700, color: '#17191E', textDecoration: 'none', border: '1px solid #E7E3DA', borderRadius: 10, padding: '9px 12px', whiteSpace: 'nowrap' as const },
     ctaBox: { margin: '34px 0 0', padding: '16px 18px', background: '#FAF8F3', border: '1px solid #E7E3DA', borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 8 } as const,
@@ -166,7 +180,7 @@ export default async function ConceptPage(
 
       <div style={S.kicker}>SIGNUM HQ · {t.back}</div>
       <h1 style={S.h1}>{c.h1}</h1>
-      <p style={S.lead}>{c.lead}</p>
+      <p style={S.lead}>{big?.lead ?? c.lead}</p>
 
       {concept === 'bank-earnings-dates' && (
         <div style={S.rows}>
@@ -177,6 +191,30 @@ export default async function ConceptPage(
             </a>
           ))}
         </div>
+      )}
+
+      {big && (
+        <>
+          <table style={S.table}>
+            <thead>
+              <tr>
+                <th scope="col" style={{ ...S.th, width: '31%' }}>{bigTechText(lc).company}</th>
+                <th scope="col" style={{ ...S.th, width: '34%' }}>{bigTechText(lc).date}</th>
+                <th scope="col" style={{ ...S.th, paddingRight: 0 }}>{bigTechText(lc).move}<br />{bigTechText(lc).last}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {big.rows.map((r) => (
+                <tr key={r.ticker} data-ticker={r.ticker} data-date={r.etDate ?? ''} data-status={r.status ?? ''}>
+                  <th scope="row" style={S.td}><a href={`/${lc}/earnings/${r.ticker}`} style={{ color: '#17191E', fontWeight: 750 as any, textDecoration: 'underline', textUnderlineOffset: 3 }}>{r.name}</a><small style={S.rowWhen}>{r.ticker}</small></th>
+                  <td style={S.td}><b>{r.day}</b>{r.status && <> <span style={{ whiteSpace: 'nowrap', fontWeight: 700, color: r.status === 'confirmed' ? '#166534' : '#9A3412' }}>{bigTechText(lc)[r.status]}</span></>}<small style={S.rowWhen}>{r.when}{r.note && <> <span style={{ whiteSpace: 'nowrap' }}>{r.note}</span></>}</small></td>
+                  <td style={{ ...S.td, paddingRight: 0 }}>{r.move ? <b>{r.move}</b> : <span style={{ color: '#6B7280' }}>{r.moveText}</span>}<small style={S.rowWhen}>{r.last ? <>{r.last.date} {r.last.expected} <span style={{ whiteSpace: 'nowrap' }}>→ {r.last.actual}</span></> : r.lastText}</small></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p style={{ ...S.appNote, textAlign: 'left', marginTop: 10 }}>{bigTechText(lc).legend}</p>
+        </>
       )}
 
       {concept === 'options-expiration-dates-2027' && (

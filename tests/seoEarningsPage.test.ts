@@ -210,7 +210,10 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
     assert.ok(!hk.includes(`data-week-ticker="${N}"`));
     const mk = await hub.generateMetadata({ params: Promise.resolve({ locale: 'ko' }) });
     assert.match(mk.title, /실적 발표 일정 2027년 1월 — 발표일·예상 변동폭/);
-    if (inNext) assert.ok(mk.description.startsWith(`이번 주·다음 주 실적 발표: ${EARNINGS_COMPANIES[T].ko} ${Number(D.slice(5, 7))}/${Number(D.slice(8, 10))}(예정)`), mk.description);
+    // 12/27: 회사 공지가 있으면 달·현지 시간·대표 종목 설명문, 없을 때만 이번 주·다음 주 문구
+    const nd = EP.hubNoticeDesc('ko', Date.now());
+    if (nd) assert.equal(mk.description, nd);
+    else if (inNext) assert.ok(mk.description.startsWith(`이번 주·다음 주 실적 발표: ${EARNINGS_COMPANIES[T].ko} ${Number(D.slice(5, 7))}/${Number(D.slice(8, 10))}(예정)`), mk.description);
   });
   await test('저장소 장애 — 던지지 않고 «지금 읽지 못함» + noindex(얇은 페이지·거짓 0 금지)', async () => {
     svc._resetEarningsPageMemo(); storeDown = true;
@@ -416,12 +419,12 @@ const html = async (locale: string, symbol: string) => renderToStaticMarkup(awai
       assert.ok(pre.en.m.description.startsWith(`${NV.en} reports earnings on Tue, Nov 17, 2026 at 4:20 PM ET (company-confirmed). Implied move from options: ±6.9% (Nov 17 live quotes).`), pre.en.m.description);
       assert.ok(pre.ja.h.includes('の決算発表は日本時間11月18日(水)午前6時20分'), 'ja lead line');
       assert.ok(pre.ko.h.includes('data-next="2026-11-17"') && pre.ko.h.includes('>다음 실적 발표</h2>'));
-      // 12/22 시각 미정 예정일 — ja 는 «いつ？» + 미국 날짜, 일본 시간은 단정하지 않는다
+      // 12/22 시각 미정 예정일 — ja 는 «いつ？» + 미국 날짜, 일본 시간은 단정하지 않는다(12/27: 빅테크는 직전 발표의 회사 공지로 현지 날짜를 «예정»으로 낸다)
       const saved = calendar;
       calendar = { ...calendar, rows: [{ ticker: 'NVDA', date: '2027-02-24', hour: '', epsEstimate: 1, revenueEstimate: 1, quarter: 4, year: 2027 }] };
       const est = (await render('2026-12-22T07:00:00Z')).ja.m;
-      assert.equal(est.title, `${NV.ja}決算発表はいつ？米国2月24日(予定)・予想変動幅と実際 | SIGNUM HQ`);
-      assert.ok(est.description.startsWith(`${NV.ja}の決算発表日は米国2月24日(予定)・時刻未定。`), est.description);
+      assert.equal(est.title, `${NV.ja}決算発表は日本時間いつ？2月25日(木) 米国引け後(予定) | SIGNUM HQ`);
+      assert.ok(est.description.startsWith(`${NV.ja}の決算発表は日本時間2月25日(木)、米国の引け後(NY 2月24日基準・予定日・企業発表前)。`), est.description);
       calendar = saved;
       // 16:30 ET — 공지 시각(16:20) 뒤 · 18:00 전
       const post = await render('2026-11-17T21:30:00Z');

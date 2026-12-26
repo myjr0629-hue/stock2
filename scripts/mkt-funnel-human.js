@@ -47,6 +47,16 @@ const learnTags = (() => {
     return out;
 })();
 
+// 종목 실적 화면 버튼 태그 = seo_<종목>·seo_<종목>_sticky — 종목은 화면과 같은 목록(회사 신원표 ∪ 회사 공지)
+const earningsTickers = (() => {
+    const out = new Set();
+    for (const [file, re] of [['src/lib/earnings/earningsCompanies.ts', /^  ([A-Z]{1,5}): C\(/gm], ['src/lib/earningsConfirmed.ts', /ticker: '([A-Z]{1,5})'/g]]) {
+        try { for (const m of fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(re)) out.add(m[1].toLowerCase()); } catch { /* 읽은 만큼만 */ }
+    }
+    return [...out].sort();
+})();
+const perLocale = (tag) => ['ko', 'en', 'ja'].map((l) => `sg:${tag}_${l}`);
+
 // 페이지군 → 그 페이지의 설치 버튼(앱:from 태그). 페이지 소스의 href 와 같아야 한다.
 const GROUPS = {
     home: ['sg:home', 'uc:home', 'wim:home', 'sg:home_hero'],                // (home)/page.tsx
@@ -59,9 +69,18 @@ const GROUPS = {
     how_it_works: ['sg:seo_howitworks'],
     today: ['sg:today_picks'],                                               // [locale]/today/page.tsx (2026-10-13)
     earnings_week: ['sg:earnings_week'],                                     // [locale]/earnings-week/page.tsx (2026-10-11)
+    earnings_ticker: earningsTickers.flatMap((t) => [`sg:seo_${t}`, `sg:seo_${t}_sticky`]), // [locale]/earnings/[symbol]/page.tsx (12/27) — 회사 신원표·공지 종목만
+    why: perLocale('why_hub'),                                               // [locale]/why/page.tsx
+    why_ticker: earningsTickers.flatMap((t) => perLocale(`why_${t}`)),       // [locale]/why/[symbol]/page.tsx — 위와 같은 종목만
+    market_hours: ['sg:seo_hours'],                                          // [locale]/market-hours/page.tsx
+    santa_rally: ['sg:seo_santa'],                                           // [locale]/santa-rally/page.tsx
+    tools: ['sg:seo_tool_expectedmove'],                                     // [locale]/tools/expected-move/page.tsx
+    heatmap: ['sg:seo_heatmap'],                                             // [locale]/heatmap/page.tsx
+    pricing: ['sg:pricing'],                                                 // [locale]/pricing/page.tsx
+    biz: [],                                                                 // [locale]/why/business/page.tsx — 설치 버튼 없음(문의 메일)
 };
 const groups = Object.keys(GROUPS).filter((g) => !ONLY || g === ONLY);
-const tooLong = learnTags.filter((t) => !/^[a-z0-9_]{1,24}$/.test(t));   // clickHuman 은 24자 넘는 태그를 세지 않는다
+const tooLong = learnTags.filter((t) => !/^[a-z0-9_]{1,40}$/.test(t));   // clickHuman 은 40자 넘는 태그를 세지 않는다
 
 // /app 착지(참고) — 모든 태그의 clk:sg 사람 칸. 태그 목록은 mkt-clicks-human.js 와 같은 출처.
 const allTags = (() => {
@@ -69,7 +88,7 @@ const allTags = (() => {
     for (const ts of Object.values(GROUPS)) for (const at of ts) out.add(at.split(':')[1]);
     try {
         const raw = JSON.parse(fs.readFileSync(path.join(ROOT, '.agent/marketing/channels.json'), 'utf8'));
-        for (const c of (Array.isArray(raw) ? raw : (raw.channels || []))) for (const t of [c.id, c.tag]) if (/^[a-z0-9_]{1,24}$/.test(t || '')) out.add(t);
+        for (const c of (Array.isArray(raw) ? raw : (raw.channels || []))) for (const t of [c.id, c.tag]) if (/^[a-z0-9_]{1,40}$/.test(t || '')) out.add(t);
     } catch { /* 없으면 기본 목록 */ }
     return [...out];
 })();
@@ -115,8 +134,8 @@ const padS = (s, n) => ' '.repeat(Math.max(0, n - dw(s))) + String(s);
 
     console.log(`── 사람 퍼널: 페이지 사람 방문 → 설치 버튼 사람 클릭 (최근 ${DAYS}일 ET ${dates[dates.length - 1]}~${dates[0]}${PREVIEW ? ' · 미리보기 값' : ''}) ──`);
     console.log('PV = 사람의 «문서 이동»(바깥 유입·새로고침·새 탭·사이트 안 일반 <a> 링크) · Next <Link> 클라이언트 이동만 빠진다(서버가 prefetch 와 못 가른다) · 앱 웹뷰 제외 · CTR = 설치 클릭 ÷ PV\n');
-    console.log(padE('', 33) + ' │' + padE(' 사람 PV(기기별)', 18) + ' │' + padE(' 설치 클릭(사람)', 18) + ' │ CTR = 클릭 ÷ PV');
-    console.log(padE('페이지군', 14) + padS('PV', 6) + padE('', 13) + ' │' + ['iOS', '안드', 'PC'].map((x) => padS(x, 6)).join('')
+    console.log(padE('', 35) + ' │' + padE(' 사람 PV(기기별)', 18) + ' │' + padE(' 설치 클릭(사람)', 18) + ' │ CTR = 클릭 ÷ PV');
+    console.log(padE('페이지군', 16) + padS('PV', 6) + padE('', 13) + ' │' + ['iOS', '안드', 'PC'].map((x) => padS(x, 6)).join('')
         + ' │' + ['iOS', '안드', 'PC'].map((x) => padS(x, 6)).join('') + ' │' + ['iOS', '안드', 'PC', '전체'].map((x) => padS(x, 8)).join(''));
     const extra = [];
     for (const g of groups) {
@@ -139,7 +158,7 @@ const padS = (s, n) => ' '.repeat(Math.max(0, n - dw(s))) + String(s);
             for (const dv of DEV) clk[dv] += Number(v[`${dv}|human`]) || 0;
         }
         const pvAll = land, clkAll = DEV.reduce((s, dv) => s + clk[dv], 0);
-        console.log(padE(g, 14) + padS(pvAll, 6) + padE('', 13) + ' │' + DEV.map((dv) => padS(pv(dv), 6)).join('')
+        console.log(padE(g, 16) + padS(pvAll, 6) + padE('', 13) + ' │' + DEV.map((dv) => padS(pv(dv), 6)).join('')
             + ' │' + DEV.map((dv) => padS(clk[dv], 6)).join('') + ' │' + DEV.map((dv) => padS(pct(clk[dv], pv(dv)), 8)).join('') + padS(pct(clkAll, pvAll), 8));
         const appPv = hum['app|human'] || 0;
         const locs = LOCALES.filter((l) => byLoc[l]).map((l) => `${l} ${byLoc[l]}`).join(' · ');
@@ -150,7 +169,7 @@ const padS = (s, n) => ' '.repeat(Math.max(0, n - dw(s))) + String(s);
 
     console.log('\n── 로케일 · 앱 웹뷰(별도) · 사람 아님(pvb) — 사람% = 착지 ÷ (착지 + 사람 아님 문서 요청) ──');
     for (const e of extra) {
-        console.log(padE(e.g, 14) + `로케일 ${e.locs || '-'}` + (e.appPv ? ` │ 앱 웹뷰 ${e.appPv}` : '')
+        console.log(padE(e.g, 16) + `로케일 ${e.locs || '-'}` + (e.appPv ? ` │ 앱 웹뷰 ${e.appPv}` : '')
             + ` │ 사람 아님 ${e.nonTot}${e.nonBy.length ? ' (' + e.nonBy.map(([c, n]) => `${c} ${n}`).join(' · ') + ')' : ''} │ 사람% ${pct(e.land, e.land + e.nonTot)}`);
     }
 
@@ -186,6 +205,6 @@ const padS = (s, n) => ' '.repeat(Math.max(0, n - dw(s))) + String(s);
     const top = Object.entries(byTag).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t, n]) => `${t} ${n}`).join(' · ');
     console.log(`\n── /app 스마트링크 사람 착지(참고 · clk:sg 전체 태그) ── iOS ${app.ios} · 안드 ${app.android} · PC ${app.desktop}${top ? '  │ 상위 태그: ' + top : ''}`);
 
-    if (tooLong.length) console.log(`\n⚠ 24자 넘는 학습 태그 ${tooLong.length}개는 clk: 에 기록되지 않는다: ${tooLong.join(', ')}`);
+    if (tooLong.length) console.log(`\n⚠ 40자 넘는 학습 태그 ${tooLong.length}개는 clk: 에 기록되지 않는다: ${tooLong.join(', ')}`);
     if (failed) console.log(`\n⚠ 조회 실패 ${failed}건 — 값이 0 이 아니라 «못 잰 것»이다.`);
 })();

@@ -10,11 +10,11 @@
 //   Play Console → 획득 보고서에 utm_source/medium/campaign 으로 집계한다.
 //   (App Store 쪽 대응물은 ASC 캠페인 링크(`pt=&ct=&mt=8`) — 2026-10-04 연결, appleUrlWithCampaign() 참고.)
 //
-// 규칙: from 태그는 [a-z0-9_]{1,24} 로 제한한다. 임의 문자열을 그대로 흘리면
+// 규칙: from 태그는 [a-z0-9_]{1,40} 로 제한한다. 임의 문자열을 그대로 흘리면
 //       Redis 키 공간이 무한히 늘고 Play 리포트도 쓰레기로 오염된다.
 // ============================================================================
 
-const FROM_RE = /^[a-z0-9_]{1,24}$/;
+const FROM_RE = /^[a-z0-9_]{1,40}$/;
 
 /**
  * from 태그를 정규화한다. 형식에 안 맞으면 null (측정 생략, 리다이렉트는 그대로).
@@ -82,7 +82,7 @@ const EARNINGS_CPP = '733de44b-12e6-4177-839d-f997945af2ae';
 // SIGNUM 공유 실적 카드와 검색 링크(종목·허브·하단 고정 링크 포함).
 // ★12/21 실적 채점표(/earnings/scorecard → scorecard_<loc>)·시나리오(scenario_<loc>) 하단 바와
 //   매체 제안 링크(us_score_pub·jp_score_pub)도 같은 CPP 로 — 기본 페이지 첫 장(실시간 주가·AI)은 채점표에서 온 사람과 맥락이 끊긴다.
-const EARNINGS_FROM = /^(?:share_earn|seo_[a-z0-9_]{1,20}|(?:medium|bsky|note)_[a-z0-9_]{1,40}|(?:scorecard|scenario)_(?:en|ja|ko)|(?:us|jp)_score_pub)$/;
+const EARNINGS_FROM = /^(?:share_earn|seo_[a-z0-9_]{1,20}|seo_learn_(?:bank|bigtech|googlesheets)earningsdates?|(?:medium|bsky|note)_[a-z0-9_]{1,40}|(?:scorecard|scenario)_(?:en|ja|ko)|(?:us|jp)_score_pub)$/;
 function earningsProductPage(app: StoreApp, from: string): string | undefined {
   return app === 'signum' && EARNINGS_FROM.test(from) ? EARNINGS_CPP : undefined;
 }

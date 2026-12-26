@@ -4,6 +4,9 @@ import PhLaunchBanner from '@/components/marketing/PhLaunchBanner';
 import { publicBase } from '@/lib/net/publicBase';
 import { APPS, appJsonLd, orgJsonLd } from '@/lib/seo/apps';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
+import { bankLink } from '@/lib/seo/bankEarnings';
+import { bigTechLink } from '@/lib/seo/bigTechEarnings';
+import { macroLink, opexLink } from '@/lib/seo/macroDates2027';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 
 // ============================================================================
@@ -41,6 +44,13 @@ const META: Record<Loc, { title: string; desc: string }> = {
   },
 };
 
+/** 홈 맨 아래 일정 연결 — 각 표의 기간이 지나면 스스로 사라지고, 다 지나면 묶음도 사라진다(실적 일정은 공통 꼬리말에 있다)(서버 렌더 — 화면 묶음에 일정 자료를 싣지 않는다) */
+const datesLinks = (l: Loc): Array<[string, string]> => ([
+  ['/learn/bank-earnings-dates', bankLink(l)], ['/learn/big-tech-earnings-dates', bigTechLink(l)],
+  ['/learn/fomc-cpi-jobs-dates-2027', macroLink(l)], ['/learn/options-expiration-dates-2027', opexLink(l)],
+] as Array<[string, string | null]>).filter((x): x is [string, string] => Boolean(x[1]));
+const DATES_H: Record<Loc, string> = { en: 'Dates to watch', ko: '미국 증시 주요 일정', ja: '米国市場の主な日程' };
+
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
   const lc = loc(locale);
@@ -73,6 +83,7 @@ export default async function HomeLayout({
   //   사이트 어디에도 기계가 읽는 모양으로 없었다. Organization(#org, 티커 페이지와 같은 엔티티) + WebSite + MobileApplication.
   const base = publicBase();
   const { ['@context']: _ctx, ...app } = appJsonLd(APPS.signum, lc, base) as Record<string, unknown>;
+  const dates = datesLinks(lc);
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -88,6 +99,14 @@ export default async function HomeLayout({
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       {children}
       <div className="flex justify-center"><SeoStoreLinks locale={lc} /></div>
+      {dates.length > 0 && <nav aria-label={DATES_H[lc]} className="max-w-5xl mx-auto px-6 pt-10 pb-8 text-center">
+        <p className="text-sm font-semibold text-slate-800 mb-2">{DATES_H[lc]}</p>
+        <ul className="flex flex-col items-center sm:flex-row sm:flex-wrap sm:justify-center sm:gap-x-6">
+          {dates.map(([href, text]) => (
+            <li key={href}><a href={`/${lc}${href}`} className="inline-block py-2.5 text-sm text-slate-600 underline underline-offset-4 decoration-slate-400 hover:text-slate-900">{text}</a></li>
+          ))}
+        </ul>
+      </nav>}
     </>
   );
 }

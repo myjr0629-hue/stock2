@@ -33,7 +33,7 @@ const encoded = (source: string, medium: string, campaign: string) => encodeURIC
   response = await route.GET(request('/app?from=home'));
   assert.equal(ref(response.headers.get('location')!), 'utm_source=home&utm_medium=smartlink&utm_campaign=signumhq_web');
   assert.equal(ref(installUrl('android', { from: 'bad&500=1', campaign: 'weekend-1101' })), 'utm_source=gift&utm_medium=campaign&utm_campaign=weekend-1101');
-  assert.equal(ref(installUrl('android', { from: 'a'.repeat(25) })), 'utm_source=gift&utm_medium=gift&utm_campaign=gift');
+  assert.equal(ref(installUrl('android', { from: 'a'.repeat(41) })), 'utm_source=gift&utm_medium=gift&utm_campaign=gift');
   assert.equal(ref(playUrlWithReferrer('https://play.google.com/store/apps/details?id=x', 'ok', 'signum', 'smartlink', undefined, 'x&evil=1')), 'utm_source=ok&utm_medium=smartlink&utm_campaign=signumhq_web');
   assert.equal(playUrlWithReferrer('https://play.google.com/store/apps/details?id=x', 'ok&evil=1'), 'https://play.google.com/store/apps/details?id=x');
   assert.equal(installUrl('ios', { from: 'home', campaign: 'weekend-1101' }), installUrl('ios'));

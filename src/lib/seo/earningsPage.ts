@@ -421,6 +421,24 @@ export function pageSlot(r: { ticker: string; date: string; hour: string; etTime
   if (s.confirmed && !s.etTime && CONFIRMED_HOUR.get(`${r.ticker.toUpperCase()}|${r.date}`) !== s.hour) return null;
   return slotUpcoming(s, nowMs) ? s : null;
 }
+/** 회사 공지 전에도 직전 발표와 같은 시간대로 현지 날짜를 «예정»으로 내는 종목 — 직전 발표가 회사 공지 목록에 없으면 여기 있어도 쓰지 않는다 */
+export const ASSUMED_HOUR_TICKERS: ReadonlySet<string> = new Set(['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'NVDA', 'TSLA', 'NFLX', 'AMD', 'INTC', 'ARM', 'AVGO']);
+/** 직전 분기로 볼 수 있는 최대 간격(일) — 더 오래된 공지는 «지난번»이라 부르지 않는다 */
+const PREVIOUS_REPORT_MAX_DAYS = 130;
+/** 회사 공지 전이고 장전·장후가 빈 발표의 시간대 — 회사가 직접 알린 직전 발표의 값. 확정 발표·시간대가 있는 행·대상 밖 종목은 null */
+export function assumedHour(r: { ticker: string; date: string; hour: string; dateStatus?: string }): 'bmo' | 'amc' | null {
+  const t = r.ticker.toUpperCase();
+  if (r.dateStatus === 'confirmed' || r.hour === 'bmo' || r.hour === 'amc' || !ymdOk(r.date) || !ASSUMED_HOUR_TICKERS.has(t)) return null;
+  const last = CONFIRMED_EARNINGS.filter((c) => c.ticker.toUpperCase() === t && c.date < r.date).sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!last || addDaysYmd(last.date, PREVIOUS_REPORT_MAX_DAYS) < r.date) return null;
+  return last.hour === 'bmo' || last.hour === 'amc' ? last.hour : null;
+}
+/** 위 가정으로 정한 시각 조각 — 언제나 «예정»이고 발표가 아직 앞일 때만. 회사가 공지하면 행이 confirmed 가 되어 pageSlot 이 대신한다 */
+export function assumedSlot(r: { ticker: string; date: string; hour: string; dateStatus?: string }, nowMs: number): EpSlot | null {
+  const hour = assumedHour(r);
+  const s = hour ? slotOf({ date: r.date, hour }) : null;
+  return s && slotUpcoming(s, nowMs) ? s : null;
+}
 /** 회사가 날짜와 장전·장후(또는 시각)를 함께 공지한 발표만 현지 시각을 낸다 — 예정일의 시간대는 공급사 값이라 쓰지 않는다 */
 export function confirmedLocalWhen(r: Parameters<typeof pageSlot>[0], loc: Loc, nowMs: number): string | null {
   return pageSlot(r, nowMs)?.confirmed ? localWhenText(r, loc) : null;
@@ -438,6 +456,34 @@ export function hubMonths(dates: readonly string[], loc: Loc): string {
   if (loc === 'ko') return ms.map((m, i) => `${i && sameYear ? '' : `${m.slice(0, 4)}년 `}${Number(m.slice(5))}월`).join('·');
   const name = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
   return ms.map((m, i) => `${name(m)}${sameYear && i < ms.length - 1 ? '' : ` ${m.slice(0, 4)}`}`).join(' & ');
+}
+/** 허브 설명문에 이름을 올릴 순서 — 검색이 많은 회사부터. 날짜는 여기 적지 않는다(회사 공지에서만 온다) */
+const HUB_DESC_ORDER = ['NVDA', 'TSLA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'NFLX', 'JPM', 'AVGO', 'AMD', 'BAC', 'MU', 'ORCL', 'INTC', 'GS', 'C', 'WFC', 'MS', 'V', 'UNH', 'JNJ', 'COST', 'WMT', 'NKE'];
+/**
+ * 허브 설명문 — 달·현지 시간·대표 종목을 저장된 회사 공지(날짜와 장전·장후가 모두 공지된 앞으로의 발표)에서 만든다.
+ * 한국어·일본어 110자, 영어 160자를 넘으면 종목 수를 줄인다. 공지가 없으면 null(기존 설명문을 쓴다). 순수 함수.
+ */
+export function hubNoticeDesc(l: Loc, nowMs: number, notices: ReadonlyArray<{ ticker: string; date: string; hour: string; etTime?: string }> = CONFIRMED_EARNINGS): string | null {
+  const seen = new Set<string>();
+  const rows = notices.map((c) => ({ ...c, slot: slotOf(c) }))
+    .filter((c): c is typeof c & { slot: EpSlot } => c.slot != null && slotUpcoming(c.slot, nowMs))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .filter((c) => !seen.has(c.ticker) && Boolean(seen.add(c.ticker)))
+    .map((c) => ({ ticker: c.ticker, day: l === 'en' ? c.date : c.slot.localDate }));
+  if (!rows.length) return null;
+  const months = hubMonths(rows.map((r) => r.day), l);
+  const rank = (t: string) => { const i = HUB_DESC_ORDER.indexOf(t); return i < 0 ? HUB_DESC_ORDER.length : i; };
+  const named = [...rows].sort((a, b) => rank(a.ticker) - rank(b.ticker));
+  for (let n = 3; n >= 1; n--) {
+    const items = named.slice(0, n).sort((a, b) => a.day.localeCompare(b.day)).map((r) => `${companyNames(r.ticker)?.[l] ?? r.ticker}${l === 'ja' ? '' : ' '}${mdName(r.day, l)}`);
+    const text = {
+      ko: `미국 주식 ${months} 실적 발표일을 한국 시간으로 모았습니다. ${items.join(', ')} 등. 옵션이 보는 예상 변동폭과 지난번 실제 움직임도 함께 봅니다.`,
+      ja: `米国株の${months}の決算発表日を日本時間で一覧。${items.join('、')}など。オプションが見込む変動幅と前回の実際の値動きも掲載。`,
+      en: `US earnings dates for ${months}: ${items.join(', ')} and more. See the expected move and how each stock moved last time.`,
+    }[l];
+    if (text.length <= (l === 'en' ? 160 : 110)) return text;
+  }
+  return null;
 }
 /** 'HH:MM' → 오전 6시 20분 · 午前6時20分 · 6:20 AM (정각이면 분 생략 — 오후 9시 · 午後9時 · 9:00 PM) */
 export function clock12(hhmm: string, loc: Loc): string {
@@ -537,6 +583,8 @@ export interface EpCopy {
   slotTitle: (d: { name: string; slot: EpSlot }) => string;
   /** 같은 경우의 한 줄 — 설명 첫머리·첫 단락 끝(현지 날짜·시각 → 확정/예정·장전/장후 → 예상 변동폭·기준 시각) */
   slotLine: (d: { name: string; slot: EpSlot; pct: string | null; asOf: string | null }) => string;
+  /** 회사 공지 전이라 직전 발표의 장전·장후로 정한 날짜라는 안내(assumedSlot 일 때만 · 영어 화면은 쓰지 않는다) */
+  slotAssumed?: (slot: EpSlot) => string;
   /** 같은 경우의 설명 뒷부분(지난 채점 한 줄 + 기록 안내) */
   slotDescTail: (d: { last: ScorecardRow | null }) => string;
   // 허브
@@ -650,6 +698,7 @@ const KO: EpCopy = {
       : `${name} 실적 발표는 한국시간 ${localDay(slot, 'ko')}, 미국 ${slot.hour === 'amc' ? '장 마감 후' : '장 시작 전'}(뉴욕 ${mdName(slot.etDate, 'ko')} 기준, ${slot.confirmed ? '회사 공지 일정' : '예정일·회사 공지 전'})입니다.`,
     pct ? `옵션 가격 기준 예상 변동폭은 ${pct}${asOf ? `(${asOf})` : ''}입니다.` : '',
   ].filter(Boolean).join(' '),
+  slotAssumed: (slot) => `한국시간 ${localDay(slot, 'ko')}은 지난번처럼 ${slot.hour === 'amc' ? '장 마감 후' : '장 시작 전'} 발표한다고 본 날짜입니다. 회사가 공지하면 바꿉니다.`,
   slotDescTail: ({ last }) => [
     last ? `지난 발표(${md(last.date, 'ko')}) 예상 ${expectedText(last.expectedPct)} → 실제 ${actualText(last.actualPct, last.expectedPct)}, ${last.beyond ? '범위 밖' : '범위 안'}.` : '',
     '발표 전 옵션 예상과 발표 뒤 실제 종가 변동을 나란히 기록합니다.',
@@ -758,6 +807,7 @@ const JA: EpCopy = {
       : `${name}の決算発表は日本時間${localDay(slot, 'ja')}、米国の${slot.hour === 'amc' ? '引け後' : '寄り付き前'}(NY ${mdName(slot.etDate, 'ja')}基準・${slot.confirmed ? '企業発表の日程' : '予定日・企業発表前'})。`,
     pct ? `オプション価格基準の予想変動幅は${pct}${asOf ? `(${asOf})` : ''}。` : '',
   ].join(''),
+  slotAssumed: (slot) => `日本時間${localDay(slot, 'ja')}は、前回と同じ${slot.hour === 'amc' ? '引け後' : '寄り付き前'}の発表と仮定した日付です。会社が発表したら更新します。`,
   slotDescTail: ({ last }) => [
     last ? `前回(${md(last.date, 'ja')})は予想${expectedText(last.expectedPct)} → 実際${actualText(last.actualPct, last.expectedPct)}で${last.beyond ? '範囲外' : '範囲内'}。` : '',
     '発表前のオプション予想と発表後の実際の終値変動を並べて記録します。',
@@ -891,7 +941,7 @@ export { toLoc };
 /** 스마트링크 — from 태그는 storeRedirect.normalizeFrom 규칙(소문자·밑줄·24자) 안 */
 export const earningsAppHref = (ticker: string, loc: Loc): string => `/app?from=seo_${ticker.toLowerCase().replace(/-/g, '_')}&l=${loc}`;
 /** 폰 하단 고정 띠(EarningsAppBar)의 스마트링크 — 본문 단추와 «따로» 센다(mkt:attr:hit:seo_<ticker>_sticky). ticker 가 null 이면 허브(seo_earnings_sticky).
- *  from 태그는 /app 의 형식([a-z0-9_]{1,24})에 맞춘다 — 영숫자 밖 글자는 _ 로. */
+ *  from 태그는 /app 의 형식([a-z0-9_]{1,40})에 맞춘다 — 영숫자 밖 글자는 _ 로. */
 export const earningsStickyHref = (ticker: string | null, loc: Loc): string =>
   `/app?from=seo_${ticker ? ticker.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'earnings'}_sticky&l=${loc}`;
 export const earningsPath = (loc: Loc, ticker?: string): string => (ticker ? `/${loc}/earnings/${ticker}` : `/${loc}/earnings`);

@@ -27,7 +27,7 @@ function etDate(): string {
 
 async function recordHit(fromRaw: string | null): Promise<void> {
   const from = (fromRaw || '').toLowerCase();
-  if (!/^[a-z0-9_]{1,24}$/.test(from)) return;
+  if (!/^[a-z0-9_]{1,40}$/.test(from)) return;
   try {
     const key = `mkt:attr:hit:${from}:${etDate()}`;
     const current = (await getFromCache<number>(key)) || 0;

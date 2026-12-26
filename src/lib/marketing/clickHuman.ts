@@ -193,7 +193,7 @@ async function indexTag(app: ClickApp, from: string, day: string): Promise<void>
 /** 분류 집계 — 응답 뒤 after() 안에서만 부른다. 태그 없는 클릭은 기존 카운터와 똑같이 세지 않는다. */
 export async function recordClick(app: ClickApp, fromRaw: string | null, fields: string[]): Promise<void> {
   const from = (fromRaw || '').toLowerCase();
-  if (!/^[a-z0-9_]{1,24}$/.test(from) || fields.length === 0) return;
+  if (!/^[a-z0-9_]{1,40}$/.test(from) || fields.length === 0) return;
   const day = etDate();
   let counted = false;
   try {

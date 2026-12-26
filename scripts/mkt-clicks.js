@@ -77,7 +77,7 @@ async function liveTags() {
   //   이틀 22클릭(9/24 18·9/25 4, 레디스 실측)이 표에서 통째로 빠졌고, slot 은 그 채널을 «건당 0 ▼(줄임)»으로 띄웠다.
   //   mkt-clicks-platform.js 는 9/23 에 id·tag 합집합으로 고쳐졌는데 이 파일만 남아 있었다(같은 고장, 다른 파일).
   const CH = Array.isArray(ch) ? ch : ch.channels;
-  const declared = [...new Set(CH.flatMap((c) => [c.id || c.key, c.tag]).filter((t) => /^[a-z0-9_]{1,24}$/.test(t || '')))];
+  const declared = [...new Set(CH.flatMap((c) => [c.id || c.key, c.tag]).filter((t) => /^[a-z0-9_]{1,40}$/.test(t || '')))];
   const live = await liveTags();
   const bios = ['reddit_bio', 'quora_bio', 'x_reply', 'github_profile', 'bluesky_bio', 'threads_bio'];
   const tags = [...new Set([...declared, ...live, ...bios])];
