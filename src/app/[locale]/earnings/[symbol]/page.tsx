@@ -5,6 +5,7 @@
 // ============================================================================
 import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { PAST_COPY, moveText, pastReports, pastStats } from '@/lib/seo/earningsHistory';
+import { YEAR_COPY, stockYear } from '@/lib/seo/yearReturns';
 import { whyLink } from '@/components/seo/WhyLink';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { BANKS, bankLink } from '@/lib/seo/bankEarnings';
@@ -207,6 +208,7 @@ export default async function EarningsTickerPage(props: Props) {
     ],
   };
 
+  const yearRow = stockYear(ticker, l);
   const cta = (
     <div className="ep-cta">
       <a href={href} rel="nofollow">{c.cta(guidance ? name : null)} →</a>
@@ -283,6 +285,14 @@ export default async function EarningsTickerPage(props: Props) {
             </tbody>
           </table>
           <p className="ep-note">{pastC.note}</p>
+        </section>
+      )}
+
+      {yearRow && (
+        <section className="ep-sec" aria-labelledby="ep-year">
+          <h2 id="ep-year">{yearRow.title}</h2>
+          <p className="ep-sum">{yearRow.line}</p>
+          <div className="ep-more"><a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a></div>
         </section>
       )}
 

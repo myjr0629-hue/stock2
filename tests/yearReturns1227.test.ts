@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import { YEAR_COPY, usd, yearReturns } from '../src/lib/seo/yearReturns';
+import { YEAR_COPY, stockYear, usd, yearReturns } from '../src/lib/seo/yearReturns';
 import { PV_GROUPS } from '../src/lib/marketing/pageViewHuman';
 import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
 
@@ -26,4 +26,9 @@ test('문구 — 세 언어, 연간 확정 제목, 등록', () => {
   assert.ok((PV_GROUPS as readonly string[]).includes('best_stocks'));
   assert.equal(isFoundingBarExcludedPath('/ko/best-stocks-2026'), true);
   assert.match(fs.readFileSync('src/app/[locale]/layout.tsx', 'utf8'), /\|best-stocks-2026\|/);
+});
+test('종목 실적 화면의 한 줄 — 순위와 같은 값, 자료에 없는 종목은 없음', () => {
+  const y = yearReturns(), top = y.ranks[0]!.t;
+  for (const l of ['en', 'ko', 'ja'] as const) { const r = stockYear(top, l)!; assert.ok(r.title.includes(top)); assert.ok(r.line.includes(l === 'ko' ? '가운데 1위' : l === 'ja' ? '中1位' : 'Rank 1 of')); }
+  assert.ok(stockYear('NVDA', 'en')); assert.equal(stockYear('HON', 'en'), null); assert.equal(stockYear('SPY', 'ko'), null);
 });

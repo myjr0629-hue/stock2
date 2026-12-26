@@ -89,3 +89,16 @@ const LOCAL: Record<string, { ko: string; ja: string }> = {
 };
 export const stockName = (t: string, l: Loc) => (l !== 'en' && LOCAL[t] ? `${LOCAL[t][l]}(${t})` : nameWithTicker(t, l));
 export { moveText };
+
+/** 종목 실적 화면의 «2026년 주가» 한 줄 — 순위 자료에 없는 종목(기업분리·신규 상장)은 null */
+let once: { by: Map<string, YearRank & { rank: number }>; n: number; asOf: string; full: boolean; spy: number } | null = null;
+export function stockYear(t: string, l: Loc): { title: string; line: string } | null {
+  if (!once) { const y = yearReturns(); once = { by: new Map(y.ranks.map((r, i) => [r.t, { ...r, rank: i + 1 }])), n: y.ranks.length, asOf: y.asOf, full: y.full, spy: y.spy }; }
+  const r = once.by.get(t); if (!r) return null;
+  const { n, full } = once, pct = moveText(r.pct), day = mdName(once.asOf, l), spy = moveText(once.spy), span = `${usd(r.from)} → ${usd(r.to)}`;
+  return {
+    en: { title: `${t} stock in 2026`, line: `${pct} ${full ? 'for the year' : `through ${day}`} (${span}). Rank ${r.rank} of ${n} US stocks. S&P 500 ETF (SPY): ${spy}. Dividends not included.` },
+    ko: { title: `${t} 2026년 주가 등락률`, line: `${full ? '연간' : `${day} 종가까지`} ${pct} (${span}). 미국 주식 ${n}종목 가운데 ${r.rank}위입니다. S&P 500 ETF(SPY)는 ${spy}, 배당은 뺀 값입니다.` },
+    ja: { title: `${t}の2026年の株価騰落率`, line: `${full ? '年間で' : `${day}の終値までで`}${pct}（${span}）。米国株${n}銘柄中${r.rank}位です。S&P500のETF(SPY)は${spy}。配当は含みません。` },
+  }[l];
+}
