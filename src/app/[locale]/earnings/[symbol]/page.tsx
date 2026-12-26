@@ -14,7 +14,7 @@ import { markPageView } from '@/lib/marketing/pageViewMark';
 import { isFlowTicker } from '@/lib/seo/flowTicker';
 import { FLOW_TICKERS } from '@/lib/seo/flowTickers';
 import {
-  EP_COPY, EP_LOCALES, actualText, buildEarningsPageView, earningsAppHref, earningsPath, earningsStickyHref, expectedText, impliedAsOf,
+  EP_COPY, EP_LOCALES, actualText, assumedSlot, buildEarningsPageView, earningsAppHref, earningsPath, earningsStickyHref, expectedText, impliedAsOf,
   isDatePage, isEarningsPageTicker, localWhenText, longDate, md, mdName, nameWithTicker, pageSlot, showActualsGuidance, toLoc, type EarningsPageView,
 } from '@/lib/seo/earningsPage';
 import { fmtEpsUsd, fmtRevUsd } from '@/lib/earnings/earningsBrief';
@@ -58,15 +58,18 @@ function metaParts(view: EarningsPageView, l: Loc, nowMs: number) {
   //   지난 발표(reported)·일정 없음·장전/장후 미정은 기존 틀 그대로.
   //   시각 미공지 장후는 정규장 마감(장전은 04:00 ET)이 지나면 실제 발표가 나왔을 수 있어 기존 틀로 돌아간다.
   //   회사 공지 일정인데 장전/장후가 공지에 없으면(공급사 값) 기존 틀(pageSlot).
-  const slot = upcoming ? pageSlot(upcoming, nowMs) : null;
+  const known = upcoming ? pageSlot(upcoming, nowMs) : null;
+  // 12/27: 빅테크는 공지 전 시간대가 비어 있다 — 회사가 알린 직전 발표의 장전·장후로 현지 날짜를 «예정»으로 낸다(한국어·일본어만)
+  const assumed = upcoming && !known && c.slotAssumed ? assumedSlot(upcoming, nowMs) : null;
+  const slot = known ?? assumed;
   const slotLine = slot ? c.slotLine({ name, slot, pct, asOf: impliedAsOf(view.implied, l) }) : null;
   if (slot && slotLine) {
-    return { title: c.slotTitle({ name, slot }), description: `${slotLine}${l === 'ja' ? '' : ' '}${c.slotDescTail({ last })}`, slotLine };
+    return { title: c.slotTitle({ name, slot }), description: `${slotLine}${l === 'ja' ? '' : ' '}${c.slotDescTail({ last })}`, slotLine, assumedNote: assumed ? c.slotAssumed!(assumed) : null };
   }
   return {
     title: c.metaTitle({ name, pct, date, graded: last ? md(last.date, l) : null, reported: rep }),
     description: c.metaDesc({ name, ticker: view.ticker, pct, date, local, last, reported: rep }),
-    slotLine: null as string | null,
+    slotLine: null as string | null, assumedNote: null as string | null,
   };
 }
 
@@ -142,7 +145,7 @@ export default async function EarningsTickerPage(props: Props) {
   const base = publicBase();
   const name = nameWithTicker(ticker, l);
   const url = `${base}${earningsPath(l, ticker)}`;
-  const { title, description, slotLine } = metaParts(view, l, nowMs);
+  const { title, description, slotLine, assumedNote } = metaParts(view, l, nowMs);
   const next = view.next;
   const upcoming = next && next.phase !== 'done' ? next : null;
   const pct = view.implied ? expectedText(view.implied.pct) : null;
@@ -218,6 +221,7 @@ export default async function EarningsTickerPage(props: Props) {
             <>
               <span className="ep-date">{c.when({ date: next.date, hour: next.hour, etTime: next.etTime })}</span>
               {nextLocal && <p className="ep-local">{nextLocal}</p>}
+              {assumedNote && <p>{assumedNote}</p>}
               <span className={`ep-chip${next.dateStatus === 'confirmed' ? ' ok' : ''}`}>{next.dateStatus === 'confirmed' ? c.statusConfirmed : c.statusEst}</span>
               {view.showEstimates && (
                 <p className="ep-sub">
