@@ -19,6 +19,7 @@ import { CONCEPTS, CONCEPT_SLUGS, type ConceptSlug } from '@/lib/seo/concepts';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { MAX_PAIN_TICKERS } from '@/lib/seo/maxPainTickers';
 import { bankRows } from '@/lib/seo/bankEarnings';
+import { EM_COPY } from '@/lib/seo/expectedMoveTool';
 import { macroBlocks, opexRows } from '@/lib/seo/macroDates2027';
 import { etClock } from '@/lib/marketSession';
 
@@ -202,6 +203,10 @@ export default async function ConceptPage(
           </div>
         </section>
       ))}
+
+      {concept === 'earnings-expected-move' && (
+        <p style={S.p}><a href={`/${lc}/tools/expected-move`} style={{ fontWeight: 700 }}>{EM_COPY[lc].h1} →</a></p>
+      )}
 
       {c.sections.map((s) => (
         <section key={s.h}>

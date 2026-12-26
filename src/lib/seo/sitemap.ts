@@ -152,6 +152,14 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}/en/tools/read-check`,
       } },
     });
+    // 예상 변동폭 계산기(12/26)
+    entries.push({
+      url: `${base}/${loc}/tools/expected-move`, changeFrequency: 'monthly', priority: 0.7,
+      alternates: { languages: {
+        ...Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}/tools/expected-move`])),
+        'x-default': `${base}/en/tools/expected-move`,
+      } },
+    });
     // 실적 옵션 시나리오. 2142/read-check와 같은 canonical·hreflang 등록 방식.
     entries.push({
       url: `${base}/${loc}/tools/earnings-scenario`, changeFrequency: 'weekly', priority: 0.7,
