@@ -112,6 +112,8 @@ export function GuestWall({ children, pageName }: GuestWallProps) {
     // ============================================================
     return (
         <div className="relative min-h-screen">
+            {/* 가림막에 앱 버튼이 있으니 아래 «앱» 띠는 겹쳐 그리지 않는다 */}
+            {phoneWeb && <style>{'[data-sticky-bar="app"],.ep-appbar{display:none}'}</style>}
             {/* 블러된 콘텐츠 (실제 데이터가 "엿보이는" 효과) */}
             <div className="pointer-events-none select-none" style={{ filter: 'blur(12px)' }}>
                 {children}
