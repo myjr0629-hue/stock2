@@ -52,7 +52,7 @@ const mocks = {
     '@/services/centralDataHub': { CentralDataHub: { getMarketStatus: async () => ({ session: marketSession }) } },
     '@/services/lastSession': { reconstructLastSession: async () => ({}) },
     '@/services/intrinioClient': { sessionAwareLiquidity: async () => ({}) },
-    '@/services/alphaEngine': { calculateWhaleIndex: () => 50 },
+    '@/services/alphaEngine': { calculateWhaleIndex: () => 50, whaleIndexOrNull: () => null },
     '@/app/api/live/ticker/route': { GET: async () => {
         warmCalls++;
         return response({ alpha: null, flow: { netPremium: 10, ivSkew: 0.1 }, display: { rsi14: 45 } });

@@ -1787,6 +1787,17 @@ export function calculateWhaleIndex(
     }
 }
 
+/**
+ * 화면·응답용 고래지수 — 방향을 정하는 재료(다크풀 매수·매도 비중 또는 순 프리미엄)가 하나도 없으면 null.
+ * calculateWhaleIndex 는 그때 50(중립)을 돌려준다. 점수·순위 계산은 그 숫자를 계속 쓰므로 원래 함수는 그대로 두고,
+ * «값을 보여 주는» 곳만 이 함수를 쓴다(재료가 있으면 두 함수의 값은 같다).
+ */
+export function whaleIndexOrNull(...args: Parameters<typeof calculateWhaleIndex>): number | null {
+    const [, , , netPremium, buyPct, sellPct] = args;
+    const hasDirection = (buyPct != null && sellPct != null) || (typeof netPremium === 'number' && Number.isFinite(netPremium) && netPremium !== 0);
+    return hasDirection ? calculateWhaleIndex(...args) : null;
+}
+
 
 // ============================================================================
 // COMPUTATION UTILITIES — RSI14, Implied Move, etc.

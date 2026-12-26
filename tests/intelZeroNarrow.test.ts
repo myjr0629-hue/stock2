@@ -9,6 +9,7 @@
  * 무네트워크. 페이지·훅·서비스의 «실제 소스»를 AST 로 떼어 실행한다(React·서비스 모듈을 불러오지 않는다).
  * 실행: node_modules/.bin/ts-node -r tsconfig-paths/register --transpile-only -O '{"module":"commonjs","moduleResolution":"node","esModuleInterop":true}' tests/intelZeroNarrow.test.ts
  */
+import { measuredWhale } from '../src/components/intel/sectorCardFacts';
 import { gammaLabel } from '@/lib/gammaModel';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,8 +43,8 @@ function compile(code: string, args: string[] = []): (...a: any[]) => any {
 const page = parse('src/app/[locale]/app-view/intel/page.tsx');
 const pageNames = ['num', 'pickNumber', 'liveLevel', 'impliedMoveMetaOf', 'mergeStockWithQuote', 'hasStockQuoteDelta', 'mergeReportWithBatchResults',
     'quoteToKeyStock', 'safeAverage', 'formatRowChange', 'rowChangeColor', 'ctxAverageMissing', 'ctxText'];
-const helperArgs = ['averageMeasured', 'isFieldMissing', 'measuredOrNull', 'missingSignature'];
-const helpers = [averageMeasured, isFieldMissing, measuredOrNull, missingSignature];
+const helperArgs = ['averageMeasured', 'isFieldMissing', 'measuredOrNull', 'missingSignature', 'measuredWhale'];
+const helpers = [averageMeasured, isFieldMissing, measuredOrNull, missingSignature, measuredWhale];
 const P = compile(`${pageNames.map((n) => fnText(page, n)).join('\n')}\nreturn { ${pageNames.join(', ')} };`, helperArgs)(...helpers);
 
 // 섹터 카드 스퀴즈 평균(sectorSummaries 안의 avgSqueeze 문장) + 카드 칸(displaySqueeze → tapeMetrics 의 스퀴즈 값)

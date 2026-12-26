@@ -1,4 +1,5 @@
 /** 무네트워크: 저장 매퍼 → JSON → 마감 보충 → 실제 앱 SCORE·CTX 계산. */
+import { measuredWhale } from '../src/components/intel/sectorCardFacts';
 import { totalNetGex, gammaFacts, gammaLabel, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +21,7 @@ const decl = (sf: ts.SourceFile, name: string) => find(sf, n => ts.isVariableDec
 const run = (code: string, deps: Record<string, any>) => new Function('gammaByTicker', 'totalNetGex', 'gammaFacts', 'gammaLabel', 'GAMMA_MODEL_VERSION', ...Object.keys(deps), ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText)(new Map(), totalNetGex, gammaFacts, gammaLabel, GAMMA_MODEL_VERSION, ...Object.values(deps));
 const page = parse('src/app/[locale]/app-view/intel/page.tsx');
 const route = parse('src/app/api/intel/snapshot/route.ts');
-const deps = { averageMeasured, measuredOrNull, isFieldMissing, missingSignature, sessionChangeOrNull, shownRegularSessionDate: () => '2026-10-16' };
+const deps = { measuredWhale, averageMeasured, measuredOrNull, isFieldMissing, missingSignature, sessionChangeOrNull, shownRegularSessionDate: () => '2026-10-16' };
 const names = ['num', 'pickNumber', 'liveLevel', 'impliedMoveMetaOf', 'quoteToKeyStock', 'mergeStockWithQuote', 'hasStockQuoteDelta', 'alignReportToConfig', 'ctxAverageMissing', 'quoteValueSignature', 'mergeReportWithBatchResults'];
 const P = (tickers: string[]) => run(`${names.map(n => fn(page, n)).join('\n')}\nreturn { ${names.join(',')} };`, { ...deps, SECTOR_CONFIGS: [{ id: 'test', stocks: tickers }] });
 const q = (ticker: string, alphaScore = 0, missingFields = ['alphaScore']): any => ({ ticker, alphaScore, missingFields, price: 100, changePct: 1, grade: '-' });

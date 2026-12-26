@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import { fillSnapshotChanges, snapshotChangesFromResponse } from '../src/lib/app/intelSnapshotChange';
 import { averageMeasured, isFieldMissing, measuredOrNull, missingSignature } from '../src/lib/app/intelMissing';
+import { measuredWhale } from '../src/components/intel/sectorCardFacts';
 import { prevTradingDate } from '../src/lib/marketCalendar';
 import { fillSnapshotScores, snapshotScoresFromResponse } from '../src/lib/app/intelSnapshotScore';
 
@@ -12,9 +13,9 @@ const source = ts.createSourceFile('page.tsx', fs.readFileSync(`${__dirname}/../
 const names = ['num', 'pickNumber', 'liveLevel', 'impliedMoveMetaOf', 'mergeStockWithQuote'];
 const functions = source.statements.filter(n => ts.isFunctionDeclaration(n) && names.includes(n.name?.text || '')).map(n => n.getText(source));
 assert.equal(functions.length, names.length);
-const mergeStockWithQuote = new Function('gammaLabel', 'averageMeasured', 'isFieldMissing', 'measuredOrNull', 'missingSignature', ts.transpileModule(`${functions.join('\n')}\nreturn mergeStockWithQuote;`, {
+const mergeStockWithQuote = new Function('gammaLabel', 'averageMeasured', 'isFieldMissing', 'measuredOrNull', 'missingSignature', 'measuredWhale', ts.transpileModule(`${functions.join('\n')}\nreturn mergeStockWithQuote;`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
-}).outputText)(gammaLabel, averageMeasured, isFieldMissing, measuredOrNull, missingSignature);
+}).outputText)(gammaLabel, averageMeasured, isFieldMissing, measuredOrNull, missingSignature, measuredWhale);
 
 const quote = (over: any = {}): any => ({ ticker: 'A', session: 'CLOSED', price: 100, prevClose: 100, changePct: 0, regularCloseToday: null, missingFields: ['changePct', 'alphaScore'], ...over });
 const payload = (date = '2026-10-16', rows: any[] = [{ ticker: 'A', close_price: 98, change_pct: -2 }]) => ({ success: true, snapshot_date: date, snapshot: { tickers: rows } });
