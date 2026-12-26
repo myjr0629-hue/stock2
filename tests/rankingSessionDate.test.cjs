@@ -648,6 +648,7 @@ async function runSharedRanking(input, structures) {
         '@/services/redisClient': { getFromCache: async k => { reads.push(k); return k === 'structure:part:v3:0' && structures ? { rows: structures } : null; }, setInCache: async (...args) => { writes.push(args); } },
         '@/services/darkPool': {}, '@/lib/rankings/engine': engine,
         '@/lib/rankings/registry': { RANKINGS: specs, byId: id => specs.find(x => x.id === id) },
+        '@/lib/rankings/unlisted': compile(read('src/lib/rankings/unlisted.ts')),
         '@/lib/rankings/cacheKey': keys, '@/lib/rankings/sources': {}, '@/services/earningsCalendarService': {},
         '@/lib/earningsDate': {}, '@/lib/marketCalendar': calendar, '@/lib/cache/staleLock': {}, '@/services/massiveClient': {},
         '@/lib/rankings/livePrice': structures ? compile(read('src/lib/rankings/livePrice.ts')) : { STRUCT_LIVE_RULES: {}, withLivePrices: async x => x },

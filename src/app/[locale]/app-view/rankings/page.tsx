@@ -26,6 +26,7 @@ import s from './rankings.module.css';
 import { fetchResponseWithDeadline } from '@/lib/app/requestDeadline';
 import { fmtRankPair, fmtMoney } from '@/lib/app/rankingFormat';
 import { rankingBadgePhase } from '@/lib/rankings/badge';
+import { isUnlistedTicker } from '@/lib/rankings/unlisted';
 import { sessionPhase } from '@/lib/rankings/engine';
 import { SessionErrorMark } from '@/components/app/SessionErrorMark';
 
@@ -302,7 +303,7 @@ export default function RankingsPage() {
   const countOf = (p: Phase) => blocks.filter((b) => b.phase === p).length;
   const skipTotal = (sk: RankBlock['skipped']) =>
     typeof sk === 'number' ? sk : sk ? Object.values(sk).reduce((a, c) => a + c, 0) : 0;
-  const noTicker = (tk?: string) => !tk || tk === 'N/A';
+  const noTicker = (tk?: string) => isUnlistedTicker(tk);
   /* 빈 카드의 한 줄. API 의 reason 은 한국어 운영 문장이라 en·ja 에 그대로 찍으면 한국어가 샌다 —
      상태 필드(state·readiness)로 현지화하고, 원문은 ko 에서만 쓴다. */
   const emptyText = (b: RankBlock) => {

@@ -183,9 +183,9 @@ const oiRows = (values: any[]) => values.map((v, i) => ({ timestamp: Date.UTC(20
         const start = source.indexOf('        const finiteRows =');
         const end = source.indexOf('        results[spec.id] =', start);
         const js = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-        const select = new Function('rows', 'spec', 'top', 'STRUCT_LIVE_RULES', 'LIVE_POOL_SIZE', js + ';return {picked,pool};');
+        const select = new Function('rows', 'spec', 'top', 'STRUCT_LIVE_RULES', 'LIVE_POOL_SIZE', 'issuerKey', js + ';return {picked,pool};');
         const rows = [Infinity, NaN, null, .5, .8].map((rank, i) => ({ ticker: `T${i}`, rank }));
-        const result = select(rows, { id: 'gamma-flip' }, 5, { 'gamma-flip': {} }, 15);
+        const result = select(rows, { id: 'gamma-flip' }, 5, { 'gamma-flip': {} }, 15, require('../src/lib/rankings/unlisted').issuerKey);
         assert.deepEqual(result.picked.map((r: any) => r.rank), [.8, .5]); assert.deepEqual(result.pool, result.picked);
     });
     await test('15 existing FlowRadar fallback replaces uncomputable z-score without new copy', () => {

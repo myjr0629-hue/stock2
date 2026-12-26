@@ -93,6 +93,7 @@ async function api(cached, { run = 'all', duringServe } = {}) {
         },
         '@/services/darkPool': {}, '@/lib/rankings/engine': engine,
         '@/lib/rankings/registry': registry, '@/lib/rankings/cacheKey': keys,
+        '@/lib/rankings/unlisted': compile('src/lib/rankings/unlisted.ts'),
         '@/lib/rankings/sources': { fetchFundamentals: async () => ({}) },
         '@/services/earningsCalendarService': {}, '@/lib/earningsDate': {},
         '@/lib/marketCalendar': calendar, '@/lib/cache/staleLock': { ageSec: ms => Math.floor(ms / 1000) },
@@ -187,6 +188,7 @@ const common = {
     '@/lib/seo/datasetDescription': compileAny('src/lib/seo/datasetDescription.ts'),
     '@/components/app/SessionErrorMark': { SessionErrorMark: () => null },
     '@/lib/app/displayNumbers': compileAny('src/lib/app/displayNumbers.ts'),
+    '@/lib/rankings/unlisted': compile('src/lib/rankings/unlisted.ts'),
 };
 for (const locale of ['ko', 'en', 'ja']) for (const failure of ['503', 'network', 'json']) {
     test(`조회 실패 실제 상세 JSX: ${locale} ${failure}, 결측 유지·세션 독립·호출 수 유지`, async () => {

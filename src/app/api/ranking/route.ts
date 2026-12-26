@@ -9,6 +9,7 @@ import {
 } from '@/lib/rankings/engine';
 import { RANKINGS, byId } from '@/lib/rankings/registry';
 import { rankingCacheKey, RANKING_DEFAULT_DAYS, RANKING_DEFAULT_TOP } from '@/lib/rankings/cacheKey';
+import { issuerKey, isUnlistedTicker } from '@/lib/rankings/unlisted';
 import { fetchInsiderBuys, fetchFundamentals } from '@/lib/rankings/sources';
 import { getMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { pickNextEarnings, ymdOf, type EarningsCandidate } from '@/lib/earningsDate';
@@ -422,16 +423,18 @@ export async function GET(req: NextRequest) {
             if (!insider?.buys?.length) { bump('신고 없음'); }
             else {
                 // 한 종목에 여러 임원이 사면 «회사 단위»로 합친다 — 그게 신호다.
-                const byTicker = new Map<string, any>();
+                //   비상장 발행사는 티커가 'N/A'·'NONE'·빈값이라 회사명으로 묶는다(다른 회사끼리 합쳐지지 않게).
+                const byIssuer = new Map<string, any>();
                 for (const b of insider.buys) {
-                    if (!b.ticker) continue;
-                    const g = byTicker.get(b.ticker) || { ticker: b.ticker, company: b.company, usd: 0, buyers: [] as any[], topExec: false, maxIncrease: 0 };
+                    const key = issuerKey(b);
+                    if (!key) continue;
+                    const g = byIssuer.get(key) || { ticker: isUnlistedTicker(b.ticker) ? 'N/A' : b.ticker, company: b.company, usd: 0, buyers: [] as any[], topExec: false, maxIncrease: 0 };
                     g.usd += b.usd; g.topExec = g.topExec || b.isTopExec;
                     if (b.increasePct != null) g.maxIncrease = Math.max(g.maxIncrease, b.increasePct);
                     g.buyers.push({ owner: b.owner, role: b.role, usd: Math.round(b.usd), shares: b.shares, price: b.price, increasePct: b.increasePct != null ? Math.round(b.increasePct * 10) / 10 : null, date: b.date });
-                    byTicker.set(b.ticker, g);
+                    byIssuer.set(key, g);
                 }
-                for (const g of byTicker.values()) {
+                for (const g of byIssuer.values()) {
                     if (g.usd < 100000) { bump('금액 10만불 미만'); continue; }
                     g.metric = 'insider-conviction'; g.label = spec.name;
                     g.buyerCount = g.buyers.length;
@@ -508,7 +511,8 @@ export async function GET(req: NextRequest) {
         const poolSize = STRUCT_LIVE_RULES[spec.id] ? Math.max(LIVE_POOL_SIZE, top) : 0;
         const seen = new Set<string>(); const picked: any[] = []; const pool: any[] = [];
         for (const r of finiteRows) {
-            if (seen.has(r.ticker)) continue; seen.add(r.ticker);
+            const key = issuerKey(r) ?? String(r.ticker);
+            if (seen.has(key)) continue; seen.add(key);
             if (picked.length < top) picked.push(r);
             if (pool.length < poolSize) pool.push(r);
             if (picked.length >= top && pool.length >= poolSize) break;
