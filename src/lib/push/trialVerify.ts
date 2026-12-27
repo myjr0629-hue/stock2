@@ -36,6 +36,11 @@ export type TrialVerdict =
   | { kind: 'unavailable' };
 
 const ms = (v: unknown) => (typeof v === 'string' && v ? Date.parse(v) : NaN);
+/** 끝나는 시각 — 원래 만료가 지났어도 결제 유예(동의 없음·결제 실패) 안이면 유예 종료 */
+const endOf = (o: Record<string, any>, now: number) => {
+  const end = ms(o.expires_date), grace = ms(o.grace_period_expires_date);
+  return end <= now && grace > now ? grace : end;
+};
 
 /**
  * v1 subscriber 응답 → 활성 'pro' 체험이면 만료·갱신 여부. 체험이 아니거나(유료·평생·만료·가족 공유) 값이 이상하면 null.
@@ -45,7 +50,7 @@ export function trialFromSubscriber(json: unknown, now: number): VerifiedTrial |
   const sub = (json as { subscriber?: Record<string, any> } | null)?.subscriber;
   const ent = sub?.entitlements?.[PRO_ENTITLEMENT_ID];
   if (!ent || typeof ent !== 'object' || typeof ent.product_identifier !== 'string') return null;
-  const entExp = ms(ent.expires_date);
+  const entExp = endOf(ent, now);
   if (!Number.isFinite(entExp) || entExp <= now) return null;
   const subs = (sub?.subscriptions && typeof sub.subscriptions === 'object') ? sub.subscriptions as Record<string, any> : {};
   // 안드(기본 요금제)는 구독 키가 «상품:기본요금제»일 수 있다 — 같은 키 또는 상품 접두가 같은 키만 후보(관계없는 구독은 보지 않는다).
@@ -53,11 +58,11 @@ export function trialFromSubscriber(json: unknown, now: number): VerifiedTrial |
   const pid = ent.product_identifier as string;
   const base = (k: string) => k.split(':')[0];
   const s = Object.entries(subs)
-    .filter(([k, v]) => v && typeof v === 'object' && (k === pid || base(k) === base(pid)) && ms(v.expires_date) > now)
-    .sort(([ka, a], [kb, b]) => (Math.abs(ms(a.expires_date) - entExp) - Math.abs(ms(b.expires_date) - entExp)) || (Number(kb === pid) - Number(ka === pid)))[0]?.[1];
+    .filter(([k, v]) => v && typeof v === 'object' && (k === pid || base(k) === base(pid)) && endOf(v, now) > now)
+    .sort(([ka, a], [kb, b]) => (Math.abs(endOf(a, now) - entExp) - Math.abs(endOf(b, now) - entExp)) || (Number(kb === pid) - Number(ka === pid)))[0]?.[1];
   if (!s || typeof s !== 'object' || s.period_type !== 'trial') return null;
   if (s.ownership_type === 'FAMILY_SHARED') return null;
-  const expiresAt = ms(s.expires_date);
+  const expiresAt = endOf(s, now);
   if (!Number.isFinite(expiresAt) || expiresAt <= now) return null;
   const store = s.store === 'app_store' ? 'APP_STORE' : s.store === 'play_store' ? 'PLAY_STORE' : null;
   if (!store) return null;

@@ -39,13 +39,18 @@ export function localDayKey(now: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function trialRenewalOffNotice(info: Pick<CustomerInfo, 'entitlements'> | null, platform: string, now: number, seen: string | null, day: string = localDayKey(now), early?: TrialOffEarlyOption): TrialOffNotice | null {
+type OffInfo = Pick<CustomerInfo, 'entitlements'> & Partial<Pick<CustomerInfo, 'subscriptionsByProductIdentifier'>>;
+
+export function trialRenewalOffNotice(info: OffInfo | null, platform: string, now: number, seen: string | null, day: string = localDayKey(now), early?: TrialOffEarlyOption): TrialOffNotice | null {
   const pro = info?.entitlements.active[PRO_ENTITLEMENT_ID];
   if (!Number.isFinite(now) || !pro?.isActive || pro.willRenew !== false || pro.periodType !== 'TRIAL' || pro.ownershipType === 'FAMILY_SHARED') return null;
   const store = pro.store;
   if (!((store === 'APP_STORE' && platform === 'ios') || (store === 'PLAY_STORE' && platform === 'android'))) return null;
   const start = Date.parse(pro.latestPurchaseDate ?? '');
-  const expiresAt = Date.parse(pro.expirationDate ?? '');
+  // 결제 유예(동의 없음·결제 실패): 권한은 살아 있는데 원래 만료일이 지났으면 유예 종료일을 끝으로 본다
+  const listed = Date.parse(pro.expirationDate ?? '');
+  const grace = Date.parse(info?.subscriptionsByProductIdentifier?.[pro.productIdentifier]?.gracePeriodExpiresDate ?? '');
+  const expiresAt = listed <= now && grace > now ? grace : listed;
   if (!Number.isFinite(start) || !Number.isFinite(expiresAt) || start > now || expiresAt <= start || expiresAt <= now) return null;
   const period = `${start}:${expiresAt}`;
   const mark = `${period}|${day}`;
@@ -63,7 +68,7 @@ export function trialRenewalOffNotice(info: Pick<CustomerInfo, 'entitlements'> |
   return { store, startedAt: start, expiresAt, period, mark, kind: 'bf' };
 }
 
-export function verifiedTrialRenewalOffNotice(initial: Pick<CustomerInfo, 'entitlements'>, fresh: Pick<CustomerInfo, 'entitlements'>, platform: string, now: number, seen: string | null, day: string = localDayKey(now), early?: TrialOffEarlyOption): TrialOffNotice | null {
+export function verifiedTrialRenewalOffNotice(initial: OffInfo, fresh: OffInfo, platform: string, now: number, seen: string | null, day: string = localDayKey(now), early?: TrialOffEarlyOption): TrialOffNotice | null {
   const before = initial.entitlements.active[PRO_ENTITLEMENT_ID];
   const after = fresh.entitlements.active[PRO_ENTITLEMENT_ID];
   if (!before?.productIdentifier || before.productIdentifier !== after?.productIdentifier) return null;

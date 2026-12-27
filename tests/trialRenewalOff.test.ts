@@ -39,3 +39,17 @@ assert.equal(trialOffCopy('fr'), trialOffCopy('en'));
 for (const stage of ['trial_off_show', 'trial_off_manage', 'trial_off_close', 'trial_off_expired']) assert.ok(isFunnelStage(stage));
 assert.ok(isFunnelSrc('trial_off'));
 console.log('trialRenewalOff: boundaries, copy and funnel passed');
+
+// ★12/27 결제 유예(동의 없음·결제 실패): 원래 만료일은 지났고 권한만 살아 있으면 유예 종료일로 센다
+{
+  const D = 86400000, past = { expirationDate: new Date(now - 1000).toISOString(), latestPurchaseDate: new Date(now - 30 * D).toISOString() };
+  const inGrace = (graceMs: number | null, changes: Record<string, unknown> = {}) => trialRenewalOffNotice({ entitlements: { active: { pro: { ...pro, ...past, ...changes } } },
+    subscriptionsByProductIdentifier: { monthly: { gracePeriodExpiresDate: graceMs === null ? null : new Date(graceMs).toISOString() } } } as never, 'ios', now, null, '2026-11-02', { early: null });
+  assert.equal(inGrace(now + 16 * D)?.kind, 'early');
+  assert.equal(inGrace(now + 16 * D)?.expiresAt, now + 16 * D);
+  assert.equal(inGrace(now + 2 * D)?.kind, 'window');
+  assert.equal(inGrace(null), null, '유예 없음 = 예전 그대로');
+  assert.equal(inGrace(now - 1), null, '지난 유예');
+  assert.equal(inGrace(now + 16 * D, { periodType: 'NORMAL' }), null, '유료 유예는 이 시트 대상 아님');
+  assert.equal(inGrace(now + 16 * D, { expirationDate: new Date(now + D).toISOString() })?.expiresAt, now + D, '만료 전이면 원래 만료일');
+}

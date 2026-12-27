@@ -71,3 +71,11 @@ async function run() {
   console.log('trialVerify: RC subscriber parsing, budgets and outages passed');
 }
 run().catch((e) => { console.error(e); process.exit(1); });
+
+// ★12/27 결제 유예: 원래 만료가 지나도 유예 안이면 유예 종료일까지 «갱신 꺼진 체험»
+{
+  const g = { expires_date: iso(now - 1000), grace_period_expires_date: iso(now + 16 * D) };
+  assert.deepEqual(trialFromSubscriber(subOf(g, undefined, g), now), { expiresAt: now + 16 * D, willRenew: false, periodType: 'TRIAL', store: 'APP_STORE' });
+  assert.equal(trialFromSubscriber(subOf({ ...g, grace_period_expires_date: iso(now - 1) }, undefined, { ...g, grace_period_expires_date: iso(now - 1) }), now), null, '지난 유예');
+  assert.equal(trialFromSubscriber(subOf({ grace_period_expires_date: iso(now + 16 * D) }), now)!.expiresAt, now + 2 * D, '만료 전이면 원래 만료일');
+}
