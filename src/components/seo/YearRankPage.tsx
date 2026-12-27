@@ -9,6 +9,13 @@ import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { SP500, SP_COPY, YEAR_COPY, dayText, moveText, stockName, usd, yearReturns, type DayMove } from '@/lib/seo/yearReturns';
 
 const TOP = 30, DAYS = 10;
+/** 매그니피센트 7 — S&P 500 순위 화면에만. 순위는 그 화면의 전체 순위 */
+const M7 = ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'META', 'TSLA'];
+const M7_COPY: Record<Loc, { t: string; note: (up: number, avg: string) => string }> = {
+  en: { t: 'The Magnificent Seven in 2026', note: (up, avg) => `${up} of the 7 are up. Simple average: ${avg}. The number on the left is the rank among the S&P 500 stocks on this page.` },
+  ko: { t: '매그니피센트 7의 2026년 성적', note: (up, avg) => `7종목 가운데 ${up}종목이 올랐습니다. 단순 평균은 ${avg}입니다. 왼쪽 숫자는 이 화면의 S&P 500 순위입니다.` },
+  ja: { t: 'マグニフィセント・セブンの2026年', note: (up, avg) => `7銘柄のうち${up}銘柄が上昇。単純平均は${avg}です。左の数字はこのページのS&P500内の順位です。` },
+};
 const KINDS = {
   all: { slug: 'best-stocks-2026', pv: 'best_stocks', tag: 'seo_best2026', low: 15, copy: YEAR_COPY, y: yearReturns() },
   sp500: { slug: 'sp500-stocks-2026', pv: 'sp500_year', tag: 'seo_sp2026', low: 30, copy: SP_COPY, y: yearReturns(undefined, SP500) },
@@ -50,6 +57,7 @@ export async function YearRankPage({ kind, locale }: { kind: YearRankKind; local
     </table>
   );
   const year = (rows: typeof Y.ranks, no: (i: number) => number) => table(c.col, rows.map((r, i) => ({ t: r.t, no: no(i), sub: `${usd(r.from)} → ${usd(r.to)}`, pct: r.pct })));
+  const m7 = kind === 'sp500' ? Y.ranks.map((r, i) => ({ ...r, no: i + 1 })).filter((r) => M7.includes(r.t)) : [];
   const days = (rows: DayMove[]) => table(c.colDay, rows.slice(0, DAYS).map((r, i) => ({ t: r.t, no: i + 1, sub: dayText(r.date, l), pct: r.pct })));
   const ld = { '@context': 'https://schema.org', '@graph': [
     { '@type': 'ItemList', name: c.h1, numberOfItems: TOP, itemListElement: Y.ranks.slice(0, TOP).map((r, i) => ({ '@type': 'ListItem', position: i + 1, name: stockName(r.t, l), ...(isEarningsPageTicker(r.t) ? { url: `${base}${earningsPath(l, r.t)}` } : {}) })) },
@@ -79,6 +87,12 @@ export async function YearRankPage({ kind, locale }: { kind: YearRankKind; local
 
       <h2>{c.worstT(LOW)}</h2>
       {year(Y.ranks.slice(-LOW).reverse(), (i) => size - i)}
+
+      {m7.length > 0 && <>
+        <h2>{M7_COPY[l].t}</h2>
+        {year(m7, (i) => m7[i]!.no)}
+        <p className="note">{M7_COPY[l].note(m7.filter((r) => r.pct > 0).length, moveText(m7.reduce((x, r) => x + r.pct, 0) / m7.length))}</p>
+      </>}
 
       <h2>{c.dayUpT}</h2>
       {days(Y.bestDays)}
