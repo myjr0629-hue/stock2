@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """연간 주가 등락률 자료(src/data/yearReturns2026.json)를 만든다. 공개 차트 API 의 정규장 종가만 쓴다.
-사용: python3 scripts/build-year-returns.py <종목 목록 파일>
+사용: python3 scripts/build-year-returns.py <종목 목록 파일> [있어야 할 마지막 날짜, 예: 2026-12-31]
+- 1y 범위는 마지막 252회차만 준다. 새해 첫 거래일이 지나면 기준일(전년 12/31)이 빠지므로 max(5년)를 쓴다.
+- 마지막 날짜가 기대와 다르거나, 앞서 실린 종목이 하나라도 빠지면 쓰지 않고 멈춘다.
 - 분할은 회사 공시·보도로 확인한 비율만 적용하고, 실제 단절이 그 비율과 맞을 때만 나눈다(이미 보정된 자료면 그대로).
 - 기업분리가 있던 종목은 주가만으로는 주주 수익을 말할 수 없어 뺀다.
 - 설명되지 않은 큰 단절(×1.9 이상·÷1.9 이하)이 있으면 멈춘다.
@@ -17,8 +19,8 @@ NEWS_MOVES = {('MRNA', '2026-08-19')}          # 임상 3상 발표로 실제로
 def get(t):
     for _ in range(3):
         try:
-            u = urllib.request.Request(f'https://www.signumhq.com/api/chart?symbol={t}&range=1y', headers={'User-Agent': 'year-returns/1.0'})
-            return t, [(p['etDate'], p['close']) for p in json.load(urllib.request.urlopen(u, timeout=40))['data'] if p.get('close')]
+            u = urllib.request.Request(f'https://www.signumhq.com/api/chart?symbol={t}&range=max', headers={'User-Agent': 'year-returns/1.0'})
+            return t, [(p['etDate'], p['close']) for p in json.load(urllib.request.urlopen(u, timeout=60))['data'] if p.get('close')]
         except Exception: pass
     return t, []
 
@@ -27,6 +29,8 @@ def main():
     with cf.ThreadPoolExecutor(3) as ex: data = dict(ex.map(get, tickers))
     as_of = max(v[-1][0] for v in data.values() if v)
     as_of = min(as_of, f'{YEAR}-12-31')
+    if len(sys.argv) > 2 and as_of != sys.argv[2]: sys.exit(f'마지막 날짜가 {as_of} — {sys.argv[2]} 자료가 아직 없다')
+    old = json.load(open('src/data/yearReturns2026.json'))
     rows, skipped, bad = {}, [], []
     for t, v in data.items():
         v = [x for x in v if BASE <= x[0] <= as_of]
@@ -41,6 +45,8 @@ def main():
         best, worst = max(days, key=lambda x: x[1]), min(days, key=lambda x: x[1])
         rows[t] = [round(v[0][1], 2), round(v[-1][1], 2), best[0], round(best[1], 1), worst[0], round(worst[1], 1)]
     if bad: sys.exit(f'설명되지 않은 단절: {bad}')
+    lost = sorted((set(old['rows']) | set(old['etfs']) | {'SPY'}) - set(rows))
+    if lost: sys.exit(f'앞서 실린 종목이 빠졌다(자료 없음·마지막 날짜 다름): {lost}')
     spy = rows.pop('SPY')
     etfs = {t: rows.pop(t)[:2] for t in sorted(ETFS) if t in rows}
     out = {'asOf': as_of, 'base': BASE, 'spy': spy[:2], 'etfs': etfs, 'rows': dict(sorted(rows.items()))}
