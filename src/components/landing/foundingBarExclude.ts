@@ -9,7 +9,7 @@
  *     다시 그려지지 않아, 레이아웃 서버 판정만으로는 홈 → 실적 이동 시 띠가 남는다.
  *   · usePathname(next-intl)은 로케일 접두를 뗀 경로를 주지만, 접두가 붙은 경로도 같은 결과.
  */
-const EXCLUDED = /^(?:\/(?:ko|en|ja))?\/(?:earnings(?:\/[^/?#]+)?|heatmap|earnings-moves|best-stocks-2026|sp500-stocks-2026)\/?$/;
+const EXCLUDED = /^(?:\/(?:ko|en|ja))?\/(?:earnings(?:\/[^/?#]+)?|heatmap|earnings-moves|best-stocks-2026|sp500-stocks-2026|my-2026)\/?$/;
 
 export function isFoundingBarExcludedPath(pathname: string | null | undefined): boolean {
     return EXCLUDED.test(pathname || '');

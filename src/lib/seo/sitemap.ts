@@ -184,6 +184,14 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}/en/sp500-stocks-2026`,
       } },
     });
+    // 내 종목 2026 성적표(12/27)
+    entries.push({
+      url: `${base}/${loc}/my-2026`, changeFrequency: 'weekly', priority: 0.8,
+      alternates: { languages: {
+        ...Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}/my-2026`])),
+        'x-default': `${base}/en/my-2026`,
+      } },
+    });
     // 예상 변동폭 계산기(12/26)
     entries.push({
       url: `${base}/${loc}/tools/expected-move`, changeFrequency: 'monthly', priority: 0.7,

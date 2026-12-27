@@ -10,6 +10,8 @@ BASE, YEAR = '2025-12-31', 2026
 SPLITS = {'BKNG': ('2026-04-06', 25), 'CVNA': ('2026-05-08', 5), 'KLAC': ('2026-06-12', 10), 'CRWD': ('2026-07-02', 4),
           'MNST': ('2026-08-11', 2), 'APH': ('2026-09-03', 2), 'SNDK': ('2026-11-20', 8), 'AMCR': ('2026-01-15', 1/5), 'DD': ('2026-06-24', 1/3)}
 SPINOFFS = {'HON', 'FDX', 'APTV', 'CMCSA', 'BDX', 'SPGI', 'CTVA', 'TTC', 'MIDD', 'REZI', 'NVRI', 'RNA', 'ANAB', 'MSGS'}
+# 「내 종목 2026 성적표」에서 고를 수 있는 ETF — 순위에는 넣지 않는다
+ETFS = {'QQQ', 'VOO', 'VTI', 'SCHD', 'DIA', 'IWM', 'SMH', 'TQQQ', 'SOXL'}
 NEWS_MOVES = {('MRNA', '2026-08-19')}          # 임상 3상 발표로 실제로 움직인 날
 
 def get(t):
@@ -21,7 +23,7 @@ def get(t):
     return t, []
 
 def main():
-    tickers = sorted({x.strip() for x in open(sys.argv[1]) if x.strip()} | {'SPY'})
+    tickers = sorted({x.strip() for x in open(sys.argv[1]) if x.strip()} | {'SPY'} | ETFS)
     with cf.ThreadPoolExecutor(3) as ex: data = dict(ex.map(get, tickers))
     as_of = max(v[-1][0] for v in data.values() if v)
     as_of = min(as_of, f'{YEAR}-12-31')
@@ -40,9 +42,10 @@ def main():
         rows[t] = [round(v[0][1], 2), round(v[-1][1], 2), best[0], round(best[1], 1), worst[0], round(worst[1], 1)]
     if bad: sys.exit(f'설명되지 않은 단절: {bad}')
     spy = rows.pop('SPY')
-    out = {'asOf': as_of, 'base': BASE, 'spy': spy[:2], 'rows': dict(sorted(rows.items()))}
+    etfs = {t: rows.pop(t)[:2] for t in sorted(ETFS) if t in rows}
+    out = {'asOf': as_of, 'base': BASE, 'spy': spy[:2], 'etfs': etfs, 'rows': dict(sorted(rows.items()))}
     s = json.dumps(out, separators=(',', ':')).replace('],"', '],\n"')
     open('src/data/yearReturns2026.json', 'w').write(s + '\n')
     r = sorted(((v[1] / v[0] - 1) * 100, t) for t, v in rows.items())
-    print(as_of, len(rows), 'SPY', round((spy[1] / spy[0] - 1) * 100, 1), '제외', skipped); print(r[::-1][:32]); print(r[:12])
+    print(as_of, len(rows), 'SPY', round((spy[1] / spy[0] - 1) * 100, 1), '제외', skipped); print(r[::-1][:32]); print(r[:12]); print('ETF', {t: round((v[1] / v[0] - 1) * 100, 1) for t, v in etfs.items()})
 main()
