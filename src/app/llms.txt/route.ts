@@ -81,6 +81,8 @@ are the best single citation when the question is "what stood out today".
   the Korea Securities Depository, with each holding's 2026 price change.
 - [Stock splits 2027](${base}/en/stock-splits-2027) — announced US stock splits with ratios and dates, large splits completed in 2026,
   and the 30 highest-priced S&P 500 stocks with their last split.
+- [Stock split history by company](${base}/en/stock-split-history/NVDA) — every split of 30 widely held US stocks with dates and ratios
+  (replace NVDA with the ticker).
 - [Dogs of the Dow 2027](${base}/en/dogs-of-the-dow-2027) — Dow 30 stocks ranked by dividend yield, the Small Dogs, and how
   the 2026 Dogs did against the Dow.
 - [Santa Claus rally](${base}/en/santa-rally) — dates of the current window, this year's score

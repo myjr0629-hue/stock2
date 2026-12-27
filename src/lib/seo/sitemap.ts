@@ -6,6 +6,7 @@ import { hasIndexablePicks, buildView } from '@/lib/todayPicks/view';
 import { readPicks } from '@/services/todayPicksService';
 import { CONCEPT_SLUGS } from '@/lib/seo/concepts';
 import { hubIndexable, indexableTickers, isDatePage } from '@/lib/seo/earningsPage';
+import { SPLIT_TICKERS, splitPath } from '@/lib/seo/splitHistory';
 import { buildScorecardPage } from '@/lib/seo/earningsScorecardPage';
 
 // Programmatic sitemap. Starts with a curated set of high-search tickers for the
@@ -182,6 +183,14 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
       alternates: { languages: {
         ...Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}/sp500-stocks-2026`])),
         'x-default': `${base}/en/sp500-stocks-2026`,
+      } },
+    });
+    // 종목별 액면분할 기록(12/27)
+    for (const t of SPLIT_TICKERS) entries.push({
+      url: `${base}${splitPath(loc, t)}`, changeFrequency: 'weekly', priority: 0.7,
+      alternates: { languages: {
+        ...Object.fromEntries(LOCALES.map((l) => [l, `${base}${splitPath(l, t)}`])),
+        'x-default': `${base}${splitPath('en', t)}`,
       } },
     });
     // 미국 주식 액면분할 2027(12/27)

@@ -5,6 +5,7 @@ import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo/earningsPage';
 import { MY_COPY } from '@/lib/seo/my2026';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
+import { HIST_COPY, SPLIT_TICKERS, bareName, splitPath } from '@/lib/seo/splitHistory';
 import { SPLIT_COPY, longDate, ratioText, splitFacts, splitName, stockSplits, type Split } from '@/lib/seo/stockSplits';
 import { SP_COPY, YEAR_COPY, usd } from '@/lib/seo/yearReturns';
 
@@ -14,6 +15,8 @@ const path = (l: string) => `/${l}/stock-splits-2027`;
 const CSS = `
 .ss-n{display:block;font-size:15.5px;font-weight:750;line-height:1.4}
 .mv p.ss-none{margin-top:10px;padding:14px 0;border-top:1px solid #EEE9E0;border-bottom:1px solid #EEE9E0;font-weight:700;color:#17191E}
+.ss-o{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+.ss-o a{font-size:15px;font-weight:650;color:#17191E;text-decoration:none;border-top:1px solid #EEE9E0;padding:12px 0}
 `;
 
 export async function generateMetadata({ params }: P): Promise<Metadata> {
@@ -78,6 +81,9 @@ export default async function StockSplitsPage({ params }: P) {
 
       <h2>{c.faqT}</h2>
       {faq.map(([q, x]) => <section key={q}><h3>{q}</h3><p>{x}</p></section>)}
+
+      <h2>{HIST_COPY[l].hubT}</h2>
+      <div className="ss-o">{SPLIT_TICKERS.map((t) => <a key={t} href={splitPath(l, t)}>{bareName(t, l)}</a>)}</div>
 
       <h2>{c.more}</h2>
       <div className="mv-more">
