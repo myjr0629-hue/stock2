@@ -76,7 +76,7 @@ export default async function My2026Page({ params, searchParams }: P) {
           <p className="my-cap">{c.avg} · {c.asOf(dayText(card.asOf, l), card.full)}</p>
           <p className="my-beat">{c.beat(card.beat)}</p>
           <p className="my-cap">S&P 500 ETF (SPY) {moveText(card.spy)}</p>
-          <table><tbody>{card.picks.map((p) => <tr key={p.t}><td>{p.t}<small>{myName(p.t, l)}</small></td><td>{moveText(p.pct)}</td></tr>)}</tbody></table>
+          <table><tbody>{card.picks.map((p) => <tr key={p.t}><td>{p.t}{myName(p.t, l) !== p.t && <small>{myName(p.t, l)}</small>}</td><td>{moveText(p.pct)}</td></tr>)}</tbody></table>
           {card.unknown.length > 0 && <p className="note">{c.unknown(card.unknown.join(', '))}</p>}
         </section>
         {shared
