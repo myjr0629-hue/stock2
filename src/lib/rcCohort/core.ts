@@ -5,7 +5,9 @@ export const TTL_SECONDS = 120 * 86400;
 export const PREFIX = 'rc:cohort:v1';
 const TYPES = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'CANCELLATION', 'UNCANCELLATION', 'EXPIRATION', 'NON_RENEWING_PURCHASE',
   // 가격 인상 동의 — 원장 기록만 한다(권한·푸시·화면에 연결하지 않는다). 구매·만료 시각과 기간 종류는 이 이벤트에 없다. 배포 뒤 2주 0건이면 지운다.
-  'PRICE_INCREASE_CONSENT_REQUIRED', 'PRICE_INCREASE_CONSENT_APPROVED']);
+  'PRICE_INCREASE_CONSENT_REQUIRED', 'PRICE_INCREASE_CONSENT_APPROVED',
+  // 결제 실패 첫 신호 — 이것도 기록만. 해지(BILLING_ERROR)는 하루 넘게 늦게 온 적이 있다(12/16).
+  'BILLING_ISSUE']);
 const REASONS = new Set(['UNSUBSCRIBE', 'BILLING_ERROR', 'DEVELOPER_INITIATED', 'PRICE_INCREASE', 'CUSTOMER_SUPPORT', 'UNKNOWN', 'PRODUCT_CHANGE']);
 type TrialOffer = 'code' | 'no_code' | 'unknown';
 export type RecordEvent = { store?: string; country?: string; product?: string; currency?: string; offerType?: TrialOffer; presentedOffering?: boolean; user: string; transaction: string | null; type: string; period: string; at: number; purchased: number | null; expires: number | null; reason: string | null; environment: string };

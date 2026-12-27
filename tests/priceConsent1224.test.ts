@@ -32,3 +32,17 @@ test('가격 인상 동의 두 이벤트는 원장에만 남고 푸시·이용�
   assert.deepEqual(dailyTrials(logs, ...args, [], now), dailyTrials([start.event], ...args, [], now));
   assert.deepEqual(trialStarts(logs, ...args, [], now), trialStarts([start.event], ...args, [], now));
 });
+
+test('결제 실패 이벤트는 원장에만 남고 체험 시작·전환·해지·푸시를 바꾸지 않는다', () => {
+  const trial = { period_type: 'TRIAL', purchased_at_ms: at, expiration_at_ms: at + day * 7 };
+  const start = normalize(event({ type: 'INITIAL_PURCHASE', offer_code: null, ...trial }), 's');
+  const body = event({ type: 'BILLING_ISSUE', ...trial, grace_period_expiration_at_ms: at + day * 14 });
+  const item = normalize(body, 's');
+  assert.ok(start && start !== 'ignore' && item && item !== 'ignore');
+  assert.deepEqual([item.event.type, item.event.period, item.event.expires, item.event.reason], ['BILLING_ISSUE', 'TRIAL', at + day * 7, null]);
+  assert.equal(comebackWebhookAction(body), null);
+  assert.equal(promoYearFromWebhook(body), null);
+  assert.equal(promoYearRefundFromWebhook(body), null);
+  const args = ['2026-12-24', '2026-12-25'] as const, now = at + day * 9;
+  assert.deepEqual(summarize([start.event, item.event], ...args, now), summarize([start.event], ...args, now));
+});
