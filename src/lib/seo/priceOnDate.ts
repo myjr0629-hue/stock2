@@ -6,7 +6,9 @@ import { ratioText } from './stockSplits';
 import { yearReturns } from './yearReturns';
 
 export const priceDatePath = (l: Loc) => `/${l}/stock-price-on-date`;
-export const PRICE_TICKERS = [...new Set(yearReturns().ranks.map(({ t }) => canonicalShareClass(t)))].sort();
+// 순위표(yearReturns)에는 ETF 가 없다. 많이 찾는 ETF 를 따로 더한다(2026-12-28 일봉 존재 확인).
+const ETFS = 'SPY QQQ VOO VTI IVV DIA IWM SCHD VYM VIG VXUS VT VUG VTV VGT TQQQ SQQQ SOXL SOXX SMH GLD SLV TLT BND AGG JEPI JEPQ ARKK XLK XLF XLE XLV XLY XLP XLU XLI XLB XLRE XLC QQQM SPYM EEM EFA HYG LQD IBIT USO VNQ RSP SPYG SCHB SCHX SCHG'.split(' ');
+export const PRICE_TICKERS = [...new Set([...yearReturns().ranks.map(({ t }) => canonicalShareClass(t)), ...ETFS])].sort();
 
 // 공용 휴장표 이전의 미국 주식시장 휴장일. 거래일의 누락 봉을 휴장으로 오인하지 않는다.
 const pastHolidays = new Set([
@@ -95,10 +97,13 @@ export const noLaterSplit = (t: string, date: string, today: string) => {
   return !!rows && !rows.some(r => r.date > date && r.date <= today);
 };
 
+/** 분할 환산값은 셈으로 나온 값이라 소수 넷째 자리까지만 쓴다 */
+const convertedUsd = (n: number) => priceUsd(Math.round(n * 1e4) / 1e4);
+
 export function splitNote(split: ReturnType<typeof laterSplits>, l: Loc, none = false) {
   if (!split) return none ? PRICE_COPY[l].noSplit : PRICE_COPY[l].unadjusted;
   const ratios = split.ratios.map(r => l === 'ko' ? r.replace(':', '대') : ratioText(r, l)).join(l === 'ja' ? '、' : ', ');
-  return PRICE_COPY[l].converted(ratios, priceUsd(split.price));
+  return PRICE_COPY[l].converted(ratios, convertedUsd(split.price));
 }
 
 type Copy = Record<InputError | 'retry' | 'limited' | 'missing', string> & {

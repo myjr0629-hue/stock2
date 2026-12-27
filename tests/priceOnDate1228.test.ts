@@ -192,3 +192,9 @@ test('그날 뒤 분할이 없다는 말은 이력이 있는 종목에만', asyn
   assert.equal(noLaterSplit('NVDA', '2024-06-10', '2026-12-28'), true); assert.equal(noLaterSplit('NVDA', '2024-06-07', '2026-12-28'), false);
   assert.equal(noLaterSplit('ZZZZ', '2024-06-10', '2026-12-28'), false); assert.equal(splitNote(null, 'ko', true), PRICE_COPY.ko.noSplit); assert.equal(splitNote(null, 'ko'), PRICE_COPY.ko.unadjusted);
 });
+
+test('ETF 도 찾고, 분할 환산값은 소수 넷째 자리까지', async () => {
+  const { PRICE_TICKERS, laterSplits, splitNote } = await import('../src/lib/seo/priceOnDate');
+  for (const t of ['SPY', 'QQQ', 'VOO', 'SCHD']) assert.ok(PRICE_TICKERS.includes(t), t);
+  assert.ok(splitNote(laterSplits('TSLA', '2022-08-24', '2026-12-28', 891.29), 'en').includes('$297.0967 '));
+});
