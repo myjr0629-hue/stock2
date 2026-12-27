@@ -1,4 +1,5 @@
 import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
+import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { WhyShareCta } from '@/components/share/WhyShareCta';
 import { WhyPage, type Questions } from '@/components/seo/WhyPage';
@@ -104,6 +105,7 @@ export default async function WhyTickerPage(props: Props) {
     </section>}
     {next && <section><h2>{c.next}</h2><a href={earningsPath(l, t)}>{next}</a></section>}
     <p><a href={averagePricePath(l)}>{AVG_COPY[l].link}</a></p>
+    <p><a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a></p>
     <p><a href={whyPath(l, WHY_BUSINESS_PATH)}>{WHY_BUSINESS_COPY[l].link}</a></p>
   </WhyPage>;
 }

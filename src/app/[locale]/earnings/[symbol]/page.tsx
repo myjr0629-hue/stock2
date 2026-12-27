@@ -4,6 +4,7 @@
 //   색인 기준을 충족하지 못하면 noindex,follow — 사이트맵도 같은 판정(indexableTickers)으로만 싣는다.
 // ============================================================================
 import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
+import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
 import { PRICE_COPY, priceDatePath } from '@/lib/seo/priceOnDate';
 import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { PAST_COPY, moveText, pastReports, pastStats } from '@/lib/seo/earningsHistory';
@@ -344,6 +345,7 @@ export default async function EarningsTickerPage(props: Props) {
           {stats && <a href={`/${l}/earnings-moves`}>{MOVES_COPY[l].link}</a>}
           <a href={`/${l}/receipts/earnings`}>{c.moreReceipts}</a>
           <a href={averagePricePath(l)}>{AVG_COPY[l].link}</a>
+          <a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a>
           <a href={priceDatePath(l)}>{PRICE_COPY[l].h1}</a>
           <a href={`/${l}/learn/earnings-expected-move`}>{c.moreLearn}</a>
           {(BANKS as readonly string[]).includes(ticker) && bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
