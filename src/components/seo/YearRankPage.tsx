@@ -4,6 +4,7 @@ import type { Loc } from '@/lib/earningsWeek';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo/earningsPage';
+import { DOG_COPY } from '@/lib/seo/dowDogs';
 import { KR_COPY } from '@/lib/seo/koreaHoldings';
 import { MY_COPY } from '@/lib/seo/my2026';
 import { MOVES_COPY } from '@/lib/seo/earningsMoves';
@@ -108,6 +109,7 @@ export async function YearRankPage({ kind, locale }: { kind: YearRankKind; local
       <div className="mv-more">
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={pathOf(other, l)}>{KINDS[other].copy[l].link}</a>
+        <a href={`/${l}/dogs-of-the-dow-2027`}>{DOG_COPY[l].link}</a>
         <a href={`/${l}/korean-investors-2026`}>{KR_COPY[l].link}</a>
         <a href={`/${l}/earnings-moves`}>{MOVES_COPY[l].link}</a>
         <a href={earningsPath(l)}>{c.earnings}</a>

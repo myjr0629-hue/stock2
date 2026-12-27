@@ -32,7 +32,7 @@
 import { classifyClick, clickDevice, clickFields, type ClickClass, type HeaderLike } from './clickHuman';
 import { refBucketFromUrl } from './referrer';
 
-export const PV_GROUPS = ['home', 'ticker', 'tickers', 'options_flow', 'dark_pool', 'rankings', 'learn', 'how_it_works', 'earnings_week', 'today', 'earnings_ticker', 'why', 'why_ticker', 'market_hours', 'santa_rally', 'pricing', 'biz', 'tools', 'heatmap', 'earnings_moves', 'best_stocks', 'korea_2026', 'sp500_year', 'my_2026', 'my_2026_result', 'my_2026_shared'] as const;
+export const PV_GROUPS = ['home', 'ticker', 'tickers', 'options_flow', 'dark_pool', 'rankings', 'learn', 'how_it_works', 'earnings_week', 'today', 'earnings_ticker', 'why', 'why_ticker', 'market_hours', 'santa_rally', 'pricing', 'biz', 'tools', 'heatmap', 'earnings_moves', 'best_stocks', 'korea_2026', 'dow_dogs', 'sp500_year', 'my_2026', 'my_2026_result', 'my_2026_shared'] as const;
 export type PvGroup = (typeof PV_GROUPS)[number];
 export type PvClass = ClickClass | 'router';
 export const PV_LOCALES = ['ko', 'en', 'ja', 'xx'] as const;

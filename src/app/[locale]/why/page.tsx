@@ -1,4 +1,5 @@
 import { santaLink } from '@/lib/seo/santaRally';
+import { DOG_COPY } from '@/lib/seo/dowDogs';
 import { YEAR_COPY } from '@/lib/seo/yearReturns';
 import { MY_COPY } from '@/lib/seo/my2026';
 import { notFound } from 'next/navigation';
@@ -47,6 +48,7 @@ export default async function WhyHub(props: Props) {
     {santaLink(l) && <p><a href={`/${l}/santa-rally`}>{santaLink(l)}</a></p>}
     <p><a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a></p>
     <p><a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a></p>
+    <p><a href={`/${l}/dogs-of-the-dow-2027`}>{DOG_COPY[l].link}</a></p>
     {macroLink(l) && <p><a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a></p>}
     <a className="cta" href={'/app?from=why_hub_' + l} rel="nofollow">{WHY_COPY[l].app} →<small>{WHY_COPY[l].appSub}</small></a>
   </WhyPage>;

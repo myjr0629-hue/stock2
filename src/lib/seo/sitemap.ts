@@ -184,6 +184,14 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}/en/sp500-stocks-2026`,
       } },
     });
+    // 다우의 개 2027(12/27)
+    entries.push({
+      url: `${base}/${loc}/dogs-of-the-dow-2027`, changeFrequency: 'daily', priority: 0.8,
+      alternates: { languages: {
+        ...Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}/dogs-of-the-dow-2027`])),
+        'x-default': `${base}/en/dogs-of-the-dow-2027`,
+      } },
+    });
     // 서학개미 보유 순위와 2026년 성적(12/27)
     entries.push({
       url: `${base}/${loc}/korean-investors-2026`, changeFrequency: 'weekly', priority: 0.8,
