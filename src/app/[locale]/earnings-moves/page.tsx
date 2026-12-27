@@ -7,6 +7,7 @@ import { EM_COPY } from '@/lib/seo/expectedMoveTool';
 import { MOVES_COPY, MOVES_POPULAR, avgText, median, rankMoves, type MoveRank } from '@/lib/seo/earningsMoves';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { YEAR_COPY } from '@/lib/seo/yearReturns';
+import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 
 export const dynamic = 'force-dynamic';
 const TOP = 30, CALM = 10;
@@ -87,6 +88,7 @@ export default async function EarningsMovesPage({ params }: { params: Promise<{ 
         <a href={earningsPath(l)}>{c.hub}</a>
         <a href={`/${l}/earnings-week`}>{c.week}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
+        <a href={`/${l}/why/${WHY_BUSINESS_PATH}`}>{WHY_BUSINESS_COPY[l].linkOut}</a>
         <a href={`/${l}/tools/expected-move`}>{EM_COPY[l].h1}</a>
       </div>
       <footer>{c.disc}</footer>

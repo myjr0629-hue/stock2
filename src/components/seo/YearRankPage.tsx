@@ -12,6 +12,7 @@ import { MY_COPY } from '@/lib/seo/my2026';
 import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { SP500, SP_COPY, YEAR_COPY, dayText, moveText, stockName, usd, yearReturns, type DayMove } from '@/lib/seo/yearReturns';
+import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 
 const TOP = 30, DAYS = 10;
 /** 매그니피센트 7 — S&P 500 순위 화면에만. 순위는 그 화면의 전체 순위 */
@@ -117,6 +118,7 @@ export async function YearRankPage({ kind, locale }: { kind: YearRankKind; local
         <a href={`/${l}/korean-investors-2026`}>{KR_COPY[l].link}</a>
         <a href={`/${l}/earnings-moves`}>{MOVES_COPY[l].link}</a>
         <a href={earningsPath(l)}>{c.earnings}</a>
+        <a href={`/${l}/why/${WHY_BUSINESS_PATH}`}>{WHY_BUSINESS_COPY[l].linkOut}</a>
       </div>
       <footer>{c.disc}</footer>
     </main>

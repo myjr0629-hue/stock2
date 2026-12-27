@@ -5,6 +5,7 @@ export const WHY_BUSINESS_PATH = 'business';
 export const WHY_BUSINESS_COPY = {
   en: {
     link: 'For newsletters, communities and IR teams: get these lines by email',
+    linkOut: 'For newsletters and media: why US stocks moved, by email',
     title: 'Why-It-Moved Lines for Newsletters, Trading Communities and IR Teams',
     description: 'You pick the U.S. stocks. After each trading day we email one sentence per stock on why it moved, with a link to the news report. From $149 a month, first 7 days free.',
     sampleH: 'Sample line',
@@ -34,6 +35,7 @@ export const WHY_BUSINESS_COPY = {
   },
   ko: {
     link: '뉴스레터·커뮤니티·IR 팀이라면: 이 문장을 메일로 받아 보세요',
+    linkOut: '뉴스레터·언론사용: 미국 주식이 움직인 이유를 메일로 받기',
     title: '기업용 «미국 주식, 왜 움직였나» — 뉴스레터·투자 커뮤니티·IR 팀',
     description: '미국 종목을 고르면 거래일마다 장 마감 뒤에 등락 이유를 종목당 한 문장으로 정리해 근거 기사 링크와 함께 메일로 보냅니다. 월 $149부터, 첫 7일은 무료입니다.',
     sampleH: '견본 문장',
@@ -63,6 +65,7 @@ export const WHY_BUSINESS_COPY = {
   },
   ja: {
     link: 'ニュースレター・投資コミュニティ・IR担当の方へ：この一文をメールで受け取る',
+    linkOut: 'ニュースレター・メディア向け：米国株が動いた理由をメールで受け取る',
     title: '法人向け「米国株が動いた理由」— ニュースレター・投資コミュニティ・IR担当者へ',
     description: '米国株の銘柄を選ぶだけで、取引日ごとに引け後、値動きの理由を1銘柄1文にまとめ、出典記事のリンクを付けてメールでお届けします。月額149ドルから、最初の7日間は無料です。',
     sampleH: '見本',

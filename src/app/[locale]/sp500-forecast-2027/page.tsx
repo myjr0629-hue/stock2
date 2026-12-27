@@ -7,6 +7,7 @@ import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { SPT_COPY, firmName, num, pctOf, spTargets, tFacts } from '@/lib/seo/spTargets';
 import { longDate } from '@/lib/seo/stockSplits';
 import { SP_COPY, YEAR_COPY } from '@/lib/seo/yearReturns';
+import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 
 export const dynamic = 'force-dynamic';
 type P = { params: Promise<{ locale: string }> };
@@ -78,6 +79,7 @@ export default async function SpForecastPage({ params }: P) {
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
         <a href={`/${l}/stock-splits-2027`}>{{ en: 'Upcoming stock splits in 2027', ko: '미국 주식 액면분할 2027 예정 일정', ja: '2027年の米国株の株式分割予定' }[l]}</a>
+        <a href={`/${l}/why/${WHY_BUSINESS_PATH}`}>{WHY_BUSINESS_COPY[l].linkOut}</a>
       </div>
       <footer>{c.disc}</footer>
     </main>

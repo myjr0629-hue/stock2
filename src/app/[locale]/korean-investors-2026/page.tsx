@@ -8,6 +8,7 @@ import { KR_COPY, koreaHoldings, krFacts, krName, money } from '@/lib/seo/koreaH
 import { MY_COPY } from '@/lib/seo/my2026';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { SP_COPY, YEAR_COPY } from '@/lib/seo/yearReturns';
+import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 
 export const dynamic = 'force-dynamic';
 type P = { params: Promise<{ locale: string }> };
@@ -87,6 +88,7 @@ export default async function KoreanInvestorsPage({ params }: P) {
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
+        <a href={`/${l}/why/${WHY_BUSINESS_PATH}`}>{WHY_BUSINESS_COPY[l].linkOut}</a>
       </div>
       <footer>{c.disc}</footer>
     </main>

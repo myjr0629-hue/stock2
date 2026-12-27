@@ -6,6 +6,7 @@ import { earningsSymbol, percent, timeET, WHY_COPY, whyMetadata, whyPath } from 
 import { nameWithTicker } from '@/lib/seo/earningsPage';
 import { fundName, MARKET_COPY, marketHeading, marketSummary, rankedFunds, reasonContext } from '@/lib/seo/whyMarket';
 import { readWhyMarket } from '@/services/whyMarketService';
+import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 
 export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ locale: string }> };
@@ -61,6 +62,7 @@ export default async function WhyMarket(props: Props) {
         <small>{move.sources.map(a => a.source + ' · ' + timeET(Date.parse(a.publishedAt), l)).join(' / ')}</small>
       </li>)}</ul> : <p>{c.empty}</p>}
     </section>
+    <p><a href={whyPath(l, WHY_BUSINESS_PATH)}>{WHY_BUSINESS_COPY[l].link}</a></p>
     {santaLink(l) && <p><a href={`/${l}/santa-rally`}>{santaLink(l)}</a></p>}
   </WhyPage>;
 }

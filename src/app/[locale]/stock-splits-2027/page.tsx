@@ -8,6 +8,7 @@ import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { HIST_COPY, SPLIT_TICKERS, bareName, splitPath } from '@/lib/seo/splitHistory';
 import { SPLIT_COPY, longDate, ratioText, splitFacts, splitName, stockSplits, type Split } from '@/lib/seo/stockSplits';
 import { SP_COPY, YEAR_COPY, usd } from '@/lib/seo/yearReturns';
+import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 
 export const dynamic = 'force-dynamic';
 type P = { params: Promise<{ locale: string }> };
@@ -90,6 +91,7 @@ export default async function StockSplitsPage({ params }: P) {
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
+        <a href={`/${l}/why/${WHY_BUSINESS_PATH}`}>{WHY_BUSINESS_COPY[l].linkOut}</a>
       </div>
       <footer>{c.disc}</footer>
     </main>

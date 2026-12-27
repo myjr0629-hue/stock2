@@ -10,6 +10,7 @@ import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import { whyFits } from '@/lib/app/watchlistAiLine';
 import { readMoveContexts } from '@/services/watchlistMovePublic';
 import { isWhyTicker, readWhyPage, type WhyMove } from '@/services/whyPageService';
+import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 
 export const dynamic = 'force-dynamic';
 type Props = {
@@ -101,5 +102,6 @@ export default async function WhyTickerPage(props: Props) {
       </li>)}</ul>
     </section>}
     {next && <section><h2>{c.next}</h2><a href={earningsPath(l, t)}>{next}</a></section>}
+    <p><a href={whyPath(l, WHY_BUSINESS_PATH)}>{WHY_BUSINESS_COPY[l].link}</a></p>
   </WhyPage>;
 }
