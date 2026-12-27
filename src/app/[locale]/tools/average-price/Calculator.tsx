@@ -1,17 +1,12 @@
 'use client';
 
-import { memo, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { Loc } from '@/lib/earningsWeek';
 import { MAX_PURCHASES, averagePrice, readAmount, sharesForTarget } from '@/lib/seo/averagePrice';
 import { AVG_COPY } from '@/lib/seo/averagePriceCopy';
-import { createQuoteLookup } from './quote';
+import { AmountField, QuoteFields, appKeyboard, number, pct, sign, usd } from '../_shared/CalculatorFields';
 
 const example = { shares: '10', average: '100', current: '80', feePct: '0', fx: '', target: '90' };
-const number = (n: number, max = 4, min = 0) =>
-  n.toLocaleString('en-US', { minimumFractionDigits: min, maximumFractionDigits: max });
-const sign = (n: number, digits: number) => Math.abs(n) < 0.5 * 10 ** -digits ? '' : n < 0 ? '−' : '+';
-const usd = (n: number) => '$' + number(Math.abs(n), 4, 2);
-const pct = (n: number) => sign(n, 2) + number(Math.abs(n), 2) + '%';
 const quantity = (n: number) => n < 0.0001 ? '< 0.0001' : number(n);
 
 type Props = { locale: Loc } & (
@@ -23,20 +18,6 @@ type Props = { locale: Loc } & (
 );
 type Row = { id: number; price: string; shares: string };
 
-const appKeyboard = {
-  enterKeyHint: 'done' as const,
-  onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      e.currentTarget.blur();
-    }
-  },
-};
-
-const TickerList = memo(function TickerList({ tickers }: { tickers: [string, string][] }) {
-  return <datalist id="avg-tickers">{tickers.map(([t, name]) => <option key={t} value={t} label={name} />)}</datalist>;
-});
-
 export default function Calculator({ locale, tickers, app }: Props) {
   const c = AVG_COPY[locale];
   const [values, setValues] = useState(() => app ? {
@@ -45,25 +26,7 @@ export default function Calculator({ locale, tickers, app }: Props) {
   const [rows, setRows] = useState<Row[]>([app ? { id: 1, price: '', shares: '' } : { id: 1, price: '80', shares: '10' }]);
   const nextId = useRef(2);
   const [ticker, setTicker] = useState('');
-  const [loaded, setLoaded] = useState('');
   const manual = useRef(false);
-  const [lookup] = useState(() => tickers ? createQuoteLookup() : null);
-  useEffect(() => lookup?.clear, [lookup]);
-
-  function loadPrice(symbol: string) {
-    if (!lookup || manual.current || !tickers?.some(([t]) => t === symbol)) return;
-    void lookup.load(symbol, (price, time) => {
-      setValues(prev => ({ ...prev, current: String(price) }));
-      setLoaded(`${c.fetched} ${usd(price)} · ${time.toLocaleTimeString(locale)}`);
-    });
-  }
-
-  function editPrice(value: string) {
-    manual.current = !!app || !!value.trim();
-    lookup?.clear();
-    setLoaded('');
-    setValues(prev => ({ ...prev, current: value }));
-  }
 
   function pickTicker(symbol: string, price?: number | null) {
     if (manual.current && symbol === ticker) return;
@@ -73,24 +36,15 @@ export default function Calculator({ locale, tickers, app }: Props) {
   }
 
   const field = (key: keyof typeof example, label: string, optional = false) => (
-    <label>{label}
-      <input inputMode="decimal" autoComplete="off" {...(app && appKeyboard)} value={values[key]} placeholder={key === 'current' ? c.manual : undefined}
-        aria-invalid={((!app && !optional) || !!values[key].trim()) && readAmount(values[key], key === 'feePct') === null}
-        onChange={e => {
-          const value = e.target.value;
-          if (key === 'current') editPrice(value);
-          else setValues(prev => ({ ...prev, [key]: value }));
-        }} />
-    </label>
+    <AmountField label={label} value={values[key]} app={!!app} optional={optional} allowZero={key === 'feePct'}
+      placeholder={key === 'current' ? c.manual : undefined} onChange={value => {
+        if (key === 'current') manual.current = true;
+        setValues(prev => ({ ...prev, [key]: value }));
+      }} />
   );
   const purchaseField = (row: Row, key: 'shares' | 'price', i: number) => (
-    <label>{c[key]}
-      <input aria-label={`${c.purchases} ${i + 1} · ${c[key]}`} inputMode="decimal" autoComplete="off" {...(app && appKeyboard)}
-        aria-invalid={(!app || !!row[key].trim()) && !readAmount(row[key])} value={row[key]} onChange={e => {
-          const value = e.target.value;
-          setRows(prev => prev.map(r => r.id === row.id ? { ...r, [key]: value } : r));
-        }} />
-    </label>
+    <AmountField label={c[key]} ariaLabel={`${c.purchases} ${i + 1} · ${c[key]}`} app={!!app}
+      value={row[key]} onChange={value => setRows(prev => prev.map(r => r.id === row.id ? { ...r, [key]: value } : r))} />
   );
 
   const inputs = app && !values.feePct.trim() ? { ...values, feePct: '0' } : values;
@@ -101,34 +55,20 @@ export default function Calculator({ locale, tickers, app }: Props) {
     <div className="avg">
       {!app && <p className="note">{c.example}</p>}
       <section className="avg-card">
-        <div className="avg-pair">
-          <label>{c.ticker}
-            {app ? <input autoComplete="off" maxLength={10} value={ticker} {...appKeyboard} onChange={e => {
-              const symbol = e.target.value.trim().toUpperCase();
-              if (symbol !== ticker && !manual.current) setValues(prev => ({ ...prev, current: '' }));
-              setTicker(symbol);
-            }} /> : <input list="avg-tickers" autoComplete="off" maxLength={10} placeholder="NVDA" value={ticker}
-              onChange={e => {
+        {app ? <>
+          <div className="avg-pair">
+            <label>{c.ticker}
+              <input autoComplete="off" maxLength={10} value={ticker} {...appKeyboard} onChange={e => {
                 const symbol = e.target.value.trim().toUpperCase();
+                if (symbol !== ticker && !manual.current) setValues(prev => ({ ...prev, current: '' }));
                 setTicker(symbol);
-                if (symbol !== ticker) {
-                  lookup?.clear();
-                  setLoaded('');
-                  if (!manual.current) setValues(prev => ({ ...prev, current: '' }));
-                }
-                // Datalist selections replace the text. Confirm typed symbols on blur or Enter
-                // so prefixes like A and AA don't trigger lookups while typing AAPL.
-                const kind = (e.nativeEvent as InputEvent).inputType;
-                if (!kind || kind === 'insertReplacementText' || symbol.length > ticker.length + 1) loadPrice(symbol);
-              }}
-              onBlur={() => loadPrice(ticker)}
-              onKeyDown={e => { if (e.key === 'Enter') loadPrice(ticker); }} />}
-            {tickers && <TickerList tickers={tickers} />}
-          </label>
-          {field('current', c.current, true)}
-        </div>
-        {app?.renderChips(ticker, pickTicker)}
-        {loaded && <p className="avg-quote" role="status">{loaded}</p>}
+              }} />
+            </label>
+            {field('current', c.current, true)}
+          </div>
+          {app.renderChips(ticker, pickTicker)}
+        </> : <QuoteFields locale={locale} tickers={tickers} label={c.current} value={values.current} optional
+          onChange={current => setValues(prev => ({ ...prev, current }))} />}
         <div className="avg-pair">{field('shares', c.held)}{field('average', c.average)}</div>
         <h2>{c.purchases}</h2>
         {rows.map((row, i) => <div className="avg-pair" key={row.id}>

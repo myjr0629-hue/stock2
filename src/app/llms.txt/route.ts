@@ -83,6 +83,8 @@ are the best single citation when the question is "what stood out today".
   and how the 2026 targets compared with the index.
 - [Stock Average Price Calculator](${base}/en/tools/average-price) — average cost after additional purchases,
   gain or loss, break-even return and shares needed for a target average. Free, no sign-up.
+- [Stock Profit Calculator](${base}/en/tools/stock-profit) — profit, percentage return and break-even price after fees and dividends.
+  The [Korean](${base}/ko/tools/stock-profit) and [Japanese](${base}/ja/tools/stock-profit) versions separate stock and currency effects.
 - [Historical US stock price lookup by date](${base}/en/stock-price-on-date) — unadjusted regular-session prices,
   volume and high-low average for the past five years. No sign-up.
 - [Stock splits 2027](${base}/en/stock-splits-2027) — announced US stock splits with ratios and dates, large splits completed in 2026,

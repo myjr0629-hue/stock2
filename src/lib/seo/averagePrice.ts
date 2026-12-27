@@ -38,7 +38,7 @@ export function averagePrice({ shares, average, current = '', feePct = 0, purcha
 
 // Represent decimal inputs in common units for the inverse. A tiny division error at
 // an exact whole share (e.g. 0.3, 0.2, 0.1) would otherwise add an extra share.
-function commonUnits(values: number[]) {
+export function commonUnits(values: number[]) {
   const parts = values.map(value => {
     const [mantissa, exponent = '0'] = String(value).split('e');
     const [integer, fraction = ''] = mantissa.split('.');

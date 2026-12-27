@@ -1,0 +1,80 @@
+import type { Loc } from '@/lib/earningsWeek';
+
+export const stockProfitPath = (l: Loc) => `/${l}/tools/stock-profit`;
+
+export const PROFIT_COPY = {
+  ko: {
+    title: '미국 주식 수익률 계산기 — 환율 손익까지',
+    link: '미국 주식 수익률 계산기',
+    desc: '매수가와 매도가를 입력하면 수수료와 배당을 반영한 달러 수익률과 본전 매도가를 계산합니다. 두 시점의 환율을 넣으면 원화 손익을 주가 효과와 환율 효과로 나눠 볼 수 있습니다.',
+    buy: '매수가($)', sell: '매도가 또는 현재가($)', sellFee: '매도 수수료율(%)', dividends: '받은 배당 합계($, 선택)',
+    buyFx: '매수 환율(원/달러)', sellFx: '매도 또는 현재 환율(원/달러)',
+    fxHint: '원화로 보려면 두 환율을 직접 입력해 주세요.',
+    invalid: '매수가·매도가·수량은 0보다 커야 합니다. 수수료율과 배당은 빈칸이면 0이며 음수는 입력할 수 없습니다. 매도 수수료율은 100% 미만, 모든 입력값은 1조 이하여야 합니다.',
+    invalidFx: '환율은 0보다 크고 1조 이하인 숫자로 입력해 주세요.',
+    profit: '달러 손익', invested: '투자 금액', received: '받은 금액', returnPct: '수익률', breakEven: '본전 매도가(배당 반영)',
+    local: '원화 손익', priceEffect: '주가 효과', fxEffect: '환율 효과', unit: '원',
+    disclaimer: '세금은 계산하지 않습니다. 양도소득세 규정은 국가와 연도에 따라 다릅니다. 이 계산 결과는 투자 조언이 아닙니다.',
+    how: '계산 방법',
+    formulas: [
+      '수익률 = (받은 금액 − 투자 금액) ÷ 투자 금액 × 100. 투자 금액에는 매수 수수료를 더하고, 받은 금액에는 매도 수수료를 뺀 뒤 배당을 더합니다.',
+      '본전 매도가 = (투자 금액 − 받은 배당) ÷ [수량 × (1 − 매도 수수료율 ÷ 100)]. 배당만으로 투자금을 회수했다면 0달러로 표시합니다.',
+      '원화 손익 = 주가 효과(달러 손익 × 매수 환율) + 환율 효과[받은 달러 × (매도 환율 − 매수 환율)].',
+    ],
+    faq: [
+      ['달러로는 이익인데 원화로는 손해일 수 있나요?', '네. 100달러에 산 주식을 105달러에 팔아도 환율이 1,400원에서 1,300원으로 내리면 14만 원을 투자해 13만 6,500원을 받습니다. 수수료와 배당이 없다면 3,500원 손실입니다.'],
+      ['아직 팔지 않은 주식은 어떻게 계산하나요?', '매도가에 현재가를 넣거나 종목을 선택하세요. 지금 전량 매도한다고 가정한 결과입니다. 원화로 보려면 매도 환율에 지금 환율을 입력하세요.'],
+      ['배당은 어떤 환율로 계산하나요?', '받은 배당은 주당 금액이 아닌 달러 합계로 입력하세요. 배당도 매도 대금과 함께 매도 시점 또는 현재 환율로 환산합니다.'],
+    ],
+    dateLink: '산 날 종가를 모르면 날짜로 과거 종가 찾기',
+  },
+  en: {
+    title: 'Stock Profit Calculator — Percentage, Fees and Break-Even Price',
+    link: 'Stock profit calculator',
+    desc: 'Enter your purchase price, shares and selling price to see your profit in dollars, percentage return and break-even price after fees and dividends.',
+    buy: 'Buy price ($)', sell: 'Sell or current price ($)', sellFee: 'Selling fee (%)', dividends: 'Total dividends received ($, optional)',
+    buyFx: '', sellFx: '', fxHint: '',
+    invalid: 'Enter positive prices and shares. Fees and dividends must be zero or more. Blank fees and dividends count as zero. The selling fee must be below 100%. Each entry is limited to 1 trillion.',
+    invalidFx: '',
+    profit: 'Profit or loss (USD)', invested: 'Amount invested', received: 'Amount received', returnPct: 'Percentage return', breakEven: 'Break-even price with dividends',
+    local: '', priceEffect: '', fxEffect: '', unit: '',
+    disclaimer: 'This calculator excludes taxes. Capital gains tax rules vary by country and year. These results are not investment advice.',
+    how: 'How the calculator works',
+    formulas: [
+      'Percentage return = (amount received − amount invested) ÷ amount invested × 100.',
+      'Break-even price = (amount invested − dividends) ÷ [shares × (1 − selling fee percentage ÷ 100)]. If dividends cover the entire investment, the break-even price is $0.',
+      'Profit = sale proceeds after selling fees + dividends − purchase cost including buying fees. Enter 0.1 for a 0.1% fee.',
+    ],
+    faq: [
+      ['How do I calculate my stock profit as a percentage?', 'Divide your profit by the amount you invested and multiply by 100. A $50 profit on a $1,000 investment is a 5% return.'],
+      ['Why is my break-even price higher than my buy price?', 'Buying fees raise your cost and selling fees reduce what you keep. Dividends offset those costs and can lower your break-even price below your buy price.'],
+      ['Can I calculate a return before selling?', 'Yes. Select a ticker or enter the current price as the sell price. The result estimates what you would earn or lose if you sold all your shares at that price.'],
+    ],
+    dateLink: 'Look up the closing price on the day you bought',
+  },
+  ja: {
+    title: '米国株の損益計算 — 為替の影響も分けて表示',
+    link: '米国株の損益計算',
+    desc: '買値と売値から、手数料と配当を含めたドル建ての損益率と損益分岐点を計算します。購入時と売却時の為替レートを入力すると、円建ての損益を株価と為替の影響に分けて確認できます。',
+    buy: '買値（ドル）', sell: '売値・現在値（ドル）', sellFee: '売却手数料率（%）', dividends: '受取配当金の合計（ドル、任意）',
+    buyFx: '購入時の為替（円/ドル）', sellFx: '売却時の為替（円/ドル）',
+    fxHint: '円建ての損益を見るには、両方の為替レートを手入力してください。',
+    invalid: '株価と株数には正の数を入力してください。手数料率と配当金は0以上で、空欄は0として扱います。売却手数料率は100%未満、すべての入力値の上限は1兆です。',
+    invalidFx: '為替レートは0より大きく1兆以下の数値で入力してください。',
+    profit: 'ドル建ての損益', invested: '投資額', received: '受取額', returnPct: '損益率', breakEven: '損益分岐点の株価（配当込み）',
+    local: '円建ての損益', priceEffect: '株価による損益', fxEffect: '為替による損益', unit: '円',
+    disclaimer: '税金は計算に含みません。譲渡益に対する税制は国や年によって異なります。計算結果は投資助言ではありません。',
+    how: '計算方法',
+    formulas: [
+      '損益率 ＝（受取額 − 投資額）÷ 投資額 × 100。投資額には購入手数料を含め、受取額には売却手数料を引いた売却代金と配当金を合算します。',
+      '損益分岐点の株価 ＝（投資額 − 受取配当金）÷［株数 ×（1 − 売却手数料率 ÷ 100）］。配当だけで投資額を回収できた場合は0ドルと表示します。',
+      '円建ての損益 ＝ 株価による損益（ドル建ての損益 × 購入時のレート）＋ 為替による損益［ドルでの受取額 ×（売却時のレート − 購入時のレート）］。',
+    ],
+    faq: [
+      ['ドル建てで利益が出ても、円建てでは損をしますか？', '円高になると損をすることがあります。1ドル150円のときに100ドルで買い、140円のときに105ドルで売ると、手数料と配当を除いて300円の損失です。'],
+      ['保有中の株の損益も計算できますか？', '銘柄を選ぶか、売値の欄に現在値を入力してください。その株価で全株を売った場合の損益がわかります。円換算には現在の為替レートを使います。'],
+      ['配当金はいつのレートで円に換算しますか？', '受け取った配当金の合計をドルで入力してください。売却代金と合わせて、売却時または現在のレートで円に換算します。'],
+    ],
+    dateLink: '購入日の終値を日付から調べる',
+  },
+};

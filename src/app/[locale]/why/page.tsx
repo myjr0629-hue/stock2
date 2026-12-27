@@ -1,3 +1,4 @@
+import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
 import { santaLink } from '@/lib/seo/santaRally';
 import { SPT_COPY } from '@/lib/seo/spTargets';
 import { SPLIT_COPY } from '@/lib/seo/stockSplits';
@@ -52,6 +53,7 @@ export default async function WhyHub(props: Props) {
     <p><a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a></p>
     <p><a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a></p>
     <p><a href={averagePricePath(l)}>{AVG_COPY[l].title}</a></p>
+    <p><a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a></p>
     <p><a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a></p>
     <p><a href={`/${l}/stock-splits-2027`}>{SPLIT_COPY[l].link}</a></p>
     <p><a href={`/${l}/dogs-of-the-dow-2027`}>{DOG_COPY[l].link}</a></p>

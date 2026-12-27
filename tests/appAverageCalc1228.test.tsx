@@ -49,7 +49,7 @@ const { WatchlistHost } = require('@/components/app/watchlist/WatchlistHost');
 const { BottomSheet } = require('@/components/app/watchlist/BottomSheet');
 const pageFile = 'src/app/[locale]/app-view/watchlist/page.tsx';
 const Page = require('../' + pageFile).default;
-const Before = fromMain(pageFile).default;
+const Before = fromMain(pageFile, '760dd47e5').default;
 
 function populate(symbols: string[]) {
   const raw = watch.serializeWatchlist(symbols.map(t => ({ t, addedAt: 1, src: 'list' })));

@@ -67,6 +67,7 @@ const nextConfig = {
         '/**/why/**': ['./src/assets/why/*'],
         '/**/my-2026/**': ['./src/assets/why/*'],
         '/**/tools/average-price/**': ['./src/assets/why/*.woff'],
+        '/**/tools/stock-profit/**': ['./src/assets/why/*.woff'],
     },
     // [PERF] 패키지 import 최적화 — lucide-react tree-shaking 강화
     // [Remotion] Prevent bundling issues with Remotion renderer in Next.js
