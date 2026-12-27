@@ -1,0 +1,269 @@
+{
+"checked": "2026-12-27",
+"note": "두 갈래 조사가 같은 값만. 범위로 낸 WFII·LPL, 12개월 목표인 RBC, 값이 갈린 Nomura·Federated Hermes 는 제외. spx 는 ^GSPC·FRED 대조(2025-12-31 6845.50).",
+"spx": {
+"asOf": "2026-12-24",
+"close": 7430.93,
+"base": 6845.5
+},
+"t2027": [
+{
+"firm": "Deutsche Bank",
+"target": 9000,
+"date": "2026-11-23",
+"src": "https://investinglive.com/stock-market-update/deutsche-bank-sees-s-p-500-at-9-000-by-end-2027-25-upside-on-ai-driven-earnings/"
+},
+{
+"firm": "UBS",
+"target": 8900,
+"date": "2026-11-10",
+"src": "https://investinglive.com/stock-market-update/ubs-keeps-8-900-s-p-500-target-for-end-2027-says-20-derating-sets-up-strong-gains/"
+},
+{
+"firm": "Fundstrat",
+"target": 8900,
+"date": "2026-11-30",
+"src": "https://www.cnbc.com/2026/11/30/the-sp-500-is-in-a-correction-why-tom-lee-sees-the-index-surging-to-8900.html"
+},
+{
+"firm": "Goldman Sachs",
+"target": 8700,
+"date": "2026-11-17",
+"src": "https://www.cnbc.com/2026/11/17/goldman-sachs-revealed-its-outlook-for-2027-heres-how-much-it-sees-the-sp-500-gaining.html"
+},
+{
+"firm": "Morgan Stanley",
+"target": 8700,
+"date": "2026-11-16",
+"src": "https://www.morganstanley.com/insights/articles/stock-market-investment-outlook-2027"
+},
+{
+"firm": "Barclays",
+"target": 8700,
+"date": "2026-11-16",
+"prev": 8800,
+"src": "https://www.investing.com/news/stock-market-news/barclays-joins-morgan-stanley-in-seeing-sp-500-at-8700-by-end2027-5029238"
+},
+{
+"firm": "J.P. Morgan Wealth Management",
+"target": 8600,
+"date": "2026-12-17",
+"src": "https://www.chase.com/personal/investments/learning-and-insights/article/stock-market-forecast-2027-sp-500-25-percent-gain"
+},
+{
+"firm": "Oppenheimer",
+"target": 8550,
+"date": "2026-12-14",
+"src": "https://www.oppenheimer.com/news-media/2026/market-strategy/12-14-2026"
+},
+{
+"firm": "HSBC",
+"target": 8500,
+"date": "2026-12-14",
+"src": "https://www.investing.com/news/stock-market-news/hsbc-sees-sp-500-reaching-8500-in-2027-93CH-5085196"
+},
+{
+"firm": "Societe Generale",
+"target": 8500,
+"date": "2026-11-20",
+"src": "https://live.euronext.com/en/financial-news/socgen-sees-sp-500-ending-2027-8500-ai-earnings-support"
+},
+{
+"firm": "Scotiabank",
+"target": 8500,
+"date": "2026-12-10",
+"src": "https://squawknews.com/news/1044326-live-markets-scotiabank-raises-us-equities-to-overweight-sets-s-and-p-500-target-at-8"
+},
+{
+"firm": "CFRA",
+"target": 8500,
+"date": "2026-11-16",
+"src": "https://www.cfraresearch.com/insights/2027-market-outlook-raising-the-bar/"
+},
+{
+"firm": "Yardeni Research",
+"target": 8500,
+"date": "2026-12-20",
+"src": "https://www.yardeniquicktakes.com/economic-week-ahead-december-21-25/"
+},
+{
+"firm": "Seaport Research Partners",
+"target": 8400,
+"date": "2026-11-18",
+"src": "https://www.bnnbloomberg.ca/markets/s-p-500/2026/12/01/major-brokerages-see-sp-500-index-extending-gains-in-2027/"
+},
+{
+"firm": "Citi",
+"target": 8300,
+"date": "2026-12-02",
+"src": "https://www.cnbc.com/2026/12/03/citigroup-sp-500-2027-target.html"
+},
+{
+"firm": "Wells Fargo",
+"target": 8200,
+"date": "2026-11-16",
+"src": "https://www.zawya.com/en/capital-markets/wells-fargo-sets-2027-sp-500-target-at-8200-favors-hyperscalers-as-ai-trade-matures-2325131"
+},
+{
+"firm": "Jefferies",
+"target": 8200,
+"date": "2026-12-14",
+"prev": 9000,
+"src": "https://www.cnbc.com/2026/12/15/jpmorgan-jefferies-sp-500-target-cuts.html"
+},
+{
+"firm": "KKR",
+"target": 8200,
+"date": "2026-12-10",
+"src": "https://finviz.com/news/432424/kkr-releases-2027-global-macro-outlook"
+},
+{
+"firm": "BNP Paribas",
+"target": 8100,
+"date": "2026-12-04",
+"src": "https://www.tradingview.com/news/reuters.com,2026:newsml_L6N47F102:0-bnp-paribas-sees-s-p-500-at-8-100-stoxx-600-at-700-by-end-2027/"
+},
+{
+"firm": "BCA Research",
+"target": 8100,
+"date": "2026-12-15",
+"src": "https://www.foreks.com/haber/detay/6b2139d35623134edb2dc787/PICNEWS/tr/bca-research-sp-500-icin-2027-hedefini-acikladi-yapay-zeka-belirleyici-olacak-15-12-26/"
+},
+{
+"firm": "Ned Davis Research",
+"target": 8000,
+"date": "2026-11-17",
+"src": "https://longbridge.com/en/news/305829763"
+},
+{
+"firm": "Evercore ISI",
+"target": 7900,
+"date": "2026-12-13",
+"src": "https://www.cnbc.com/2026/12/13/stock-market-today-live-updates.html"
+},
+{
+"firm": "Bank of America",
+"target": 7800,
+"date": "2026-11-24",
+"src": "https://www.cnbc.com/2026/11/25/bank-of-america-sp-500-outlook.html"
+},
+{
+"firm": "JPMorgan",
+"target": 7700,
+"date": "2026-12-15",
+"prev": 8200,
+"src": "https://www.cnbc.com/2026/12/15/jpmorgan-jefferies-sp-500-target-cuts.html"
+},
+{
+"firm": "UBS Global Wealth Management",
+"target": 7700,
+"date": "2026-12-17",
+"prev": 8200,
+"src": "https://www.devdiscourse.com/article/international/4022919-ubs-cuts-sp-500-year-end-2027-target-to-7700"
+},
+{
+"firm": "Stifel",
+"target": 7000,
+"date": "2026-12-14",
+"src": "https://www.aol.com/articles/rare-wall-street-bear-predicts-103501000.html"
+},
+{
+"firm": "Piper Sandler",
+"target": 6800,
+"date": "2026-12-23",
+"src": "https://www.cnbc.com/video/2026/12/23/sp-500-could-fall-to-6800-in-2027-says-piper-sandlers-craig-johnson.html"
+},
+{
+"firm": "Capital Economics",
+"target": 6500,
+"date": "2026-10-29",
+"src": "https://www.cnbc.com/2026/10/29/firm-that-correctly-called-the-ai-rally-slowdown-says-heres-where-to-hide-out.html"
+}
+],
+"t2026": [
+{
+"firm": "Bank of America",
+"target": 7100
+},
+{
+"firm": "Societe Generale",
+"target": 7300
+},
+{
+"firm": "Barclays",
+"target": 7400
+},
+{
+"firm": "CFRA",
+"target": 7400
+},
+{
+"firm": "UBS",
+"target": 7500
+},
+{
+"firm": "HSBC",
+"target": 7500
+},
+{
+"firm": "Yardeni Research",
+"target": 7700
+},
+{
+"firm": "Morgan Stanley",
+"target": 7800
+},
+{
+"firm": "Deutsche Bank",
+"target": 8000
+},
+{
+"firm": "Goldman Sachs",
+"target": 7600
+},
+{
+"firm": "Citi",
+"target": 7700
+},
+{
+"firm": "Oppenheimer",
+"target": 8100
+},
+{
+"firm": "UBS Global Wealth Management",
+"target": 7700
+},
+{
+"firm": "Evercore ISI",
+"target": 7750
+},
+{
+"firm": "Jefferies",
+"target": 7500
+},
+{
+"firm": "Seaport Research Partners",
+"target": 7800
+},
+{
+"firm": "BNP Paribas",
+"target": 7500
+},
+{
+"firm": "Canaccord Genuity",
+"target": 7500
+},
+{
+"firm": "Fundstrat",
+"target": 7700
+},
+{
+"firm": "JPMorgan",
+"target": 7500
+},
+{
+"firm": "Wells Fargo",
+"target": 7800
+}
+]
+}

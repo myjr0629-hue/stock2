@@ -79,6 +79,8 @@ are the best single citation when the question is "what stood out today".
   2026 price change and where it ranks in the S&P 500. Free, no sign-up.
 - [US stocks Korean investors hold most](${base}/en/korean-investors-2026) — top 20 holdings and top 15 net buys from
   the Korea Securities Depository, with each holding's 2026 price change.
+- [S&P 500 forecast 2027](${base}/en/sp500-forecast-2027) — published year-end 2027 S&P 500 targets by firm with dates and sources,
+  and how the 2026 targets compared with the index.
 - [Stock splits 2027](${base}/en/stock-splits-2027) — announced US stock splits with ratios and dates, large splits completed in 2026,
   and the 30 highest-priced S&P 500 stocks with their last split.
 - [Stock split history by company](${base}/en/stock-split-history/NVDA) — every split of 30 widely held US stocks with dates and ratios

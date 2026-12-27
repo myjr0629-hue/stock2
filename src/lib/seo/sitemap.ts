@@ -193,6 +193,14 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}${splitPath('en', t)}`,
       } },
     });
+    // S&P 500 2027년 전망(12/27)
+    entries.push({
+      url: `${base}/${loc}/sp500-forecast-2027`, changeFrequency: 'daily', priority: 0.8,
+      alternates: { languages: {
+        ...Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}/sp500-forecast-2027`])),
+        'x-default': `${base}/en/sp500-forecast-2027`,
+      } },
+    });
     // 미국 주식 액면분할 2027(12/27)
     entries.push({
       url: `${base}/${loc}/stock-splits-2027`, changeFrequency: 'daily', priority: 0.8,

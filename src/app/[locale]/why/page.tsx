@@ -1,4 +1,5 @@
 import { santaLink } from '@/lib/seo/santaRally';
+import { SPT_COPY } from '@/lib/seo/spTargets';
 import { SPLIT_COPY } from '@/lib/seo/stockSplits';
 import { DOG_COPY } from '@/lib/seo/dowDogs';
 import { YEAR_COPY } from '@/lib/seo/yearReturns';
@@ -49,6 +50,7 @@ export default async function WhyHub(props: Props) {
     {santaLink(l) && <p><a href={`/${l}/santa-rally`}>{santaLink(l)}</a></p>}
     <p><a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a></p>
     <p><a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a></p>
+    <p><a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a></p>
     <p><a href={`/${l}/stock-splits-2027`}>{SPLIT_COPY[l].link}</a></p>
     <p><a href={`/${l}/dogs-of-the-dow-2027`}>{DOG_COPY[l].link}</a></p>
     {macroLink(l) && <p><a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a></p>}
