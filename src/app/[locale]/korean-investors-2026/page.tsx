@@ -1,4 +1,5 @@
 // /[locale]/korean-investors-2026 — 「서학개미 보유 순위와 2026년 성적」. 공개·색인 대상, 저장 자료만(공급사 호출 0). (2026-12-27)
+import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -86,6 +87,7 @@ export default async function KoreanInvestorsPage({ params }: P) {
       <h2>{c.more}</h2>
       <div className="mv-more">
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
+        <a href={averagePricePath(l)}>{AVG_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/why/${WHY_BUSINESS_PATH}`}>{WHY_BUSINESS_COPY[l].linkOut}</a>

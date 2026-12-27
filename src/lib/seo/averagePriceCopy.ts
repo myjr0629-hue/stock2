@@ -5,6 +5,7 @@ export const averagePricePath = (l: Loc) => `/${l}/tools/average-price`;
 export const AVG_COPY = {
   ko: {
     title: '미국 주식 평단가 계산기(물타기 계산기)',
+    link: '평단가 계산기',
     desc: '보유 수량과 평단가, 추가 매수 조건을 입력하면 새 평단가와 손익을 계산합니다. 목표 평단가에 필요한 수량도 가입 없이 확인할 수 있습니다.',
     example: '입력된 숫자는 예시입니다. 금액은 미국 달러 기준입니다.',
     ticker: '종목 코드(선택)', current: '현재가($, 선택)', fetched: '불러온 가격', manual: '직접 입력',
@@ -27,6 +28,7 @@ export const AVG_COPY = {
   },
   en: {
     title: 'Stock Average Price Calculator',
+    link: 'Average price calculator',
     desc: 'Calculate your average cost per share, gain or loss and break-even return after up to five more purchases. Find the shares needed for a target average. No sign-up.',
     example: 'The numbers are examples. All prices are in US dollars.',
     ticker: 'Ticker (optional)', current: 'Current price ($, optional)', fetched: 'Price fetched', manual: 'Enter manually',
@@ -49,6 +51,7 @@ export const AVG_COPY = {
   },
   ja: {
     title: '米国株の平均取得単価・ナンピン計算',
+    link: '平均取得単価・ナンピン計算',
     desc: '米国株を買い増した後の平均取得単価と損益、損益分岐点までの上昇率を米ドルで計算します。目標単価に必要な株数も登録なしで確認できます。',
     example: '入力済みの数値は一例です。金額は米ドル建てです。',
     ticker: '銘柄コード（任意）', current: '現在値（ドル、任意）', fetched: '取得した株価', manual: '手入力',

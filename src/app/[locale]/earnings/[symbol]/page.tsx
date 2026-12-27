@@ -3,6 +3,8 @@
 //   문구·판정은 lib/seo/earningsPage.ts, 읽기는 services/earningsPageService.ts(저장본만 · 공급사 호출 0).
 //   색인 기준을 충족하지 못하면 noindex,follow — 사이트맵도 같은 판정(indexableTickers)으로만 싣는다.
 // ============================================================================
+import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
+import { PRICE_COPY, priceDatePath } from '@/lib/seo/priceOnDate';
 import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { PAST_COPY, moveText, pastReports, pastStats } from '@/lib/seo/earningsHistory';
 import { splitLink, splitPath } from '@/lib/seo/splitHistory';
@@ -341,6 +343,8 @@ export default async function EarningsTickerPage(props: Props) {
           <a href={`/${l}/earnings-week`}>{c.moreWeek}</a>
           {stats && <a href={`/${l}/earnings-moves`}>{MOVES_COPY[l].link}</a>}
           <a href={`/${l}/receipts/earnings`}>{c.moreReceipts}</a>
+          <a href={averagePricePath(l)}>{AVG_COPY[l].link}</a>
+          <a href={priceDatePath(l)}>{PRICE_COPY[l].h1}</a>
           <a href={`/${l}/learn/earnings-expected-move`}>{c.moreLearn}</a>
           {(BANKS as readonly string[]).includes(ticker) && bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}
           {(BIG_TECH as readonly string[]).includes(ticker) && bigTechLink(l) && <a href={`/${l}/learn/big-tech-earnings-dates`}>{bigTechLink(l)}</a>}

@@ -1,6 +1,8 @@
 // /[locale]/market-hours — 「오늘 미국 증시 열리나·몇 시에 끝나나·휴장일」 한 장. 공개·색인 대상. (2026-12-24)
 // 왜: «미국 증시 휴장일», «米国株 取引時間 日本時間 今日», "is the stock market open today" 를 찾는 사람에게 줄 화면이 없었다.
 // 숫자는 전부 lib/marketCalendar(정본)에서 요청 시각으로 계산한다. 외부 호출·저장소 읽기 0.
+import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
+import { PRICE_COPY, priceDatePath } from '@/lib/seo/priceOnDate';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -187,6 +189,8 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
         <a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
+        <a href={averagePricePath(l)}>{AVG_COPY[l].link}</a>
+        <a href={priceDatePath(l)}>{PRICE_COPY[l].h1}</a>
         {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
         {opexLink(l) && <a href={`/${l}/learn/options-expiration-dates-2027`}>{opexLink(l)}</a>}
         <a href={`/${l}/santa-rally`}>{{ en: 'Santa Claus rally: dates and odds', ko: '산타랠리 기간과 확률', ja: 'サンタクロースラリーの期間と確率' }[l]}</a>

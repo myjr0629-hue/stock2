@@ -1,4 +1,5 @@
 // /[locale]/my-2026 — 「내 종목 2026 성적표」. 종목을 고르면 평균 등락률·S&P 500 안의 위치·공유 카드. 저장 자료만, 입력은 주소에만 남는다. (2026-12-27)
+import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -94,6 +95,7 @@ export default async function My2026Page({ params, searchParams }: P) {
       <p>{c.how}</p>
       <div className="mv-more" style={{ marginTop: 20 }}>
         <a href={`/${l}/korean-investors-2026`}>{KR_COPY[l].link}</a>
+        <a href={averagePricePath(l)}>{AVG_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
       </div>
       <footer>{c.disc}</footer>
