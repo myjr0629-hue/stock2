@@ -184,6 +184,14 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}/en/sp500-stocks-2026`,
       } },
     });
+    // 미국 주식 액면분할 2027(12/27)
+    entries.push({
+      url: `${base}/${loc}/stock-splits-2027`, changeFrequency: 'daily', priority: 0.8,
+      alternates: { languages: {
+        ...Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}/stock-splits-2027`])),
+        'x-default': `${base}/en/stock-splits-2027`,
+      } },
+    });
     // 다우의 개 2027(12/27)
     entries.push({
       url: `${base}/${loc}/dogs-of-the-dow-2027`, changeFrequency: 'daily', priority: 0.8,
