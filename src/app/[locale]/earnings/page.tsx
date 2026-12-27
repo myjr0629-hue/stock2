@@ -5,6 +5,7 @@
 // ============================================================================
 import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { YEAR_COPY } from '@/lib/seo/yearReturns';
+import { MY_COPY } from '@/lib/seo/my2026';
 import { SeoStoreLinks } from '@/components/seo/SeoStoreLinks';
 import { bankLink } from '@/lib/seo/bankEarnings';
 import { bigTechLink } from '@/lib/seo/bigTechEarnings';
@@ -212,6 +213,7 @@ export default async function EarningsHubPage({ params }: Props) {
         <a href={`/${l}/earnings-week`}>{c.moreWeek}</a>
         <a href={`/${l}/earnings-moves`}>{MOVES_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
+        <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={`/${l}/receipts/earnings`}>{c.moreReceipts}</a>
         <a href={`/${l}/learn/earnings-expected-move`}>{c.moreLearn}</a>
         {bankLink(l) && <a href={`/${l}/learn/bank-earnings-dates`}>{bankLink(l)}</a>}

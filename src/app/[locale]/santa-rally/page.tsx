@@ -3,6 +3,7 @@
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { SP_COPY } from '@/lib/seo/yearReturns';
+import { MY_COPY } from '@/lib/seo/my2026';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { getCloseHistory } from '@/services/intrinioClient';
 import { MH_LOCALES, dateText, mhLoc, type MhLoc } from '@/lib/seo/marketHours';
@@ -190,6 +191,7 @@ export default async function SantaRallyPage({ params }: { params: Promise<{ loc
       <div className="sr-more">
         <a href={`/${l}/market-hours`}>{t.hours}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
+        <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
         <a href={`/${l}/why/market`}>{t.why}</a>
       </div>

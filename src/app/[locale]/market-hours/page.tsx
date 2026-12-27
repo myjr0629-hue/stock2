@@ -11,6 +11,7 @@ import { icsPath } from '@/lib/seo/marketCalendarIcs';
 import { macroLink, opexLink } from '@/lib/seo/macroDates2027';
 import { HM_COPY } from '@/lib/seo/heatmapPage';
 import { SP_COPY } from '@/lib/seo/yearReturns';
+import { MY_COPY } from '@/lib/seo/my2026';
 
 export const dynamic = 'force-dynamic';
 
@@ -183,6 +184,7 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
       <div className="mh-more">
         <a href={`/${l}/heatmap`}>{HM_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
+        <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
         {opexLink(l) && <a href={`/${l}/learn/options-expiration-dates-2027`}>{opexLink(l)}</a>}
         <a href={`/${l}/santa-rally`}>{{ en: 'Santa Claus rally: dates and odds', ko: '산타랠리 기간과 확률', ja: 'サンタクロースラリーの期間と確率' }[l]}</a>
