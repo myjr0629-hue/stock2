@@ -6,6 +6,7 @@ import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo/earningsPage';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { HIST_COPY, SPLIT_TICKERS, afterPrice, bareName, histFacts, isSplitTicker, pastDate, splitHistory, splitPath as path, splitSymbol } from '@/lib/seo/splitHistory';
+import { SPLIT_HUB_COPY, splitHubPath } from '@/lib/seo/splitHub';
 import { ratioText } from '@/lib/seo/stockSplits';
 import { usd } from '@/lib/seo/yearReturns';
 
@@ -40,7 +41,7 @@ export default async function SplitHistoryPage({ params }: P) {
   await markPageView('split_history', l);
   const ld = { '@context': 'https://schema.org', '@graph': [
     { '@type': 'FAQPage', inLanguage: l, mainEntity: [[c.nextT(a), c.next(a)] as [string, string], ...faq].map(([q, x]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: x } })) },
-    { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'SIGNUM HQ', item: `${base}/${l}` }, { '@type': 'ListItem', position: 2, name: c.all, item: `${base}/${l}/stock-splits-2027` }, { '@type': 'ListItem', position: 3, name: c.h1(a), item: `${base}${path(l, t)}` }] },
+    { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'SIGNUM HQ', item: `${base}/${l}` }, { '@type': 'ListItem', position: 2, name: SPLIT_HUB_COPY[l].h1, item: `${base}${splitHubPath(l)}` }, { '@type': 'ListItem', position: 3, name: c.h1(a), item: `${base}${path(l, t)}` }] },
   ] };
   return (
     <main className="mv" lang={l}>
@@ -71,6 +72,7 @@ export default async function SplitHistoryPage({ params }: P) {
       {faq.map(([q, x]) => <section key={q}><h3>{q}</h3><p>{x}</p></section>)}
 
       <div className="mv-more" style={{ marginTop: 28 }}>
+        <a href={splitHubPath(l)}>{SPLIT_HUB_COPY[l].h1}</a>
         <a href={`/${l}/stock-splits-2027`}>{c.all}</a>
         {isEarningsPageTicker(t) && <a href={earningsPath(l, t)}>{{ en: `${a.name} earnings date`, ko: `${a.name} 실적 발표일`, ja: `${a.name}の決算発表日` }[l]}</a>}
       </div>

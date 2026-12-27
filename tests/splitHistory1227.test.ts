@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import raw from '../src/data/splitHistory.json';
 import all from '../src/data/stockSplits2027.json';
 import { HIST_COPY, SPLIT_TICKERS, afterPrice, histFacts, splitHistory, splitLink } from '../src/lib/seo/splitHistory';
+import { SPLIT_HUB_COPY, splitHubFacts, splitHubPath, splitHubRows } from '../src/lib/seo/splitHub';
 import { PV_GROUPS } from '../src/lib/marketing/pageViewHuman';
 import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
 
@@ -30,4 +31,16 @@ test('문구 — 모든 종목·세 언어', () => {
   assert.equal(splitLink('NVDA', 'ko'), '엔비디아 액면분할 역사'); assert.equal(splitLink('ZZZZ', 'en'), null);
   assert.ok((PV_GROUPS as readonly string[]).includes('split_history')); assert.equal(isFoundingBarExcludedPath('/ko/stock-split-history/NVDA'), true);
   assert.match(fs.readFileSync('src/app/[locale]/layout.tsx', 'utf8'), /\|stock-split-history\|/); assert.match(fs.readFileSync('src/lib/seo/sitemap.ts', 'utf8'), /splitPath\(loc, t\)/);
+});
+test('모음 화면 — 30개·최근 분할 순·세 언어 문구·등록', () => {
+  for (const l of ['en', 'ko', 'ja'] as const) {
+    const rows = splitHubRows(l), f = splitHubFacts(l), c = SPLIT_HUB_COPY[l];
+    assert.equal(rows.length, 30); assert.equal(new Set(rows.map((r) => r.t)).size, 30);
+    assert.deepEqual(rows.map((r) => r.iso), rows.map((r) => r.iso).sort().reverse()); assert.equal(rows.at(-1)!.n, 0);
+    assert.equal(f.top.t, 'KO'); assert.equal(f.top.shares, '9,216'); assert.equal(f.most.t, 'INTC'); assert.equal(f.most.n, 13);
+    const s = [c.title(f), c.desc(f), c.lead(f), c.note(f), c.how(f), ...c.faq(f).flat(), ...rows.map((r) => c.times(r) + r.date + r.ratio)].join(' ');
+    assert.doesNotMatch(s, /undefined|NaN|null|Infinity/, l); assert.ok(c.title(f).length < 70, l); assert.ok(c.desc(f).length < 170, l);
+    assert.equal(isFoundingBarExcludedPath(splitHubPath(l)), true);
+  }
+  assert.match(fs.readFileSync('src/lib/seo/sitemap.ts', 'utf8'), /splitHubPath\(loc\)/);
 });

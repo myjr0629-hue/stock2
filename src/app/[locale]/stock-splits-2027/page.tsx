@@ -6,6 +6,7 @@ import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo
 import { MY_COPY } from '@/lib/seo/my2026';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { HIST_COPY, SPLIT_TICKERS, bareName, splitPath } from '@/lib/seo/splitHistory';
+import { splitHubPath } from '@/lib/seo/splitHub';
 import { SPLIT_COPY, longDate, ratioText, splitFacts, splitName, stockSplits, type Split } from '@/lib/seo/stockSplits';
 import { SP_COPY, YEAR_COPY, usd } from '@/lib/seo/yearReturns';
 import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
@@ -83,7 +84,7 @@ export default async function StockSplitsPage({ params }: P) {
       <h2>{c.faqT}</h2>
       {faq.map(([q, x]) => <section key={q}><h3>{q}</h3><p>{x}</p></section>)}
 
-      <h2>{HIST_COPY[l].hubT}</h2>
+      <h2><a href={splitHubPath(l)} style={{ color: 'inherit' }}>{HIST_COPY[l].hubT}</a></h2>
       <div className="ss-o">{SPLIT_TICKERS.map((t) => <a key={t} href={splitPath(l, t)}>{bareName(t, l)}</a>)}</div>
 
       <h2>{c.more}</h2>
