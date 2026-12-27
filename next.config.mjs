@@ -67,6 +67,7 @@ const nextConfig = {
         '/**/why/**': ['./src/assets/why/*'],
         '/**/my-2026/**': ['./src/assets/why/*'],
         '/**/tools/average-price/**': ['./src/assets/why/*.woff'],
+        '/**/nasdaq-100-changes/**': ['./src/assets/why/*.woff'],
         '/**/january-effect/**': ['./src/assets/why/*.woff'],
         '/**/tools/stock-profit/**': ['./src/assets/why/*.woff'],
     },

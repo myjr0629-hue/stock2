@@ -4,6 +4,7 @@ import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo/earningsPage';
 import { MY_COPY } from '@/lib/seo/my2026';
+import { NDX_COPY } from '@/lib/seo/ndxChanges';
 import { PRICE_COPY, priceDatePath } from '@/lib/seo/priceOnDate';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { HIST_COPY, SPLIT_TICKERS, bareName, splitPath } from '@/lib/seo/splitHistory';
@@ -91,6 +92,7 @@ export default async function StockSplitsPage({ params }: P) {
       <h2>{c.more}</h2>
       <div className="mv-more">
         <a href={priceDatePath(l)}>{PRICE_COPY[l].h1}</a>
+        <a href={`/${l}/nasdaq-100-changes`}>{NDX_COPY[l].link}</a>
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>

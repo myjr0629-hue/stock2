@@ -9,6 +9,7 @@ import { SPLIT_COPY } from '@/lib/seo/stockSplits';
 import { DOG_COPY } from '@/lib/seo/dowDogs';
 import { KR_COPY } from '@/lib/seo/koreaHoldings';
 import { MY_COPY } from '@/lib/seo/my2026';
+import { NDX_COPY } from '@/lib/seo/ndxChanges';
 import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { SP500, SP_COPY, YEAR_COPY, dayText, moveText, stockName, usd, yearReturns, type DayMove } from '@/lib/seo/yearReturns';
@@ -110,6 +111,7 @@ export async function YearRankPage({ kind, locale }: { kind: YearRankKind; local
 
       <h2>{c.more}</h2>
       <div className="mv-more">
+        <a href={`/${l}/nasdaq-100-changes`}>{NDX_COPY[l].link}</a>
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={pathOf(other, l)}>{KINDS[other].copy[l].link}</a>
         <a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a>
