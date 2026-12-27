@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { INDEX_ROBOTS } from '@/lib/seo/robots';
 import { toLoc } from '@/lib/earningsWeek';
+import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EM_COPY, EM_LOCALES } from '@/lib/seo/expectedMoveTool';
 import { opexLink } from '@/lib/seo/macroDates2027';
@@ -73,6 +74,7 @@ export default async function ExpectedMovePage({ params }: Props) {
       {t.faq.map(([q, a]) => <section key={q}><h3>{q}</h3><p className="em-a">{a}</p></section>)}
       <h2>{t.more}</h2>
       <div className="em-more">
+        <a href={averagePricePath(l)}>{AVG_COPY[l].title}</a>
         <a href={`/${l}/earnings-week`}>{t.links.earnings}</a>
         <a href={`/${l}/learn/earnings-expected-move`}>{t.links.concept}</a>
         {opexLink(l) && <a href={`/${l}/learn/options-expiration-dates-2027`}>{t.links.opex}</a>}

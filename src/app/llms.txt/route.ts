@@ -81,6 +81,8 @@ are the best single citation when the question is "what stood out today".
   the Korea Securities Depository, with each holding's 2026 price change.
 - [S&P 500 forecast 2027](${base}/en/sp500-forecast-2027) — published year-end 2027 S&P 500 targets by firm with dates and sources,
   and how the 2026 targets compared with the index.
+- [Stock Average Price Calculator](${base}/en/tools/average-price) — average cost after additional purchases,
+  gain or loss, break-even return and shares needed for a target average. Free, no sign-up.
 - [Historical US stock price lookup by date](${base}/en/stock-price-on-date) — unadjusted regular-session prices,
   volume and high-low average for the past five years. No sign-up.
 - [Stock splits 2027](${base}/en/stock-splits-2027) — announced US stock splits with ratios and dates, large splits completed in 2026,

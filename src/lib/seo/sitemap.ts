@@ -245,6 +245,11 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}/en/my-2026`,
       } },
     });
+    // 미국 주식 평단가 계산기(12/28)
+    entries.push({
+      url: `${base}/${loc}/tools/average-price`, changeFrequency: 'monthly', priority: 0.7,
+      alternates: langAlternates(base, '/tools/average-price'),
+    });
     // 예상 변동폭 계산기(12/26)
     entries.push({
       url: `${base}/${loc}/tools/expected-move`, changeFrequency: 'monthly', priority: 0.7,

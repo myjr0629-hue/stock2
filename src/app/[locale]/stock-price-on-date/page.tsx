@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cache } from 'react';
 import { publicBase } from '@/lib/net/publicBase';
+import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, toLoc } from '@/lib/seo/earningsPage';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
@@ -100,7 +101,10 @@ export default async function PriceOnDatePage({ params, searchParams }: Props) {
       </section>)}
       <h2>{c.how}</h2>
       <p>{c.method}</p>
-      <div className="mv-more" style={{ marginTop: 24 }}><a href={splitHubPath(l)}>{SPLIT_HUB_COPY[l].h1}</a></div>
+      <div className="mv-more" style={{ marginTop: 24 }}>
+        <a href={splitHubPath(l)}>{SPLIT_HUB_COPY[l].h1}</a>
+        <a href={averagePricePath(l)}>{AVG_COPY[l].title}</a>
+      </div>
       <div className="mv-app">
         <b>{c.appT}</b>
         <a href={`${publicBase()}/app?from=seo_price_date&l=${l}`} rel="nofollow noopener">{h.app}</a>
