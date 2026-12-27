@@ -1,6 +1,7 @@
 // /[locale]/santa-rally — 「산타랠리 기간·확률·올해 성적」 한 장. 공개·색인 대상. (2026-12-24)
 // 올해 성적은 이미 저장된 SPY 확정 종가(getCloseHistory)로만 낸다 — 공급사 호출 0.
 import type { Metadata } from 'next';
+import { JANUARY_COPY } from '@/lib/seo/januaryEffect';
 import { publicBase } from '@/lib/net/publicBase';
 import { SPT_COPY } from '@/lib/seo/spTargets';
 import { SP_COPY } from '@/lib/seo/yearReturns';
@@ -190,6 +191,7 @@ export default async function SantaRallyPage({ params }: { params: Promise<{ loc
 
       <h2>{t.more}</h2>
       <div className="sr-more">
+        <a href={`/${l}/january-effect`}>{JANUARY_COPY[l].link}</a>
         <a href={`/${l}/market-hours`}>{t.hours}</a>
         <a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>

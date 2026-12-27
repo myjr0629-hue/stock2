@@ -93,6 +93,8 @@ are the best single citation when the question is "what stood out today".
   (replace NVDA with the ticker).
 - [Dogs of the Dow 2027](${base}/en/dogs-of-the-dow-2027) — Dow 30 stocks ranked by dividend yield, the Small Dogs, and how
   the 2026 Dogs did against the Dow.
+- [January effect](${base}/en/january-effect) — S&P 500 January returns since 1951, small caps versus large caps,
+  and the January barometer. Also in [Korean](${base}/ko/january-effect) and [Japanese](${base}/ja/january-effect).
 - [Santa Claus rally](${base}/en/santa-rally) — dates of the current window, this year's score
   from closing prices, and all 76 windows since 1950.
 - [US stocks to watch today](${base}/en/today) — up to five items picked twice a day by
