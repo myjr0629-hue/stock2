@@ -186,6 +186,10 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}/en/sp500-stocks-2026`,
       } },
     });
+    entries.push({
+      url: `${base}/${loc}/stock-price-on-date`, changeFrequency: 'weekly', priority: 0.8,
+      alternates: langAlternates(base, '/stock-price-on-date'),
+    });
     // 액면분할 기록 모음 + 종목별(12/27)
     entries.push({
       url: `${base}${splitHubPath(loc)}`, changeFrequency: 'weekly', priority: 0.8,

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, toLoc } from '@/lib/seo/earningsPage';
+import { PRICE_COPY, priceDatePath } from '@/lib/seo/priceOnDate';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { HIST_COPY, splitPath } from '@/lib/seo/splitHistory';
 import { SPLIT_HUB_COPY, splitHubFacts, splitHubPath as path, splitHubRows } from '@/lib/seo/splitHub';
@@ -58,7 +59,10 @@ export default async function SplitHubPage({ params }: P) {
       <h2>{h.faqT}</h2>
       {faq.map(([q, x]) => <section key={q}><h3>{q}</h3><p>{x}</p></section>)}
 
-      <div className="mv-more" style={{ marginTop: 28 }}><a href={`/${l}/stock-splits-2027`}>{c.more}</a></div>
+      <div className="mv-more" style={{ marginTop: 28 }}>
+        <a href={priceDatePath(l)}>{PRICE_COPY[l].h1}</a>
+        <a href={`/${l}/stock-splits-2027`}>{c.more}</a>
+      </div>
       <div className="mv-app">
         <b>{c.appT}</b>
         <a href={`${base}/app?from=seo_split_hub&l=${l}`} rel="nofollow noopener">{h.app}</a>
