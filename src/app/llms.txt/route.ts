@@ -77,6 +77,8 @@ are the best single citation when the question is "what stood out today".
   price change, split-adjusted, with the median and the number of stocks that rose.
 - [2026 report card for your stocks](${base}/en/my-2026) — pick up to 10 US stocks or ETFs and see their average
   2026 price change and where it ranks in the S&P 500. Free, no sign-up.
+- [US stocks Korean investors hold most](${base}/en/korean-investors-2026) — top 20 holdings and top 15 net buys from
+  the Korea Securities Depository, with each holding's 2026 price change.
 - [Santa Claus rally](${base}/en/santa-rally) — dates of the current window, this year's score
   from closing prices, and all 76 windows since 1950.
 - [US stocks to watch today](${base}/en/today) — up to five items picked twice a day by

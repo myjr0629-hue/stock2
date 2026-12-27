@@ -11,7 +11,7 @@ SPLITS = {'BKNG': ('2026-04-06', 25), 'CVNA': ('2026-05-08', 5), 'KLAC': ('2026-
           'MNST': ('2026-08-11', 2), 'APH': ('2026-09-03', 2), 'SNDK': ('2026-11-20', 8), 'AMCR': ('2026-01-15', 1/5), 'DD': ('2026-06-24', 1/3)}
 SPINOFFS = {'HON', 'FDX', 'APTV', 'CMCSA', 'BDX', 'SPGI', 'CTVA', 'TTC', 'MIDD', 'REZI', 'NVRI', 'RNA', 'ANAB', 'MSGS'}
 # 「내 종목 2026 성적표」에서 고를 수 있는 ETF — 순위에는 넣지 않는다
-ETFS = {'QQQ', 'VOO', 'VTI', 'SCHD', 'DIA', 'IWM', 'SMH', 'TQQQ', 'SOXL'}
+ETFS = {'QQQ', 'VOO', 'VTI', 'SCHD', 'DIA', 'IWM', 'SMH', 'TQQQ', 'SOXL', 'QQQM', 'QLD', 'TSLL', 'JEPQ', 'JEPI', 'SGOV', 'SPYM'}
 NEWS_MOVES = {('MRNA', '2026-08-19')}          # 임상 3상 발표로 실제로 움직인 날
 
 def get(t):

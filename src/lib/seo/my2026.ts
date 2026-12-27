@@ -7,7 +7,7 @@ import { SP500, stockName, yearReturns } from '@/lib/seo/yearReturns';
 export const MY_MAX = 10;
 const Y = yearReturns(), SP = yearReturns(undefined, SP500).ranks.map((r) => r.pct);
 const ETFS = (raw as unknown as { etfs?: Record<string, [number, number]> }).etfs ?? {};
-const ETF_NAMES: Record<string, string> = { QQQ: 'Nasdaq 100', VOO: 'S&P 500', VTI: 'Total US market', SCHD: 'Schwab Dividend', DIA: 'Dow Jones', IWM: 'Russell 2000', SMH: 'Semiconductor', TQQQ: 'Nasdaq 100 3x', SOXL: 'Semiconductor 3x', SPY: 'S&P 500' };
+const ETF_NAMES: Record<string, string> = { QQQ: 'Nasdaq 100', VOO: 'S&P 500', VTI: 'Total US market', SCHD: 'Schwab Dividend', DIA: 'Dow Jones', IWM: 'Russell 2000', SMH: 'Semiconductor', TQQQ: 'Nasdaq 100 3x', SOXL: 'Semiconductor 3x', QQQM: 'Nasdaq 100 (Invesco QQQM)', QLD: 'Nasdaq 100 2x', TSLL: 'Tesla 2x', JEPQ: 'JPMorgan Nasdaq Income', JEPI: 'JPMorgan Equity Income', SGOV: '0-3 Month Treasury', SPYM: 'S&P 500 (SPDR)', SPY: 'S&P 500' };
 const PCT = new Map<string, number>([
   ...Y.ranks.map((r) => [r.t, r.pct] as [string, number]),
   ...Object.entries(ETFS).map(([t, [a, b]]) => [t, (b / a - 1) * 100] as [string, number]), ['SPY', Y.spy],

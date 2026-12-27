@@ -184,6 +184,14 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         'x-default': `${base}/en/sp500-stocks-2026`,
       } },
     });
+    // 서학개미 보유 순위와 2026년 성적(12/27)
+    entries.push({
+      url: `${base}/${loc}/korean-investors-2026`, changeFrequency: 'weekly', priority: 0.8,
+      alternates: { languages: {
+        ...Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}/korean-investors-2026`])),
+        'x-default': `${base}/en/korean-investors-2026`,
+      } },
+    });
     // 내 종목 2026 성적표(12/27)
     entries.push({
       url: `${base}/${loc}/my-2026`, changeFrequency: 'weekly', priority: 0.8,

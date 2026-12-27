@@ -5,6 +5,7 @@ import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, toLoc } from '@/lib/seo/earningsPage';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { SP_COPY, dayText, moveText } from '@/lib/seo/yearReturns';
+import { KR_COPY } from '@/lib/seo/koreaHoldings';
 import { MY_COPY, MY_MAX, MY_POPULAR, myCard, myName, myOptions, parsePicks } from '@/lib/seo/my2026';
 import { Picker, ShareButtons } from './Picker';
 
@@ -92,6 +93,7 @@ export default async function My2026Page({ params, searchParams }: P) {
       <h2>{c.howT}</h2>
       <p>{c.how}</p>
       <div className="mv-more" style={{ marginTop: 20 }}>
+        <a href={`/${l}/korean-investors-2026`}>{KR_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
       </div>
       <footer>{c.disc}</footer>
