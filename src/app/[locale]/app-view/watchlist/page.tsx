@@ -18,6 +18,7 @@ import { useLocale } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
 import { WlIcon } from '@/components/app/watchlist/icons';
+import AverageCalcButton from '@/components/app/watchlist/AverageCalcButton';
 import { PositionMap, MiniMap } from '@/components/app/watchlist/PositionMap';
 import { ChipLine } from '@/components/app/watchlist/ChipLine';
 import { wlCopy } from '@/components/app/watchlist/copy';
@@ -586,6 +587,7 @@ function WatchlistInner() {
   }, [rows, previewRows]);
 
   const meterN = Math.min(wl.count, FREE_LIMIT);
+  const showingSkeleton = empty ? !previewRows.length && preview.pending : data.loading || !rows.length;
 
   // 범례 — 서버 HTML(하이드레이션 전 틀)과 같은 내용을 그린다: 줄 수(ja 는 두 줄)가 첫 그림부터 최종이다.
   //   ● 이름은 늘 «가격»(기준 날짜는 바로 위 머리줄에 있다) — 값이 온 뒤 «9/28 종가»로 바뀌며 폭이 늘어
@@ -703,7 +705,7 @@ function WatchlistInner() {
             {legend(true)}
 
             <div className={`${p.list} ${data.stale ? p.stale : ''}`} role="list" aria-busy={data.loading || undefined}>
-              {data.loading || !rows.length ? skeletonRows(Math.min(Math.max(wl.count, 1), 6)) : sorted.map((r, index) => renderRow(r, index))}
+              {showingSkeleton ? skeletonRows(Math.min(Math.max(wl.count, 1), 6)) : sorted.map((r, index) => renderRow(r, index))}
             </div>
             {/* 다시 시도 — 값이 하나도 없거나, 실패했는데 목록이 오래됐거나 값이 빠진 행이 있을 때(E5 — 부분 실패에도 뜬다) */}
             {(data.error || (data.failed && (data.stale || rows.some((r) => !r.rt)))) && (
@@ -738,7 +740,7 @@ function WatchlistInner() {
                   <div className={p.emPv}>{t.emPv}</div>
                   <div className={p.emList} role="list">{previewRows.map((r, index) => renderRow(r, index, false))}</div>
                 </>
-              ) : preview.pending ? (
+              ) : showingSkeleton ? (
                 <>
                   <div className={p.emPv}>{t.emPv}</div>
                   <div className={p.emList} aria-hidden="true">{skeletonRows(2)}</div>
@@ -763,6 +765,9 @@ function WatchlistInner() {
               <WlIcon name="search" /><span>{t.search}</span>
             </button>
           </div>
+        )}
+        {!editing && !showingSkeleton && (
+          <AverageCalcButton loc={loc} done={t.done} className={p.pkSrch} rows={sorted} />
         )}
       </div>
 

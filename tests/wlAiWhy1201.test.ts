@@ -320,7 +320,11 @@ test('관심종목 전체 HTML. off 기준본과 동일, 무료 첫 표시 행·
             loc = l;
             const html = render();
             assert.ok(html.includes('Legacy insight'));
-            assert.equal(createHash('sha256').update(html).digest('hex'),baseline[i]);
+            // 12/28 목록 끝의 계산기 단추만 분리하고 기존 전체 HTML 해시는 그대로 검사한다.
+            const label = ['평단가 계산기', 'Average price calculator', '平均取得単価の計算'][i];
+            const entry = `<div class="entry"><button type="button" class="pkSrch" aria-haspopup="dialog">${label}</button></div>`;
+            assert.ok(html.endsWith(entry + '</div></div>'));
+            assert.equal(createHash('sha256').update(html.replace(entry, '')).digest('hex'),baseline[i]);
         }
         on = true;
         const free = render();

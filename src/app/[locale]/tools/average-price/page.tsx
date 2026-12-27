@@ -11,6 +11,7 @@ import { EM_COPY } from '@/lib/seo/expectedMoveTool';
 import { MY_COPY } from '@/lib/seo/my2026';
 import { HIST_COPY } from '@/lib/seo/splitHistory';
 import Calculator from './Calculator';
+import { WebOnlyAppLink } from '@/components/seo/EarningsAppBar';
 
 type Props = { params: Promise<{ locale: string }> };
 
@@ -29,6 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 const CSS = `
+.is-app-view .avg-page .mv-app,html.native-app .avg-page .mv-app{display:none}
 .mv.avg-page{box-sizing:border-box;width:100%;min-width:0;overflow-wrap:anywhere}
 .avg{font-variant-numeric:tabular-nums}
 .avg-card,.avg-results{padding:16px;margin-top:14px;border:1px solid #E7E3DA;border-radius:14px}
@@ -82,11 +84,13 @@ export default async function AveragePricePage({ params }: Props) {
         <a href={`/${l}/tools/expected-move`}>{EM_COPY[l].h1}</a>
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
       </div>
-      <div className="mv-app">
-        <b>{PRICE_COPY[l].appT}</b>
-        <a href={`${base}/app?from=seo_avgcalc&l=${l}`} rel="nofollow noopener">{HIST_COPY[l].app}</a>
-        <p>{HIST_COPY[l].appNote}</p>
-      </div>
+      <WebOnlyAppLink>
+        <div className="mv-app">
+          <b>{PRICE_COPY[l].appT}</b>
+          <a href={`${base}/app?from=seo_avgcalc&l=${l}`} rel="nofollow noopener">{HIST_COPY[l].app}</a>
+          <p>{HIST_COPY[l].appNote}</p>
+        </div>
+      </WebOnlyAppLink>
     </main>
   );
 }

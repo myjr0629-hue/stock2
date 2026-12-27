@@ -5,7 +5,7 @@
 // «한 번에 하나»여야 하므로(시안 06-F) 앱 레이아웃에 하나만 둔 WatchlistHost 가 이 상태를 그린다.
 // ============================================================================
 
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import { gateLockedFeature, gateOtherStock } from './oneStock';
 import type { UndoToken } from '@/lib/app/watchlist';
 
@@ -29,6 +29,7 @@ export interface VerifiedLevels {
 }
 
 export type SheetRequest =
+  | { kind: 'averageCalc'; render: (titleId: string, onClose: () => void) => ReactNode }
   | { kind: 'longpress'; ticker: string; src: string; meta?: RowMeta }
   | { kind: 'limit'; ticker: string; src: string }
   /** levelsOut — 지도가 «범위 밖»(판본은 있는데 정의상 값이 없다)이라 levels 가 없다 · 알림 시트도 «갱신 대기» 대신 «범위 밖»

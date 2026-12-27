@@ -51,6 +51,10 @@ function readSnoozed(): boolean {
 
 const noSubscribe = () => () => {};
 const getFalse = () => false;
+export function WebOnlyAppLink({ children }: { children: React.ReactNode }) {
+  return useSyncExternalStore(noSubscribe, detectNative, getFalse) ? null : children;
+}
+
 const getShow = () => {
   try { return isPhoneUa(navigator.userAgent) && !detectNative() && !readSnoozed(); } catch { return false; }
 };
