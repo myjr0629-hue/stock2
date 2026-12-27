@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import raw from '../src/data/splitHistory.json';
 import all from '../src/data/stockSplits2027.json';
-import { HIST_COPY, SPLIT_TICKERS, afterPrice, histFacts, splitHistory } from '../src/lib/seo/splitHistory';
+import { HIST_COPY, SPLIT_TICKERS, afterPrice, histFacts, splitHistory, splitLink } from '../src/lib/seo/splitHistory';
 import { PV_GROUPS } from '../src/lib/marketing/pageViewHuman';
 import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
 
@@ -27,6 +27,7 @@ test('문구 — 모든 종목·세 언어', () => {
     const a = histFacts(t, l), c = HIST_COPY[l], s = [c.title(a), c.h1(a), c.desc(a), c.lead(a), c.next(a), c.note(a), ...c.stats(a).flat(), ...c.faq(a).flat()].join(' ');
     assert.doesNotMatch(s, /undefined|NaN|null|Infinity/, `${t} ${l}`); assert.ok(c.title(a).length < 80, `${t} ${l} ${c.title(a).length}`); assert.ok(c.desc(a).length < 200, `${t} ${l}`);
   }
+  assert.equal(splitLink('NVDA', 'ko'), '엔비디아 액면분할 역사'); assert.equal(splitLink('ZZZZ', 'en'), null);
   assert.ok((PV_GROUPS as readonly string[]).includes('split_history')); assert.equal(isFoundingBarExcludedPath('/ko/stock-split-history/NVDA'), true);
   assert.match(fs.readFileSync('src/app/[locale]/layout.tsx', 'utf8'), /\|stock-split-history\|/); assert.match(fs.readFileSync('src/lib/seo/sitemap.ts', 'utf8'), /splitPath\(loc, t\)/);
 });

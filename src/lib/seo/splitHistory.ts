@@ -24,6 +24,8 @@ const SAY: Record<string, Partial<Record<Loc, string>>> = {
 };
 /** 「엔비디아(NVDA)」에서 이름만 */
 export const bareName = (t: string, l: Loc) => SAY[t]?.[l] ?? stockName(t, l).replace(/\s*\([A-Z.]+\)$/, '');
+/** 다른 화면에서 거는 링크 문구 — 기록이 없는 종목은 null */
+export const splitLink = (t: string, l: Loc) => (isSplitTicker(t) ? { en: `${bareName(t, l)} stock split history`, ko: `${bareName(t, l)} 액면분할 역사`, ja: `${bareName(t, l)}の株式分割の履歴` }[l] : null);
 const fullName = (t: string, l: Loc) => { const n = bareName(t, l); return n === t ? n : `${n}${l === 'en' ? ' ' : ''}(${t})`; };
 
 export function splitHistory(t: string, now = Date.now()) {

@@ -10,6 +10,7 @@ import { CalendarAdd } from '@/components/seo/CalendarAdd';
 import { icsPath } from '@/lib/seo/marketCalendarIcs';
 import { macroLink, opexLink } from '@/lib/seo/macroDates2027';
 import { HM_COPY } from '@/lib/seo/heatmapPage';
+import { SPT_COPY } from '@/lib/seo/spTargets';
 import { SP_COPY } from '@/lib/seo/yearReturns';
 import { MY_COPY } from '@/lib/seo/my2026';
 
@@ -183,6 +184,7 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
       <h2>{t.more}</h2>
       <div className="mh-more">
         <a href={`/${l}/heatmap`}>{HM_COPY[l].link}</a>
+        <a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}

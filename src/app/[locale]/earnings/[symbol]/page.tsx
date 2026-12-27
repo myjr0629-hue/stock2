@@ -5,6 +5,8 @@
 // ============================================================================
 import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { PAST_COPY, moveText, pastReports, pastStats } from '@/lib/seo/earningsHistory';
+import { splitLink, splitPath } from '@/lib/seo/splitHistory';
+import { SPT_COPY } from '@/lib/seo/spTargets';
 import { SP500, SP_COPY, YEAR_COPY, stockYear } from '@/lib/seo/yearReturns';
 import { MY_COPY } from '@/lib/seo/my2026';
 import { whyLink } from '@/components/seo/WhyLink';
@@ -293,7 +295,7 @@ export default async function EarningsTickerPage(props: Props) {
         <section className="ep-sec" aria-labelledby="ep-year">
           <h2 id="ep-year">{yearRow.title}</h2>
           <p className="ep-sum">{yearRow.line}</p>
-          <div className="ep-more"><a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>{SP500.has(ticker) && <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>}<a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a></div>
+          <div className="ep-more"><a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>{SP500.has(ticker) && <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>}<a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a><a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a></div>
         </section>
       )}
 
@@ -334,6 +336,7 @@ export default async function EarningsTickerPage(props: Props) {
         <h2 id="ep-more">{c.moreT}</h2>
         <div className="ep-more">
           {hasFlow && <a href={`/${l}/flow/${ticker}`}>{c.moreFlow(ticker)}</a>}
+          {splitLink(ticker, l) && <a href={splitPath(l, ticker)}>{splitLink(ticker, l)}</a>}
           <a href={earningsPath(l)}>{c.moreHub}</a>
           <a href={`/${l}/earnings-week`}>{c.moreWeek}</a>
           {stats && <a href={`/${l}/earnings-moves`}>{MOVES_COPY[l].link}</a>}
