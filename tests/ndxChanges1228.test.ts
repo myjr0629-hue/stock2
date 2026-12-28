@@ -127,7 +127,7 @@ test('현재 목록 101개 이름·순서와 실제 /why/ 판정, 모바일 두 
     assert.deepEqual(symbols(list), members);
     const links = [...html.matchAll(/href="(\/\w+\/why\/[^"]+)"/g)].map(m => m[1]);
     assert.deepEqual(links, members.filter(isWhyTicker).map(t => `/${l}/why/${t}`));
-    assert.ok(!links.includes(`/${l}/why/ANT`));
+    assert.ok(links.includes(`/${l}/why/ANT`));
     for (const s of ndx.members) assert.ok(plain(list).includes(s.t + ndxName(s, l)));
     assert.ok(list.includes('Medline') && list.includes({ en: 'Apple', ko: '애플', ja: 'アップル' }[l]));
     assert.match(html, /repeat\(2,minmax\(0,1fr\)\)/);

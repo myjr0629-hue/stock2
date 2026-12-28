@@ -35,6 +35,7 @@ export const EARNINGS_INDEX_NAMES: ReadonlyMap<string, string> = new Map([
   ["AMT", "American Tower"],
   ["AMZN", "Amazon"],
   ["ANET", "Arista Networks"],
+  ["ANT", "Anthropic"],
   ["AON", "Aon plc"],
   ["AOS", "A. O. Smith"],
   ["APA", "APA Corporation"],
