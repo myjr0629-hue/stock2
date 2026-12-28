@@ -66,6 +66,11 @@ export function morningTap(data: Record<string, string> | undefined, locale: str
     return { src, target: reportPushPath('morning', locale)! } as const;
 }
 
+export function yearRecapTap(data: Record<string, string> | undefined, locale: string) {
+    if (data?.type !== 'year_recap') return null;
+    return closingStockPath(locale, typeof data.t === 'string' && TICKER_RE.test(data.t) ? data.t : 'NVDA');
+}
+
 export const crossBriefUrl = (date: unknown): string => {
     const day = reportDate(date);
     return `/api/intel/cross-sector-brief${day ? `?date=${day}` : ''}`;
