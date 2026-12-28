@@ -71,6 +71,11 @@ export function yearRecapTap(data: Record<string, string> | undefined, locale: s
     return closingStockPath(locale, typeof data.t === 'string' && TICKER_RE.test(data.t) ? data.t : 'NVDA');
 }
 
+export function marketEventTap(data: Record<string, string> | undefined, locale: string) {
+    if (data?.type !== 'market_event' || typeof data.t !== 'string' || !TICKER_RE.test(data.t)) return null;
+    return closingStockPath(locale, data.t);
+}
+
 export const crossBriefUrl = (date: unknown): string => {
     const day = reportDate(date);
     return `/api/intel/cross-sector-brief${day ? `?date=${day}` : ''}`;

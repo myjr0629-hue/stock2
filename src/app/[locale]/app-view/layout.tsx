@@ -25,7 +25,7 @@ import { AndroidBfHost } from '@/components/app/AndroidBfHost';
 import { PromoAskHost } from '@/components/app/PromoAskHost';
 import { WATCHLIST_ALERTS_BUILD_FLAG } from '@/lib/app/watchlistFlags';
 import { usePathname } from '@/i18n/routing';
-import { yearRecapTap, closingTap, morningTap, nightPushPath, reportPushPath, weeklyTap, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
+import { marketEventTap, yearRecapTap, closingTap, morningTap, nightPushPath, reportPushPath, weeklyTap, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { watchBottomSafe } from '@/utils/androidBottomInset';
 import { claimScreenView } from '@/lib/app/screenView';
@@ -181,10 +181,13 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             if (type === 'night') trackFunnel('push_open', { src: 'push_night' });
             const recap = yearRecapTap(action?.notification?.data, loc);
             if (recap) trackFunnel('push_open', { src: 'push_year' });
+            const marketEvent = marketEventTap(action?.notification?.data, loc);
+            if (marketEvent) trackFunnel('push_open', { src: 'push_event' });
             const target = weekly?.target
               || (type === 'night' ? nightPushPath(loc, getWatchlistStore().tickers()) : null)
               || (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
               || recap
+              || marketEvent
               || morning?.target
               || closing?.target
               || reportPushPath(type, loc, action?.notification?.data?.date)
