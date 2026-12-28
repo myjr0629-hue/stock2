@@ -32,3 +32,18 @@ console.log('✓ public heatmap');
 import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
 for (const p of ['/heatmap', '/ja/heatmap', '/en/heatmap/']) assert.equal(isFoundingBarExcludedPath(p), true);
 for (const p of ['/ja/heatmaps', '/ja/today', '/pricing']) assert.equal(isFoundingBarExcludedPath(p), false);
+
+// 한동안 방문이 없던 뒤의 첫 방문자도 새 값을 받는다 — 5분 구간마다 다른 주소(지난 저장본을 먼저 주지 않는다). 실패하면 예전 주소로
+import { loadHeatmap } from '../src/lib/seo/heatmapPage';
+(async () => {
+  const urls: string[] = [], real = globalThis.fetch;
+  try {
+    globalThis.fetch = (async (u: any) => { urls.push(String(u)); return new Response('{"ok":1}'); }) as any;
+    await loadHeatmap('https://x.test', 600_000); await loadHeatmap('https://x.test', 899_999); await loadHeatmap('https://x.test', 900_000);
+    assert.equal(urls[0], urls[1]); assert.notEqual(urls[1], urls[2]);
+    urls.length = 0;
+    globalThis.fetch = (async (u: any) => { urls.push(String(u)); if (urls.length === 1) throw new Error('down'); return new Response('{"old":1}'); }) as any;
+    assert.deepEqual(await loadHeatmap('https://x.test', 0), { old: 1 }); assert.ok(urls[1].endsWith('?app=1'));
+  } finally { globalThis.fetch = real; }
+  console.log('✓ heatmap first visitor');
+})().catch((e) => { console.error(e); process.exit(1); });

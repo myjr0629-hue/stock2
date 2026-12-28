@@ -50,12 +50,18 @@ export function buildHeatmap(payload: any, now = Date.now()): HmView {
   return { bands, date, live, asOf, measured: all.length, up: all.filter((c) => (c.p as number) > 0).length, down: all.filter((c) => (c.p as number) < 0).length, top: all[0] ?? null, bottom: all.length > 1 ? all[all.length - 1] : null };
 }
 
-/** 앱이 데워 둔 저장본. 5분에 한 번만 원천을 부른다(화면·공유 그림이 같은 캐시를 쓴다). */
-export async function loadHeatmap(base: string): Promise<any> {
-  try {
-    const r = await fetch(`${base}/api/intel/fast-all?app=1`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(8000) } as RequestInit);
+/**
+ * 앱이 데워 둔 저장본. 5분에 한 번만 원천을 부른다(화면·공유 그림이 같은 캐시를 쓴다).
+ * ★ [12/29] 주소에 5분 구간 번호를 붙인다. revalidate 만 쓰면 한동안 방문이 없던 뒤의 첫 방문자(검색 로봇 포함)는
+ *   지난 저장본을 받고, 그 값은 usable() 에서 전부 걸러져 70칸이 «—» 로 나갔다. 새 구간의 첫 요청은 새 값을 기다린다.
+ */
+export async function loadHeatmap(base: string, now = Date.now()): Promise<any> {
+  const get = async (query: string) => {
+    const r = await fetch(`${base}/api/intel/fast-all?app=1${query}`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(8000) } as RequestInit);
     return r.ok ? await r.json() : null;
-  } catch { return null; }
+  };
+  try { const fresh = await get(`&w=${Math.floor(now / 300_000)}`); if (fresh) return fresh; } catch { /* 아래 예전 저장본 */ }
+  try { return await get(''); } catch { return null; }
 }
 
 export const pctText = (p: number | null) => p == null ? '—' : Math.abs(p) < 0.05 ? '0.0%' : `${p > 0 ? '+' : '−'}${Math.abs(p).toFixed(1)}%`;
