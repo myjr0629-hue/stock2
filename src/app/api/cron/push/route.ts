@@ -14,8 +14,9 @@
 // ★2026-10-12 계측 — 실제 발송마다 push:stats:{type}:{ET날짜}(TTL 60일): 대상·성공·실패·토글로 끈 기기·언어·플랫폼별 + 본문 판정. scripts/mkt-push.js 가 읽는다.
 // ============================================================================
 import { NextResponse } from 'next/server';
-import { sendPushByType, planPush, previewClosing, PUSH_CONTENT, type PushSendStats } from '@/lib/push/send';
+import { sendPushByType, previewMorning, previewClosing, PUSH_CONTENT, type PushSendStats } from '@/lib/push/send';
 import { getFromCache, setInCache } from '@/services/redisClient';
+import { MORNING_PREPARE_MS } from '@/lib/push/morningMine';
 import { closingPushHolidayReason } from '@/lib/push/closingHoliday';
 import { morningAiLines, closingAiLines, etToday, PUSH_LOCALES, type AiLineResult, type MorningBriefRecord, type PushLocale } from '@/lib/push/aiLine';
 import { selectServedBrief } from '@/lib/ai/crossBriefServe';
@@ -82,11 +83,10 @@ export async function GET(request: Request) {
     const lines = await composeLines(type, previewDate);
     let targets: Record<string, unknown> | null = null;
     try {
-      const preview = type === 'closing' ? await previewClosing(previewDate) : null;
-      const plan = preview?.plan ?? await planPush(type);
+      const { plan, summary } = type === 'closing' ? await previewClosing(previewDate) : await previewMorning(previewDate);
       const count = (p: 'ios' | 'android') => Object.fromEntries(PUSH_LOCALES.map((l) => [l, plan.targets[p][l].length]));
-      targets = { total: plan.total, ios: count('ios'), android: count('android'), optedOut: plan.optedOut, noRecord: plan.noRecord, seen1d: plan.seen1d, seen7d: plan.seen7d, new7d: plan.new7d, ...(preview ? { closingWhy: preview.summary } : {}) };
-    } catch (e: any) { targets = { error: type === 'morning' && e?.message || 'plan failed' }; }
+      targets = { total: plan.total, ios: count('ios'), android: count('android'), optedOut: plan.optedOut, noRecord: plan.noRecord, seen1d: plan.seen1d, seen7d: plan.seen7d, new7d: plan.new7d, [type === 'closing' ? 'closingWhy' : 'morningMine']: summary };
+    } catch { targets = { error: 'plan failed' }; }
     const payloads = Object.fromEntries(PUSH_LOCALES.map((l) => [l, {
       title: PUSH_CONTENT[type][l].title,
       body: lines[l].line ?? PUSH_CONTENT[type][l].body,
@@ -107,9 +107,12 @@ export async function GET(request: Request) {
     const lines = await composeLines(type, todayET);
     const bodies = Object.fromEntries(PUSH_LOCALES.map((l) => [l, lines[l].line])) as Record<PushLocale, string | null>;
     // 준비 관문·토큰 읽기가 늦어져도 제한 시간의 후반부는 기존 전송·정리용으로 남긴다.
+    const morningDeadline = started + maxDuration * 1000 / 2;
     const result = type === 'closing'
       ? await sendPushByType('closing', { bodies, reportDate: todayET, whyDeadline: started + maxDuration * 1000 / 2 })
-      : await sendPushByType(type, { bodies, reportDate: todayET });
+      : Date.now() + MORNING_PREPARE_MS >= morningDeadline
+        ? await sendPushByType(type, { bodies, reportDate: todayET, morningDeadline })
+        : await sendPushByType(type, { bodies, reportDate: todayET });
     await setInCache(sentKey, new Date().toISOString(), 60 * 60 * 18);
     await writeStats(type, todayET, result.stats, lines);
     const aiTag = PUSH_LOCALES.map((l) => `${l}:${lines[l].line ? 'ai' : lines[l].reason}`).join(',');

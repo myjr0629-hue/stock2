@@ -25,7 +25,7 @@ import { AndroidBfHost } from '@/components/app/AndroidBfHost';
 import { PromoAskHost } from '@/components/app/PromoAskHost';
 import { WATCHLIST_ALERTS_BUILD_FLAG } from '@/lib/app/watchlistFlags';
 import { usePathname } from '@/i18n/routing';
-import { closingTap, nightPushPath, reportPushPath, weeklyTap, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
+import { closingTap, morningTap, nightPushPath, reportPushPath, weeklyTap, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { watchBottomSafe } from '@/utils/androidBottomInset';
 import { claimScreenView } from '@/lib/app/screenView';
@@ -119,12 +119,13 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             // boot /en (server.url), so reading it opened the report in English even
             // for Korean users. This was the market-close-report language bug.
             const loc = resolveAppLocale();
+            const morning = morningTap(action?.notification?.data, loc);
             const closing = closingTap(action?.notification?.data, loc);
             // ★2026-10-12 계측 — 모닝·마감 푸시를 눌러 연 횟수(/api/funnel-hit · push_open · 하루 합계만, 식별자 없음).
             //   안드로이드 앱도 funnelBeacon.ts 가 보낸다(Play 데이터 보안 «앱 상호작용» 선언·제출 뒤 FUNNEL_SEND_ANDROID=true, 10/14). 읽기: scripts/mkt-push.js
             if (type === 'morning' || type === 'closing') {
               import('@/lib/app/funnelBeacon')
-                .then((m) => m.trackFunnel('push_open', { src: closing?.src ?? 'push_morning' }))
+                .then((m) => m.trackFunnel('push_open', { src: closing?.src ?? morning?.src ?? 'push_morning' }))
                 .catch(() => {});
             }
             // ★2026-10-13 «내 종목 이상 신호» 푸시 탭 계측 — 종류별 출처(push_sig_*)로 하루 합계만(식별자 없음). 안드로이드 앱도 funnelBeacon 이 보낸다(10/14~).
@@ -181,6 +182,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             const target = weekly?.target
               || (type === 'night' ? nightPushPath(loc, getWatchlistStore().tickers()) : null)
               || (type === 'futures_shock' ? `/${loc}/app-view/dash#futures-shock` : null)
+              || morning?.target
               || closing?.target
               || reportPushPath(type, loc, action?.notification?.data?.date)
               || earnTarget

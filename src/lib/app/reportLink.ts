@@ -57,6 +57,15 @@ export function closingTap(data: Record<string, string> | undefined, locale: str
     return { src, target: reportPushPath('closing', locale, data.date)!, report: true } as const;
 }
 
+export function morningTap(data: Record<string, string> | undefined, locale: string) {
+    if (data?.type !== 'morning') return null;
+    if (data.src === 'push_morning_mine' && typeof data.t === 'string' && TICKER_RE.test(data.t)) {
+        return { src: 'push_morning_mine', target: closingStockPath(locale, data.t) } as const;
+    }
+    const src = data.src === 'push_morning_control' ? 'push_morning_control' : 'push_morning';
+    return { src, target: reportPushPath('morning', locale)! } as const;
+}
+
 export const crossBriefUrl = (date: unknown): string => {
     const day = reportDate(date);
     return `/api/intel/cross-sector-brief${day ? `?date=${day}` : ''}`;

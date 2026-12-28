@@ -20,6 +20,7 @@ import { Redis } from '@upstash/redis';
 import http2 from 'node:http2';
 import crypto from 'node:crypto';
 import { closingMode, prepareClosingWhy, type ClosingRecord, type ClosingSummary } from './closingWhy';
+import { morningMode, prepareMorningMine, MORNING_PREPARE_MS, type MorningSummary } from './morningMine';
 import { parseRecord, wantsPush } from '@/lib/push/prefs';
 
 const redis = Redis.fromEnv();
@@ -78,17 +79,20 @@ export function apnsAuthToken(): string {
 export const APNS_PROD_HOST = 'https://api.push.apple.com';
 export const APNS_SANDBOX_HOST = 'https://api.sandbox.push.apple.com';
 
-type ClosingPlan = Awaited<ReturnType<typeof prepareClosingWhy>>;
+type PersonalPlan = Awaited<ReturnType<typeof prepareClosingWhy>> | Awaited<ReturnType<typeof prepareMorningMine>>;
 type Message = { notification: { title: string; body: string }; data: Record<string, string> };
 
-function messageFor(plan: ClosingPlan, token: string, base: Message): Message {
+function messageFor(plan: PersonalPlan, token: string, base: Message): Message {
   const pick = plan.selected.get(token);
   if (!pick) return base;
-  if (pick.arm === 'control') return { ...base, data: { ...base.data, src: 'push_closing_control' } };
+  if (pick.arm === 'control') {
+    const src = base.data.type === 'morning' ? 'push_morning_control' : 'push_closing_control';
+    return { ...base, data: { ...base.data, src } };
+  }
   const { ticker, title, body } = pick.example;
   const { locale } = base.data;
   return { notification: { title, body }, data: {
-    ...base.data, src: 'push_closing_why', t: ticker,
+    ...base.data, src: pick.arm === 'mine' ? 'push_morning_mine' : 'push_closing_why', t: ticker,
     path: closingStockPath(locale, ticker), url: closingStockPath(locale, ticker, true),
   } };
 }
@@ -102,7 +106,7 @@ async function sendApns(
   copy: { title: string; body: string },
   data: Record<string, string>,
   topic: string = APNS_BUNDLE,   // [MULTI-APP] default = SIGNUM (unchanged); WIM passes com.signumhq.wim
-  closing?: ClosingPlan,
+  personal?: PersonalPlan,
 ): Promise<{ sent: number; badToken: string[]; gone: string[] }> {
   if (!tokens.length) return { sent: 0, badToken: [], gone: [] };
   const jwt = apnsAuthToken();
@@ -134,7 +138,7 @@ async function sendApns(
       req.on('end', () => {
         if (status === 200) {
           sent += 1;
-          closing?.accepted(token);
+          personal?.accepted(token);
         } else if (/BadDeviceToken/.test(body)) {
           badToken.push(token);            // wrong gateway (sandbox token → prod, or vice versa)
         } else if (status === 410 || /Unregistered/.test(body)) {
@@ -143,7 +147,7 @@ async function sendApns(
         resolve();
       });
       req.on('error', () => resolve());
-      req.write(closing?.selected.has(token) ? serialize(messageFor(closing, token, base)) : payload);
+      req.write(personal?.selected.has(token) ? serialize(messageFor(personal, token, base)) : payload);
       req.end();
     })));
   } finally {
@@ -215,9 +219,17 @@ export async function previewClosing(day: string) {
   return { plan, summary };
 }
 
+export async function previewMorning(day: string) {
+  const records: ClosingRecord[] = [];
+  const [plan, mode] = await Promise.all([planPush('morning', Date.now(), records), morningMode()]);
+  const { summary } = await prepareMorningMine(records, day, mode, true);
+  return { plan, summary };
+}
+
 /** 발송 결과 통계 — cron 이 push:stats:{type}:{ET날짜} 에 남긴다(TTL 60일, scripts/mkt-push.js 가 읽는다) */
 export interface PushSendStats {
   closingWhy?: ClosingSummary;
+  morningMine?: MorningSummary;
   type: 'morning' | 'closing';
   at: string;
   total: number;
@@ -234,10 +246,14 @@ export interface PushSendStats {
 
 export async function sendPushByType(
   type: 'morning' | 'closing',
-  opts: { bodies?: Partial<Record<Locale, string | null>>; reportDate?: string; whyDeadline?: number } = {},
+  opts: { bodies?: Partial<Record<Locale, string | null>>; reportDate?: string; whyDeadline?: number; morningDeadline?: number } = {},
 ): Promise<SendResult & { stats: PushSendStats }> {
   const mode = type === 'closing' && reportDate(opts.reportDate) ? await closingMode() : 'off';
-  const records: ClosingRecord[] | undefined = mode !== 'off' ? [] : undefined;
+  // 아침에는 스위치와 발송 대상을 동시에 읽는다. 준비 상한에 두 읽기 시간도 포함한다.
+  const morning = type === 'morning' && !!reportDate(opts.reportDate);
+  const deadline = morning ? Math.min(opts.morningDeadline ?? Infinity, Date.now() + MORNING_PREPARE_MS) : 0;
+  const mineMode = morning ? morningMode(deadline) : undefined;
+  const records: ClosingRecord[] | undefined = mode !== 'off' || morning ? [] : undefined;
   const plan = await planPush(type, Date.now(), records);
   const stats: PushSendStats = {
     type, at: new Date().toISOString(), total: plan.total, targets: 0, sent: 0, fail: 0, pruned: 0,
@@ -274,8 +290,13 @@ export async function sendPushByType(
   let sent = 0;
   const deadTokens: string[] = [];
 
-  const closing = records ? await prepareClosingWhy(redis, records, opts.reportDate!, mode, false, opts.whyDeadline) : undefined;
+  const closing = records && type === 'closing' ? await prepareClosingWhy(redis, records, opts.reportDate!, mode, false, opts.whyDeadline) : undefined;
   if (closing) stats.closingWhy = closing.summary;
+  const split = mineMode && await mineMode;
+  const mine = records && split && split !== 'off'
+    ? await prepareMorningMine(records, opts.reportDate!, split, false, deadline) : undefined;
+  if (mine) stats.morningMine = mine.summary;
+  const personal = closing ?? mine;
 
   try {
     // Android via FCM
@@ -289,13 +310,13 @@ export async function sendPushByType(
         for (let i = 0; i < toks.length; i += 500) {
           const batch = toks.slice(i, i + 500);
           const base = { notification: { title: copy.title, body: copy.body }, data: dataFor(locale) };
-          const res = closing && batch.some(t => closing.selected.has(t))
-            ? await messaging.sendEach(batch.map(token => ({ token, ...messageFor(closing, token, base) })))
+          const res = personal && batch.some(t => personal.selected.has(t))
+            ? await messaging.sendEach(batch.map(token => ({ token, ...messageFor(personal, token, base) })))
             : await messaging.sendEachForMulticast({ tokens: batch, ...base });
           sent += res.successCount;
           tally('android', locale, batch.length, res.successCount);
           res.responses.forEach((r: any, idx: number) => {
-            if (r.success) closing?.accepted(batch[idx]);
+            if (r.success) personal?.accepted(batch[idx]);
             const code = r.error?.code || '';
             if (!r.success && /registration-token-not-registered|invalid-argument|not-registered/.test(code)) {
               deadTokens.push(batch[idx]);
@@ -317,12 +338,12 @@ export async function sendPushByType(
       const toks = apns[locale];
       if (!toks.length) continue;
       const copy = copyFor(locale);
-      const first = await sendApns(primaryHost, toks, copy, dataFor(locale), APNS_BUNDLE, closing);
+      const first = await sendApns(primaryHost, toks, copy, dataFor(locale), APNS_BUNDLE, personal);
       sent += first.sent;
       let ok = first.sent;
       deadTokens.push(...first.gone);
       if (first.badToken.length) {
-        const retry = await sendApns(fallbackHost, first.badToken, copy, dataFor(locale), APNS_BUNDLE, closing);
+        const retry = await sendApns(fallbackHost, first.badToken, copy, dataFor(locale), APNS_BUNDLE, personal);
         sent += retry.sent;
         ok += retry.sent;
         deadTokens.push(...retry.gone);
