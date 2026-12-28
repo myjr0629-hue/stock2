@@ -74,12 +74,13 @@ type StoreLike = Pick<Storage, 'getItem' | 'setItem'>;
 
 // ── ★12/23 «읽고 돌아온 뒤»에만 묻는다 ────────────────────────────────────────────────
 // 왜: 요청 대부분이 앱을 켠 직후(아무것도 보기 전)에 나갔다. OS 는 한 사람에게 1년에 세 번까지만 보여 주므로 그 기회를 가장 나쁜 때 썼다.
-// 무엇: 종목·분석 화면을 15초 넘게 본 뒤 대시보드로 돌아온 순간. 이번 실행에 그런 순간이 없으면 묻지 않고 다음 실행으로 넘긴다(기회 소비 없음).
+// 무엇: 종목·분석 화면을 15초 넘게 본 뒤 하단 탭 화면으로 옮긴 순간. 이번 실행에 그런 순간이 없으면 묻지 않고 다음 실행으로 넘긴다(기회 소비 없음).
+// ★12/28 대시보드로 돌아올 때만 받았더니 요청이 거의 나가지 않았다 → 하단 탭 다섯 화면 모두로 넓혔다.
 export const VALUE_READ_KEY = 'signum.review.valueRead';
 export const VALUE_READ_MS = 15_000;
 const VALUE_SCREEN = /\/app-view\/(?:cmd|flow|intel|guardian|earnings|today)(?:\/|$)/;
-const DASH_SCREEN = /\/app-view\/dash(?:\/|$)/;
-export const isDashScreen = (path: string | null | undefined): boolean => DASH_SCREEN.test(path ?? '');
+const TAB_SCREEN = /\/app-view\/(?:dash|guardian|cmd|flow|intel)(?:\/|$)/;
+export const isTabScreen = (path: string | null | undefined): boolean => TAB_SCREEN.test(path ?? '');
 
 /** 떠나는 화면이 가치 화면이고 충분히 봤으면 이번 실행에 표식을 남긴다 */
 export function noteScreenLeft(store: StoreLike | null | undefined, path: string | null | undefined, dwellMs: number): boolean {

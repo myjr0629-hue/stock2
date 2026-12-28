@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { APP_SESSION_REVIEW, hasReadValue, isDashScreen, noteScreenLeft, VALUE_READ_MS } from '../src/lib/app/reviewMoments';
+import { APP_SESSION_REVIEW, hasReadValue, isTabScreen, noteScreenLeft, VALUE_READ_MS } from '../src/lib/app/reviewMoments';
 
 const store = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } }; };
 
@@ -23,8 +23,9 @@ test('저장소를 못 쓰면 묻지 않는다', () => {
   assert.equal(hasReadValue(null), false);
 });
 
-test('대시보드 판정·세션은 세기만 한다', () => {
-  assert.equal(isDashScreen('/ja/app-view/dash'), true);
-  assert.equal(isDashScreen('/ja/app-view/dashboard'), false);
+test('하단 탭 화면 판정·세션은 세기만 한다', () => {
+  for (const s of ['dash', 'guardian', 'cmd', 'flow', 'intel']) assert.equal(isTabScreen(`/ja/app-view/${s}`), true, s);
+  for (const s of ['dashboard', 'settings', 'onboarding', 'paywall', 'today', 'terms']) assert.equal(isTabScreen(`/ja/app-view/${s}`), false, s);
+  assert.equal(isTabScreen(null), false);
   assert.deepEqual(APP_SESSION_REVIEW.milestones, []);
 });
