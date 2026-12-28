@@ -4144,14 +4144,8 @@ export default function AppFlowPage() {
             {optionsEod && (optionsEod.contracts || []).length > 0 && (() => {
               const L = (ko: string, en: string, ja: string) => ({ ko, en, ja }[locale as 'ko' | 'en' | 'ja'] ?? en);
               const cs: any[] = optionsEod.contracts;
-              // 이미 만기된 계약은 «신규 진입»이 아니다 — 종합 탭 카드(openingPositions)와 같은 규칙
-              const isExpired = optionExpiryJudge(Date.now());
-              const live = cs.filter((c) => c.expired !== true && !isExpired(c.expiration));
-              const withDelta = live.filter((c) => c.oiChange != null);
-              // 증감은 prevDate 세션, 거래량은 레코드 date 세션 — 날짜가 다르면 거래량에 제 날짜를 붙인다
-              const volDay = optionsEod.prevDate && optionsEod.date && optionsEod.date !== optionsEod.prevDate
-                ? ` ${Number(optionsEod.date.slice(5, 7))}/${Number(optionsEod.date.slice(8, 10))}` : '';
-              const rows = (withDelta.length ? withDelta : live)
+              const withDelta = cs.filter((c) => c.oiChange != null);
+              const rows = (withDelta.length ? withDelta : cs)
                 .slice()
                 .sort((a, b) => Math.abs(b.oiChange ?? 0) - Math.abs(a.oiChange ?? 0))
                 .slice(0, 8);
@@ -4213,7 +4207,7 @@ export default function AppFlowPage() {
                             </span>
                             <span style={{ display: 'block', fontSize: 9, color: 'var(--app-lbl-aux)', fontFamily: 'ui-monospace, monospace' }}>
                               {/* 자리가 모자라면 «·» 에서만 줄이 바뀐다(좁은 폭·큰 수) */}
-                              {`${L('거래', 'vol', '出来')}${volDay} ${nf(c.volume)}`.replace(/ /g, '\u00a0')} · {`OI ${nf(c.openInterest)}`.replace(/ /g, '\u00a0')}
+                              {`${L('거래', 'vol', '出来')} ${nf(c.volume)}`.replace(/ /g, '\u00a0')} · {`OI ${nf(c.openInterest)}`.replace(/ /g, '\u00a0')}
                             </span>
                           </span>
                         </div>
@@ -4221,10 +4215,7 @@ export default function AppFlowPage() {
                     })}
                   </div>
 
-                  {!live.length && <div style={{ fontSize: 10, color: 'var(--app-lbl-aux)' }}>
-                    {L('만기가 남은 계약 없음', 'No unexpired contracts', '満期前の契約なし')}
-                  </div>}
-                  {live.length > 0 && !withDelta.length && <div style={{ marginTop: 10, fontSize: 10, color: 'var(--app-lbl-aux)' }}>
+                  {!withDelta.length && <div style={{ marginTop: 10, fontSize: 10, color: 'var(--app-lbl-aux)' }}>
                     {L('직전 계약별 OI 미수집 · 증감을 판정할 실제 기준선 없음', 'Previous contract OI not collected · no observed change baseline', '前回の契約別OI未収集・増減判定の実測基準なし')}
                   </div>}
                   <div style={{ marginTop: 10, fontSize: 10, lineHeight: 1.5, color: 'var(--app-lbl-aux)' }}>
