@@ -35,7 +35,7 @@ function screen(optionsEod: any, locale = 'en'): string {
             return require(id);
         },
     });
-    return renderToStaticMarkup(element);
+    return renderToStaticMarkup(element).replace(/\u00a0/g, ' ');
 }
 
 const originalFetch = globalThis.fetch;
