@@ -85,6 +85,8 @@ are the best single citation when the question is "what stood out today".
   gain or loss, break-even return and shares needed for a target average. Free, no sign-up.
 - [Stock Profit Calculator](${base}/en/tools/stock-profit) — profit, percentage return and break-even price after fees and dividends.
   The [Korean](${base}/ko/tools/stock-profit) and [Japanese](${base}/ja/tools/stock-profit) versions separate stock and currency effects.
+- [Wash Sale Calculator](${base}/en/tools/wash-sale) — 30 days before and after a loss sale, the first date outside the window and estimated disallowed loss.
+  Also in [Korean](${base}/ko/tools/wash-sale) and [Japanese](${base}/ja/tools/wash-sale).
 - [Historical US stock price lookup by date](${base}/en/stock-price-on-date) — unadjusted regular-session prices,
   volume and high-low average for the past five years. No sign-up.
 - [Stock splits 2027](${base}/en/stock-splits-2027) — announced US stock splits with ratios and dates, large splits completed in 2026,

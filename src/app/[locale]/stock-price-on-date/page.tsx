@@ -1,4 +1,5 @@
 import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
+import { WASH_COPY, washSalePath } from '@/lib/seo/washSaleCopy';
 import type { Metadata } from 'next';
 import { cache } from 'react';
 import { publicBase } from '@/lib/net/publicBase';
@@ -106,6 +107,7 @@ export default async function PriceOnDatePage({ params, searchParams }: Props) {
         <a href={splitHubPath(l)}>{SPLIT_HUB_COPY[l].h1}</a>
         <a href={averagePricePath(l)}>{AVG_COPY[l].title}</a>
         <a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a>
+        <a href={washSalePath(l)}>{WASH_COPY[l].link}</a>
       </div>
       <div className="mv-app">
         <b>{c.appT}</b>

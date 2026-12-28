@@ -71,6 +71,7 @@ const nextConfig = {
         '/**/sp500-dividend-stocks/**': ['./src/assets/why/*.woff'],
         '/**/january-effect/**': ['./src/assets/why/*.woff'],
         '/**/tools/stock-profit/**': ['./src/assets/why/*.woff'],
+        '/**/tools/wash-sale/**': ['./src/assets/why/*.woff'],
     },
     // [PERF] 패키지 import 최적화 — lucide-react tree-shaking 강화
     // [Remotion] Prevent bundling issues with Remotion renderer in Next.js

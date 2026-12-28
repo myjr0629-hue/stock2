@@ -3,6 +3,7 @@
 // 숫자는 전부 lib/marketCalendar(정본)에서 요청 시각으로 계산한다. 외부 호출·저장소 읽기 0.
 import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
+import { WASH_COPY, washSalePath } from '@/lib/seo/washSaleCopy';
 import { PRICE_COPY, priceDatePath } from '@/lib/seo/priceOnDate';
 import type { Metadata } from 'next';
 import { JANUARY_COPY } from '@/lib/seo/januaryEffect';
@@ -198,6 +199,7 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={averagePricePath(l)}>{AVG_COPY[l].link}</a>
         <a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a>
+        <a href={washSalePath(l)}>{WASH_COPY[l].link}</a>
         <a href={priceDatePath(l)}>{PRICE_COPY[l].h1}</a>
         {macroLink(l) && <a href={`/${l}/learn/fomc-cpi-jobs-dates-2027`}>{macroLink(l)}</a>}
         {opexLink(l) && <a href={`/${l}/learn/options-expiration-dates-2027`}>{opexLink(l)}</a>}

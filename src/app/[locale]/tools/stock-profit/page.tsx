@@ -1,4 +1,5 @@
 import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
+import { WASH_COPY, washSalePath } from '@/lib/seo/washSaleCopy';
 import { calculatorMetadata, calculatorSchema } from '../_shared/calculatorSeo';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -44,6 +45,7 @@ export default async function StockProfitPage({ params }: Props) {
       <h2>{labels.more}</h2>
       <div className="mv-more">
         <a href={averagePricePath(l)}>{labels.link}</a>
+        <a href={washSalePath(l)}>{WASH_COPY[l].link}</a>
         <a href={priceDatePath(l)}>{c.dateLink}</a>
         <a href={`/${l}/tools/expected-move`}>{EM_COPY[l].h1}</a>
       </div>
