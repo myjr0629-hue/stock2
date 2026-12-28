@@ -40,7 +40,7 @@ import { pcrColor, optionsAsOfNote, latestOptionsAsOf } from '@/lib/app/intelOpt
 import { APP_SECTOR_STOCKS, SECTOR_ID_TO_HOOK_KEY } from '@/lib/app/intelSectorLists';
 import { applySectorBrief } from '@/lib/app/intelSectorBrief';
 import { getStockAnalyticalBrief } from '@/lib/app/intelStockBrief';
-import { measuredWhale, pickLeadStock } from '@/components/intel/sectorCardFacts';
+import { pickLeadStock } from '@/components/intel/sectorCardFacts';
 import { averageMeasured, isFieldMissing, measuredOrNull, missingSignature } from '@/lib/app/intelMissing';
 import { sessionChangeOrNull, coverageTitle, hasRegularChange, regularIntelRow } from '@/lib/app/intelSessionChange';
 import { snapshotChangeOrNull } from '@/lib/app/intelSnapshotChange';
@@ -423,7 +423,7 @@ function quoteToKeyStock(q: IntelQuote): KeyStockPremiumData {
     squeezeScore: measuredOrNull(q, 'squeezeScore'),
     ivSkew: q.ivSkew || 0,
     impliedMovePct: q.impliedMovePct || 0,
-    whaleIndex: measuredWhale(q),
+    whaleIndex: q.whaleIndex || 0,
     darkPoolPct: q.darkPoolPct ?? null,
   };
 }
@@ -539,7 +539,7 @@ function mergeStockWithQuote(stock: KeyStockPremiumData, quote?: IntelQuote): Ke
     ivSkew: pickNumber(quote.ivSkew, stock.ivSkew) ?? stock.ivSkew,
     impliedMovePct: pickNumber(quote.impliedMovePct, stock.impliedMovePct) ?? stock.impliedMovePct,
     ...impliedMoveMetaOf(quote, stock),
-    whaleIndex: measuredWhale(quote),   // 순 프리미엄과 한 벌 — 이전 행 값으로 메우지 않는다
+    whaleIndex: pickNumber(quote.whaleIndex, stock.whaleIndex) ?? stock.whaleIndex,
     darkPoolPct: pickNumber(quote.darkPoolPct, stock.darkPoolPct) ?? stock.darkPoolPct,
   };
 }
@@ -631,7 +631,7 @@ function mergeReportWithBatchResults(report: SectorReportData, batchResults: any
       ivSkew: pickNumber(rt.ivSkew, stock.ivSkew) ?? stock.ivSkew,
       impliedMovePct: pickNumber(rt.impliedMovePct, stock.impliedMovePct) ?? stock.impliedMovePct,
       ...impliedMoveMetaOf(rt, stock),
-      whaleIndex: flowMeasured ? measuredWhale({ whaleIndex: rt.whaleIndex, netPremium: rt.netPremium }) : measuredWhale(stock),
+      whaleIndex: flowMeasured ? pickNumber(rt.whaleIndex, stock.whaleIndex) ?? stock.whaleIndex : stock.whaleIndex,
       darkPoolPct: pickNumber(rt.darkPoolPct, stock.darkPoolPct) ?? stock.darkPoolPct,
       liquidityScore: pickNumber((rt as any).liquidityScore, (stock as any).liquidityScore) ?? (stock as any).liquidityScore ?? null,
       spreadPct: pickNumber((rt as any).spreadPct, (stock as any).spreadPct) ?? (stock as any).spreadPct ?? null,
@@ -1752,7 +1752,7 @@ function AppIntelContent() {
             // [10/4] 스냅샷 행의 예상 변동은 정의 표식이 있을 때만(옛 정의 = 벽 사이 폭·전일 종가 합) — 없으면 배치 값이 채운다
             impliedMovePct: taggedImpliedMovePct(tick),
             ...impliedMoveMetaOf(taggedImpliedMovePct(tick) != null ? tick : null, null),
-            whaleIndex: measuredWhale({ whaleIndex: num(tick.whale_index ?? tick.whaleIndex), netPremium: num(tick.net_premium ?? tick.netPremium) }),
+            whaleIndex: num(tick.whale_index ?? tick.whaleIndex),
             darkPoolPct: num(tick.dark_pool_pct ?? tick.darkPoolPct)
           }))
         };
@@ -1870,7 +1870,7 @@ function AppIntelContent() {
           callWall: stock.callWall ?? null,
           putFloor: stock.putFloor ?? null,
           maxPain: stock.maxPain ?? null,
-          whaleIndex: measuredWhale(stock),
+          whaleIndex: stock.whaleIndex ?? null,
           darkPoolPct: stock.darkPoolPct ?? null,
           ivSkew: stock.ivSkew ?? null,
           impliedMovePct: stock.impliedMovePct ?? null,
@@ -2016,7 +2016,7 @@ function AppIntelContent() {
     const avgDarkPool = safeAverage(keyStocksData.map(stock => stock.darkPoolPct || 0).filter(value => value > 0));
     // 다크풀 대체 — 섹터 평균 유동성
     const avgLiquidity = safeAverage(keyStocksData.map(stock => (stock as any).liquidityScore || 0).filter(value => value > 0));
-    const avgWhale = safeAverage(keyStocksData.map(stock => measuredWhale(stock) ?? 0).filter(value => value > 0));
+    const avgWhale = safeAverage(keyStocksData.map(stock => stock.whaleIndex || 0).filter(value => value > 0));
     const avgSqueeze = averageMeasured(keyStocksData.map(stock => stock.squeezeScore));   // [10/19 N3] 실제 0 포함 · 결측(null) 제외
     const dominantRegime = gammaLabel(totalGex);
     const lead = keyStocksData[0];
@@ -2281,7 +2281,7 @@ function AppIntelContent() {
     const avgDarkPool = safeAverage(quotes.map(q => q.darkPoolPct || 0).filter(v => v > 0));
     // 다크풀 대체 — 섹터 평균 유동성
     const avgLiquidity = safeAverage(quotes.map(q => (q as any).liquidityScore || 0).filter(v => v > 0));
-    const avgWhale = safeAverage(quotes.map(q => measuredWhale(q) ?? 0).filter(v => v > 0));   // 방향 재료(순 프리미엄)가 없는 50 은 평균에 넣지 않는다
+    const avgWhale = safeAverage(quotes.map(q => q.whaleIndex || 0).filter(v => v > 0));
     const avgSqueeze = averageMeasured(quotes.map(q => measuredOrNull(q, 'squeezeScore')));   // [10/19 N3] 실제 0 포함 · 결측 제외 · 잰 종목이 없으면 null(«—»)
     const dominantRegime = gammaLabel(totalGex);
     const topStock = pickLeadStock(quotes, avgChangeOfQuotes(quotes, sessionDate));
@@ -2384,7 +2384,7 @@ function AppIntelContent() {
         squeezeScore: measuredOrNull(q, 'squeezeScore'),
         ivSkew: q.ivSkew || 0,
         impliedMovePct: q.impliedMovePct || 0,
-        whaleIndex: measuredWhale(q),
+        whaleIndex: q.whaleIndex || 0,
         darkPoolPct: q.darkPoolPct ?? null
       }))
       : (sec?.stocks || []).map(sym => ({
@@ -2584,7 +2584,7 @@ function AppIntelContent() {
         ivSkew: tick.iv_skew ?? tick.ivSkew ?? 0,
         impliedMovePct: taggedImpliedMovePct(tick) ?? 0,   // [10/4] 표식 없는 옛 정의 값은 버린다(배치 값이 채운다)
         ...impliedMoveMetaOf(taggedImpliedMovePct(tick) != null ? tick : null, null),
-        whaleIndex: measuredWhale({ whaleIndex: num(tick.whale_index ?? tick.whaleIndex), netPremium: num(tick.net_premium ?? tick.netPremium) }),
+        whaleIndex: tick.whale_index ?? tick.whaleIndex ?? 0,
         darkPoolPct: tick.dark_pool_pct ?? tick.darkPoolPct ?? null
       }))
     };
@@ -2639,7 +2639,7 @@ function AppIntelContent() {
     const avgDarkPool = safeAverage(quotes.map(q => q.darkPoolPct || 0).filter(v => v > 0));
     // 다크풀 대체 — 섹터 평균 유동성
     const avgLiquidity = safeAverage(quotes.map(q => (q as any).liquidityScore || 0).filter(v => v > 0));
-    const avgWhale = safeAverage(quotes.map(q => measuredWhale(q) ?? 0).filter(v => v > 0));   // 방향 재료(순 프리미엄)가 없는 50 은 평균에 넣지 않는다
+    const avgWhale = safeAverage(quotes.map(q => q.whaleIndex || 0).filter(v => v > 0));
     const avgSqueeze = averageMeasured(quotes.map(q => measuredOrNull(q, 'squeezeScore')));   // [10/19 N3] 실제 0 포함 · 결측 제외 · 잰 종목이 없으면 null(«—»)
     const avgIvSkew = safeAverage(quotes.map(q => q.ivSkew || 0).filter(v => v !== 0));
     const avgImpliedMove = safeAverage(quotes.map(q => q.impliedMovePct || 0).filter(v => v > 0));
@@ -5122,7 +5122,7 @@ function AppIntelContent() {
                                     { label: 'NET PREM', tip: 'netPremium', value: num(stock.netPremium) != null ? `${(stock.netPremium as number) > 0 ? '+' : ''}$${(Math.abs(stock.netPremium as number) / 1e6).toFixed(1)}M` : '-', color: (stock.netPremium || 0) > 0 ? '#10b981' : (stock.netPremium || 0) < 0 ? '#ef4444' : '#94a3b8' },
                                     { label: 'PUT FLOOR', tip: 'putFloor', value: stock.putFloor ? `$${formatLevelPrice(stock.putFloor)}` : '-', color: '#ef4444' },
                                     { label: 'CALL WALL', tip: 'callWall', value: stock.callWall ? `$${formatLevelPrice(stock.callWall)}` : '-', color: '#10b981' },
-                                    { label: 'WHALE', tip: 'whale', value: measuredWhale(stock) != null ? Math.round(measuredWhale(stock) as number).toString() : '—', color: (measuredWhale(stock) ?? 0) >= 70 ? '#06b6d4' : '#94a3b8' },
+                                    { label: 'WHALE', tip: 'whale', value: (stock.whaleIndex || 0) > 0 ? Math.round(stock.whaleIndex || 0).toString() : '-', color: (stock.whaleIndex || 0) >= 70 ? '#06b6d4' : '#94a3b8' },
                                     { label: 'LIQUIDITY', tip: 'liquidity', value: ((stock as any).liquidityScore ?? 0) > 0 ? String(Math.round((stock as any).liquidityScore)) : '—', color: ((stock as any).liquidityScore ?? 0) >= 65 ? '#22d3ee' : '#94a3b8' },
                                     { label: 'IV SKEW', tip: 'ivSkew', value: (stock.ivSkew || 0) !== 0 ? `${(stock.ivSkew || 0) > 0 ? '+' : ''}${(stock.ivSkew || 0).toFixed(1)}%` : '-', color: Math.abs(stock.ivSkew || 0) > 3 ? '#f59e0b' : '#94a3b8' },
                                     { label: 'IMP MOVE', tip: 'impliedMove', value: (stock.impliedMovePct || 0) > 0 ? `±${(stock.impliedMovePct || 0).toFixed(1)}%` : '-', color: (stock.impliedMovePct || 0) > 5 ? '#f59e0b' : '#94a3b8', sub: (stock.impliedMovePct || 0) > 0 ? impliedMoveSessionNote(stock, appLocale) : null },
@@ -5380,7 +5380,7 @@ function AppIntelContent() {
                                     }}>
                                       {stock.gammaRegime || 'NEUTRAL'} GAMMA
                                     </span>
-                                    {(measuredWhale(stock) ?? 0) >= 60 && (
+                                    {(stock.whaleIndex || 0) >= 60 && (
                                       <span style={{ fontSize: '9px', fontWeight: 800, padding: '2px 8px', borderRadius: '4px', background: 'rgba(6,182,212,0.12)', color: '#06b6d4', border: '1px solid rgba(6,182,212,0.2)' }}>
                                         WHALE {Math.round(stock.whaleIndex || 0)}
                                       </span>

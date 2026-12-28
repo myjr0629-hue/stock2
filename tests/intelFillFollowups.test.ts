@@ -1,6 +1,5 @@
 /** 무네트워크 재현: 실제 앱 훅·페이지의 AST를 실행해 표시 경로까지 확인한다. */
 import { countMoves } from '../src/components/intel/closingFacts';
-import { measuredWhale } from '../src/components/intel/sectorCardFacts';
 import { totalNetGex, gammaFacts, gammaLabel, GAMMA_MODEL_VERSION } from '@/lib/gammaModel';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,7 +27,7 @@ const run = (code: string, deps: Record<string, any>) => new Function('gammaByTi
 const page = parse('src/app/[locale]/app-view/intel/page.tsx');
 const heat = parse('src/app/[locale]/app-view/heatmap/page.tsx');
 const hook = parse('src/hooks/useIntelSharedData.ts');
-const deps = { measuredWhale, averageMeasured, measuredOrNull, isFieldMissing, missingSignature, sessionChangeOrNull, applySectorBrief, shownRegularSessionDate: () => '2026-10-16' };
+const deps = { averageMeasured, measuredOrNull, isFieldMissing, missingSignature, sessionChangeOrNull, applySectorBrief, shownRegularSessionDate: () => '2026-10-16' };
 const names = ['num', 'pickNumber', 'liveLevel', 'impliedMoveMetaOf', 'mergeStockWithQuote', 'hasStockQuoteDelta', 'mergeReportWithBatchResults', 'quoteToKeyStock', 'alignReportToConfig', 'avgChangeOfQuotes', 'viewReportForApp', 'formatPercentCompact', 'formatRowChange', 'ctxAverageMissing'];
 const P = run(`${names.map(n => fn(page, n)).join('\n')}\nreturn { ${names.join(',')} };`, { ...deps, SECTOR_CONFIGS: [{ id: 'test', stocks: ['A', 'B', 'C'] }] });
 const quote = (ticker: string, over: any = {}): any => ({ ticker, price: 100, changePct: 0, alphaScore: 0, missingFields: ['changePct', 'alphaScore'], ...over });

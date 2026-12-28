@@ -26,7 +26,7 @@ import { xsSnapshotOverride } from '@/services/xsScores';
 import { overlayIntelAlpha } from '@/services/lastKnownAlpha';
 import { peekExtendedSessionClosesAndWarm, runAfterResponse, isTradeInExtSession, pickRegularPreClose, recallProvisionalPreCloses, rememberProvisionalPreClose, type ExtSessionClose, type ProvisionalPreStored } from '@/services/extendedSessionClose';
 import { cashSessionPhaseAt, etDateOf, shownRegularSessionDate } from '@/lib/marketCalendar';
-import { whaleIndexOrNull } from '@/services/alphaEngine';
+import { calculateWhaleIndex } from '@/services/alphaEngine';
 import { levelsForExit, applyLevelsToRealtime } from '@/services/structureService';
 import { oiPcrAllExpiries, gexFromRow, isFreshOptionsRow, latestOptionsAsOf, latestCollectorGexRow } from '@/lib/app/intelOptionsBasis';
 import { bgStore, newBgCtx, runWithBg, type BgCtx } from '@/lib/intrinioBackground';
@@ -769,8 +769,7 @@ async function computeSector(request: Request) {
                 // 그동안 화면이 «감마 펄스에서 합성한 가짜 값»으로 그 공백을
                 // 메우고 있었다. 합성값을 걷어내면서 진짜 값을 채운다.
                 // (다크풀은 여전히 null — 그건 측정 자체가 불가하다)
-                // ★ [12/27] 순 프리미엄이 없으면 방향을 모른다 → 50 이 아니라 null(화면 «—»)
-                whaleIndex: whaleIndexOrNull(gex, null, null, netPremium),
+                whaleIndex: calculateWhaleIndex(gex, null, null, netPremium),
                 // 다크풀 대체 — 호가 스프레드 기반 유동성 점수(0~100)
                 liquidityScore: liquidityScore,
                 spreadPct: spreadPct,

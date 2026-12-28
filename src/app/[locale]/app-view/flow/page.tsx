@@ -4266,7 +4266,7 @@ export default function AppFlowPage() {
                           {institutionalTotalLabel}
                         </span>
                         <span className="tnum" style={{ fontSize: '28px', lineHeight: 1.05, fontWeight: 950, color: '#ffffff', letterSpacing: '-0.02em', marginTop: '4px', display: 'block' }}>
-                          {whaleMeta == null && institutionalTotal === 0 ? '—' : formatCompactMoney(whaleTotalVol, 2)}
+                          {whaleMeta == null && institutionalTotal === 0 ? (locale === 'ko' ? '집계 관측 없음' : locale === 'ja' ? '集計観測なし' : 'No aggregate observation') : formatCompactMoney(whaleTotalVol, 2)}
                         </span>
                       </div>
                       <span style={{ fontSize: '9px', color: '#8da3c7', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.05em', paddingBottom: '3px', whiteSpace: 'nowrap' }}>
@@ -4276,7 +4276,7 @@ export default function AppFlowPage() {
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '12px' }}>
                       <div style={{ minWidth: 0, padding: '9px 10px', borderRadius: '10px', background: 'rgba(16,185,129,0.075)', border: '1px solid rgba(16,185,129,0.15)' }}>
                         <div style={{ fontSize: '9px', color: '#91a6ca', fontWeight: 850, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{whaleCopy.whaleOptions}</div>
-                        <div className="tnum" style={{ marginTop: '3px', fontSize: '14px', fontWeight: 950, color: '#10f2b0' }}>{whaleMeta == null ? '—' : formatCompactMoney(whaleDayTotal, 1)}</div>
+                        <div className="tnum" style={{ marginTop: '3px', fontSize: '14px', fontWeight: 950, color: '#10f2b0' }}>{whaleMeta == null ? (locale === 'ko' ? '집계 관측 없음' : locale === 'ja' ? '集計観測なし' : 'No aggregate observation') : formatCompactMoney(whaleDayTotal, 1)}</div>
                       </div>
                       <div style={{ minWidth: 0, padding: '9px 10px', borderRadius: '10px', background: 'rgba(34,211,238,0.075)', border: '1px solid rgba(34,211,238,0.15)' }}>
                         <div style={{ fontSize: '9px', color: '#91a6ca', fontWeight: 850, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{whaleCopy.darkBlocks}</div>
@@ -4376,7 +4376,7 @@ export default function AppFlowPage() {
                     transition: 'all 0.2s ease',
                   }}
                 >
-                  {whaleCopy.whaleTab} <span className="tnum" style={{ opacity: 0.8 }}>{whaleMeta == null ? '—' : whaleDayCount}</span>
+                  {whaleCopy.whaleTab} <span className="tnum" style={{ opacity: 0.8 }}>{whaleMeta == null ? (locale === 'ko' ? '집계 관측 없음' : locale === 'ja' ? '集計観測なし' : 'No aggregate observation') : whaleDayCount}</span>
                 </button>
                 <button
                   onClick={() => setFlowTab('darkpool')}
