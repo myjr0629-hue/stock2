@@ -664,7 +664,7 @@ t('Flow 배선: OPI 는 파생값(useState(0) 없음) · 종목 전환 때 비�
     assert.match(f, /\{opi == null \? '—' : opi\.toFixed\(1\)\}/);
     assert.match(f, /\{ label: 'OPI', value: opi == null \? '—' : signed\(Math\.round\(opiScore\)\) \}/);
     assert.match(f, /\}, \[ticker, effectiveSession, locale, aiReady, opiKnown, flowGamma\.gammaRegime, flowGamma\.modelVersion, aiRetry\]\);/);
-    assert.match(f, /const convictionLabel = Math\.abs\(compositeScore\) >= 45 \|\| opiExtreme\(opi\)/);
+    assert.match(f, /const convictionLabel = callPct == null\s*\? '—'\s*: Math\.abs\(compositeScore\) >= 45 \|\| opiExtreme\(opi\)/);
     // 라벨 문구는 그대로
     for (const label of ["opiGauge: '옵션 압박 지수 (OPI)'", 'OPI SCORE', "flowCopy.highConviction"]) assert.ok(f.includes(label), label);
 });

@@ -4416,9 +4416,7 @@ export default function AppFlowPage() {
                 locale={locale}
                 title={whaleCopy.chainTitle}
                 subtitle={whaleCopy.chainSubtitle}
-                teaser={{ label: whaleCopy.freePreview, value: flowTab === 'whale' && whaleMeta == null && openingPositions[0]
-                  // 체결 집계가 없으면 같은 화면의 실제 신규 포지션 한 건(위 «이상 옵션 활동»과 같은 값)
-                  ? `${openingPositions[0].type === 'call' ? 'C' : 'P'} $${openingPositions[0].strike} +${openingPositions[0].oiChange.toLocaleString()}`
+                teaser={{ label: whaleCopy.freePreview, value: flowTab === 'whale' && whaleMeta == null && openingPositions[0] ? `${openingPositions[0].type === 'call' ? 'C' : 'P'} $${openingPositions[0].strike} +${openingPositions[0].oiChange.toLocaleString()}`
                   : `${flowTab === 'whale' ? (whaleMeta == null ? '—' : whaleDayCount) : insiderStats.count} ${whaleCopy.prints} / ${flowTab === 'whale' ? (whaleMeta == null ? '—' : formatCompactMoney(whaleBasis === 'eod-volume' ? whaleDayTotal : largestWhalePrint ?? 0, 1)) : formatCompactMoney(insiderStats.largest, 1)}` }}
                 ctaLabel={whaleCopy.unlockCta}
                 previewChipLabel={whaleCopy.freePreview}

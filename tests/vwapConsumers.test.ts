@@ -284,7 +284,8 @@ test('screen labels and translation keys remain identical to starting HEAD aaf27
         const ast = ts.createSourceFile('view.tsx', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
         const result: string[] = [];
         const visit = (n: ts.Node) => {
-            if (ts.isJsxText(n) && n.text.trim() && !['$', '%'].includes(n.text.trim())) result.push(n.text.trim()); // 단위 기호는 라벨이 아니다
+            const word = ts.isJsxText(n) ? n.text.trim().replace(/^%\s*/, '') : ''; // 단위 기호는 라벨이 아니다(«% YoY»의 % 는 숫자 표시 함수가 붙인다)
+            if (word && !/^[$%()p]+$/.test(word)) result.push(word);
             if (ts.isJsxAttribute(n) && ['label', 'title', 'term'].includes(n.name.getText(ast))
                 && n.initializer && ts.isStringLiteral(n.initializer)) result.push(n.getText(ast));
             if (ts.isCallExpression(n) && ['td', 'tDashboard', 'gt', 'tg'].includes(n.expression.getText(ast))
