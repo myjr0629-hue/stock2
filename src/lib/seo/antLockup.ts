@@ -33,7 +33,7 @@ export const PAST = { date: '2026-12-15', before: 123.21, close: 129.22 };
 
 export function shares(m: number, l: Loc) {
   if (l === 'en') return m >= 1000 ? `${(m / 1000).toFixed(1)}B` : `${m}M`;
-  const eok = Math.floor(m / 100), man = (m % 100) * 100, [e, w] = l === 'ko' ? ['억', '만'] : ['億', '万'];
+  const eok = Math.floor(m / 100), man = Math.round((m % 100) * 100), [e, w] = l === 'ko' ? ['억', '만'] : ['億', '万'];
   return `${eok ? eok + e : ''}${man ? (l === 'ko' && eok ? ' ' : '') + man.toLocaleString('en-US') + w : ''}${l === 'ko' ? ' 주' : '株'}`;
 }
 

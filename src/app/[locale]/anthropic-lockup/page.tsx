@@ -5,7 +5,8 @@ import { publicBase } from '@/lib/net/publicBase';
 import { ANT_COPY, ANT_FILING, EVENTS, FIXED, lockupState, shares } from '@/lib/seo/antLockup';
 import { EP_LOCALES, toLoc } from '@/lib/seo/earningsPage';
 import { NDX_COPY } from '@/lib/seo/ndxChanges';
-import { RANK_CSS } from '@/lib/seo/rankPageCss';
+import { LOCKUP_CSS, RANK_CSS } from '@/lib/seo/rankPageCss';
+import { SPCX_COPY } from '@/lib/seo/spcxLockup';
 import { longDate, SPLIT_COPY } from '@/lib/seo/stockSplits';
 import { whyPath } from '@/lib/seo/whyPage';
 import { YEAR_COPY } from '@/lib/seo/yearReturns';
@@ -13,23 +14,6 @@ import { YEAR_COPY } from '@/lib/seo/yearReturns';
 export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ locale: string }> };
 const path = (l: string) => `/${l}/anthropic-lockup`;
-const CSS = `
-.ant-top{background:#FAF8F3;border:1px solid #E7E3DA;border-radius:14px;padding:16px}
-.ant-top span{display:block;font-size:13px;font-weight:800;color:#C2410C}
-.ant-top b{display:block;font-size:28px;line-height:1.3;font-weight:900}
-.ant-top strong{display:block;font-size:18px;font-weight:800;margin-bottom:8px}
-.ant table{table-layout:fixed}
-.ant th:first-child{width:auto}
-.ant :is(th,td):last-child{width:36%}
-.ant td b{display:block;font-size:15.5px;font-weight:800;line-height:1.4}
-.ant td:last-child{font-size:15.5px;white-space:normal}
-.ant td:last-child small{font-weight:500}
-.ant td em{font-style:normal;font-size:12px;font-weight:800;color:#66707B;margin-left:6px}
-.ant tr.on td em{color:#C2410C}
-.ant tr.past td{color:#66707B}
-.ant .src a{color:#17191E}
-`;
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const l = toLoc((await params).locale), c = ANT_COPY[l], { next } = lockupState(), title = c.title(next), description = c.desc(next), base = publicBase(), url = base + path(l);
   return {
@@ -51,11 +35,11 @@ export default async function AntLockupPage({ params }: Props) {
     ] },
   ] };
   return (
-    <main className="mv ant" lang={l}>
-      <style dangerouslySetInnerHTML={{ __html: RANK_CSS + CSS }} />
+    <main className="mv lock" lang={l}>
+      <style dangerouslySetInnerHTML={{ __html: RANK_CSS + LOCKUP_CSS }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       <h1>{c.h1}</h1>
-      <section className="ant-top">
+      <section className="lock-top">
         <span>{c.nextT}</span>
         <b>{next ? longDate(next.date, l) : c.none}</b>
         <strong>{c.upTo(shares((next ?? EVENTS[0]).max, l))}</strong>
@@ -102,6 +86,7 @@ export default async function AntLockupPage({ params }: Props) {
       <div className="mv-more">
         <a href={`/${l}/earnings/ANT`}>{c.earnings}</a>
         <a href={whyPath(l, 'ANT')}>{c.why}</a>
+        <a href={`/${l}/spacex-lockup`}>{SPCX_COPY[l].link}</a>
         <a href={`/${l}/nasdaq-100-changes`}>{NDX_COPY[l].link}</a>
         <a href={`/${l}/stock-splits-2027`}>{SPLIT_COPY[l].link}</a>
       </div>

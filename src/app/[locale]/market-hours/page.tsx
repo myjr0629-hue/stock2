@@ -1,6 +1,7 @@
 // /[locale]/market-hours — 「오늘 미국 증시 열리나·몇 시에 끝나나·휴장일」 한 장. 공개·색인 대상. (2026-12-24)
 // 왜: «미국 증시 휴장일», «米国株 取引時間 日本時間 今日», "is the stock market open today" 를 찾는 사람에게 줄 화면이 없었다.
 // 숫자는 전부 lib/marketCalendar(정본)에서 요청 시각으로 계산한다. 외부 호출·저장소 읽기 0.
+import { SPCX_COPY } from '@/lib/seo/spcxLockup';
 import { ANT_COPY } from '@/lib/seo/antLockup';
 import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
@@ -199,6 +200,7 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/nasdaq-100-changes`}>{NDX_COPY[l].link}</a>
         <a href={`/${l}/anthropic-lockup`}>{ANT_COPY[l].link}</a>
+        <a href={`/${l}/spacex-lockup`}>{SPCX_COPY[l].link}</a>
         <a href={`/${l}/sp500-dividend-stocks`}>{DIVIDEND_COPY[l].link}</a>
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={averagePricePath(l)}>{AVG_COPY[l].link}</a>

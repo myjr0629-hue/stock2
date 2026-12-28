@@ -58,7 +58,7 @@ test('세 언어 화면·제목·FAQ·원문 링크·한계 표시, 고정 날�
       assert.equal(meta.alternates.canonical, `${base}/${l}/anthropic-lockup`);
       assert.doesNotMatch(text + meta.title + meta.description, /undefined|NaN|null|Intrinio/);
       for (const s of FIXED) assert.ok(text.includes(longDate(s.date, l)) && text.includes(shares(s.max, l)));
-      const top = plain(html.split('class="ant-top">')[1].split('</section>')[0]);
+      const top = plain(html.split('class="lock-top">')[1].split('</section>')[0]);
       assert.ok(top.includes(d === '2026-12-29' ? longDate('2027-01-05', l) : c.none));
       if (d === '2026-12-29') assert.match(top, /31%/);
       assert.equal(html.split('class="past"').length - 1, d === '2026-12-29' ? 2 : 5);
