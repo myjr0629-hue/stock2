@@ -1,5 +1,6 @@
 // /[locale]/dogs-of-the-dow-2027 — 「다우의 개 2027」. 공개·색인 대상, 저장 자료만(공급사 호출 0). (2026-12-27)
 import type { Metadata } from 'next';
+import { CES_COPY } from '@/lib/seo/ces';
 import { JANUARY_COPY } from '@/lib/seo/januaryEffect';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -88,6 +89,7 @@ export default async function DowDogsPage({ params }: P) {
       <h2>{c.more}</h2>
       <div className="mv-more">
         <a href={`/${l}/january-effect`}>{JANUARY_COPY[l].link}</a>
+        <a href={`/${l}/ces-2027-stocks`}>{CES_COPY[l].link}</a>
         <a href={`/${l}/nasdaq-100-changes`}>{NDX_COPY[l].link}</a>
         <a href={`/${l}/sp500-dividend-stocks`}>{DIVIDEND_COPY[l].link}</a>
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>

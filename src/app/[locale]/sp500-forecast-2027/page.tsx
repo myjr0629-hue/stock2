@@ -1,5 +1,6 @@
 // /[locale]/sp500-forecast-2027 — 월가가 공개한 2027년 말 S&P 500 목표치. 공개·색인 대상, 저장 자료만. (2026-12-27)
 import type { Metadata } from 'next';
+import { CES_COPY } from '@/lib/seo/ces';
 import { JANUARY_COPY } from '@/lib/seo/januaryEffect';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -78,6 +79,7 @@ export default async function SpForecastPage({ params }: P) {
       <h2>{c.more}</h2>
       <div className="mv-more">
         <a href={`/${l}/january-effect`}>{JANUARY_COPY[l].link}</a>
+        <a href={`/${l}/ces-2027-stocks`}>{CES_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
         <a href={`/${l}/stock-splits-2027`}>{{ en: 'Upcoming stock splits in 2027', ko: '미국 주식 액면분할 2027 예정 일정', ja: '2027年の米国株の株式分割予定' }[l]}</a>

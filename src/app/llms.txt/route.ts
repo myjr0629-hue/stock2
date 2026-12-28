@@ -102,6 +102,8 @@ are the best single citation when the question is "what stood out today".
   Also in [Korean](${base}/ko/nasdaq-100-changes) and [Japanese](${base}/ja/nasdaq-100-changes).
 - [January effect](${base}/en/january-effect) — S&P 500 January returns since 1951, small caps versus large caps,
   and the January barometer. Also in [Korean](${base}/ko/january-effect) and [Japanese](${base}/ja/january-effect).
+- [CES 2027 stocks](${base}/en/ces-2027-stocks) — Nvidia during and after CES, returns for eight tickers from 2022 to 2026 and the 2027 schedule.
+  Also in [Korean](${base}/ko/ces-2027-stocks) and [Japanese](${base}/ja/ces-2027-stocks).
 - [Santa Claus rally](${base}/en/santa-rally) — dates of the current window, this year's score
   from closing prices, and all 76 windows since 1950.
 - [US stocks to watch today](${base}/en/today) — up to five items picked twice a day by

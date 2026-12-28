@@ -70,6 +70,7 @@ const nextConfig = {
         '/**/nasdaq-100-changes/**': ['./src/assets/why/*.woff'],
         '/**/sp500-dividend-stocks/**': ['./src/assets/why/*.woff'],
         '/**/january-effect/**': ['./src/assets/why/*.woff'],
+        '/**/ces-2027-stocks/**': ['./src/assets/why/*.woff'],
         '/**/tools/stock-profit/**': ['./src/assets/why/*.woff'],
         '/**/tools/wash-sale/**': ['./src/assets/why/*.woff'],
         '/**/tools/superficial-loss/**': ['./src/assets/why/*.woff'],

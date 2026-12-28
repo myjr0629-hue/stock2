@@ -1,17 +1,17 @@
 import type { Metadata } from 'next';
-import { unstable_cache } from 'next/cache';
 import { WebOnlyAppLink } from '@/components/seo/EarningsAppBar';
 import { etLastClosedSessionDate } from '@/lib/marketCalendar';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { publicBase } from '@/lib/net/publicBase';
+import { CES_COPY } from '@/lib/seo/ces';
 import { DOG_COPY } from '@/lib/seo/dowDogs';
-import { closeAt, FIRST_YEAR, JANUARY_COPY, JANUARY_RETURNS, januaryFaq, januaryScore, januarySeason, januaryStats, RUSSELL_RETURNS, type History, type JanuarySeason } from '@/lib/seo/januaryEffect';
+import { FIRST_YEAR, JANUARY_COPY, JANUARY_RETURNS, januaryFaq, januaryScore, januarySeason, januaryStats, RUSSELL_RETURNS } from '@/lib/seo/januaryEffect';
 import { dateText, MH_LOCALES, mhLoc } from '@/lib/seo/marketHours';
 import { MY_COPY } from '@/lib/seo/my2026';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { signed } from '@/lib/seo/santaRally';
 import { SPT_COPY } from '@/lib/seo/spTargets';
-import { getCloseHistory } from '@/services/intrinioClient';
+import { seasonHistory } from '@/lib/seo/seasonHistory';
 import annual from '@/data/yearReturns2026.json';
 
 export const dynamic = 'force-dynamic';
@@ -29,34 +29,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ' },
     twitter: { card: 'summary_large_image', title, description },
   };
-}
-
-// 종가 이력은 20거래일 뒤 밀려난다. 두 경계일의 확정값만 종목·날짜별로 보존하고 결측은 다시 읽는다.
-async function history(ticker: 'SPY' | 'IWM', s: JanuarySeason, closed: string): Promise<History> {
-  if (closed < s.base) return null;
-  let read: Promise<History> | undefined;
-  const current = () => read ??= getCloseHistory(ticker).catch(() => null);
-  const boundary = async (date: string) => {
-    const load = async () => {
-      const price = closeAt(await current(), date);
-      if (!price) throw new Error('Pending close');
-      return price;
-    };
-    return unstable_cache(load, ['january-close', ticker, date], { revalidate: false })()
-      .catch(async () => closeAt(await current(), date));
-  };
-  // 연간 성적표가 정확히 같은 거래일로 확정된 경우에만 기준 종가로 쓸 수 있다.
-  const yearEnd = annual.asOf === s.base ? (ticker === 'SPY' ? annual.spy : annual.etfs?.IWM)?.[1] : undefined;
-  const base = yearEnd ?? await boundary(s.base);
-  if (!base) return null;
-  if (closed >= s.last) {
-    const end = await boundary(s.last);
-    return end ? { dates: [s.base, s.last], closes: [base, end] } : null;
-  }
-  const h = await current();
-  if (!h || h.dates.length !== h.closes.length) return null;
-  if (closeAt(h, s.base) === base) return h;
-  return { dates: [s.base, ...h.dates], closes: [base, ...h.closes] };
 }
 
 const UP = '#2F7D5B', DOWN = '#C2410C', color = (v: number) => v < 0 ? DOWN : UP;
@@ -101,7 +73,12 @@ export default async function JanuaryEffectPage({ params }: Props) {
   const l = mhLoc((await params).locale), c = JANUARY_COPY[l], base = publicBase(), now = Date.now(), s = januarySeason(now);
   await markPageView('january_effect', l);
   const closed = etLastClosedSessionDate(now);
-  const [spy, iwm] = await Promise.all([history('SPY', s, closed), history('IWM', s, closed)]);
+  // 연간 성적표가 정확히 같은 거래일로 확정된 경우에만 기준 종가로 쓸 수 있다.
+  const yearEnd = annual.asOf === s.base ? annual : null;
+  const [spy, iwm] = await Promise.all([
+    seasonHistory('SPY', s, closed, yearEnd?.spy?.[1]),
+    seasonHistory('IWM', s, closed, yearEnd?.etfs?.IWM?.[1]),
+  ]);
   const score = januaryScore(s, spy, now, iwm), faq = januaryFaq(l, s);
   const d = (date: string) => dateText(date, l);
   const dates = (text: string) => l === 'ja' ? text.split(/(\d+月\d+日(?:\(.\))?)/).map((part, i) => i % 2 ? <span key={i} className="date">{part}</span> : part) : text;
@@ -157,6 +134,7 @@ export default async function JanuaryEffectPage({ params }: Props) {
     {faq.map(([q, a]) => <section key={q}><h3>{q}</h3><p>{dates(a)}</p></section>)}
     <h2>{c.more}</h2>
     <div className="mv-more">
+      <a href={`/${l}/ces-2027-stocks`}>{CES_COPY[l].link}</a>
       <a href={`/${l}/santa-rally`}>{c.santa}</a>
       <a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a>
       <a href={`/${l}/market-hours`}>{c.hours}</a>

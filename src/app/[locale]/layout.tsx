@@ -107,7 +107,7 @@ export default async function LocaleLayout({ children, params }: Props) {
         const h = await headers();
         return h.get('x-pathname') || '';
     })();
-    const isSeoRoute = /^\/(?:en|ko|ja)?\/?(?:flow\/[A-Z][A-Z0-9.\-]{0,6}|learn|dark-pool|options-flow|tickers|how-it-works|rankings|earnings-week|market-hours|santa-rally|heatmap|earnings-moves|best-stocks-2026|korean-investors-2026|january-effect|nasdaq-100-changes|sp500-dividend-stocks|dogs-of-the-dow-2027|sp500-forecast-2027|tools\/average-price|tools\/stock-profit|tools\/wash-sale|tools\/superficial-loss|stock-price-on-date|stock-splits-2027|stock-split-history|sp500-stocks-2026|my-2026|today|s\/(?:pick|line|earn)\/[A-Z][A-Z0-9.\-]{0,6})(?:\/|$)/.test(seoPath);
+    const isSeoRoute = /^\/(?:en|ko|ja)?\/?(?:flow\/[A-Z][A-Z0-9.\-]{0,6}|learn|dark-pool|options-flow|tickers|how-it-works|rankings|earnings-week|market-hours|santa-rally|heatmap|earnings-moves|best-stocks-2026|korean-investors-2026|january-effect|ces-2027-stocks|nasdaq-100-changes|sp500-dividend-stocks|dogs-of-the-dow-2027|sp500-forecast-2027|tools\/average-price|tools\/stock-profit|tools\/wash-sale|tools\/superficial-loss|stock-price-on-date|stock-splits-2027|stock-split-history|sp500-stocks-2026|my-2026|today|s\/(?:pick|line|earn)\/[A-Z][A-Z0-9.\-]{0,6})(?:\/|$)/.test(seoPath);
     const APP_ONLY_NAMESPACES = [
         'flowRadarUI', 'sectorSession', 'dashboard', 'signalCoreV3',
         'guardian', 'intel', 'alphaReport', 'tacticalReport', 'command', 'pricing',

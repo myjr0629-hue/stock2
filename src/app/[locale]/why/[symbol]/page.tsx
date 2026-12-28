@@ -1,3 +1,4 @@
+import { CES_COPY } from '@/lib/seo/ces';
 import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -104,6 +105,7 @@ export default async function WhyTickerPage(props: Props) {
       </li>)}</ul>
     </section>}
     {next && <section><h2>{c.next}</h2><a href={earningsPath(l, t)}>{next}</a></section>}
+    {['NVDA', 'AMD', 'TSLA', 'INTC', 'QCOM', 'MU'].includes(ticker) && <p><a href={`/${l}/ces-2027-stocks`}>{CES_COPY[l].link}</a></p>}
     <p><a href={averagePricePath(l)}>{AVG_COPY[l].link}</a></p>
     <p><a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a></p>
     <p><a href={whyPath(l, WHY_BUSINESS_PATH)}>{WHY_BUSINESS_COPY[l].link}</a></p>

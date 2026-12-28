@@ -6,6 +6,7 @@ import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
 import { WASH_COPY, washSalePath } from '@/lib/seo/washSaleCopy';
 import { PRICE_COPY, priceDatePath } from '@/lib/seo/priceOnDate';
 import type { Metadata } from 'next';
+import { CES_COPY } from '@/lib/seo/ces';
 import { JANUARY_COPY } from '@/lib/seo/januaryEffect';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -191,6 +192,7 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
       <h2>{t.more}</h2>
       <div className="mh-more">
         <a href={`/${l}/january-effect`}>{JANUARY_COPY[l].link}</a>
+        <a href={`/${l}/ces-2027-stocks`}>{CES_COPY[l].link}</a>
         <a href={`/${l}/heatmap`}>{HM_COPY[l].link}</a>
         <a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>

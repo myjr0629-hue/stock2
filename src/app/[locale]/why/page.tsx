@@ -9,6 +9,7 @@ import { MY_COPY } from '@/lib/seo/my2026';
 import { notFound } from 'next/navigation';
 import { WhyPage } from '@/components/seo/WhyPage';
 import { toLoc } from '@/lib/earningsWeek';
+import { CES_COPY } from '@/lib/seo/ces';
 import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { mdName, nameWithTicker } from '@/lib/seo/earningsPage';
@@ -53,6 +54,7 @@ export default async function WhyHub(props: Props) {
     {santaLink(l) && <p><a href={`/${l}/santa-rally`}>{santaLink(l)}</a></p>}
     <p><a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a></p>
     <p><a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a></p>
+    <p><a href={`/${l}/ces-2027-stocks`}>{CES_COPY[l].link}</a></p>
     <p><a href={averagePricePath(l)}>{AVG_COPY[l].title}</a></p>
     <p><a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a></p>
     <p><a href={washSalePath(l)}>{WASH_COPY[l].link}</a></p>
