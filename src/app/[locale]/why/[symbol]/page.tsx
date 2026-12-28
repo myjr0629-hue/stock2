@@ -8,6 +8,8 @@ import { toLoc, type Loc } from '@/lib/earningsWeek';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { buildEarningsPageView, earningsPath, EP_COPY, isEarningsPageTicker, longDate } from '@/lib/seo/earningsPage';
 import { earningsSymbol, noReasonText, percent, recentMove, timeET, WHY_COPY, whyHeading, whyMetadata, whyPath } from '@/lib/seo/whyPage';
+import { MARKET_COPY, reasonContext, withMarketReason } from '@/lib/seo/whyMarket';
+import { readWhyMarket } from '@/services/whyMarketService';
 import { canonicalShareClass } from '@/lib/tickerSymbol';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import { whyFits } from '@/lib/app/watchlistAiLine';
@@ -27,7 +29,17 @@ async function load({ params }: Props) {
   if (l !== locale || !/^[a-zA-Z]+(?:[.-][a-zA-Z])?$/.test(symbol) || !isWhyTicker(ticker)) notFound();
   if (symbol !== ticker) permanentRedirect(whyPath(l, ticker));
   const view = await readWhyPage(ticker);
-  return { l, view, heading: whyHeading(view, l) };
+  // 종목 자체의 이유가 아직 없으면 같은 방향으로 움직인 시장의 확인된 이유를 잇는다. 늦으면 원래 화면 그대로
+  const tape = view.current || !view.quote || Math.abs(view.quote.change) < 1 ? null
+    : withMarketReason(view, await within(readWhyMarket(), 2500), l);
+  return { l, view, tape, heading: tape?.heading ?? whyHeading(view, l) };
+}
+
+async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), ms); })]);
+  } catch { return null; } finally { clearTimeout(timer); }
 }
 
 export async function generateMetadata(props: Props) {
@@ -51,7 +63,7 @@ function sources(m: WhyMove, l: Loc) {
 }
 
 export default async function WhyTickerPage(props: Props) {
-  const { l, view, heading } = await load(props);
+  const { l, view, tape, heading } = await load(props);
   const { current: m, history, quote, ticker, now } = view;
   await markPageView('why_ticker', l);
   const c = WHY_COPY[l], t = earningsSymbol(ticker);
@@ -88,11 +100,17 @@ export default async function WhyTickerPage(props: Props) {
     {m && <small>{c.asOf} · {timeET(m.at, l)}</small>}
   </section>;
   // 제목이 지난 거래일의 이유면 오늘 등락(날짜·시각 포함)과 «오늘은 확인된 이유 없음»을 제목 바로 아래에 둔다
-  const past = recentMove(view);
+  const past = tape ?? recentMove(view);
   const top = past && <div style={{ marginBottom: 18 }}>{quoteBox}<p>{noReasonText(view, l)}</p></div>;
 
   return <WhyPage l={l} ticker={ticker} shareVia={shared ? sender : undefined} heading={heading} modified={view.modified} published={m?.at} top={top} faq={questions.length >= 2 ? questions : []}>
     {!past && quoteBox}
+    {tape && <section>
+      <small>{reasonContext(tape.reason, l)}</small>
+      <small>{tape.reason.sources.map(a => a.source + ' · ' + timeET(Date.parse(a.publishedAt), l)).join(' / ')}</small>
+      <small>{MARKET_COPY[l].ai}</small>
+      <p><a href={whyPath(l, 'market')}>{MARKET_COPY[l].link}</a></p>
+    </section>}
     {shared ? <WhyShareCta locale={l} via={sender}>{label}</WhyShareCta>
       : <a className="cta" href={'/app?from=' + appFrom} rel="nofollow">{label}</a>}
     {m && <section><h2>{c.sources}</h2><ul>{sources(m, l)}</ul></section>}

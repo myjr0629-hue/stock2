@@ -57,7 +57,7 @@ const SEARCH_NAME: Record<string, string> = {
   SNAP: 'Snap', RBLX: 'Roblox', DKNG: 'DraftKings', MRVL: 'Marvell', GME: 'GameStop', IONQ: 'IonQ', RGTI: 'Rigetti', OKLO: 'Oklo',
   ANET: 'Arista', UNH: 'UnitedHealth',
 };
-const headingName = (ticker: string, l: Loc) => l !== 'en' ? nameWithTicker(earningsSymbol(ticker), l)
+export const headingName = (ticker: string, l: Loc) => l !== 'en' ? nameWithTicker(earningsSymbol(ticker), l)
   : ticker === 'AMD' ? 'AMD' : SEARCH_NAME[ticker] ? `${SEARCH_NAME[ticker]} (${ticker})` : nameWithTicker(earningsSymbol(ticker), l);
 
 type HeadingView = Pick<WhyView, 'ticker' | 'current' | 'day' | 'now'> & { history?: WhyMove[] };

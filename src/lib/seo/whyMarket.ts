@@ -5,7 +5,7 @@ import { moveLanguageFits } from '@/lib/ai/watchlistMoveGuard';
 import { etClock } from '@/lib/marketSession';
 import type { WhyMove, WhyView } from '@/services/whyPageService';
 import { EP_LOCALES, mdName } from './earningsPage';
-import { percent, timeET, WHY_COPY } from './whyPage';
+import { headingName, percent, timeET, WHY_COPY, type Heading } from './whyPage';
 
 type Text = Record<Loc, string>;
 export type MarketReason = { kind: 'futures' | 'sector'; at: number; text: Text; sources: WhyMove['sources'] };
@@ -127,4 +127,31 @@ export function sectorReason(stocks: MarketStock[], direction: ReturnType<typeof
   if (moves.length < 5 && !leads(moves[0].sector?.symbol, sectors, direction)) return null;
   const sources = new Map(moves.flatMap(m => m.sources.map(a => [a.title, a] as const)));
   return { kind: 'sector', text: moves[0].text, at: Math.max(...moves.map(m => m.at)), sources: [...sources.values()] };
+}
+
+/**
+ * 종목 자체의 확인된 이유가 없는 날, 종목이 시장과 같은 방향으로 1% 이상 움직였고 시장의 이유는 확인됐을 때.
+ * 시장 이유를 종목의 이유로 적지 않는다 — 제목은 등락 사실만, 설명은 «시장도 같은 방향»으로 쓴다.
+ */
+export function withMarketReason(view: Pick<WhyView, 'ticker' | 'day' | 'now' | 'quote' | 'current'>, market: MarketView | null, l: Loc):
+  { heading: Heading; reason: MarketReason } | null {
+  const q = view.quote, reason = market?.reason;
+  if (view.current || !q || !reason || market.day !== view.day || etClock(view.now).date !== view.day) return null;
+  const up = q.change > 0;
+  if (Math.abs(q.change) < 1 || marketDirection(market.indices) !== (up ? 'up' : 'down')) return null;
+  const name = headingName(view.ticker, l), date = mdName(view.day, l), pct = Math.abs(q.change).toFixed(1) + '%';
+  const pre = q.session === 'pre', done = q.session === 'closed';
+  const text = reason.text[l].trim(), stop = /[.!?。]$/.test(text) ? '' : l === 'en' ? '.' : l === 'ja' ? '。' : '.';
+  return { reason, heading: {
+    title: {
+      en: name + ' Stock ' + (done ? (up ? 'Rose ' : 'Fell ') : (up ? 'Is Up ' : 'Is Down ')) + pct + (pre ? ' in Premarket Trading' : '') + ' Today · ' + date,
+      ko: name + ' 주가, 오늘 ' + (pre ? '장전 거래에서 ' : '') + pct + (up ? ' 상승' : ' 하락') + ' · ' + date,
+      ja: name + 'の株価、' + (pre ? '寄り付き前に' : '今日') + pct + (up ? '上昇' : '下落') + ' · ' + date,
+    }[l],
+    description: {
+      en: 'The broader U.S. market ' + (done ? 'also ' + (up ? 'rose' : 'fell') : 'is also ' + (up ? 'up' : 'down')) + ' today. ',
+      ko: '오늘은 미국 증시도 함께 ' + (up ? '올랐습니다. ' : '내렸습니다. '),
+      ja: '今日は米国株全体も' + (up ? '上昇しています。' : '下落しています。'),
+    }[l] + text + stop,
+  } };
 }
