@@ -6,12 +6,12 @@ import { INDEX_ROBOTS } from '@/lib/seo/robots';
 
 type Copy = { title: string; desc: string };
 
-export function calculatorMetadata(l: Loc, { title, desc: description }: Copy, path: (locale: Loc) => string): Metadata {
+export function calculatorMetadata(l: Loc, { title, desc: description }: Copy, path: (locale: Loc) => string, locales = EP_LOCALES): Metadata {
   const base = publicBase(), url = base + path(l);
   return {
     title, description, robots: INDEX_ROBOTS,
     alternates: { canonical: url, languages: {
-      ...Object.fromEntries(EP_LOCALES.map(x => [x, base + path(x)])),
+      ...Object.fromEntries(locales.map(x => [x, base + path(x)])),
       'x-default': base + path('en'),
     } },
     openGraph: { title, description, url, type: 'website', siteName: 'SIGNUM HQ' },

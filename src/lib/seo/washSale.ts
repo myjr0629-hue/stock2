@@ -11,14 +11,21 @@ type Trade = {
 const holidayYears = new Set([...US_MARKET_HOLIDAYS].map(day => day.slice(0, 4)));
 export const validDate = (day: string) => isDateStr(day) && shiftCalendarDay(day, 0) === day;
 
-export function washWindow(saleDate: string) {
+export function lossWindow(saleDate: string) {
   if (!validDate(saleDate)) return null;
-  // UTC calendar days, including weekends. Only the separate trading date skips closures.
   const start = shiftCalendarDay(saleDate, -30), end = shiftCalendarDay(saleDate, 30);
-  const earliest = shiftCalendarDay(saleDate, 31), trading = nextTradingDate(end);
-  if (!isDateStr(start) || !isDateStr(trading)) return null;
+  const earliest = shiftCalendarDay(saleDate, 31);
+  return isDateStr(start) && isDateStr(earliest) ? { start, saleDate, end, earliest } : null;
+}
+
+export function washWindow(saleDate: string) {
+  const dates = lossWindow(saleDate);
+  if (!dates) return null;
+  // Only the US calculator also shows a trading date.
+  const { earliest } = dates, trading = nextTradingDate(dates.end);
+  if (!isDateStr(trading)) return null;
   const covered = holidayYears.has(earliest.slice(0, 4)) && holidayYears.has(trading.slice(0, 4));
-  return { start, saleDate, end, earliest, trading, covered };
+  return { ...dates, trading, covered };
 }
 
 export function washSale({ saleDate, shares, basis, sell, purchaseDate = '', purchased = '', price = '' }: Trade) {

@@ -87,6 +87,7 @@ are the best single citation when the question is "what stood out today".
   The [Korean](${base}/ko/tools/stock-profit) and [Japanese](${base}/ja/tools/stock-profit) versions separate stock and currency effects.
 - [Wash Sale Calculator](${base}/en/tools/wash-sale) — 30 days before and after a loss sale, the first date outside the window and estimated disallowed loss.
   Also in [Korean](${base}/ko/tools/wash-sale) and [Japanese](${base}/ja/tools/wash-sale).
+- [Superficial Loss Calculator](${base}/en/tools/superficial-loss) — Canada’s 61-day window, estimated denied loss and remaining capital loss in CAD.
 - [Historical US stock price lookup by date](${base}/en/stock-price-on-date) — unadjusted regular-session prices,
   volume and high-low average for the past five years. No sign-up.
 - [Stock splits 2027](${base}/en/stock-splits-2027) — announced US stock splits with ratios and dates, large splits completed in 2026,

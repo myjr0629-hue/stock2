@@ -26,3 +26,15 @@ export const CALCULATOR_CSS = `
 .avg small{display:inline-block;margin-left:8px;max-width:95%;color:#55606B;font-size:14px;font-weight:500}
 @media(max-width:440px){.avg-pair{gap:8px}.avg-card,.avg-results{padding:12px}.avg input,.avg button{padding:8px}}
 `;
+
+export const LOSS_CSS = `
+.wash-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0 18px;text-align:center;font-size:14px;font-weight:700;background:#FAF8F3;border-radius:10px}
+.wash-strip div{min-width:0;padding:8px 0;overflow-wrap:anywhere}
+.wash-strip div:nth-child(2){background:#FFEDD5;color:#9A3412}
+.wash-strip time{display:block;font-size:clamp(12px,3.4vw,15px)}
+.mv .wash-status{margin-top:14px}
+.avg-results dd b{color:#9A3412;font-size:19px}
+.wash-how p+p{margin-top:10px}
+.avg-results time{white-space:nowrap}
+.mv .note a{text-decoration:underline}
+`;

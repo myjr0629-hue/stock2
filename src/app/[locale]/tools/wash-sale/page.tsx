@@ -8,23 +8,11 @@ import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { HIST_COPY } from '@/lib/seo/splitHistory';
 import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
 import { WASH_COPY, washSalePath } from '@/lib/seo/washSaleCopy';
-import { CALCULATOR_CSS } from '../_shared/calculatorCss';
+import { CALCULATOR_CSS, LOSS_CSS } from '../_shared/calculatorCss';
 import { calculatorMetadata, calculatorSchema } from '../_shared/calculatorSeo';
 import Calculator from './Calculator';
 
 type Props = { params: Promise<{ locale: string }> };
-
-const CSS = `
-.wash-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0 18px;text-align:center;font-size:14px;font-weight:700;background:#FAF8F3;border-radius:10px}
-.wash-strip div{min-width:0;padding:8px 0;overflow-wrap:anywhere}
-.wash-strip div:nth-child(2){background:#FFEDD5;color:#9A3412}
-.wash-strip time{display:block;font-size:clamp(12px,3.4vw,15px)}
-.mv .wash-status{margin-top:14px}
-.avg-results dd b{color:#9A3412;font-size:19px}
-.wash-how p+p{margin-top:10px}
-.avg-results time{white-space:nowrap}
-.mv .note a{text-decoration:underline}
-`;
 
 export async function generateMetadata({ params }: Props) {
   const l = toLoc((await params).locale);
@@ -41,7 +29,7 @@ export default async function WashSalePage({ params }: Props) {
   };
   return (
     <main className="mv avg-page" lang={l}>
-      <style dangerouslySetInnerHTML={{ __html: RANK_CSS + CALCULATOR_CSS + CSS }} />
+      <style dangerouslySetInnerHTML={{ __html: RANK_CSS + CALCULATOR_CSS + LOSS_CSS }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faq) }} />
       <div className="mv-k">SIGNUM HQ</div>
@@ -58,6 +46,7 @@ export default async function WashSalePage({ params }: Props) {
       <p className="note">{c.disclaimer}</p>
       <h2>{labels.more}</h2>
       <div className="mv-more">
+        {l === 'en' && <a href="/en/tools/superficial-loss">Filing in Canada? Superficial loss calculator</a>}
         <a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a>
         <a href={averagePricePath(l)}>{labels.link}</a>
         <a href={priceDatePath(l)}>{PROFIT_COPY[l].dateLink}</a>

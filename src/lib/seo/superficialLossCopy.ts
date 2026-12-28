@@ -1,0 +1,35 @@
+export const superficialLossPath = () => '/en/tools/superficial-loss';
+
+export const SUPERFICIAL_COPY = {
+  title: 'Superficial Loss Calculator — Canada’s 30-Day Rule and Denied Loss',
+  desc: 'Enter one sale to see Canada’s 61-day superficial loss window and estimate how much of your capital loss is denied. All amounts are in Canadian dollars (CAD).',
+  example: 'Example, share counts from CRA document 2004-0073011E5. Prices and dates are illustrative.',
+  saleDate: 'Settlement date of the sale',
+  settlement: 'Settlement is usually the next business day after the trade (T+1).',
+  shares: 'Shares sold (S)', basis: 'ACB per share (CAD)', sell: 'Sale price per share (CAD)',
+  purchased: 'Shares bought in the 61 days (P)', held: 'Shares held at the end of the window (B)',
+  hint: 'Count identical shares, including purchases in the 30 days before the sale. Enter 0 if none.',
+  currency: 'For U.S. stocks, convert each purchase and sale to CAD at its own exchange rate.',
+  fees: 'Fees (outlays) are excluded unless you include them in the ACB or sale price.',
+  window: '61-day superficial loss window', day: 'Settlement', earliest: 'First date outside the window',
+  gain: 'The superficial loss rule does not apply to a sale at a gain.',
+  even: 'There is no loss on this sale.',
+  loss: 'Estimated loss amounts in CAD',
+  totalLoss: 'Total loss', denied: 'Superficial loss (estimated denied loss)',
+  remaining: 'Remaining capital loss (full amount)', matched: 'Shares affected',
+  acbAddition: 'Potential addition to the ACB of remaining shares',
+  scope: 'The ACB estimate assumes you bought the replacement shares yourself in a taxable account.',
+  invalid: 'Check the settlement date and enter positive amounts. Shares bought and shares held can be zero.',
+  how: 'How the superficial loss calculation works',
+  explanations: [
+    'The window runs from 30 calendar days before the sale through 30 calendar days after it. A loss can be superficial if you or an affiliated person, such as your spouse, buy identical shares in that window and either of you still holds them at the end.',
+    'For example, selling 50 shares at $22 with an adjusted cost base (ACB) of $30 per share gives a $400 loss. If you buy 20 shares in the window and hold 20 at the end, the estimated denied loss is 20 ÷ 50 × $400 = $160. The remaining capital loss is $240.',
+    'If you bought the replacement shares yourself in a taxable account, you can usually add the denied loss to their ACB. In the example, that adds $160 to the total ACB of the 20 remaining shares.',
+  ],
+  faq: [
+    ['What is the formula for a partial superficial loss?', 'Superficial loss = (least of S, P, B) ÷ S × L. S counts shares sold, P counts shares bought during the 61 days and B counts shares held at the end. L is the loss before applying the rule. The CRA administratively accepts this formula when fewer shares are bought than sold. It is not a statutory formula.'],
+    ['Do shares bought before the sale count?', 'Yes. Include identical shares bought in the 30 calendar days before the sale. For example, 10 shares bought before and 10 after the sale within the window make P equal to 20.'],
+    ['Trade date or settlement date?', 'The CRA uses the settlement date for the sale (2012-0468931C6). If a purchase falls near either boundary, ask your broker or tax adviser whether to count it by trade date or settlement date.'],
+    ['What if I buy it back in my TFSA or RRSP?', 'Buying identical shares in a TFSA or RRSP can trigger the rule. RBC and TD say the loss is generally permanently denied. A purchase by your spouse can also trigger the rule.'],
+  ],
+} as const;

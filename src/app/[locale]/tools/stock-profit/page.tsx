@@ -44,6 +44,7 @@ export default async function StockProfitPage({ params }: Props) {
       {c.faq.map(([q, a]) => <section key={q}><h3>{q}</h3><p>{a}</p></section>)}
       <h2>{labels.more}</h2>
       <div className="mv-more">
+        {l === 'en' && <a href="/en/tools/superficial-loss">Filing in Canada? Superficial loss calculator</a>}
         <a href={averagePricePath(l)}>{labels.link}</a>
         <a href={washSalePath(l)}>{WASH_COPY[l].link}</a>
         <a href={priceDatePath(l)}>{c.dateLink}</a>

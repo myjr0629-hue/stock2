@@ -109,7 +109,11 @@ const flow = require('../src/app/[locale]/flow/[ticker]/page');
     assert.ok(!blocked('/sitemap-ko.xml'));
   });
   await test('사이트맵 전체: 중복·robots·검증식 불일치 0, 한국어 XML은 한국어 부분집합', async () => {
-    const all = await sitemap(); audit(all); assert.equal(all.length, 6957);
+    const all = await sitemap(); audit(all); assert.equal(all.length, 6958);
+    const canada = all.filter((e: any) => e.url.endsWith('/tools/superficial-loss'));
+    const url = BASE + '/en/tools/superficial-loss';
+    assert.deepEqual(canada.map((e: any) => e.url), [url]);
+    assert.deepEqual(canada[0].alternates.languages, { en: url, 'x-default': url });
     for (const locale of LOCALES) for (const slug of ['earnings-expected-move', 'market-selloff']) assert.ok(all.some((e: any) => e.url === `${BASE}/${locale}/learn/${slug}`));
     assert.equal(all.filter((e: any) => e.url.endsWith('/receipts/earnings')).length, 3);
     assert.equal(all.filter((e: any) => e.url.endsWith('/tools/read-check')).length, 3);

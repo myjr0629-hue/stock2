@@ -261,6 +261,10 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
       url: `${base}/${loc}/tools/wash-sale`, changeFrequency: 'monthly', priority: 0.7,
       alternates: langAlternates(base, '/tools/wash-sale'),
     });
+    if (loc === 'en') {
+      const url = `${base}/en/tools/superficial-loss`;
+      entries.push({ url, changeFrequency: 'monthly', priority: 0.7, alternates: { languages: { en: url, 'x-default': url } } });
+    }
     // 예상 변동폭 계산기(12/26)
     entries.push({
       url: `${base}/${loc}/tools/expected-move`, changeFrequency: 'monthly', priority: 0.7,

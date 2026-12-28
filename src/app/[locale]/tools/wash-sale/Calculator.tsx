@@ -5,6 +5,7 @@ import type { Loc } from '@/lib/earningsWeek';
 import { validDate, washSale, washWindow } from '@/lib/seo/washSale';
 import { WASH_COPY } from '@/lib/seo/washSaleCopy';
 import { AmountField, number, usd } from '../_shared/CalculatorFields';
+import { LossWindow } from '../_shared/LossWindow';
 
 const example = {
   saleDate: '2026-12-31', shares: '100', basis: '10', sell: '7.50',
@@ -41,14 +42,7 @@ export default function Calculator({ locale }: { locale: Loc }) {
       </section>
       <section className="avg-results" aria-live="polite" aria-atomic="true">
         {dates && <>
-          <h2>{c.window}</h2>
-          <div className="wash-strip">
-            <div>−30<time dateTime={dates.start}>{dates.start}</time></div>
-            <div>{c.day}<time dateTime={dates.saleDate}>{dates.saleDate}</time></div>
-            <div>+30<time dateTime={dates.end}>{dates.end}</time></div>
-          </div>
-          <h2>{c.earliest}</h2>
-          <strong><time dateTime={dates.earliest}>{dates.earliest}</time></strong>
+          <LossWindow dates={dates} labels={c} />
           {!dates.covered ? <p>{c.check}</p> : dates.earliest !== dates.trading &&
             <p>{c.closed} · <time dateTime={dates.trading}>{dates.trading}</time></p>}
         </>}
