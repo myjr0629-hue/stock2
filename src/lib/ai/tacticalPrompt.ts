@@ -579,6 +579,8 @@ export const INDEX_ALIASES: Record<IndexFact['id'], RegExp> = {
     nasdaq: /나스닥(?!\s*100|\s*선물)(?:\s*종합)?(?:\(현물\))?|Nasdaq(?!\s*100|\s*futures)(?:\s*Composite)?(?: \(spot\))?|ナスダック(?!\s*100|\s*先物)(?:総合)?(?:\(現物\))?/gi,
     spx: /S&P\s*500(?!\s*(?:선물|futures|先物))(?:\s*\((?:현물|spot|現物)\))?/gi,
 };
+/** 지수 이름 사이가 «그리고» 뿐인가 */
+const NAME_JOIN = /^\s*(?:과|와|및|·|・|と|&|and|,\s*and)\s*(?:the\s+)?$/i;
 /** 각 이름에 연결된 값·방향을 대조한다. 등위 절의 공유 동사(«A 2.6%, B 1.2% 내렸고»)도 읽는다. */
 export function tacticalIndexReasons(first: string, prompt: string): string[] {
     let facts: Array<Pick<IndexFact, 'id' | 'kind' | 'chgPct' | 'sessionDate'>> = [];
@@ -633,6 +635,17 @@ export function tacticalIndexReasons(first: string, prompt: string): string[] {
         const subjectClause = mainClause.split(/[,;、，]|\b(?:with|while|and|but|whereas)\b|반면|한편|一方|(?:금리|利回り|\byields?\b)/i)[0];
         const m = subjectClause.match(/([+−-]?)(\d+(?:\.\d+)?)\s*%/);
         let dirs = directionFor(subjectClause, m);
+        // «나스닥 100 선물과 S&P 500 선물은 각각 … 보합» — 이름만 나란히 이은 앞 지수는 뒤 지수의 숫자 없는 «보합»을 함께 받는다(2026-12-29 마감 뒤 ko·ja 생성이 모두 떨어짐).
+        //   보합만 물려받고(숫자·방향은 물려받지 않는다) 값이 정말 ±0.1% 안인지는 아래에서 지수마다 따로 본다.
+        if (!m && !dirs.length && r.f) {
+            let j = i;
+            while (j + 1 < refs.length && NAME_JOIN.test(first.slice(refs[j]!.end, refs[j + 1]!.at))) j++;
+            if (j > i) {
+                const tail = first.slice(refs[j]!.end, refs[j + 1]?.at ?? first.length).split(/[,;、，。]|\.\s|\b(?:with|while|and|but|whereas)\b|반면|한편|一方/i)[0]!;
+                const shared = directions(tail).map(d => d.dir);
+                if (!/\d\s*%/.test(tail) && shared.length === 1 && shared[0] === 0) dirs = [0];
+            }
+        }
         const flat = dirs.includes(0);
         if (!r.f) {
             if (m || dirs.length || !UNKNOWN.test(clause)) reasons.push('tactical:index-unavailable');

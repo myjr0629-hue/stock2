@@ -58,7 +58,7 @@ const claimLua = eligibleLua + `
   return selected
 `;
 
-export function nightDay(now: number, locale: NightLocale) {
+export function nightDay(now: number, locale: NightLocale | 'en') {
   const day = etDateOf(now);
   const midnight = etWallToMs(day, '00:00');
   if (midnight === null) throw Error('invalid ET date');
@@ -68,9 +68,10 @@ export function nightDay(now: number, locale: NightLocale) {
   return { day, midnight, weeklyKeys };
 }
 
-export async function selectNightDevices(redis: Redis, devices: NightDevice[], day: ReturnType<typeof nightDay>, claim: boolean) {
+export async function selectNightDevices<T extends NightDevice>(redis: Redis, devices: T[], day: ReturnType<typeof nightDay>, claim: boolean,
+  mark: (token: string) => string = nightMark): Promise<T[]> {
   const keys = [...day.weeklyKeys];
-  for (const { token } of devices) keys.push(nightMark(token), ...campaignMarks.map(mark => mark.key(token)));
+  for (const { token } of devices) keys.push(mark(token), ...campaignMarks.map(mark => mark.key(token)));
   const args = [day.midnight, day.weeklyKeys.length, ...campaignMarks.map(mark => mark.ttl * 1000)];
   const indices = claim ? await redis.eval<number[], number[]>(claimLua, keys, args)
     : await redis.evalRo<number[], number[]>(eligibleLua + 'return selected', keys, args);

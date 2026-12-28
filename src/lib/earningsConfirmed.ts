@@ -943,6 +943,12 @@ export const CONFIRMED_EARNINGS: ConfirmedEarnings[] = [
     note: 'TSMC IR «Third Quarter 2026 Earnings Conference»: 10/15 02:00–03:30 ET (대만 14:00). Wall Street Horizon CONFIRMED 10/15 Before Market.',
   },
   {
+    ticker: 'TSM', date: '2027-01-14', hour: 'bmo', etTime: '01:00', sourceKind: 'ir-site', announcedOn: '2026-12-24', verifiedAt: '2026-12-28T20:05:00Z',
+    sourceUrl: 'https://investor.tsmc.com/english/quarterly-results/2026/q4',
+    quote: 'will be held on Thursday, January 14, 2027',
+    note: 'TSMC IR 4분기 실적 설명회: 2027-01-14 대만 14:00(=01:00 ET). 대만 거래소 공시 2026-12-24(winvest.tw 102184)도 같은 날짜.',
+  },
+  {
     ticker: 'TWLO', date: '2026-10-29', hour: 'amc', sourceKind: 'sec-8k', announcedOn: '2026-10-29', verifiedAt: '2026-11-03T19:15:00Z',
     sourceUrl: 'https://www.sec.gov/Archives/edgar/data/1447669/000144766926000106/twloq326ex991.htm',
     quote: 'October 29, 2026--Twilio',
@@ -1109,7 +1115,6 @@ export const PENDING_EARNINGS: PendingEarnings[] = [
   { ticker: 'SPCX', checkedAt: '2026-12-25T03:45:00Z', until: '2027-02-05' },
   { ticker: 'TER', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
   { ticker: 'TSLA', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
-  { ticker: 'TSM', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
   { ticker: 'TXN', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
   { ticker: 'UNP', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },
   { ticker: 'UPS', checkedAt: '2026-12-25T01:45:00Z', until: '2027-02-05' },

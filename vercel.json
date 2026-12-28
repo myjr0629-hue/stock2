@@ -105,6 +105,12 @@
       "path": "/api/cron/warm-news-digest",
       "schedule": "*/5 * * * *"
     },
+    { "path": "/api/cron/year-recap-push?locale=en", "schedule": "7 22 1 1 *" },
+    { "path": "/api/cron/year-recap-push?locale=ko", "schedule": "33 1 2 1 *" },
+    { "path": "/api/cron/year-recap-push?locale=ja", "schedule": "38 1 2 1 *" },
+    { "path": "/api/cron/event-push?locale=ko", "schedule": "30 10 5 1 *" },
+    { "path": "/api/cron/event-push?locale=ja", "schedule": "35 10 5 1 *" },
+    { "path": "/api/cron/event-push?locale=en", "schedule": "45 12 5 1 *" },
     {
       "path": "/api/cron/weekly-preview-push?dry=1",
       "schedule": "7 11 * * 6"

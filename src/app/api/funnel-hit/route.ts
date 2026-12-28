@@ -243,7 +243,7 @@ export async function POST(req: NextRequest) {
           await bump(key);
           if (reverse.route) await bump(key + ':' + reverse.route);
         }
-        if (st === 'push_open' && (s === 'push_morning_mine' || s === 'push_morning_control'))
+        if (st === 'push_open' && s?.startsWith('push_morning_'))
           await bump(funnelKeys(ns, day, st, 'push_morning', p).main);
         if (st === 'push_open' && (s === 'push_closing_why' || s === 'push_closing_control'))
           await bump(funnelKeys(ns, day, st, 'push_closing', p).main);

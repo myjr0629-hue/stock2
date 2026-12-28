@@ -408,6 +408,21 @@ export function sectorPairReasons(text: string): string[] {
     return [...new Set(out)];
 }
 
+/**
+ * 공포·탐욕 구절에서 «증시의 하락»을 말하는 명사를 가린다 — «지수 52는 중립으로 하락에도 심리가 흔들리지 않았다»가 «지수가 하락했다»로 읽혀
+ *   ko 생성이 거의 모두 떨어졌다(2026-12-29 운영 실측). 서술어(«52로 하락했다»·«중립으로 하락했습니다»)는 가리지 않는다.
+ */
+function maskMarketMove(phrase: string, numberEnd: number): string {
+    const NOUN = '(?:하락|상승|급락|급등|반등|약세|강세|下落|上昇|急落|急騰|反発)';
+    const hide = (x: string) => '□'.repeat(x.length);
+    const out = phrase.replace(new RegExp(`${NOUN}(?=\\s?(?:에도|속에서도|にも|でも))`, 'g'), hide);
+    const zone = out.slice(numberEnd).search(/중립|공포|탐욕|中立|恐怖|強欲/);
+    if (zone < 0) return out;
+    // 구간 낱말로 지수 이야기가 끝난 뒤의 «하락이·하락을»은 증시의 것
+    const from = numberEnd + zone;
+    return out.slice(0, from) + out.slice(from).replace(new RegExp(`${NOUN}(?=(?:이|을|은|의|까지|が|は|を|の)(?!어|하|됐|되))`, 'g'), hide);
+}
+
 /** 재료 지표 숫자·방향 대조 — 사유: tactical:driver-value:<id> · tactical:driver-direction:<id> · tactical:driver-unsupported-change:<id> */
 export function driverClaimReasons(text: string, drivers: string, observations = ''): string[] {
     if (!text) return [];
@@ -495,7 +510,8 @@ export function driverClaimReasons(text: string, drivers: string, observations =
         // 방향어 — 이름과 숫자 사이 + 마지막 숫자 바로 뒤 12자(다른 주어의 동사를 빌리지 않게)
         if (m.sp.change !== undefined) {
             const last = mine[mine.length - 1];
-            const span = text.slice(m.end, Math.min(stop, Math.max(last.end, m.end) + 12));
+            const spanEnd = Math.min(stop, Math.max(last.end, m.end) + 12);
+            const span = m.sp.id === 'feargreed' ? maskMarketMove(text.slice(m.end, spanEnd + 8), last.end - m.end).slice(0, spanEnd - m.end) : text.slice(m.end, spanEnd);
             const before = m.at > last.index ? text.slice(last.end, m.at) : '';
             const words = span + ' ' + before;
             const up = DIR_UP.test(words), down = DIR_DOWN.test(words);

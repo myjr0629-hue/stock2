@@ -71,7 +71,7 @@ console.log('종목 메타 3개 언어 · 데이터 조합 · 길이 · ETF · �
     for (const t of FLOW_TICKERS) {
       const m = stockMetadata(l, t, full);
       assert.ok(m.title.length <= 75 && m.description.length <= 170, `${l} ${t} ${m.title.length}/${m.description.length}`);
-      assert.ok(m.title.includes(t) && !m.title.includes(`${t}(${t})`) && !/ETF\) ?ETF/.test(m.title), m.title);
+      assert.ok(m.title.includes(t) && !m.title.startsWith(`${t}(${t})`) && !/ETF\) ?ETF/.test(m.title), m.title);
     }
   }
   assert.equal(stockMetadata('ko', 'PEP', { ...empty, hasNews: true }).title, '펩시코(PEP) 주가 오늘 · 뉴스 | SIGNUM 미국 주식 앱');

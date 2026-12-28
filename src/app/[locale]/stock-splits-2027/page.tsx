@@ -1,4 +1,6 @@
 // /[locale]/stock-splits-2027 — 「미국 주식 액면분할 2027」. 공개·색인 대상, 저장 자료만(공급사 호출 0). (2026-12-27)
+import { SPCX_COPY } from '@/lib/seo/spcxLockup';
+import { ANT_COPY } from '@/lib/seo/antLockup';
 import type { Metadata } from 'next';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
@@ -93,6 +95,8 @@ export default async function StockSplitsPage({ params }: P) {
       <div className="mv-more">
         <a href={priceDatePath(l)}>{PRICE_COPY[l].h1}</a>
         <a href={`/${l}/nasdaq-100-changes`}>{NDX_COPY[l].link}</a>
+        <a href={`/${l}/anthropic-lockup`}>{ANT_COPY[l].link}</a>
+        <a href={`/${l}/spacex-lockup`}>{SPCX_COPY[l].link}</a>
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>

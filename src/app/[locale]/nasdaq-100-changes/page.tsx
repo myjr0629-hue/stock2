@@ -1,3 +1,5 @@
+import { SPCX_COPY } from '@/lib/seo/spcxLockup';
+import { ANT_COPY } from '@/lib/seo/antLockup';
 import type { Metadata } from 'next';
 import { WebOnlyAppLink } from '@/components/seo/EarningsAppBar';
 import ndx from '@/data/ndx.json';
@@ -122,6 +124,8 @@ export default async function NdxChangesPage({ params }: Props) {
       {c.faq.map(([q, a]) => <section key={q}><h3>{q}</h3><p>{dates(a)}</p></section>)}
       <h2>{common.more}</h2>
       <div className="mv-more">
+        <a href={`/${l}/anthropic-lockup`}>{ANT_COPY[l].link}</a>
+        <a href={`/${l}/spacex-lockup`}>{SPCX_COPY[l].link}</a>
         <a href={`/${l}/stock-splits-2027`}>{SPLIT_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>

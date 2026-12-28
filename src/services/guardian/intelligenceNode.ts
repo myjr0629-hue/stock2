@@ -964,6 +964,13 @@ ${sourceText}`;
 }
 
 /** 모델 호출 — 실패하면 null(예전처럼 «Insight generation failed…» 글자를 돌려주지 않는다: 그 글자가 화면에 나갔다). */
+/** 공포·탐욕 지수 «변화» 사유로 떨어진 글은 그 구절을 기록에 남긴다 — 앞 90자만으로는 오탐인지 알 수 없다(2026-12-29) */
+function fearGreedPhrase(text: string | null | undefined, reasons: readonly string[]): string {
+    if (!text || !reasons.some(r => r.endsWith(':feargreed'))) return '';
+    const m = /공포\s?[·・&]?\s?탐욕|Fear\s?(?:&|and)\s?Greed|恐怖\s?[·・&]?\s?強欲/i.exec(text);
+    return m ? ` [지수 구절: ${text.slice(Math.max(0, m.index - 25), m.index + 75).replace(/\s+/g, ' ')}]` : '';
+}
+
 async function callInsightModel(prompt: string, locale: Locale, label: string, retry = false): Promise<string | null> {
     try {
         const result = await callRecovery({
@@ -1257,7 +1264,7 @@ export class IntelligenceNode {
                 if (g.ok && !isPlaceholder(g.text)) into[l] = { tpl: g.tpl, basis: nums, session: type === 'reality' ? promptSession(buildPrompt(l)) : undefined, ...(type === 'reality' ? { futures: promptHasFuturesFacts(buildPrompt(l)), futuresPct: promptFuturesPct(buildPrompt(l)), drivers: tacticalDriverSnapshot(buildPrompt(l)) } : {}) };
                 else {
                     failed[l] = g.reasons.length ? g.reasons : ['placeholder'];
-                    if (!dryRows) console.warn(`[InsightGate] REJECT generated ${type}/${l} (tri: ${failed[l]!.join(' | ')}) :: ${previewForLog(r)}`);
+                    if (!dryRows) console.warn(`[InsightGate] REJECT generated ${type}/${l} (tri: ${failed[l]!.join(' | ')}) :: ${previewForLog(r)}${fearGreedPhrase(r, failed[l]!)}`);
                 }
             }
             return failed;
@@ -1390,12 +1397,12 @@ export class IntelligenceNode {
         let raw = await callInsightModel(prompt, locale, label);
         let gated = raw !== null ? gateText(type, tokenizeInsight(type, raw, nums), locale, nums, nums, true, tacticalPrompts?.(locale)) : null;
         if (raw !== null && gated && !gated.ok) {
-            console.warn(`[InsightGate] REJECT generated ${type}/${locale} (1/2: ${gated.reasons.join(' | ')}) :: ${previewForLog(raw)}`);
+            console.warn(`[InsightGate] REJECT generated ${type}/${locale} (1/2: ${gated.reasons.join(' | ')}) :: ${previewForLog(raw)}${fearGreedPhrase(raw, gated.reasons)}`);
             if (Date.now() - started < RETRY_BUDGET_MS) {
                 raw = await callInsightModel(prompt + CORRECTIVE_INSTRUCTION[locale](gated.reasons), locale, `${label}/retry`, true);
                 gated = raw !== null ? gateText(type, tokenizeInsight(type, raw, nums), locale, nums, nums, true, tacticalPrompts?.(locale)) : null;
                 if (raw !== null && gated && !gated.ok) {
-                    console.warn(`[InsightGate] REJECT generated ${type}/${locale} (2/2: ${gated.reasons.join(' | ')}) :: ${previewForLog(raw)}`);
+                    console.warn(`[InsightGate] REJECT generated ${type}/${locale} (2/2: ${gated.reasons.join(' | ')}) :: ${previewForLog(raw)}${fearGreedPhrase(raw, gated.reasons)}`);
                 }
             }
             // 예측어만 걸렸으면 그 문장을 빼고 쓴다(사유가 forecast 뿐일 때)

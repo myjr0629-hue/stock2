@@ -156,7 +156,7 @@ const EXTRA = LIB.CALENDAR_ONLY_EARNINGS.map((c) => c.ticker);
   // 12/24: ORCL 12/14 회사 일정 공지(장 마감 후) 추가 · MU 12/17 시간대를 실적 보도자료 공개 시각으로 채워 해시를 갱신했다 — 캘린더 전용 종목은 여전히 0
   // 12/25: 1월 회사 일정 공지 VLO·CHTR·REGN 과 지난 SPCX 10/20 추가로 해시를 갱신했다 — 캘린더 전용 종목은 여전히 0
   await t('CONFIRMED_EARNINGS(영수증 크론·SEO·오늘 볼 것·알림) 해시 = 고정값 · 캘린더 전용 종목 0', () => {
-    assert.equal(sha(CONF.CONFIRMED_EARNINGS.map((x) => `${x.ticker}|${x.date}|${x.hour}`)), '1118bf1f7d1f2cff344076bbd336939b5b12813eab8c322832a02f56cd9fcd2b');
+    assert.equal(sha(CONF.CONFIRMED_EARNINGS.map((x) => `${x.ticker}|${x.date}|${x.hour}`)), '67652a296d24552075b9c9e44322c658e7fd47a1bb4e29edcf6cfa9a66f0e782');
     for (const x of EXTRA) assert.ok(!CONF.CONFIRMED_EARNINGS.some((c) => c.ticker === x), `${x} 가 공통 공지 목록에 있다`);
   });
 

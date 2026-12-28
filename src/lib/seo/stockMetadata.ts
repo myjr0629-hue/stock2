@@ -1,5 +1,13 @@
 import { isEtf } from './etfSet';
 import { tickerName } from '@/lib/app/tickerNames';
+import { companyNames } from './earningsPage';
+
+// 앱 이름표에 없는 종목은 공개 실적 화면의 이름을 쓴다(12/29 GM·페덱스·앤트로픽 등 437곳이 티커만 나왔다).
+function publicName(ticker: string, loc: 'en' | 'ko' | 'ja'): string {
+  const name = tickerName(ticker, loc)
+    || (companyNames(ticker)?.[loc] ?? '').replace(/ \((?:The|Class \w)\)$/, '').replace(/,? (?:Inc\.?|Incorporated|Corporation|Corp\.?|Company|plc|N\.V\.|Ltd\.?|Limited)$/i, '');
+  return name.toUpperCase() === ticker || name.length > 33 ? '' : name;
+}
 
 /** Inputs come from the public page's freshness checks and company-announced earnings window. */
 type StockFacts = {
@@ -23,13 +31,15 @@ export function stockMetadata(locale: string, ticker: string, facts: StockFacts)
   const price = usd(facts.price);
   const why = hasAi || hasNews;
   // 2026-12-27 한국어·일본어 — 사람은 «펩시코 주가»로 찾는데 제목에 티커만 있었다(ko 28일 노출 213·클릭 0). 이름표에 없는 종목은 그대로.
-  const localName = locale === 'ko' || locale === 'ja' ? tickerName(ticker, locale) : '';
+  const localName = locale === 'ko' || locale === 'ja' ? publicName(ticker, locale) : '';
   const named = !localName || localName === ticker ? '' : etf ? `${ticker}(${localName})` : `${localName}(${ticker})`;
   const subject = named || ticker;
   const nameHasEtf = etf && !!named && localName.includes('ETF');
   if (locale === 'ko') {
     const asset = nameHasEtf ? '가격' : etf ? 'ETF 가격' : '주가';
-    const title = [`${subject} ${asset} 오늘`, hasAi ? '왜 움직였나 AI 한 줄' : '', hasNews && '뉴스', date && '실적일'].filter(Boolean).join(' · ');
+    const titleOf = (ai: boolean) => [`${subject} ${asset} 오늘`, ai ? '왜 움직였나 AI 한 줄' : '', hasNews && '뉴스', date && '실적일'].filter(Boolean).join(' · ');
+    // 이름이 길면 AI 문구부터 뺀다
+    const title = titleOf(hasAi).length <= 58 ? titleOf(hasAi) : titleOf(false);
     const description = [
       price ? `${subject} ${asset} 최근값은 ${price}입니다.` : `SIGNUM 앱에서 ${subject}의 현재 가격을 확인하세요.`,
       hasAi && 'AI 한 줄 해석으로 주가 움직임을 살펴보세요.', hasNews && '관련 뉴스도 함께 확인하세요.',
@@ -40,7 +50,9 @@ export function stockMetadata(locale: string, ticker: string, facts: StockFacts)
   }
   if (locale === 'ja') {
     const asset = nameHasEtf ? '価格' : etf ? 'ETF価格' : '株価';
-    const title = [`${subject} ${asset} 今日`, hasAi && 'なぜ動いたかAI要約', hasNews && 'ニュース', date && '決算日'].filter(Boolean).join('・');
+    const titleOf = (ai: boolean) => [`${subject} ${asset} 今日`, ai && 'なぜ動いたかAI要約', hasNews && 'ニュース', date && '決算日'].filter(Boolean).join('・');
+    // 이름이 길면 AI 문구부터 뺀다
+    const title = titleOf(hasAi).length <= 58 ? titleOf(hasAi) : titleOf(false);
     const description = [
       price ? `${subject}の直近の${asset}は${price}です。` : `SIGNUMアプリで${subject}の${asset}を確認できます。`,
       hasAi && '値動きの背景をAIが一行で要約。', hasNews && '関連ニュースも掲載。',
@@ -52,7 +64,7 @@ export function stockMetadata(locale: string, ticker: string, facts: StockFacts)
 
   // 2026-12-26 «smh» 검색에 주 5,045번 노출(7.9위)되고 클릭 0 — 무슨 종목인지·지금 얼마인지·무엇을 보여 주는지를 사람 문장으로 쓴다.
   const asset = etf ? 'ETF' : 'Stock';
-  const name = tickerName(ticker, 'en');
+  const name = publicName(ticker, 'en');
   const topics = [hasAi && 'AI', hasNews && 'News', date && 'Earnings'].filter(Boolean).join(', ');
   const titleOf = (n: boolean, t: boolean) =>
     `${ticker} ${asset} Price Today${n && name ? ` (${name})` : ''}${why ? ' & Why It Moved' : ''}${t && topics ? ` — ${topics}` : ''} | SIGNUM`;

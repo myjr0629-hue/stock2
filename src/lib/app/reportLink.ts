@@ -59,11 +59,21 @@ export function closingTap(data: Record<string, string> | undefined, locale: str
 
 export function morningTap(data: Record<string, string> | undefined, locale: string) {
     if (data?.type !== 'morning') return null;
-    if (data.src === 'push_morning_mine' && typeof data.t === 'string' && TICKER_RE.test(data.t)) {
-        return { src: 'push_morning_mine', target: closingStockPath(locale, data.t) } as const;
+    if ((data.src === 'push_morning_mine' || data.src === 'push_morning_pop') && typeof data.t === 'string' && TICKER_RE.test(data.t)) {
+        return { src: data.src, target: closingStockPath(locale, data.t) } as const;
     }
-    const src = data.src === 'push_morning_control' ? 'push_morning_control' : 'push_morning';
+    const src = data.src === 'push_morning_control' || data.src === 'push_morning_popctl' ? data.src : 'push_morning';
     return { src, target: reportPushPath('morning', locale)! } as const;
+}
+
+export function yearRecapTap(data: Record<string, string> | undefined, locale: string) {
+    if (data?.type !== 'year_recap') return null;
+    return closingStockPath(locale, typeof data.t === 'string' && TICKER_RE.test(data.t) ? data.t : 'NVDA');
+}
+
+export function marketEventTap(data: Record<string, string> | undefined, locale: string) {
+    if (data?.type !== 'market_event' || typeof data.t !== 'string' || !TICKER_RE.test(data.t)) return null;
+    return closingStockPath(locale, data.t);
 }
 
 export const crossBriefUrl = (date: unknown): string => {

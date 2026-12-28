@@ -7,7 +7,7 @@ import { isCurrentPre, nightWindow, type NightWindow } from '@/lib/nightQuote';
 import { nextTradingDate } from '@/lib/signals/calendar';
 
 type Mode = 'off' | 'half' | 'all';
-type Arm = 'mine' | 'control';
+type Arm = 'mine' | 'control' | 'pop' | 'popControl';
 type Example = { ticker: string; title: string; body: string };
 type Picked = { arm: Arm; example: Example };
 export interface MorningSummary {
@@ -15,11 +15,20 @@ export interface MorningSummary {
   split: 'half' | 'all';
   mine: { targets: number; sent: number };
   control: { targets: number; sent: number };
+  /** 종목을 담지 않은 기기 — morning-pop:mode 가 켜졌을 때만 */
+  pop?: { targets: number; sent: number };
+  popControl?: { targets: number; sent: number };
   skipped: Record<string, number>;
   examples?: Record<Loc, Example[]>;
 }
 
 export const MORNING_MINE_SWITCH = 'morning-mine:mode';
+export const MORNING_POP_SWITCH = 'morning-pop:mode';
+// 종목을 담지 않은 기기에는 많이 찾는 종목 가운데 그날 프리마켓에서 가장 크게 움직인 하나를 보낸다.
+export const POPULAR = ['NVDA', 'TSLA', 'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'META', 'AMD', 'AVGO', 'MU', 'PLTR', 'NFLX', 'COIN', 'MSTR', 'INTC', 'TSM'];
+export const MORNING_SRC = {
+  mine: 'push_morning_mine', control: 'push_morning_control', pop: 'push_morning_pop', popControl: 'push_morning_popctl',
+} as const;
 export const MORNING_PREPARE_MS = 2000;
 const timeout = new Error('morning deadline');
 async function bounded<T>(work: () => Promise<T>, deadline: number): Promise<T> {
@@ -35,11 +44,11 @@ async function bounded<T>(work: () => Promise<T>, deadline: number): Promise<T> 
   } finally { clearTimeout(timer); }
 }
 
-export async function morningMode(deadline = Infinity): Promise<Mode> {
+export async function morningMode(deadline = Infinity, key: string = MORNING_MINE_SWITCH): Promise<Mode> {
   try {
     const mode = await bounded(async () => {
       const { getFromCache } = await import('@/services/redisClient');
-      return getFromCache<unknown>(MORNING_MINE_SWITCH);
+      return getFromCache<unknown>(key);
     }, Math.min(deadline, Date.now() + 1500));
     return mode === 'half' || mode === 'all' ? mode : 'off';
   } catch { return 'off'; }
@@ -136,7 +145,7 @@ function preCopy(ticker: string, change: number, locale: Loc): Example {
   return { ticker, title, body };
 }
 
-async function candidates(records: ClosingRecord[], day: string, summary: MorningSummary, deadline: number) {
+async function candidates(records: ClosingRecord[], day: string, summary: MorningSummary, deadline: number, popMode: Mode) {
   const selected = new Map<string, Picked>();
   const skip = (reason: string) => { summary.skipped[reason] = (summary.skipped[reason] ?? 0) + 1; };
   const start = Date.now();
@@ -160,19 +169,21 @@ async function candidates(records: ClosingRecord[], day: string, summary: Mornin
   const earnings = new Set<OverlayRow>();
   for (const { token, locale, data } of records) {
     if (Date.now() >= deadline) throw timeout;
-    const tickers = sanitizeTickers(data?.watchlist?.t);
-    if (!tickers?.length || (data?.app && data.app !== 'signum')) { skip('no_watchlist'); continue; }
+    const own = sanitizeTickers(data?.watchlist?.t);
+    const pop = !own?.length;
+    if ((pop && popMode === 'off') || (data?.app && data.app !== 'signum')) { skip('no_watchlist'); continue; }
+    const tickers = pop ? POPULAR : own!;
     const event = events.find(e => tickers.includes(e.ticker));
     if (event) earnings.add(event);
     else for (const t of tickers) needed.add(t);
-    devices.push({ token, locale, tickers, event });
+    devices.push({ token, locale, tickers, event, pop });
   }
   const [quotes, widths] = await Promise.all([readQuotes([...needed], deadline), readWidths([...earnings], w, deadline)]);
   const now = Date.now();
   if (now >= deadline || now >= w.end) throw timeout;
   const changes = new Map<string, ReturnType<typeof preChange>>();
   for (const [t, row] of quotes) changes.set(t, preChange(t, row, w, now));
-  for (const { token, locale, tickers, event } of devices) {
+  for (const { token, locale, tickers, event, pop } of devices) {
     if (Date.now() >= deadline) throw timeout;
     let example: Example;
     if (event) {
@@ -190,31 +201,34 @@ async function candidates(records: ClosingRecord[], day: string, summary: Mornin
       if (!ticker) { skip(reason); continue; }
       example = preCopy(ticker, best, locale);
     }
-    const arm = summary.split === 'all' || parseInt(devKey('morning-mine:' + token)[0], 16) < 8 ? 'mine' : 'control';
+    const treated = (pop ? popMode : summary.split) === 'all'
+      || parseInt(devKey((pop ? 'morning-pop:' : 'morning-mine:') + token)[0], 16) < 8;
+    const arm: Arm = pop ? treated ? 'pop' : 'popControl' : treated ? 'mine' : 'control';
     selected.set(token, { arm, example });
-    summary[arm].targets++;
+    summary[arm]!.targets++;
     const examples = summary.examples?.[locale];
     if (examples && examples.length < 3 && !examples.some(x => x.ticker === example.ticker)) examples.push(example);
   }
   return selected;
 }
 
-export async function prepareMorningMine(records: ClosingRecord[], day: string, mode: Mode, dry = false, end = Infinity) {
+export async function prepareMorningMine(records: ClosingRecord[], day: string, mode: Mode, dry = false, end = Infinity, popMode: Mode = 'off') {
   const empty = (): MorningSummary => ({
     mode, split: mode === 'all' ? 'all' : 'half', mine: { targets: 0, sent: 0 }, control: { targets: 0, sent: 0 },
+    ...(popMode === 'off' ? {} : { pop: { targets: 0, sent: 0 }, popControl: { targets: 0, sent: 0 } }),
     skipped: {}, ...(dry ? { examples: { ko: [], en: [], ja: [] } } : {}),
   });
   let summary = empty();
   let selected = new Map<string, Picked>();
   const deadline = Math.min(end, Date.now() + MORNING_PREPARE_MS);
   try {
-    if (mode !== 'off' || dry) selected = await bounded(() => candidates(records, day, summary, deadline), deadline);
+    if (mode !== 'off' || dry) selected = await bounded(() => candidates(records, day, summary, deadline, popMode), deadline);
   } catch (err) {
     summary = empty();
     summary.skipped[err === timeout || Date.now() >= deadline ? 'timeout' : 'unavailable'] = records.length;
   }
   return { summary, selected, accepted(token: string) {
     const pick = selected.get(token);
-    if (pick) summary[pick.arm].sent++;
+    if (pick) summary[pick.arm]!.sent++;
   } };
 }
