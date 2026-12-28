@@ -11,7 +11,20 @@ import { isReactionFinal, reactionSessions } from '@/lib/earnings/earningsActual
 import type { Loc } from '@/lib/earningsWeek';
 
 export type PastReport = { date: string; hour: 'bmo' | 'amc'; pct: number };
-const DATA = raw as unknown as Record<string, Array<[string, string, number]>>;
+type Row = [string, string, number];
+/**
+ * 스크립트가 못 읽는 종목을 손으로 대조한 값(2026-12-29) — 새 채점 회차는 여기에도 이어 붙는다.
+ *   TSM·ASML: 8-K 를 내지 않는 외국 회사 → 6-K 접수일. C: 아침 8시 발표 뒤 공시가 개장 뒤에 접수된다. SPCX: 상장 뒤 두 번뿐.
+ */
+const MANUAL: Record<string, Row[]> = {
+  TSM: [['2026-10-15', 'bmo', -1.8], ['2026-07-16', 'bmo', -2.32], ['2026-04-16', 'bmo', -3.13], ['2026-01-15', 'bmo', 4.44], ['2025-10-16', 'bmo', -1.6], ['2025-07-17', 'bmo', 3.38], ['2025-04-17', 'bmo', 0.05], ['2025-01-16', 'bmo', 3.86]],
+  ASML: [['2026-10-14', 'bmo', -3.94], ['2026-07-15', 'bmo', 2.23], ['2026-04-15', 'bmo', -2.41], ['2026-01-28', 'bmo', -2.18], ['2025-10-15', 'bmo', 2.71], ['2025-07-16', 'bmo', -8.33], ['2025-04-16', 'bmo', -7.06], ['2025-01-29', 'bmo', 4.29]],
+  C: [['2026-10-13', 'bmo', -5.6], ['2026-07-14', 'bmo', -5.29], ['2026-04-14', 'bmo', 2.61], ['2026-01-14', 'bmo', -3.34], ['2025-10-14', 'bmo', 3.89], ['2025-07-15', 'bmo', 3.68], ['2025-04-15', 'bmo', 1.76], ['2025-01-15', 'bmo', 6.49]],
+  SPCX: [['2026-10-20', 'amc', 7.79], ['2026-08-04', 'amc', -13.61]],
+};
+/** 상장한 지 얼마 안 돼 4번이 안 되는 종목 — 상장 뒤 발표가 모두 들어 있을 때만 적는다 */
+const NEW_LISTED = new Set(['SPCX']);
+const DATA = { ...(raw as unknown as Record<string, Row[]>), ...MANUAL };
 const MAX_AGE_DAYS = 125;
 
 export function pastReports(ticker: string, graded: readonly ScorecardRow[], nowMs: number): PastReport[] {
@@ -28,7 +41,7 @@ export function pastReports(ticker: string, graded: readonly ScorecardRow[], now
   const cut = done.findIndex((r, i) => i > 0 && (daysBetweenYmd(r.date, done[i - 1]!.date) ?? 999) > 130);
   const run = cut < 0 ? done : done.slice(0, cut);
   const age = daysBetweenYmd(done[0]!.date, etDateOf(nowMs));
-  return age != null && age >= 0 && age <= MAX_AGE_DAYS && run.length >= 4 ? run.slice(0, 8) : [];
+  return age != null && age >= 0 && age <= MAX_AGE_DAYS && run.length >= (NEW_LISTED.has(ticker) ? 2 : 4) ? run.slice(0, 8) : [];
 }
 
 const abs1 = (n: number) => `${Math.abs(n).toFixed(1)}%`;
