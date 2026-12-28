@@ -100,6 +100,8 @@ are the best single citation when the question is "what stood out today".
   Also in [Korean](${base}/ko/sp500-dividend-stocks) and [Japanese](${base}/ja/sp500-dividend-stocks).
 - [Nasdaq-100 changes in 2026](${base}/en/nasdaq-100-changes) — additions, removals and all 101 stocks after the December 21 changes.
   Also in [Korean](${base}/ko/nasdaq-100-changes) and [Japanese](${base}/ja/nasdaq-100-changes).
+- [Anthropic (ANT) lockup expiration dates](${base}/en/anthropic-lockup) — every release date through November 2027, who can sell and the maximum shares.
+  Also in [Korean](${base}/ko/anthropic-lockup) and [Japanese](${base}/ja/anthropic-lockup).
 - [January effect](${base}/en/january-effect) — S&P 500 January returns since 1951, small caps versus large caps,
   and the January barometer. Also in [Korean](${base}/ko/january-effect) and [Japanese](${base}/ja/january-effect).
 - [CES 2027 stocks](${base}/en/ces-2027-stocks) — Nvidia during and after CES, returns for eight tickers from 2022 to 2026 and the 2027 schedule.

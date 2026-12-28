@@ -141,6 +141,7 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
     entries.push({ url: `${base}/${loc}/january-effect`, lastModified: session, changeFrequency: 'daily', priority: 0.8, alternates: langAlternates(base, '/january-effect') });
     entries.push({ url: `${base}/${loc}/ces-2027-stocks`, lastModified: session, changeFrequency: 'daily', priority: 0.8, alternates: langAlternates(base, '/ces-2027-stocks') });
     entries.push({ url: `${base}/${loc}/nasdaq-100-changes`, changeFrequency: 'weekly', priority: 0.8, alternates: langAlternates(base, '/nasdaq-100-changes') });
+    entries.push({ url: `${base}/${loc}/anthropic-lockup`, changeFrequency: 'weekly', priority: 0.8, alternates: langAlternates(base, '/anthropic-lockup') });
     entries.push({ url: `${base}/${loc}/sp500-dividend-stocks`, changeFrequency: 'weekly', priority: 0.8, alternates: langAlternates(base, '/sp500-dividend-stocks') });
     // 영수증 허브. 변경 시각을 알 수 없어 lastModified는 주장하지 않는다.
     entries.push({

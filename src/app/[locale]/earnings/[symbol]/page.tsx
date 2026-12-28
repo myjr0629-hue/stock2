@@ -3,6 +3,7 @@
 //   문구·판정은 lib/seo/earningsPage.ts, 읽기는 services/earningsPageService.ts(저장본만 · 공급사 호출 0).
 //   색인 기준을 충족하지 못하면 noindex,follow — 사이트맵도 같은 판정(indexableTickers)으로만 싣는다.
 // ============================================================================
+import { ANT_COPY } from '@/lib/seo/antLockup';
 import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
 import { PRICE_COPY, priceDatePath } from '@/lib/seo/priceOnDate';
@@ -341,6 +342,7 @@ export default async function EarningsTickerPage(props: Props) {
           {hasFlow && <a href={`/${l}/flow/${ticker}`}>{c.moreFlow(ticker)}</a>}
           {splitLink(ticker, l) && <a href={splitPath(l, ticker)}>{splitLink(ticker, l)}</a>}
           <a href={earningsPath(l)}>{c.moreHub}</a>
+          {ticker === 'ANT' && <a href={`/${l}/anthropic-lockup`}>{ANT_COPY[l].link}</a>}
           <a href={`/${l}/earnings-week`}>{c.moreWeek}</a>
           {stats && <a href={`/${l}/earnings-moves`}>{MOVES_COPY[l].link}</a>}
           <a href={`/${l}/receipts/earnings`}>{c.moreReceipts}</a>
