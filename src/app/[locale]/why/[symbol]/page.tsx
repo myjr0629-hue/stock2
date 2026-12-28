@@ -1,3 +1,4 @@
+import { OPENAI_COPY } from '@/lib/seo/openaiIpo';
 import { SPCX_COPY } from '@/lib/seo/spcxLockup';
 import { ANT_COPY } from '@/lib/seo/antLockup';
 import { CES_COPY } from '@/lib/seo/ces';
@@ -129,6 +130,7 @@ export default async function WhyTickerPage(props: Props) {
     <p><a href={averagePricePath(l)}>{AVG_COPY[l].link}</a></p>
     <p><a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a></p>
     {ticker === 'SPCX' && <p><a href={`/${l}/spacex-lockup`}>{SPCX_COPY[l].link}</a></p>}
+    {ticker === 'MSFT' && <p><a href={`/${l}/openai-ipo`}>{OPENAI_COPY[l].link}</a></p>}
     {ticker === 'ANT' && <p><a href={`/${l}/anthropic-lockup`}>{ANT_COPY[l].link}</a></p>}
     <p><a href={whyPath(l, WHY_BUSINESS_PATH)}>{WHY_BUSINESS_COPY[l].link}</a></p>
   </WhyPage>;

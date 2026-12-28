@@ -6,6 +6,7 @@ import { ANT_COPY, ANT_FILING, EVENTS, FIXED, lockupState, shares } from '@/lib/
 import { EP_LOCALES, toLoc } from '@/lib/seo/earningsPage';
 import { NDX_COPY } from '@/lib/seo/ndxChanges';
 import { LOCKUP_CSS, RANK_CSS } from '@/lib/seo/rankPageCss';
+import { OPENAI_COPY } from '@/lib/seo/openaiIpo';
 import { SPCX_COPY } from '@/lib/seo/spcxLockup';
 import { longDate, SPLIT_COPY } from '@/lib/seo/stockSplits';
 import { whyPath } from '@/lib/seo/whyPage';
@@ -87,6 +88,7 @@ export default async function AntLockupPage({ params }: Props) {
         <a href={`/${l}/earnings/ANT`}>{c.earnings}</a>
         <a href={whyPath(l, 'ANT')}>{c.why}</a>
         <a href={`/${l}/spacex-lockup`}>{SPCX_COPY[l].link}</a>
+        <a href={`/${l}/openai-ipo`}>{OPENAI_COPY[l].link}</a>
         <a href={`/${l}/nasdaq-100-changes`}>{NDX_COPY[l].link}</a>
         <a href={`/${l}/stock-splits-2027`}>{SPLIT_COPY[l].link}</a>
       </div>

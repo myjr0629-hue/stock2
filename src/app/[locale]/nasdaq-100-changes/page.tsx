@@ -1,3 +1,4 @@
+import { OPENAI_COPY } from '@/lib/seo/openaiIpo';
 import { SPCX_COPY } from '@/lib/seo/spcxLockup';
 import { ANT_COPY } from '@/lib/seo/antLockup';
 import type { Metadata } from 'next';
@@ -126,6 +127,7 @@ export default async function NdxChangesPage({ params }: Props) {
       <div className="mv-more">
         <a href={`/${l}/anthropic-lockup`}>{ANT_COPY[l].link}</a>
         <a href={`/${l}/spacex-lockup`}>{SPCX_COPY[l].link}</a>
+        <a href={`/${l}/openai-ipo`}>{OPENAI_COPY[l].link}</a>
         <a href={`/${l}/stock-splits-2027`}>{SPLIT_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>

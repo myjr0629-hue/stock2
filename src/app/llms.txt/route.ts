@@ -104,6 +104,8 @@ are the best single citation when the question is "what stood out today".
   Also in [Korean](${base}/ko/anthropic-lockup) and [Japanese](${base}/ja/anthropic-lockup).
 - [SpaceX (SPCX) lockup expiration dates](${base}/en/spacex-lockup) — the releases left in 2027, including Elon Musk's, and SPCX's move on each past release day.
   Also in [Korean](${base}/ko/spacex-lockup) and [Japanese](${base}/ja/spacex-lockup).
+- [OpenAI IPO date](${base}/en/openai-ipo) — what is confirmed, how long SpaceX and Anthropic took from filing to first trade, and the public companies that own part of OpenAI.
+  Also in [Korean](${base}/ko/openai-ipo) and [Japanese](${base}/ja/openai-ipo).
 - [January effect](${base}/en/january-effect) — S&P 500 January returns since 1951, small caps versus large caps,
   and the January barometer. Also in [Korean](${base}/ko/january-effect) and [Japanese](${base}/ja/january-effect).
 - [CES 2027 stocks](${base}/en/ces-2027-stocks) — Nvidia during and after CES, returns for eight tickers from 2022 to 2026 and the 2027 schedule.
