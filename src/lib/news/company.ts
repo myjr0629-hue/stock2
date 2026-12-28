@@ -13,6 +13,7 @@
 //     관련 최신 5건이 대체로 더 새롭다(NKE 3·31·44분 vs 110·119·123분). 예외는 위의 일반 단어 이름뿐.
 // ============================================================================
 import { tickerName } from '@/lib/app/tickerNames';
+import { MOVE_NAMES } from './moveNames';
 
 /** 제목이 회사를 부르는 짧은 이름 — 이름표의 정식 이름과 다를 때만 적는다(9/30 제목 실측) */
 const HEADLINE_ALIASES: Record<string, string[]> = {
@@ -30,7 +31,7 @@ const QUERY_OVERRIDE: Record<string, string> = {
 };
 
 /** 벤더 회사명의 법인 꼬리를 뗀다: "Micron Technology Inc" → "Micron Technology", "Alphabet Inc Class A" → "Alphabet" */
-const CORP_TAIL = /[,\s]+(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|n\.?v|s\.?a|ag|se|l\.?p|llc|holdings?|group|class [a-c]|common stock|ordinary shares|adrs?|ads)\.?$/i;
+const CORP_TAIL = /[,\s]+(inc|incorporated|pbc|corp|corporation|co|company|ltd|limited|plc|n\.?v|s\.?a|ag|se|l\.?p|llc|holdings?|group|class [a-c]|common stock|ordinary shares|adrs?|ads)\.?$/i;
 export function cleanCompanyName(s: string): string {
     let n = String(s || '').replace(/\s+/g, ' ').trim();
     for (let i = 0; i < 4 && CORP_TAIL.test(n); i++) n = n.replace(CORP_TAIL, '').trim();
@@ -55,7 +56,10 @@ export function newsNamesFor(ticker: string, vendorName?: string | null): NewsNa
         return { query: QUERY_OVERRIDE[t] || table, titleNames: [titleName, ...(HEADLINE_ALIASES[t] || [])] };
     }
     const name = cleanCompanyName(vendorName || '');
-    if (!name || name.toUpperCase() === t) return { query: null, titleNames: [] };
+    if (!name || name.toUpperCase() === t) {
+        const known = MOVE_NAMES.get(t);
+        return known ? { query: `"${known[0]}"`, titleNames: [...known] } : { query: null, titleNames: [] };
+    }
     const titleNames = [name];
     // "Rigetti Computing" → 제목엔 "Rigetti" 가 많다. 다섯 글자 이상 고유명사일 때만 첫 단어를 쓴다.
     const first = name.split(' ')[0];
