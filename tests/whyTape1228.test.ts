@@ -37,6 +37,7 @@ test('방향이 다르거나 움직임이 작거나 이유가 없으면 원래 �
   none(view(-2, 'pre', { quote: null }), market(-0.6, -1.1));
   none(view(-2, 'pre', { now: Date.parse('2026-12-29T10:30:00Z') }), market(-0.6, -1.1));   // 다음 날 새벽엔 «오늘»이 아니다
   none(view(-2), null);
+  none(view(-2, 'pre', { ticker: 'GLD' }), market(-0.6, -1.1));   // 금·채권은 주식시장의 이유로 설명하지 않는다
 });
 
 test('오른 날도 같은 규칙', () => {

@@ -133,9 +133,13 @@ export function sectorReason(stocks: MarketStock[], direction: ReturnType<typeof
  * 종목 자체의 확인된 이유가 없는 날, 종목이 시장과 같은 방향으로 1% 이상 움직였고 시장의 이유는 확인됐을 때.
  * 시장 이유를 종목의 이유로 적지 않는다 — 제목은 등락 사실만, 설명은 «시장도 같은 방향»으로 쓴다.
  */
+/** 금·은·원유·채권·변동성 상품은 주식시장의 이유로 설명하지 않는다 — 같은 방향이어도 우연일 수 있다 */
+const NOT_EQUITY = new Set(['GLD', 'IAU', 'SLV', 'USO', 'UNG', 'TLT', 'IEF', 'SHY', 'AGG', 'BND', 'HYG', 'LQD', 'TMF', 'TMV', 'TBT', 'VXX', 'UVXY', 'SVXY', 'DBC', 'UUP']);
+
 export function withMarketReason(view: Pick<WhyView, 'ticker' | 'day' | 'now' | 'quote' | 'current'>, market: MarketView | null, l: Loc):
   { heading: Heading; reason: MarketReason } | null {
   const q = view.quote, reason = market?.reason;
+  if (NOT_EQUITY.has(view.ticker)) return null;
   if (view.current || !q || !reason || market.day !== view.day || etClock(view.now).date !== view.day) return null;
   const up = q.change > 0;
   if (Math.abs(q.change) < 1 || marketDirection(market.indices) !== (up ? 'up' : 'down')) return null;
