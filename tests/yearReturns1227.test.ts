@@ -34,9 +34,9 @@ test('종목 실적 화면의 한 줄 — 순위와 같은 값, 자료에 없는
 });
 test('S&P 500 순위 — 편입 종목만, 제외 종목 수·문구·등록', () => {
   assert.equal(SP500.size, 503);
-  const y = yearReturns(undefined, SP500); assert.ok(y.ranks.every((r) => SP500.has(r.t))); assert.equal(y.ranks.length, 493);
+  const y = yearReturns(undefined, SP500); assert.ok(y.ranks.every((r) => SP500.has(r.t))); assert.equal(y.ranks.length, 492);
   assert.ok(!y.ranks.some((r) => ['SMR', 'S', 'NET'].includes(r.t))); assert.equal(yearReturns().ranks.length > y.ranks.length, true);
-  const a = { n: 493, top: 'Moderna (MRNA)', topPct: '+750.7%', second: 'Sandisk (SNDK)', secondPct: '+194.8%', last: 'Fair Isaac (FICO)', lastPct: '−62.4%', spy: '+8.6%', up: 320, median: '+5.0%', asOf: 'Dec 24', full: false };
+  const a = { n: 492, top: 'Moderna (MRNA)', topPct: '+750.7%', second: 'Sandisk (SNDK)', secondPct: '+194.8%', last: 'Fair Isaac (FICO)', lastPct: '−62.4%', spy: '+8.6%', up: 320, median: '+5.0%', asOf: 'Dec 24', full: false };
   for (const l of ['en', 'ko', 'ja'] as const) { assert.match(SP_COPY[l].title(30, a), /S&P ?500/); assert.ok(SP_COPY[l].desc(a).length < 190, l); assert.notEqual(SP_COPY[l].link, YEAR_COPY[l].link); }
   assert.ok((PV_GROUPS as readonly string[]).includes('sp500_year')); assert.equal(isFoundingBarExcludedPath('/ja/sp500-stocks-2026'), true);
 });

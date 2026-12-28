@@ -11,7 +11,9 @@ import concurrent.futures as cf, json, math, sys, urllib.request
 BASE, YEAR = '2025-12-31', 2026
 SPLITS = {'BKNG': ('2026-04-06', 25), 'CVNA': ('2026-05-08', 5), 'KLAC': ('2026-06-12', 10), 'CRWD': ('2026-07-02', 4),
           'MNST': ('2026-08-11', 2), 'APH': ('2026-09-03', 2), 'SNDK': ('2026-11-20', 8), 'AMCR': ('2026-01-15', 1/5), 'DD': ('2026-06-24', 1/3)}
-SPINOFFS = {'HON', 'FDX', 'APTV', 'CMCSA', 'BDX', 'SPGI', 'CTVA', 'TTC', 'MIDD', 'REZI', 'NVRI', 'RNA', 'ANAB', 'MSGS'}
+SPINOFFS = {'HON', 'FDX', 'APTV', 'CMCSA', 'BDX', 'SPGI', 'CTVA', 'TTC', 'MIDD', 'REZI', 'NVRI', 'RNA', 'ANAB', 'MSGS', 'IP'}
+# 차트 자료의 기준일 종가가 거래소 종가와 다른 종목 — 540종목 전수 대조(2026-12-28)에서 하나뿐이었다(전환 전 91.93달러 × 2)
+BASE_FIX = {'AZN': 183.86}
 # 「내 종목 2026 성적표」에서 고를 수 있는 ETF — 순위에는 넣지 않는다
 ETFS = {'QQQ', 'VOO', 'VTI', 'SCHD', 'DIA', 'IWM', 'SMH', 'TQQQ', 'SOXL', 'QQQM', 'QLD', 'TSLL', 'JEPQ', 'JEPI', 'SGOV', 'SPYM'}
 NEWS_MOVES = {('MRNA', '2026-08-19')}          # 임상 3상 발표로 실제로 움직인 날
@@ -35,6 +37,7 @@ def main():
     for t, v in data.items():
         v = [x for x in v if BASE <= x[0] <= as_of]
         if t in SPINOFFS or not v or v[0][0] != BASE or v[-1][0] != as_of: skipped.append(t); continue
+        if t in BASE_FIX: v[0] = (BASE, BASE_FIX[t])
         if t in SPLITS:
             day, k = SPLITS[t]; i = next((n for n, x in enumerate(v) if x[0] >= day), 0)
             raw = math.log(v[i][1] / v[i-1][1]) if i else 0
