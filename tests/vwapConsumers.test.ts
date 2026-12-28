@@ -299,7 +299,8 @@ test('screen labels and translation keys remain identical to starting HEAD aaf27
         'src/components/intel/mobile/MobileCmdOverview.tsx', 'src/components/intel/mobile/MobileCommandPage.tsx']) {
         const code = fs.readFileSync(file, 'utf8');
         if (file === cmd) for (const key of new Set(movedKeys)) assert.ok(code.includes(`tDashboard('${key}')`), key);
-        const current = [...new Set([...labels(code), ...(file === cmd ? movedKeys : [])])].sort();
+        const inTemplate = code.includes('· {`OI ${nf(c.openInterest)}`') ? ['· OI'] : [];   // 줄바꿈 자리를 묶으려 템플릿으로 옮긴 같은 글자
+        const current = [...new Set([...labels(code).filter(x => !inTemplate.length || x !== '·'), ...inTemplate, ...(file === cmd ? movedKeys : [])])].sort();
         assert.deepEqual(current, labels(execFileSync('git', ['show', `aaf27c68a:${file}`], { encoding: 'utf8' })), file);
     }
 });
