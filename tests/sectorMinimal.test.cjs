@@ -21,6 +21,8 @@ const decl = (sf, name) => find(sf, n => ts.isVariableDeclaration(n) && n.name.g
 const dash = parse('src/app/[locale]/app-view/dash/page.tsx');
 const intel = parse('src/app/[locale]/app-view/intel/page.tsx');
 const route = parse('src/app/api/intel/cross-sector-brief/route.ts');
+const numbers = { exports: {} };
+new Function('module', 'exports', compile(read('src/lib/app/displayNumbers.ts')))(numbers, numbers.exports);
 const calc = { exports: {} };
 new Function('exports', compile(read('src/utils/calcPriceDisplay.ts')))(calc.exports);
 const fn = name => find(dash, n => ts.isFunctionDeclaration(n) && n.name?.text === name).getText(dash);
@@ -28,6 +30,7 @@ const update = find(dash, n => ts.isCallExpression(n) && n.expression.getText(da
 const home = (q, prev = [], quotesSession = 'regular') => run(`${['hasUsableQuote', 'stableChangePct', 'sessionQuote'].map(fn).join('\n')} return (${update.getText(dash)})(prev);`, { q, prev, quotesSession, ...calc.exports });
 const tile = find(dash, n => ts.isCallExpression(n) && n.expression.getText(dash) === 'sectors.map').arguments[0];
 const renderTiles = (sectors, wsData = null, active = true) => renderToStaticMarkup(run(`const shouldUseWsQuote = ${decl(dash, 'shouldUseWsQuote').initializer.getText(dash)}; return <>{sectors.map(${tile.getText(dash)})}</>;`, {
+  signedPercent: numbers.exports.signedPercent,
   sectors, require, n9: {}, SECTOR_ETF: {}, SECTOR_ICON: {}, SECTOR_COLOR: {}, locale: 'en', sectorLabel: s => s,
   wsGetPrice: () => wsData, canUseEquitySocket: () => active, ...calc.exports,
 }));
@@ -73,10 +76,10 @@ test('소켓: 기준 없는 0은 직전값 유지; 실측 기준의 0·비영 �
   for (const pct of [1.25, -2.5, 0]) {
     const rows = home({}, [{ name: 'Tech', pct }]);
     const output = text(renderTiles(rows, { price: 101, changePct: 0 }));
-    assert.ok(output.startsWith(`Tech${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`));
+    assert.ok(output.replace(/[▲▼] /g, '').startsWith(`Tech${numbers.exports.signedPercent(pct, 2)}`));   // 0 은 부호·화살표 없음, 음수는 «−»
   }
   const withBase = home({ XLK: { price: 101, previousClose: 100, changePercent: 1 } });
-  assert.ok(text(renderTiles(withBase, { price: 100, changePct: 0 })).startsWith('Tech+0.00%'));
+  assert.ok(text(renderTiles(withBase, { price: 100, changePct: 0 })).startsWith('Tech0.00%'));
   assert.ok(text(renderTiles(home({}), { price: 101, changePct: 1.25 })).startsWith('Tech+1.25%'));
   assert.ok(text(renderTiles(withBase, { price: 102, changePct: 0 })).startsWith('Tech+2.00%'));
   assert.ok(text(renderTiles(withBase, { price: 102, changePct: 2 }, false)).startsWith('Tech+1.00%'));
