@@ -6,7 +6,7 @@ import { devKey } from '../src/lib/signals/plan';
 import { morningTap, reportPushPath } from '../src/lib/app/reportLink';
 import { isFunnelSrc } from '../src/lib/app/funnelSchema';
 import { PUSH_LINE_MAX } from '../src/lib/push/aiLine';
-import { MORNING_MINE_SWITCH, prepareMorningMine } from '../src/lib/push/morningMine';
+import { MORNING_MINE_SWITCH, MORNING_POP_SWITCH, prepareMorningMine } from '../src/lib/push/morningMine';
 import { applyConfirmedEarnings, type OverlayRow } from '../src/lib/earningsConfirmed';
 import { impliedRowKey } from '../src/lib/earnings/earningsImplied';
 import { FakeStore } from './_signalsFixtures';
@@ -379,4 +379,38 @@ test('기존 준비·중복 방지, 꺼진 드라이런은 무발송·무기록,
     assert.equal((await cron()).reason, 'already-sent');
     assert.equal(messages.get('a:fixture')!.length, 1);
   } finally { globalThis.Date = RealDate; }
+});
+
+test('종목을 담지 않은 기기는 켰을 때만 인기 종목 절반 시험, 담은 기기의 배정·문장은 그대로', async () => {
+  values.set(MORNING_MINE_SWITCH, 'half'); values.set(MORNING_POP_SWITCH, 'half');
+  quotes.set('TSLA', quote(96)); quotes.set('ODD', quote(150));
+  const own = Array.from({ length: 40 }, (_, i) => 'a:o' + i), none = Array.from({ length: 64 }, (_, i) => 'a:n' + i);
+  for (const id of own) add(id); for (const id of none) add(id, []);
+  add('a:wim', [], { app: 'wim' });
+  const { stats } = await send();
+  const s = stats.morningMine;
+  assert.deepEqual(s.skipped, { no_watchlist: 1 });
+  assert.equal(s.mine.targets + s.control.targets, 40);
+  assert.equal(s.pop.sent + s.popControl.sent, 64);
+  assert.ok(s.pop.sent > 10 && s.popControl.sent > 10);
+  for (const id of none) {
+    const { data, notification } = first(id);
+    if (data.src === 'push_morning_popctl') { assert.equal(notification.body, 'AI'); assert.equal(data.t, undefined); }
+    else { assert.equal(data.src, 'push_morning_pop'); assert.equal(data.t, 'TSLA'); assert.match(notification.body, /-4\.0%/); }
+  }
+  for (const id of own) assert.ok(/^push_morning_(mine|control)$/.test(first(id).data.src));
+  assert.equal(first('a:wim').data.src, undefined);
+  messages.clear(); values.set(MORNING_POP_SWITCH, 'off');
+  assert.equal((await send()).stats.morningMine.pop, undefined);
+  for (const id of none) assert.equal(first(id).data.src, undefined);
+  messages.clear(); values.set(MORNING_POP_SWITCH, 'all'); values.set(MORNING_MINE_SWITCH, 'off');
+  await send();
+  for (const id of none) assert.equal(first(id).data.src, undefined);
+  const data = { type: 'morning', t: 'TSLA', src: 'push_morning_pop' };
+  assert.equal(morningTap(data, 'ja')!.target, '/ja/app-view/cmd?t=TSLA');
+  assert.equal(morningTap({ ...data, t: '//x' }, 'ja')!.src, 'push_morning');
+  assert.equal(morningTap({ ...data, src: 'push_morning_popctl' }, 'ja')!.src, 'push_morning_popctl');
+  for (const src of ['push_morning_pop', 'push_morning_popctl']) {
+    assert.ok(isFunnelSrc(src)); assert.ok(require('../scripts/mkt-funnel.js').SRCS.includes(src));
+  }
 });

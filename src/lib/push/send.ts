@@ -20,7 +20,7 @@ import { Redis } from '@upstash/redis';
 import http2 from 'node:http2';
 import crypto from 'node:crypto';
 import { closingMode, prepareClosingWhy, type ClosingRecord, type ClosingSummary } from './closingWhy';
-import { morningMode, prepareMorningMine, MORNING_PREPARE_MS, type MorningSummary } from './morningMine';
+import { morningMode, prepareMorningMine, MORNING_POP_SWITCH, MORNING_PREPARE_MS, MORNING_SRC, type MorningSummary } from './morningMine';
 import { parseRecord, wantsPush } from '@/lib/push/prefs';
 
 const redis = Redis.fromEnv();
@@ -85,14 +85,14 @@ type Message = { notification: { title: string; body: string }; data: Record<str
 function messageFor(plan: PersonalPlan, token: string, base: Message): Message {
   const pick = plan.selected.get(token);
   if (!pick) return base;
-  if (pick.arm === 'control') {
-    const src = base.data.type === 'morning' ? 'push_morning_control' : 'push_closing_control';
+  if (pick.arm === 'control' || pick.arm === 'popControl') {
+    const src = base.data.type === 'morning' ? MORNING_SRC[pick.arm] : 'push_closing_control';
     return { ...base, data: { ...base.data, src } };
   }
   const { ticker, title, body } = pick.example;
   const { locale } = base.data;
   return { notification: { title, body }, data: {
-    ...base.data, src: pick.arm === 'mine' ? 'push_morning_mine' : 'push_closing_why', t: ticker,
+    ...base.data, src: pick.arm === 'why' ? 'push_closing_why' : MORNING_SRC[pick.arm], t: ticker,
     path: closingStockPath(locale, ticker), url: closingStockPath(locale, ticker, true),
   } };
 }
@@ -221,8 +221,8 @@ export async function previewClosing(day: string) {
 
 export async function previewMorning(day: string) {
   const records: ClosingRecord[] = [];
-  const [plan, mode] = await Promise.all([planPush('morning', Date.now(), records), morningMode()]);
-  const { summary } = await prepareMorningMine(records, day, mode, true);
+  const [plan, mode, pop] = await Promise.all([planPush('morning', Date.now(), records), morningMode(), morningMode(Infinity, MORNING_POP_SWITCH)]);
+  const { summary } = await prepareMorningMine(records, day, mode, true, Infinity, pop);
   return { plan, summary };
 }
 
@@ -253,6 +253,7 @@ export async function sendPushByType(
   const morning = type === 'morning' && !!reportDate(opts.reportDate);
   const deadline = morning ? Math.min(opts.morningDeadline ?? Infinity, Date.now() + MORNING_PREPARE_MS) : 0;
   const mineMode = morning ? morningMode(deadline) : undefined;
+  const popMode = morning ? morningMode(deadline, MORNING_POP_SWITCH) : undefined;
   const records: ClosingRecord[] | undefined = mode !== 'off' || morning ? [] : undefined;
   const plan = await planPush(type, Date.now(), records);
   const stats: PushSendStats = {
@@ -294,7 +295,7 @@ export async function sendPushByType(
   if (closing) stats.closingWhy = closing.summary;
   const split = mineMode && await mineMode;
   const mine = records && split && split !== 'off'
-    ? await prepareMorningMine(records, opts.reportDate!, split, false, deadline) : undefined;
+    ? await prepareMorningMine(records, opts.reportDate!, split, false, deadline, await popMode) : undefined;
   if (mine) stats.morningMine = mine.summary;
   const personal = closing ?? mine;
 
