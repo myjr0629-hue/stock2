@@ -110,7 +110,7 @@ export const FLOW_TICKERS = [
   //   (scripts/probe-flow-expand.js). 통과 기준을 3 → 5 로 올렸다 —
   //   다크풀이 3개를 더 주므로 옛 기준은 너무 헐거워졌기 때문이다.
   //   후보는 «FINRA 커버 + 일 거래대금 상위»에서 뽑았다(잡주 제외).
-  'SNDK', 'SPCX', 'IREN', 'LITE', 'NBIS', 'SGOV', 'SOXS', 'APP', 'PCG', 'SKHY',
+  'ANT', 'SNDK', 'SPCX', 'IREN', 'LITE', 'NBIS', 'SGOV', 'SOXS', 'APP', 'PCG', 'SKHY',
   'GEV', 'IGV', 'COHR', 'CRWV', 'DRAM', 'CRCL', 'BMNR', 'NU', 'SOLS', 'ETHA',
   'VEEV', 'VRT', 'SUNB', 'CBRS', 'GLDM', 'ACN', 'GLW', 'MPWR', 'RBRK', 'TER',
   'NVDL', 'ULTA', 'IAU', 'VCIT', 'ALAB', 'SPOT', 'PM', 'HPE', 'IEFA', 'ESI',

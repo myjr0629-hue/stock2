@@ -25,6 +25,7 @@ export interface CompanyName { en: string; ko: string; ja: string }
 
 /** 티커 → 회사명(영·한·일). 이름이 티커와 같은 회사(KLA·UPS 등)는 넣지 않는다 — 검색어에 더하는 것이 없다. */
 export const COMPANY_NAMES: Readonly<Record<string, CompanyName>> = {
+  ANT: { en: 'Anthropic', ko: '앤트로픽', ja: 'アンソロピック' },
   AAPL: { en: 'Apple', ko: '애플', ja: 'アップル' },
   ABBV: { en: 'AbbVie', ko: '애브비', ja: 'アッヴィ' },
   AFRM: { en: 'Affirm', ko: '어펌', ja: 'アファーム' },
