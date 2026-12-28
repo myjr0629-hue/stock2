@@ -3,6 +3,7 @@
 import { gammaFacts } from '@/lib/gammaModel';
 import { listenForFlowPush } from '@/lib/app/signalTap';
 import { compactUsd, ivSkewRatioText } from '@/lib/app/displayNumbers';
+import { maxPainGapPct } from '@/lib/app/maxPainGap';
 
 import { OptionsEodNotice } from '@/components/app/OptionsEodNotice';
 import { selectVwap, vwapDistancePct } from '@/lib/vwap';
@@ -2655,8 +2656,8 @@ export default function AppFlowPage() {
 
             {/* ── Row 3: Option Metrics — MAX PAIN / GAMMA FLIP / NET PREMIUM(순 프리미엄 = 콜 − 풋) ── */}
             {(() => {
-              // 현재가 기준 (맥스페인 − 현재가) ÷ 현재가 — 커맨드·내 종목과 같은 식(예전엔 분모가 맥스페인이라 같은 종목이 5.06% / 4.8% 로 갈렸다)
-              const mpDiff = maxPainVal > 0 && displayPrice > 0 ? ((maxPainVal - displayPrice) / displayPrice) * 100 : 0;
+              // 현재가 기준 (현재가 − 맥스페인) ÷ 현재가 — 커맨드 화면·감마플립 거리와 같은 식·같은 부호(양수 = 현재가가 위)
+              const mpDiff = maxPainGapPct(displayPrice, maxPainVal) ?? 0;
               const gammaFlipNum = typeof liveGammaFlip === 'number'
                 ? liveGammaFlip
                 : parseFloat((liveGammaFlip || '').replace(/[^0-9.]/g, '')) || 0;
@@ -2671,7 +2672,7 @@ export default function AppFlowPage() {
                       <LevelValue value={maxPainVal} meta={levelMeta} field="maxPain" locale={locale} dash="$—" />
                     </span>
                     {maxPainVal > 0 && (
-                      <span className={s.heroMetricSub} style={{ color: Math.abs(mpDiff) <= 1.5 ? 'var(--amber)' : mpDiff > 0 ? 'var(--green)' : 'var(--red)' }}>
+                      <span className={s.heroMetricSub} style={{ color: Math.abs(mpDiff) <= 1.5 ? 'var(--amber)' : mpDiff > 0 ? 'var(--red)' : 'var(--green)' }}>
                         {mpDiff >= 0 ? '+' : ''}{mpDiff.toFixed(2)}% {locale === 'ko' ? '괴리' : locale === 'ja' ? '乖離' : 'gap'}
                       </span>
                     )}

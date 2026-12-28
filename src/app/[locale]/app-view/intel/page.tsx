@@ -607,6 +607,8 @@ function mergeReportWithBatchResults(report: SectorReportData, batchResults: any
     //   배치가 못 잰 칸(null · 시세 스냅샷 없음 = realtime.missingFields)은 손대지 않는다 — 그 칸은 시세 병합(mergeStockWithQuote)이 정한다.
     const rtMarked: string[] = Array.isArray(rt.missingFields) ? rt.missingFields : [];
     const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    // [12/28] 빠른 배치의 순 프리미엄 «정확히 0»·WHALE 50 은 측정값이 아니다 — 잰 배치만 두 칸을 함께 바꾼다(useIntelSharedData 와 같은 규칙)
+    const flowMeasured = fin(rt.netPremium) && rt.netPremium !== 0;
     const merged: KeyStockPremiumData = {
       ...stock,
       grade: alpha.grade || stock.grade,
@@ -624,12 +626,12 @@ function mergeReportWithBatchResults(report: SectorReportData, batchResults: any
       rsi: pickNumber(rt.rsi, stock.rsi) ?? stock.rsi,
       rvol: pickNumber(rt.relVol, rt.rvol, stock.rvol) ?? stock.rvol,
       sparkline: rt.sparkline?.length ? rt.sparkline : stock.sparkline,
-      netPremium: fin(rt.netPremium) ? rt.netPremium : stock.netPremium,
+      netPremium: flowMeasured ? rt.netPremium : stock.netPremium,
       squeezeScore: fin(rt.squeezeScore) ? rt.squeezeScore : stock.squeezeScore,
       ivSkew: pickNumber(rt.ivSkew, stock.ivSkew) ?? stock.ivSkew,
       impliedMovePct: pickNumber(rt.impliedMovePct, stock.impliedMovePct) ?? stock.impliedMovePct,
       ...impliedMoveMetaOf(rt, stock),
-      whaleIndex: measuredWhale({ whaleIndex: pickNumber(rt.whaleIndex, stock.whaleIndex), netPremium: fin(rt.netPremium) ? rt.netPremium : stock.netPremium }),
+      whaleIndex: flowMeasured ? measuredWhale({ whaleIndex: rt.whaleIndex, netPremium: rt.netPremium }) : measuredWhale(stock),
       darkPoolPct: pickNumber(rt.darkPoolPct, stock.darkPoolPct) ?? stock.darkPoolPct,
       liquidityScore: pickNumber((rt as any).liquidityScore, (stock as any).liquidityScore) ?? (stock as any).liquidityScore ?? null,
       spreadPct: pickNumber((rt as any).spreadPct, (stock as any).spreadPct) ?? (stock as any).spreadPct ?? null,

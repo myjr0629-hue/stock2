@@ -139,7 +139,7 @@ t('배치 직접 병합: 잰 0 은 0 · 배치가 못 잰 칸(null · 스냅샷 
     const report = { keyStocksData: [prevRow] };
     const zero = P.mergeReportWithBatchResults(report, [{ ticker: 'TEST', alphaSnapshot: { score: 0 }, realtime: { price: 100, changePct: 0, netPremium: 0, squeezeScore: 0 } }]);
     const r0 = zero.keyStocksData[0];
-    assert.deepEqual([r0.changePct, r0.score, r0.netPremium, r0.squeezeScore], [0, 0, 0, 0]);
+    assert.deepEqual([r0.changePct, r0.score, r0.netPremium, r0.squeezeScore], [0, 0, 1_000_000, 0], '순 프리미엄의 정확히 0 은 빠른 배치가 재지 않은 것 — 기존 값 유지');
     const noSnap = P.mergeReportWithBatchResults(report, [{ ticker: 'TEST', alphaSnapshot: null, realtime: { price: 0, changePct: 0, netPremium: null, squeezeScore: null, missingFields: ['price', 'changePct'] } }]);
     const rn = noSnap.keyStocksData[0];
     assert.deepEqual([rn.changePct, rn.score, rn.netPremium, rn.squeezeScore, rn.closePrice], [2, 80, 1_000_000, 60, 100], '못 잰 칸은 0 으로 덮지 않는다');
@@ -185,12 +185,20 @@ t('관문 1 재현: 시세 스냅샷 없는 배치(가격·등락 0 + 표식) �
     assert.equal(m.price, 102); assert.equal(m.changePct, 2); assert.equal(m.prevClose, 100);
     assert.equal(isFieldMissing(m, 'changePct'), false);
 });
-t('배치가 잰 실제 0(보합·점수 0·순프리미엄 0·스퀴즈 0) → 0 반영, 표식 없음', () => {
+t('배치가 잰 실제 0(보합·점수 0·스퀴즈 0) → 0 반영, 표식 없음 · 순프리미엄 «정확히 0»은 재지 않은 것이라 기존 값과 WHALE 을 지킨다', () => {
     const [m] = H.mergeWatchlistBatchIntoQuotes([existing], [{ ticker: 'TEST', alphaSnapshot: { score: 0 }, realtime: { price: 100, changePct: 0, netPremium: 0, squeezeScore: 0 } }], true);
-    assert.deepEqual([m.changePct, m.alphaScore, m.netPremium, m.squeezeScore], [0, 0, 0, 0]);
+    assert.deepEqual([m.changePct, m.alphaScore, m.netPremium, m.squeezeScore], [0, 0, 1e6, 0]);
     assert.equal(m.missingFields, undefined);
     const row = P.mergeStockWithQuote(prevRow, m);
-    assert.deepEqual([row.changePct, row.score, row.netPremium, row.squeezeScore], [0, 0, 0, 0]);
+    assert.deepEqual([row.changePct, row.score, row.netPremium, row.squeezeScore], [0, 0, 1e6, 0]);
+});
+t('빠른 배치(순프리미엄 0·WHALE 50)는 섹터 응답의 실제 WHALE 을 덮지 않는다 · 잰 배치는 두 칸을 함께 바꾼다', () => {
+    const rows = [{ ...existing, netPremium: 1_991_537, whaleIndex: 72 }];
+    const fast = { price: 100, changePct: 1, netPremium: 0, whaleIndex: 50 };
+    const [kept] = H.mergeWatchlistBatchIntoQuotes(rows, [{ ticker: 'TEST', realtime: fast }], true);
+    assert.deepEqual([kept.netPremium, kept.whaleIndex], [1_991_537, 72]);
+    const [full] = H.mergeWatchlistBatchIntoQuotes(rows, [{ ticker: 'TEST', realtime: { ...fast, netPremium: -4_293_752, whaleIndex: 28 } }], true);
+    assert.deepEqual([full.netPremium, full.whaleIndex], [-4_293_752, 28]);
 });
 t('기존 스퀴즈가 null(빠른 응답 «못 잼») + 배치도 못 잼 → 값 0 이지만 결측 표식(평균·행에서 결측)', () => {
     const [m] = H.mergeWatchlistBatchIntoQuotes([{ ...existing, squeezeScore: null }], [{ ticker: 'TEST', realtime: { price: 100, changePct: 1 } }], true);

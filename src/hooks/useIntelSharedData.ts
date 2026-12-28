@@ -814,7 +814,10 @@ function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResult
         let missingFields = existing.missingFields;
         if (changeFromBatch || newRegular) missingFields = setMissingField(missingFields, 'changePct', !changeFromBatch);
         if (has(alpha.score)) missingFields = setMissingField(missingFields, 'alphaScore', false);
-        if (has(rt.netPremium)) missingFields = setMissingField(missingFields, 'netPremium', false);
+        // ★ [12/28] 빠른 배치(mode=price-dp)는 옵션을 재지 않아 순 프리미엄 0 · WHALE 50 을 싣는다(«정확히 0»은 측정값이 아니다 — watchlistBatchService).
+        //   그 값이 섹터 응답의 실제 값을 덮어 정규장에도 섹터 10곳 중 9곳이 «WHALE 50» 이었다. 순 프리미엄을 잰 배치만 두 칸을 함께 바꾼다.
+        const flowMeasured = has(rt.netPremium) && rt.netPremium !== 0;
+        if (flowMeasured) missingFields = setMissingField(missingFields, 'netPremium', false);
         // 기존 스퀴즈가 null(빠른 응답의 «못 잼»)이면 아래 `|| 0` 이 0 을 만든다 — 그 0 은 결측으로 표시한다
         missingFields = setMissingField(missingFields, 'squeezeScore', has(rt.squeezeScore) ? false : isFieldMissing(existing, 'squeezeScore'));
 
@@ -843,7 +846,7 @@ function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResult
             gammaFlipLevel: appBasis ? existing.gammaFlipLevel : rt.gammaFlipLevel ?? null,
             flipDirection: appBasis ? existing.flipDirection : rt.flipDirection ?? null,
             sparkline: rt.sparkline?.length > 0 ? rt.sparkline : existing.sparkline,
-            netPremium: pickFiniteNumber(rt.netPremium, existing.netPremium),
+            netPremium: flowMeasured ? rt.netPremium : existing.netPremium,
             rsi: pickFiniteNumber(rt.rsi, existing.rsi || 0),
             rvol: pickFiniteNumber(rt.relVol ?? rt.rvol, existing.rvol || 0),
             squeezeScore: pickFiniteNumber(rt.squeezeScore, existing.squeezeScore || 0),
@@ -853,7 +856,7 @@ function mergeWatchlistBatchIntoQuotes(existingQuotes: IntelQuote[], batchResult
             ...(Number(rt.impliedMovePct) > 0
                 ? { impliedMoveBasis: rt.impliedMoveBasis ?? null, impliedMoveSession: rt.impliedMoveSession ?? null, impliedMoveAsOf: rt.impliedMoveAsOf ?? null }
                 : { impliedMoveBasis: existing.impliedMoveBasis ?? null, impliedMoveSession: existing.impliedMoveSession ?? null, impliedMoveAsOf: existing.impliedMoveAsOf ?? null }),
-            whaleIndex: pickFiniteNumber(rt.whaleIndex, existing.whaleIndex || 0),
+            whaleIndex: flowMeasured ? pickFiniteNumber(rt.whaleIndex, existing.whaleIndex || 0) : existing.whaleIndex || 0,
             darkPoolPct: pickFiniteNumber(rt.darkPoolPct, existing.darkPoolPct || 0),
         };
     });

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { maxPainGapPct } from '../src/lib/app/maxPainGap';
 
 process.env.INTRINIO_API_KEY = 'test-key';
 let pass = 0;
@@ -185,7 +186,7 @@ const probe = (chainDate: string, volume: number, weeklyExpiry = '2026-12-31') =
   })(ast);
   const value = (name: string, ctx: any = {}) => vm.runInNewContext(
     ts.transpileModule(`(${decls.get(name)!.getText(ast)})`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText,
-    { useMemo: (f: any) => f(), opiExtreme: (o: number) => o >= 70 || o <= 30, ...ctx });
+    { useMemo: (f: any) => f(), opiExtreme: (o: number) => o >= 70 || o <= 30, maxPainGapPct, ...ctx });
   const copy = value('APP_FLOW_COPY');
   for (const locale of ['ko', 'en', 'ja']) await t(`플로우 ${locale}: 거래량 결측 → 확신 «—»·균형 문구 없음 · 거래량이 있으면 예전과 같다`, () => {
     const flowCopy = copy[locale];
@@ -202,9 +203,9 @@ const probe = (chainDate: string, volume: number, weeklyExpiry = '2026-12-31') =
     assert.equal(text(null, '—', '—'), 'IV Rank 1%, P/C —');
     assert.ok(text(69.7, '0.43', flowCopy.callDominant).includes(flowCopy.callDominant));
   });
-  await t('플로우 Max Pain 거리 = (맥스페인 − 현재가) ÷ 현재가', () => {
+  await t('플로우 Max Pain 거리 = (현재가 − 맥스페인) ÷ 현재가 (커맨드와 같은 부호)', () => {
     const d = value('mpDiff', { maxPainVal: 135, displayPrice: 141.83 });
-    assert.equal(d.toFixed(2), '-4.82');
+    assert.equal(d.toFixed(2), '4.82');
     assert.equal(value('mpDiff', { maxPainVal: 0, displayPrice: 141.83 }), 0);
     assert.equal(value('mpDiff', { maxPainVal: 135, displayPrice: 0 }), 0);
   });
