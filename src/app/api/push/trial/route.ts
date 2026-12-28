@@ -129,6 +129,7 @@ async function addVerified(req: NextRequest, token: string, uid: string, rec: Tr
   const out: TrialPushRecord = {
     ...rec, expiresAt: trial.expiresAt, willRenew: adds ? trial.willRenew : true, periodType: trial.periodType, store: trial.store, verified: true,
     ...(typeof trial.startedAt === 'number' ? { startedAt: trial.startedAt } : {}),
+    ...(trial.billingIssue ? { billingIssue: true as const } : {}),
   };
   const ttl = Math.max(60, Math.ceil((out.expiresAt - now) / 1000) + KEEP_AFTER_EXPIRY_S);
   const uidKey = TRIAL_PUSH_UID_KEY(uh);

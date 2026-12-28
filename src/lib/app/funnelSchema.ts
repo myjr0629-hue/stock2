@@ -88,6 +88,7 @@ export const FUNNEL_STAGES = [
   'price_offer_shown', 'price_offer_tap', 'price_offer_success', 'price_offer_cancel', 'price_offer_error', 'price_offer_skip',
   'paid_off_show', 'paid_off_manage', 'paid_off_renew_on',
   'annual_sw_show', 'annual_sw_manage', // 2026-12-26 아이폰 유료 월간 → 연간 안내(출처 paid_renewoff)
+  'bill_fix_show', 'bill_fix_manage', // 2026-12-29 결제 실패 유예 중 결제 수단 안내(출처 paid_renewoff)
   'trial_off_show', 'trial_off_manage', 'trial_off_close', 'trial_off_expired', // 갱신 끈 체험 안내의 익명 합계
   'trial_off_plans', // ★11/11 체험 종료 안내의 «PRO 요금제 보기»(페이월 열림·구매는 출처 trial_off 의 open·cta·buy_* 로 센다)
   'trial_push_shown', 'trial_push_accept', 'trial_push_os_granted', 'trial_push_os_denied', 'trial_push_dismiss', // ★11/18 체험자 알림 다시 묻기(lib/app/trialPushOptIn): 시트 보임 · [알림 켜기] · OS 허용 · OS 거절 · [나중에] — 출처 tpush_ai·tpush_day1

@@ -8,9 +8,9 @@ import { localDayKey, TRIAL_KEEP_BF_KEY } from './trialRenewalOff';
 import { toTrialSaveLocale, trialEndDateText } from './trialSaveDate';
 
 export const PAID_OFF_KEY = 'signumhq.paidRenewalOff.v1';
-/** annual 이 있으면 «갱신 켜진 월간 → 연간» 안내(아이폰 전용), 없으면 «갱신 꺼짐» 안내 */
+/** annual = «갱신 켜진 월간 → 연간» 안내(아이폰 전용) · billing = 결제 실패 유예 중 안내 · 둘 다 없으면 «갱신 꺼짐» 안내 */
 export type AnnualSwitch = { price: string; perMonth: string; pct: number };
-export type PaidPeriod = { store: TrialStore; period: string; expiresAt: number; annual?: AnnualSwitch };
+export type PaidPeriod = { store: TrialStore; period: string; expiresAt: number; annual?: AnnualSwitch; billing?: { productId: string } };
 
 export const ANNUAL_SWITCH_KEY = 'signumhq.annualSwitch.v1';
 const DAY = 86_400_000;
@@ -31,7 +31,25 @@ export function annualSwitchValue(plans: readonly PaywallPlan[]): AnnualSwitch |
   const pct = annualSavePct(monthly, annual);
   return pct != null && annual?.priceString && annual.pricePerMonthString ? { price: annual.priceString, perMonth: annual.pricePerMonthString, pct } : null;
 }
-const seenKey = (target: PaidPeriod) => (target.annual ? ANNUAL_SWITCH_KEY : PAID_OFF_KEY);
+const seenKey = (target: PaidPeriod) => (target.billing ? BILLING_FIX_KEY : target.annual ? ANNUAL_SWITCH_KEY : PAID_OFF_KEY);
+
+export const BILLING_FIX_KEY = 'signumhq.billingFix.v1';
+/**
+ * 체험 뒤 첫 결제·갱신 결제가 실패했지만 유예 덕분에 PRO 가 아직 살아 있는 사람(월간·연간, 체험·유료 모두).
+ * 다시 사는 것이 아니라 결제 수단만 고치면 이어진다. 끝나는 시각은 유예 종료까지.
+ */
+export function billingFixPeriod(info: Pick<CustomerInfo, 'entitlements'> & Partial<Pick<CustomerInfo, 'subscriptionsByProductIdentifier'>> | null, platform: string, now: number): PaidPeriod | null {
+  const pro = info?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
+  if (!pro?.isActive || (pro.billingIssueDetectedAt == null && pro.billingIssueDetectedAtMillis == null) ||
+      pro.ownershipType === 'FAMILY_SHARED' || pro.isSandbox !== false) return null;
+  const store = pro.store;
+  if (!(store === 'APP_STORE' && platform === 'ios' || store === 'PLAY_STORE' && platform === 'android')) return null;
+  const ends = [pro.expirationDate, info?.subscriptionsByProductIdentifier?.[pro.productIdentifier]?.gracePeriodExpiresDate]
+    .map((value) => Date.parse(value ?? '')).filter(Number.isFinite);
+  const expiresAt = Math.max(...ends);
+  if (!Number.isFinite(now) || !(now < expiresAt)) return null;
+  return { store, period: `billing:${store}:${expiresAt}`, expiresAt, billing: { productId: pro.productIdentifier.split(':')[0] } };
+}
 
 export function paidMonthlyPeriod(info: Pick<CustomerInfo, 'entitlements' | 'activeSubscriptions'> | null, platform: string, now: number, willRenew = false): PaidPeriod | null {
   const pro = info?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
@@ -57,7 +75,7 @@ export function canShowPaid(store: MiniStore, target: PaidPeriod, now: number) {
   try {
     const seen = store.getItem(seenKey(target));
     const today = '|' + localDayKey(now);
-    return target.expiresAt > now && !seen?.startsWith(target.period + '|') && !seen?.endsWith(today) &&
+    return target.expiresAt > now && (!!target.billing || !seen?.startsWith(target.period + '|')) && !seen?.endsWith(today) &&
       !store.getItem(TRIAL_KEEP_BF_KEY)?.endsWith(today) && !dailyShownToday(store, now) &&
       !trialAnnouncedToday(store, now) && !otherSheetToday(store, now);
   } catch { return false; }
@@ -89,6 +107,28 @@ export function paidCopy(locale: string, expiresAt: number) {
       title: '自動更新がオフになっています',
       body: `PROのご利用は${day}に終了します。自動更新をオンに戻すと、そのまま続けてご利用いただけます。`,
       manage: '管理画面で自動更新をオンにする', close: '閉じる',
+    },
+  }[toTrialSaveLocale(locale)];
+}
+
+/** 결제 실패 유예 안내 — 유예 동안 하루 한 번 */
+export function billingFixCopy(locale: string, expiresAt: number) {
+  const day = trialEndDateText(expiresAt, locale).replace(' (', '(').replace(/ /g, '\u00a0');
+  return {
+    ko: {
+      title: '결제가 완료되지 않았어요',
+      body: `스토어에서 구독 결제를 처리하지 못했습니다. PRO는 ${day}까지 그대로 쓸 수 있고, 그 전에 결제 수단을 확인하면 끊김 없이 이어집니다.`,
+      manage: '결제 수단 확인하기', close: '닫기',
+    },
+    en: {
+      title: 'Your payment didn’t go through',
+      body: `The store couldn’t process your subscription payment. PRO stays on until ${day}. Check your payment method before then to keep it without a gap.`,
+      manage: 'Check payment method', close: 'Close',
+    },
+    ja: {
+      title: 'お支払いが完了していません',
+      body: `ストアで定期購入のお支払いを処理できませんでした。PROは${day}まで引き続きご利用いただけます。それまでにお支払い方法を確認すると、そのまま続けてご利用いただけます。`,
+      manage: 'お支払い方法を確認する', close: '閉じる',
     },
   }[toTrialSaveLocale(locale)];
 }

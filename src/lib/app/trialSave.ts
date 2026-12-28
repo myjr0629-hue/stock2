@@ -134,10 +134,13 @@ export type TrialPushState = { expiresAt: number; willRenew: boolean; periodType
  * 보고할 상태. 체험(TRIAL) 중인 'pro' 권한일 때만 값이 있다(갱신 여부 상관없이 — 다시 켜면 서버가 대상에서 뺀다).
  * 체험이 아니면 null(유료·평생·무료 사용자는 보고하지 않는다).
  */
-export function trialPushState(info: Pick<CustomerInfo, 'entitlements'> | null | undefined, now: number): TrialPushState | null {
+export function trialPushState(info: Pick<CustomerInfo, 'entitlements'> & Partial<Pick<CustomerInfo, 'subscriptionsByProductIdentifier'>> | null | undefined, now: number): TrialPushState | null {
   const pro = info?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
   if (!pro?.isActive || pro.periodType !== 'TRIAL' || typeof pro.willRenew !== 'boolean') return null;
-  const expiresAt = Date.parse(pro.expirationDate ?? '');
+  const listed = Date.parse(pro.expirationDate ?? '');
+  // 결제 실패 유예: 원래 만료가 지났어도 유예 종료까지는 체험 상태로 보고한다(서버 endOf 와 같은 기준)
+  const grace = Date.parse(info?.subscriptionsByProductIdentifier?.[pro.productIdentifier]?.gracePeriodExpiresDate ?? '');
+  const expiresAt = listed <= now && grace > now ? grace : listed;
   if (!Number.isFinite(expiresAt) || expiresAt <= now) return null;
   return { expiresAt, willRenew: pro.willRenew, periodType: pro.periodType, store: String(pro.store || '') };
 }

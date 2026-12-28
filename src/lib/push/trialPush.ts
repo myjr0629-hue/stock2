@@ -49,6 +49,8 @@ export interface TrialPushRecord {
   verified?: boolean;
   /** ★11/19 체험 시작 시각(RC purchase_date — 확인된 기록에만, 기기 값은 받지 않는다). 가치 알림(lib/push/trialValuePush) 일정용 */
   startedAt?: number;
+  /** 해지가 아니라 결제 실패로 갱신이 멈춘 체험(RC 확인 값) — 문구만 다르다 */
+  billingIssue?: true;
 }
 
 /** ★11/12 야간 검토 ② — 이 시각 «뒤»에 쓰인 기록은 RC 확인 표식(verified)이 있어야 보낸다. 그 전 기록(확인 없는 옛 보고 API 가 쓴 것 — 이 배포의 운영 반영 기한 KST 17시. 새 API 는 대상 기록에 항상 verified 를 단다)은
@@ -139,8 +141,19 @@ const PUSH_COPY = {
   ja: { title: (d: string) => `PROの無料体験は${d}に終了します`, body: 'その後もPROを使う場合は、アプリでプランを確認できます。' },
 } as const;
 
-export function trialPushContent(rec: Pick<TrialPushRecord, 'locale' | 'expiresAt'>, timeZone?: string): { title: string; body: string } {
+/** 체험 뒤 결제 실패 — «요금제 보기»가 아니라 결제 수단 확인 */
+const BILLING_COPY = {
+  ko: { title: () => 'PRO 결제가 완료되지 않았어요', body: (d: string) => `${d}까지는 그대로 쓸 수 있어요. 앱에서 결제 수단을 확인해 주세요.` },
+  en: { title: () => 'Your PRO payment didn’t go through', body: (d: string) => `PRO stays on until ${d}. Open the app to check your payment method.` },
+  ja: { title: () => 'PROのお支払いが完了していません', body: (d: string) => `${d}までは引き続き使えます。アプリでお支払い方法をご確認ください。` },
+} as const;
+
+export function trialPushContent(rec: Pick<TrialPushRecord, 'locale' | 'expiresAt' | 'billingIssue'>, timeZone?: string): { title: string; body: string } {
   const loc = toTrialSaveLocale(rec.locale);
+  if (rec.billingIssue) {
+    const day = trialEndDateText(rec.expiresAt, loc, timeZone || fallbackTimeZone(loc)), b = BILLING_COPY[loc];
+    return { title: b.title(), body: b.body(day) };
+  }
   const c = PUSH_COPY[loc];
   return { title: c.title(trialEndDateText(rec.expiresAt, loc, timeZone || fallbackTimeZone(loc))), body: c.body };
 }

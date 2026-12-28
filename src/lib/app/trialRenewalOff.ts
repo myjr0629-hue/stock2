@@ -44,10 +44,12 @@ type OffInfo = Pick<CustomerInfo, 'entitlements'> & Partial<Pick<CustomerInfo, '
 export function trialRenewalOffNotice(info: OffInfo | null, platform: string, now: number, seen: string | null, day: string = localDayKey(now), early?: TrialOffEarlyOption): TrialOffNotice | null {
   const pro = info?.entitlements.active[PRO_ENTITLEMENT_ID];
   if (!Number.isFinite(now) || !pro?.isActive || pro.willRenew !== false || pro.periodType !== 'TRIAL' || pro.ownershipType === 'FAMILY_SHARED') return null;
+  // 결제 실패는 «갱신을 끈 것»이 아니다 — 요금제를 다시 사게 하지 않고 결제 수단 안내(paidRenewalOff billingFixPeriod)로 보낸다(2026-12-29)
+  if (pro.billingIssueDetectedAt != null || pro.billingIssueDetectedAtMillis != null) return null;
   const store = pro.store;
   if (!((store === 'APP_STORE' && platform === 'ios') || (store === 'PLAY_STORE' && platform === 'android'))) return null;
   const start = Date.parse(pro.latestPurchaseDate ?? '');
-  // 결제 유예(동의 없음·결제 실패): 권한은 살아 있는데 원래 만료일이 지났으면 유예 종료일을 끝으로 본다
+  // 유예: 권한은 살아 있는데 원래 만료일이 지났으면 유예 종료일을 끝으로 본다
   const listed = Date.parse(pro.expirationDate ?? '');
   const grace = Date.parse(info?.subscriptionsByProductIdentifier?.[pro.productIdentifier]?.gracePeriodExpiresDate ?? '');
   const expiresAt = listed <= now && grace > now ? grace : listed;

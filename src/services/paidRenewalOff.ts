@@ -1,6 +1,6 @@
 import { coveringSheet } from '@/lib/app/coveringSheet';
 import { gatePaywallSlot } from '@/lib/app/gatePaywall';
-import { annualSwitchPeriod, annualSwitchValue, canShowPaid, paidMonthlyPeriod, type PaidPeriod } from '@/lib/app/paidRenewalOff';
+import { annualSwitchPeriod, annualSwitchValue, billingFixPeriod, canShowPaid, paidMonthlyPeriod, type PaidPeriod } from '@/lib/app/paidRenewalOff';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { fetchResponseWithDeadline } from '@/lib/app/requestDeadline';
 import { isStoreFlowActive, rawProOffers } from './revenueCat';
@@ -44,23 +44,33 @@ export async function prepareAnnualSwitch(snapshot: Snapshot, current: () => boo
   return annualSwitchPeriod(fresh.customerInfo, fresh.platform, Date.now())?.period === found.period ? { ...found, annual } : null;
 }
 
+/** 결제 실패 유예 중 → 결제 수단 안내. 같은 스위치(paid-renewoff), 새 읽기로 한 번 더 확인. */
+export async function prepareBillingFix(snapshot: Snapshot, current: () => boolean): Promise<PaidPeriod | null> {
+  const target = billingFixPeriod(snapshot.customerInfo, snapshot.platform, Date.now());
+  if (!target || !available(target) || !await switchOn('/api/app/paid-renewoff') || !current()) return null;
+  const fresh = await readTrialRenewalOff(true);
+  if (!fresh || !current() || !available(target)) return null;
+  return billingFixPeriod(fresh.customerInfo, fresh.platform, Date.now())?.period === target.period ? target : null;
+}
+
 // 표시 뒤 다른 경로에서 갱신·권한이 바뀌어도 기간 표식은 그대로 둔다.
 export function watchPaidRenewal(target: PaidPeriod, close: () => void) {
   const platform = target.store === 'APP_STORE' ? 'ios' : 'android';
-  const renewing = !!target.annual;
+  const periodOf = (info: Snapshot['customerInfo'], on: string) => (target.billing
+    ? billingFixPeriod(info, on, Date.now()) : paidMonthlyPeriod(info, on, Date.now(), !!target.annual))?.period;
   let disposed = false;
   let remove: (() => void) | undefined;
   // 일부 셸은 백그라운드 전환 없이 복귀 이벤트만 보낸다.
   const refresh = async () => {
     if (document.visibilityState !== 'visible') return;
     const fresh = await readTrialRenewalOff(true).catch(() => null);
-    if (!disposed && fresh && paidMonthlyPeriod(fresh.customerInfo, fresh.platform, Date.now(), renewing)?.period !== target.period) close();
+    if (!disposed && fresh && periodOf(fresh.customerInfo, fresh.platform) !== target.period) close();
   };
   document.addEventListener('app:resume', refresh);
   void import('@revenuecat/purchases-capacitor').then(async ({ Purchases }) => {
     if (disposed) return;
     const id = await Purchases.addCustomerInfoUpdateListener(info => {
-      if (!disposed && paidMonthlyPeriod(info, platform, Date.now(), renewing)?.period !== target.period) close();
+      if (!disposed && periodOf(info, platform) !== target.period) close();
     });
     remove = () => { void Purchases.removeCustomerInfoUpdateListener({ listenerToRemove: id }).catch(() => {}); };
     if (disposed) remove();
