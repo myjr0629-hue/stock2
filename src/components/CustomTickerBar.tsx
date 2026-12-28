@@ -290,7 +290,7 @@ export const CustomTickerBar = memo(() => {
 
     if (loading) {
         return (
-            <div className="w-full h-[30px] bg-[#131722] flex items-center justify-center">
+            <div className="w-full h-[30px] bg-[#131722] flex items-center justify-center overflow-hidden">
                 <div className="flex items-center gap-10">
                     {[1, 2, 3, 4, 5, 6, 7, 8].map(i => (
                         <div key={i} className="flex items-center gap-2">

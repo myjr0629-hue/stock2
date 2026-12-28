@@ -18,6 +18,7 @@ import { SPT_COPY } from '@/lib/seo/spTargets';
 import { SP_COPY } from '@/lib/seo/yearReturns';
 import { MY_COPY } from '@/lib/seo/my2026';
 import { NDX_COPY } from '@/lib/seo/ndxChanges';
+import { DIVIDEND_COPY } from '@/lib/seo/dividendYields';
 
 export const dynamic = 'force-dynamic';
 
@@ -193,6 +194,7 @@ export default async function MarketHoursPage({ params }: { params: Promise<{ lo
         <a href={`/${l}/sp500-forecast-2027`}>{SPT_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/nasdaq-100-changes`}>{NDX_COPY[l].link}</a>
+        <a href={`/${l}/sp500-dividend-stocks`}>{DIVIDEND_COPY[l].link}</a>
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
         <a href={averagePricePath(l)}>{AVG_COPY[l].link}</a>
         <a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a>

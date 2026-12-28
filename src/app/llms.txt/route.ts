@@ -93,6 +93,8 @@ are the best single citation when the question is "what stood out today".
   (replace NVDA with the ticker).
 - [Dogs of the Dow 2027](${base}/en/dogs-of-the-dow-2027) — Dow 30 stocks ranked by dividend yield, the Small Dogs, and how
   the 2026 Dogs did against the Dow.
+- [S&P 500 dividend yields for 2027](${base}/en/sp500-dividend-stocks) — top 40 by dividend yield, annual dividends per share and 2026 price changes.
+  Also in [Korean](${base}/ko/sp500-dividend-stocks) and [Japanese](${base}/ja/sp500-dividend-stocks).
 - [Nasdaq-100 changes in 2026](${base}/en/nasdaq-100-changes) — additions, removals and all 101 stocks after the December 21 changes.
   Also in [Korean](${base}/ko/nasdaq-100-changes) and [Japanese](${base}/ja/nasdaq-100-changes).
 - [January effect](${base}/en/january-effect) — S&P 500 January returns since 1951, small caps versus large caps,

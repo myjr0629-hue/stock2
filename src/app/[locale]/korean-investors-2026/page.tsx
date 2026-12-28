@@ -8,6 +8,7 @@ import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo
 import { moveText } from '@/lib/seo/earningsHistory';
 import { KR_COPY, koreaHoldings, krFacts, krName, money } from '@/lib/seo/koreaHoldings';
 import { MY_COPY } from '@/lib/seo/my2026';
+import { DIVIDEND_COPY } from '@/lib/seo/dividendYields';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { SP_COPY, YEAR_COPY } from '@/lib/seo/yearReturns';
 import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
@@ -88,6 +89,7 @@ export default async function KoreanInvestorsPage({ params }: P) {
       <h2>{c.more}</h2>
       <div className="mv-more">
         <a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a>
+        <a href={`/${l}/sp500-dividend-stocks`}>{DIVIDEND_COPY[l].link}</a>
         <a href={averagePricePath(l)}>{AVG_COPY[l].link}</a>
         <a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a>
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
