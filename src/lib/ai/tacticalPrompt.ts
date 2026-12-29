@@ -627,7 +627,12 @@ export function tacticalIndexReasons(first: string, prompt: string): string[] {
     };
     let percentages = 0;
     refs.forEach((r, i) => {
-        const clause = first.slice(r.end, refs[i + 1]?.at ?? first.length);
+        // «나스닥 종합과 S&P 500은 각각 0.2% 하락 중» — 이름만 나란히 이은 앞 지수는 뒤 지수 절의 하나뿐인 숫자를 함께 받는다(2026-12-30 장중 ko·en·ja 정상 문장 탈락).
+        //   값·방향은 아래에서 지수마다 자기 사실과 따로 대조하므로 두 지수의 값이 다르면 여전히 떨어진다.
+        let own = i;
+        while (own + 1 < refs.length && NAME_JOIN.test(first.slice(refs[own]!.end, refs[own + 1]!.at))) own++;
+        if (own > i && [...first.slice(refs[own]!.end, refs[own + 1]?.at ?? first.length).matchAll(/\d+(?:\.\d+)?\s*%/g)].length !== 1) own = i;
+        const clause = first.slice(refs[own]!.end, refs[own + 1]?.at ?? first.length);
         // 다음 지수명뿐 아니라 다른 주어의 절 앞에서 끊는다. 금리 등의 퍼센트를
         // 이 지수의 숫자로 빌려 쓰지 않는다. 병렬 지수의 공유 후행 동사는 아래에서 별도 처리한다.
         // «Nasdaq, with yields moving higher, fell 2.6%»의 비수치 삽입절은 건너뛰고 원래 주어로 돌아온다.
@@ -660,15 +665,15 @@ export function tacticalIndexReasons(first: string, prompt: string): string[] {
             if (dirs.some(d => d === 0 ? !nearFlat : d !== Math.sign(r.f!.chgPct))) reasons.push('tactical:index-direction');
             return;
         }
-        percentages++;
+        if (own === i) percentages++;
         const value = Number(m[2]);
         // 글에 실제로 표시한 자릿수로 반올림해 비교한다.
         const decimals = m[2].split('.')[1]?.length ?? 0;
         if (value !== Number(Math.abs(r.f.chgPct).toFixed(decimals))) reasons.push('tactical:index-value');
         // 다음 동종 지수와 병렬인 쉼표 절에만 공유 방향어를 허용한다. «지금·반면»은 공유하지 않는다.
-        if (!dirs.length && refs[i + 1]?.f?.kind === r.f.kind
+        if (!dirs.length && refs[own + 1]?.f?.kind === r.f.kind
             && /^\s*(?:[,、，]\s*(?:and\s*)?|and\s*|と\s*)$/i.test(mainClause.slice(m.index! + m[0].length))) {
-            const next = first.slice(refs[i + 1].end, refs[i + 2]?.at ?? first.length);
+            const next = first.slice(refs[own + 1].end, refs[own + 2]?.at ?? first.length);
             dirs = directionFor(next, next.match(/([+−-]?)(\d+(?:\.\d+)?)\s*%/), true);
         }
         // 방향어가 사전에 없어도 이름·숫자가 맞으면 통과한다. 명시된 부호·반대 방향은 계속 거절한다.

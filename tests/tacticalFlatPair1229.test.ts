@@ -17,7 +17,8 @@ test('하나라도 보합이 아니면 여전히 떨어진다', () => {
   for (const [nq, es] of [[0.42, 0.02], [0.02, -0.35]] as const)
     for (const s of [KO + '보합입니다.', JA + '横ばいです。', EN + 'flat versus that close.']) assert.ok(tacticalIndexReasons(s, prompt(nq, es)).includes('tactical:index-direction'), `${nq}/${es} ${s}`);
 });
-test('숫자나 방향은 물려받지 않는다', () => {
+test('숫자 없는 방향은 물려받지 않고, 하나뿐인 숫자는 두 값이 모두 맞을 때만 통과한다(12/30 변경)', () => {
   assert.ok(tacticalIndexReasons(KO + '하락 중입니다.', prompt(-0.3, -0.3)).includes('tactical:index-change-required'));
-  assert.ok(tacticalIndexReasons(KO + '0.3% 하락했습니다.', prompt(-0.3, -0.3)).includes('tactical:index-change-required'));
+  assert.deepEqual(tacticalIndexReasons(KO + '0.3% 하락했습니다.', prompt(-0.3, -0.3)), []);
+  assert.ok(tacticalIndexReasons(KO + '0.3% 하락했습니다.', prompt(-0.6, -0.3)).includes('tactical:index-value'));
 });
