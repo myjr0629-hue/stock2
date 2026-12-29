@@ -1,0 +1,5 @@
+.row { display: flex; align-items: center; gap: 10px; width: calc(100% - 32px); min-height: 60px !important; margin: 0 16px; padding: 10px 14px; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.txt { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.txt b { font-size: 14px; font-weight: 800; color: #e8eef8; }
+.txt small { font-size: 11.5px; line-height: 1.4; color: #a9bcd6; word-break: keep-all; }
+.row svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: #22d3ee; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

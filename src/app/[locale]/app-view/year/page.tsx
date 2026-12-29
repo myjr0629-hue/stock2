@@ -11,7 +11,7 @@ import { hasInAppBack } from '@/lib/app/inAppHistory';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { FREE_LIMIT, getWatchlistStore, useAppWatchlist } from '@/lib/app/watchlist';
 import { toWlLocale } from '@/lib/app/watchlistInsights';
-import { YEAR_COPY, YEAR_PICKS, beforeReopen, yearShareParams, type YearCard } from '@/lib/app/yearCard';
+import { YEAR_COPY, YEAR_PICKS, YEAR_SEEN_KEY, beforeReopen, yearShareParams, type YearCard } from '@/lib/app/yearCard';
 import { buildShareUrl, shareOrCopy } from '@/lib/share/share';
 import nav from '../today/today.module.css';
 import s from './year.module.css';
@@ -55,6 +55,7 @@ export default function AppYearPage() {
   useEffect(() => {
     if (!hydrated || counted.current) return;
     counted.current = true;
+    try { localStorage.setItem(YEAR_SEEN_KEY, '1'); } catch { /* 저장소 없음 */ }
     trackFunnel(getWatchlistStore().count() > 0 ? 'year_mine' : 'year_pick', { src: 'app' });
   }, [hydrated]);
 

@@ -33,6 +33,7 @@ import { maybePromptReview } from '@/lib/native/capacitorBridge';
 import { DashWatchlistSection, DashWatchlistStar } from '@/components/app/watchlist/DashWatchlistSection';
 import { TodayPicksCard } from '@/components/app/TodayPicksCard';
 import { WhyBoardCard } from '@/components/app/WhyBoardCard';
+import { YearCardRow } from '@/components/app/YearCardRow';
 import { EarningsCalendarCard } from '@/components/app/EarningsCalendarCard';
 import { HomeScorecardLine } from '@/components/app/HomeScorecardLine';
 import { TrialConsentNotice } from '@/components/app/TrialConsentNotice';
@@ -2188,6 +2189,8 @@ export default function AppDashPage() {
         classes={{ sect: n9.e9Sect, sectHead: n9.e9SectHead, sectT: n9.e9SectT, badge: n9.e9Badge, all: n9.e9All, surf: n9.e9Surf, live: n9.e9Live, ext: n9.e9Ext, off: n9.e9Badge }}
         session={marketStatusReady ? marketSession ?? null : null}
       />
+
+      <YearCardRow locale={locale} classes={{ sect: n9.e9Sect, surf: n9.e9Surf }} />
 
       {/* ③ 지수 — 페이지가 없으므로 「전체 ›」를 그리지 않는다 */}
       <div className={n9.e9Sect}>

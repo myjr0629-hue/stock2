@@ -41,6 +41,9 @@ test('기간·계측·입구 — 자료는 앱 번들에 넣지 않는다', () =
   const page = fs.readFileSync('src/app/[locale]/app-view/year/page.tsx', 'utf8'), wl = fs.readFileSync('src/app/[locale]/app-view/watchlist/page.tsx', 'utf8');
   for (const f of [page, wl, fs.readFileSync('src/lib/app/yearCard.ts', 'utf8')]) assert.doesNotMatch(f, /from '[^']*(?:seo\/my2026|yearReturns|2026\.json)/);
   assert.match(wl, /yearCardOpen\(now\)/);
+  const row = fs.readFileSync('src/components/app/YearCardRow.tsx', 'utf8');
+  assert.match(row, /getItem\(YEAR_SEEN_KEY\)/); assert.match(page, /setItem\(YEAR_SEEN_KEY/);
+  assert.doesNotMatch(row, /seo\/my2026|2026\.json/);
   const js = fs.readFileSync('scripts/mkt-funnel.js', 'utf8');
   for (const st of ['year_mine', 'year_pick', 'year_make', 'year_add', 'year_share', 'year_stock']) { assert.ok((FUNNEL_STAGES as readonly string[]).includes(st)); assert.match(page, new RegExp(`'${st}'`)); assert.match(js, new RegExp(`'${st}'`)); }
   for (const l of ['ko', 'en', 'ja'] as const) assert.doesNotMatch(Object.values(YEAR_COPY[l]).filter((x) => typeof x === 'string').join(' '), /undefined|—/);
