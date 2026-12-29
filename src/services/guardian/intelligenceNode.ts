@@ -966,7 +966,12 @@ ${sourceText}`;
 /** 모델 호출 — 실패하면 null(예전처럼 «Insight generation failed…» 글자를 돌려주지 않는다: 그 글자가 화면에 나갔다). */
 /** 공포·탐욕 지수 «변화» 사유로 떨어진 글은 그 구절을 기록에 남긴다 — 앞 90자만으로는 오탐인지 알 수 없다(2026-12-29) */
 function fearGreedPhrase(text: string | null | undefined, reasons: readonly string[]): string {
-    if (!text || !reasons.some(r => r.endsWith(':feargreed'))) return '';
+    if (!text) return '';
+    // 주어 없는 숫자·방향이 어긋난 숫자도 그 주변을 남긴다(2026-12-30 — «3bp» 반복 탈락의 문장을 볼 수 없었다). 기록만, 판정은 그대로
+    const num = reasons.map(r => /(?:orphan-number|direction-sign):(.+)$/.exec(r)?.[1]).find(Boolean);
+    const at = num ? text.indexOf(num) : -1;
+    if (at >= 0) return ` [숫자 구절: ${text.slice(Math.max(0, at - 50), at + 40).replace(/\s+/g, ' ')}]`;
+    if (!reasons.some(r => r.endsWith(':feargreed'))) return '';
     const m = /공포\s?[·・&]?\s?탐욕|Fear\s?(?:&|and)\s?Greed|恐怖\s?[·・&]?\s?強欲/i.exec(text);
     return m ? ` [지수 구절: ${text.slice(Math.max(0, m.index - 25), m.index + 75).replace(/\s+/g, ' ')}]` : '';
 }

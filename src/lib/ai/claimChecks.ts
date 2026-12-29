@@ -135,6 +135,11 @@ const ADJ = /^\s*(?:(?:상승|하락|올라|내려|떨어져|반등|오른|내�
 /** ★2026-10-31 수준 바로 뒤 괄호 속 «전일 대비 변화»(«금리 4.94%(전일 대비 4bp 하락)» · «4.94% (down 4bp» · «4.94%(前日比4bp低下)») — 같은 지표의 변화량이다(실모델 Tactical ko·ja 오탐) */
 const ADJ_PAREN_CMP = /^\s*[(（]\s*(?:전일\s?대비|전일비|전\s?거래일\s?대비|前日比|前営業日比|vs\.?\s+(?:the\s+)?previous\s+close,?|(?:up|down)|(?:rose|fell))\s*$/i;
 
+/** ★2026-12-30 % 수준 뒤의 bp 변화량(«금리는 5.07%로 전일 종가 대비 3bp 상승» · «5.07%で前日終値比3bp上昇») — 앞 숫자와 같은 지표다.
+ *  값·부호가 자료와 같은지는 tacticalDrivers.driverClaimReasons 가 따로 대조한다. Tactical 에서 bp 단위에만 쓴다. */
+const BP_AFTER_LEVEL = /^\s*(?:로|으로|의|에서|で|の)?\s*[(（]?\s*(?:(?:직?전일|전\s?거래일|전\s?영업일)\s?(?:종가)?\s?(?:대비|보다)|前日(?:の?終値)?比で?|前営業日(?:の?終値)?比で?)\s*$/;
+const BP_UNIT = /\d\s?bps?$/i;
+
 /** ① 고아 숫자 — 반환: 사유 코드(«orphan-number:−0.74%») */
 export function orphanNumberReasons(text: string, opts: ClaimOpts = {}): string[] {
     return withOpts(opts, () => orphanNumberReasonsImpl(text, opts));
@@ -154,7 +159,7 @@ function orphanNumberReasonsImpl(text: string, opts: ClaimOpts): string[] {
             const fwdTo = Math.min(i + 1 < inClause.length ? inClause[i + 1].index : b, t.end + 16);
             const fwd = text.slice(t.end, fwdTo);
             // 같은 지표의 수준·변화량 연달아(«금리 5.15%로 +6bp 상승») — 직전 숫자와 조사 하나 사이면 그 숫자의 주어를 잇는다(관문 10201522 ②)
-            const adjacent = i > 0 && (ADJ.test(back) || (TACTICAL && ADJ_PAREN_CMP.test(back))) && !orphanIdx.has(i - 1);   // «와·과·and»는 다른 대상의 나열이라 잇지 않는다
+            const adjacent = i > 0 && (ADJ.test(back) || (TACTICAL && (ADJ_PAREN_CMP.test(back) || BP_UNIT.test(t.raw) && /%$/.test(inClause[i - 1].raw) && BP_AFTER_LEVEL.test(back)))) && !orphanIdx.has(i - 1);   // «와·과·and»는 다른 대상의 나열이라 잇지 않는다
             // 같은 절 직전 숫자의 기준선(«금리 5.00%가 5% 아래로»·«yield 5.00%, slipping below 5%»·«5.00%で5%を割り込み») — 실모델 10/24 00:0x 정상 문장 9/9 오탈락
             const threshold = i > 0 && !orphanIdx.has(i - 1) && /^\s*(?:아래|밑|위|이하|이상|선|대|を割|割れ|割り込|超え|を上回|を下回|台)/.test(fwd)
                 || i > 0 && !orphanIdx.has(i - 1) && /(?:below|above|under|over|beneath|past|through)\s*$/i.test(back);
