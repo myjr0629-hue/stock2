@@ -1,3 +1,4 @@
+import { yearCardPath } from './yearCard';
 import { TICKER_RE } from '@/lib/signals/types';
 
 /** Local destinations only. Native taps and ordinary web URLs share date validation. */
@@ -68,7 +69,7 @@ export function morningTap(data: Record<string, string> | undefined, locale: str
 
 export function yearRecapTap(data: Record<string, string> | undefined, locale: string) {
     if (data?.type !== 'year_recap') return null;
-    return closingStockPath(locale, typeof data.t === 'string' && TICKER_RE.test(data.t) ? data.t : 'NVDA');
+    return yearCardPath(locale);
 }
 
 export function marketEventTap(data: Record<string, string> | undefined, locale: string) {

@@ -19,6 +19,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
 import { WlIcon } from '@/components/app/watchlist/icons';
 import AverageCalcButton from '@/components/app/watchlist/AverageCalcButton';
+import { YEAR_COPY, yearCardOpen, yearCardPath } from '@/lib/app/yearCard';
 import { PositionMap, MiniMap } from '@/components/app/watchlist/PositionMap';
 import { ChipLine } from '@/components/app/watchlist/ChipLine';
 import { wlCopy } from '@/components/app/watchlist/copy';
@@ -764,6 +765,11 @@ function WatchlistInner() {
             <button type="button" className={p.pkSrch} onClick={() => setSearchOpen(true)}>
               <WlIcon name="search" /><span>{t.search}</span>
             </button>
+          </div>
+        )}
+        {!editing && !showingSkeleton && yearCardOpen(now) && (
+          <div className={p.yearIn}>
+            <button type="button" className={p.pkSrch} onClick={() => router.push(yearCardPath(loc))}>{YEAR_COPY[loc].title}</button>
           </div>
         )}
         {!editing && !showingSkeleton && (

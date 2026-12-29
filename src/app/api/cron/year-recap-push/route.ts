@@ -67,7 +67,7 @@ export async function GET(request: Request) {
         if (!batch.length) continue;
         const items = batch.map(({ token, platform, copy }, j) => ({
           id: String(j), token, platform, title: copy.title, body: copy.body,
-          data: { type: 'year_recap', locale: loc, src: 'push_year', t: copy.ticker }, quiet: false, thread: 'year-recap',
+          data: { type: 'year_recap', locale: loc, src: 'push_year', ...(copy.ticker && { t: copy.ticker }) }, quiet: false, thread: 'year-recap',
         }));
         const outcomes = await sendSignalPushes(items).catch(() => null);
         for (const item of items) {

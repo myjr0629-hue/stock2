@@ -1,0 +1,31 @@
+/* 앱 «내 종목 2026년 성적표» — 카드 면·머리 줄은 today.module.css 와 같은 모양 */
+.box { margin: 0 16px 12px; padding: 18px 16px; border-radius: 20px; background: linear-gradient(158deg, #101a2e 0%, #0b1222 100%); box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.13); }
+.wait { min-height: 220px; opacity: 0.6; }
+.lead { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.5; color: #e8eef8; word-break: keep-all; }
+.cap { margin: 6px 0 0; font-size: 12px; line-height: 1.55; color: #a9bcd6; word-break: keep-all; overflow-wrap: anywhere; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 16px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 13px 0 10px; border: 0; border-radius: 999px; background: rgba(148, 163, 184, 0.10); box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.24); color: #e8eef8; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.chip:disabled { opacity: 0.4; }
+.on { background: rgba(34, 211, 238, 0.16); box-shadow: inset 0 0 0 1.5px #22d3ee; }
+.go, .alt { width: 100%; min-height: 50px; padding: 8px 14px; border: 0; border-radius: 14px; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.go { background: #22d3ee; color: #06202a; }
+.go:disabled { background: rgba(148, 163, 184, 0.18); color: #8ea3c2; }
+.alt { margin-top: 10px; background: rgba(148, 163, 184, 0.10); box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.24); color: #e8eef8; }
+.tier { font-size: 14px; font-weight: 800; color: #fbbf24; }
+.big { margin: 4px 0 2px; font-size: 48px; font-weight: 850; line-height: 1.15; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.up { color: #34d399; }
+.dn { color: #f87171; }
+.beat { margin-top: 14px; font-size: 16px; font-weight: 750; line-height: 1.45; color: #e8eef8; word-break: keep-all; }
+.spy { display: flex; justify-content: space-between; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(148, 163, 184, 0.18); font-size: 13px; color: #a9bcd6; font-variant-numeric: tabular-nums; }
+.spy b { color: #e8eef8; }
+.row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 6px 0; border: 0; border-bottom: 1px solid rgba(148, 163, 184, 0.12); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.row:last-of-type { border-bottom: 0; }
+.id { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.id b { font-size: 14px; color: #e8eef8; }
+.id small { overflow: hidden; font-size: 11.5px; color: #a9bcd6; text-overflow: ellipsis; white-space: nowrap; }
+.pct { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.acts { margin: 4px 16px 0; }
+.again { display: block; min-height: 44px; margin: 8px auto 0; padding: 0 16px; border: 0; background: none; color: #22d3ee; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+/* 앱 공용 button 최소 높이 규칙보다 우선 */
+.chip.chip, .again.again { min-height: 44px !important; }
+.go.go, .alt.alt, .row.row { min-height: 50px !important; }

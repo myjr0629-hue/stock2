@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { fromMain } from './helpers/fromMain';
 import { AVG_COPY } from '../src/lib/seo/averagePriceCopy';
 import { isFunnelStage } from '../src/lib/app/funnelSchema';
+import { YEAR_COPY } from '../src/lib/app/yearCard';
 
 const labels = {
   ko: ['평단가 계산기', '보유 수량·평단가와 추가 매수 가격·수량', '완료', '내 종목'],
@@ -126,7 +127,8 @@ test('목록·빈 화면 맨 끝에만 한 개, 편집·목록 및 미리보기 
           const before = ui.fresh(Before);
           const entry = `<div class="entry"><button type="button" class="pkSrch" aria-haspopup="dialog">${title}</button></div>`;
           assert.ok(before.endsWith('</div></div>'));
-          assert.equal(ui.fresh(), before.slice(0, -12) + entry + '</div></div>');
+          const year = `<div class="yearIn"><button type="button" class="pkSrch">${YEAR_COPY[locale].title}</button></div>`;   // 12/30 2026년 성적표 입구
+          assert.equal(ui.fresh(), before.slice(0, -12) + year + entry + '</div></div>');
         }
         error = false;
         loading = true;

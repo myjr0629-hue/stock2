@@ -13,14 +13,17 @@ const data = { asOf: '2026-12-31', spy: [100, 108.6], etfs: { QQQ: [100, 120] },
   rows: { NVDA: [100, 138.94], AAPL: [100, 90], MSFT: [100, 100.04], BAD: [0, 5] } };
 assert.ok(recapReady(data)); assert.ok(!recapReady({ ...data, asOf: '2026-12-24' }));
 assert.deepEqual(recapCopy(['AAPL', 'NVDA', 'SPY'], 'ko', data), { ticker: 'NVDA', title: '내 종목 2026년 1위 NVDA +38.9%',
-  body: 'S&P 500 ETF(SPY)는 +8.6%(배당 제외). 1월 4일 개장 전에 옵션 포지션을 확인하세요.' });
+  body: '내 종목 평균은 +12.5%, S&P 500 ETF(SPY)는 +8.6%입니다(배당 제외). 2026년 성적표를 확인해 보세요.' });
 assert.equal(recapCopy(['AAPL', 'BAD'], 'en', data)!.title, 'AAPL in 2026: -10.0%');
 assert.equal(recapCopy(['MSFT'], 'ja', data)!.title, 'MSFTの2026年 0.0%');
 assert.equal(recapCopy(['QQQ', 'AAPL'], 'en', data)!.title, 'Best of your stocks in 2026: QQQ +20.0%');
-for (const empty of [undefined, [], ['ZZZZ']]) assert.equal(recapCopy(empty, 'en', data)!.title, 'NVDA in 2026: +38.9%');
+for (const empty of [undefined, [], ['ZZZZ'], ['SPY']]) assert.deepEqual([recapCopy(empty, 'en', data)!.ticker, recapCopy(empty, 'en', data)!.title], [null, 'S&P 500 ETF in 2026: +8.6%. And your stocks?']);
+// SPY가 가장 높으면 1위라고 쓰지 않는다
+assert.equal(recapCopy(['SPY', 'AAPL'], 'en', data)!.title, 'AAPL in 2026: -10.0%');
+assert.doesNotMatch(recapCopy(['SPY', 'AAPL'], 'ko', data)!.body, /평균/);
 assert.equal(recapCopy([], 'en', { ...data, spy: [] }), null);
-assert.equal(yearRecapTap({ type: 'year_recap', t: 'BRK.B' }, 'ja'), '/ja/app-view/cmd?t=BRK.B');
-assert.equal(yearRecapTap({ type: 'year_recap', t: '//evil' }, 'ko'), '/ko/app-view/cmd?t=NVDA');
+assert.equal(yearRecapTap({ type: 'year_recap', t: 'BRK.B' }, 'ja'), '/ja/app-view/year');
+assert.equal(yearRecapTap({ type: 'year_recap', t: '//evil' }, 'ko'), '/ko/app-view/year');
 assert.equal(yearRecapTap({ type: 'closing', t: 'AAPL' }, 'ko'), null);
 assert.ok(isFunnelSrc('push_year'));
 const layout = fs.readFileSync('src/app/[locale]/app-view/layout.tsx', 'utf8');
@@ -89,7 +92,7 @@ const json = async (q: string) => (await call(q)).json();
   const r = await json('locale=en');
   assert.deepEqual([r.targets, r.sent, r.fail, r.unattempted, r.iosSent, r.androidSent], [2, 2, 0, 0, 1, 1]);
   assert.deepEqual(sent.map(x => [x.token, x.title, x.data.t, x.data.src]), [
-    ['a1', 'Best of your stocks in 2026: NVDA +38.9%', 'NVDA', 'push_year'], ['fcm:x', 'NVDA in 2026: +38.9%', 'NVDA', 'push_year']]);
+    ['a1', 'Best of your stocks in 2026: NVDA +38.9%', 'NVDA', 'push_year'], ['fcm:x', 'S&P 500 ETF in 2026: +8.6%. And your stocks?', undefined, 'push_year']]);
   assert.equal((await json('locale=en')).reason, 'no-targets'); assert.equal(sent.length, 2);
   now = Date.parse('2027-01-02T01:33:00Z'); fail = true;
   assert.equal((await json('locale=ko')).fail, 1); fail = false;

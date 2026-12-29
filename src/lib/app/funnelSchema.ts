@@ -47,6 +47,7 @@ export const FUNNEL_STAGES = [
   'shock_card_shown', 'shock_card_expand', 'shock_card_paywall',
   'why_dash', 'why_hero', 'why_list', 'why_first',   // 12/22 «왜 움직였나» 글이 보임(실행당 자리·종목별 1회)
   'whyb_seen', 'whyb_next', 'whyb_open', 'whyb_add', 'whyb_share',   // 12/24 첫 화면 «왜 움직였나» 카드: 화면에 보임(실행당 1회) · 다른 종목으로 넘김(실행당 1회) · 종목 화면으로 · 담기 · 공유 — 출처 dash
+  'year_mine', 'year_pick', 'year_make', 'year_add', 'year_share', 'year_stock',   // 12/30 앱 2026년 성적표(app-view/year): 담은 종목으로 열림 · 고르기로 열림 · 성적표 보기 · 담기 · 공유 · 종목 화면으로 — 출처 app
   'avgcalc_open',  // 내 종목 평단가 계산기 열림 · 출처 app
   'open',          // 페이월(또는 «내 종목» 판매 시트)이 열렸다
   'cta',           // 구매 버튼을 눌렀다

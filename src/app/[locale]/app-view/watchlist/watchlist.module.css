@@ -274,6 +274,7 @@
 .srt.srt { min-height: 32px !important; }
 .probar.probar { min-height: 64px !important; }
 .pkSrch.pkSrch { min-height: 48px !important; }
+.yearIn { padding: 0 16px; }
 
 @media (prefers-reduced-motion: reduce) {
   .skel { animation: none; }
