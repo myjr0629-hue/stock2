@@ -254,8 +254,10 @@ const GAP = '[^0-9\\n。!?.,;、，]';
 // 사이에 다른 지표 이름이 끼면 그 숫자는 그 지표의 것이다
 const OTHER_NAME = /(나스닥|NASDAQ|Nasdaq|ナスダック|S&P|SPX|(?<![가-힣])금(?![리융요액지주년일번속])|금값|\b[Gg]old\b|ゴールド|유가|원유|WTI|\b[Oo]il\b|原油|VIX|DXY|달러|ドル|RLSI|10년물|10Y|10-?[Yy]ear|10年|GEX|[Ss]queeze|스퀴즈|スクイーズ|[Bb]readth|참여폭|ブレッドス|TLT|BTC|[Bb]itcoin|비트코인|ビットコイン)/;
 const NUM_PCT = '([+\\-−]?\\d+(?:\\.\\d+)?)(\\s?%)';
-const NUM_PLAIN = '(\\d+(?:\\.\\d+)?)(?![\\d.,]|\\s?%|\\s?(?:bp|일|日|day))()';
-const NUM_SIGNED_PLAIN = '([+\\-−]?\\d+(?:\\.\\d+)?)(?![\\d.,]|\\s?%|\\s?(?:bp|일|日|day|[MBK]\\b))()';
+// 기간 숫자(«GEX는 최근 37거래일 중» · «GEXは直近37営業日の»)는 지표 값이 아니다(2026-12-30 — 맞는 문장이 하루 30번 버려졌다)
+const PERIOD_AFTER = '일|日|day|개?\\s?(?:거래일|영업일)|営業日|取引日|[Ss]ession|[Tt]rading';
+const NUM_PLAIN = `(\\d+(?:\\.\\d+)?)(?![\\d.,]|\\s?%|\\s?(?:bp|${PERIOD_AFTER}))()`;
+const NUM_SIGNED_PLAIN = `([+\\-−]?\\d+(?:\\.\\d+)?)(?![\\d.,]|\\s?%|\\s?(?:bp|${PERIOD_AFTER}|[MBK]\\b))()`;
 const METRICS: MetricPat[] = [
     { key: 'NDX_CHG', kind: 'chg', re: new RegExp(`(나스닥|NASDAQ|Nasdaq|ナスダック|NDX)((?:\\s?100)?${GAP}{0,14}?)${NUM_PCT}`, 'g') },
     { key: 'SPX_CHG', kind: 'chg', re: new RegExp(`(S&P\\s?500|S&P|SPX)(${GAP}{0,14}?)${NUM_PCT}`, 'g') },
