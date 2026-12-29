@@ -22,6 +22,7 @@ export function dowDogs() {
   const avg = (x: { pct: number }[]) => x.reduce((s, r) => s + r.pct, 0) / x.length;
   return { all, top, rest: all.slice(10), small: new Set(small), last, avg: avg(last), avgSmall: avg(last.filter((r) => r.small)), dow: (DIA[1] / DIA[0] - 1) * 100, spy: Y.spy, asOf: Y.asOf, full: Y.full, up: last.filter((r) => r.pct > 0).length };
 }
+export const isDow30 = (t: string): boolean => Object.prototype.hasOwnProperty.call(D.members, t);
 export const yieldText = (n: number) => `${n.toFixed(2)}%`;
 export const dogName = (t: string, l: Loc) => stockName(t, l);
 

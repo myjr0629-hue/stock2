@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import raw from '../src/data/dowDogs2027.json';
-import { DOG_COPY, dogFacts, dowDogs } from '../src/lib/seo/dowDogs';
+import { DOG_COPY, dogFacts, dowDogs, isDow30 } from '../src/lib/seo/dowDogs';
 import { PV_GROUPS } from '../src/lib/marketing/pageViewHuman';
 import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
 
@@ -26,4 +26,9 @@ test('문구 — 확정 전에는 후보, 확정 뒤에는 명단·세 언어·�
   }
   assert.ok((PV_GROUPS as readonly string[]).includes('dow_dogs')); assert.equal(isFoundingBarExcludedPath('/ja/dogs-of-the-dow-2027'), true);
   assert.match(fs.readFileSync('src/app/[locale]/layout.tsx', 'utf8'), /\|dogs-of-the-dow-2027\|/); assert.match(fs.readFileSync('src/lib/seo/sitemap.ts', 'utf8'), /\/dogs-of-the-dow-2027`/);
+});
+test('다우 30종목의 실적 페이지에서만 링크한다', () => {
+  for (const t of ['NKE', 'IBM', 'GOOGL']) assert.equal(isDow30(t), true, t);
+  for (const t of ['VZ', 'TSLA', 'toString', '']) assert.equal(isDow30(t), false, t);
+  assert.match(fs.readFileSync('src/app/[locale]/earnings/[symbol]/page.tsx', 'utf8'), /isDow30\(ticker\) && <a href=\{`\/\$\{l\}\/dogs-of-the-dow-2027`\}>/);
 });
