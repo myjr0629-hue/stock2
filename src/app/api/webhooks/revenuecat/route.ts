@@ -3,6 +3,7 @@ import { authorized, insert, normalize } from '@/lib/rcCohort/core';
 import { ensurePromoYear, evalPromoLedger, promoYearFromWebhook, promoYearRefundFromWebhook, recordPromoYearRefund } from '@/lib/promoYear/core';
 import { Redis } from '@upstash/redis';
 import { applyComebackWebhook } from '@/lib/push/comebackPush';
+import { applyBillingWebhook } from '@/lib/push/billingPush';
 import { comebackCode } from '@/lib/app/comebackOffer';
 
 export const runtime = 'nodejs';
@@ -36,6 +37,13 @@ export async function POST(request: Request): Promise<Response> {
     try {
       await Promise.race([applyComebackWebhook(body, Redis.fromEnv(), secret), new Promise((resolve) => { timer = setTimeout(resolve, 2500); })]);
     } catch (e: any) { console.error('[Webhook/RC] comeback', e?.message || e); } finally { clearTimeout(timer); }
+  }
+  // ★12/29 체험 뒤 결제 실패 → 알림 대상에 넣기 · 갱신·해지·만료 → 빼기(lib/push/billingPush). 위와 같이 응답은 바꾸지 않는다
+  {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([applyBillingWebhook(body, Redis.fromEnv(), secret), new Promise((resolve) => { timer = setTimeout(resolve, 2500); })]);
+    } catch (e: any) { console.error('[Webhook/RC] billing', e?.message || e); } finally { clearTimeout(timer); }
   }
   // «1년 PRO 이용권(자동 갱신 없음)» 구매 → 구매 + 365일 프로모셔널 pro (lib/promoYear/core · 2026-11-14)
   //   코호트 기록 «뒤에» 한다(기존 기록이 부여 장애에 막히지 않게). 부여를 못 하면 503 → RC 가 다시 보낸다(코호트는 이벤트 ID 로 중복 제거).

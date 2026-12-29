@@ -25,6 +25,7 @@ import { parseRecord } from '@/lib/push/prefs';
 import { sendSignalPushes, type SignalPushItem } from '@/lib/push/sendSignal';
 import { trialSwitchOn, TRIAL_D1_ON_KEY, TRIAL_REMINDER_ON_KEY } from '@/lib/app/trialReminder';
 import { etDay } from '@/lib/app/funnelSchema';
+import { toTrialSaveLocale } from '@/lib/app/trialSaveDate';
 import { TRIAL_PUSH_OWNER_KEY, TRIAL_PUSH_UID_KEY } from '@/lib/push/trialVerify';
 import { bindValue, boundToken, CLAIM_GAP_LUA, CLAIM_SWITCHED_GAP_LUA, COMEBACK_CLAIM_LUA, DROP_DUE_IF_SAME_LUA, SWEEP_IF_UNBOUND_LUA } from '@/lib/push/trialPushLua';
 import {
@@ -42,6 +43,10 @@ import {
   COMEBACK_SENT_TOKEN_KEY, COMEBACK_SENT_TTL_S, COMEBACK_SENT_UID_KEY, COMEBACK_ZSET, comebackContent, comebackDecision, comebackEnvOff, comebackPushData,
   comebackDeviceGate, comebackKoreaRecipient, openUid, parseEntry, readComebackRc, type ComebackEntry, type ComebackTokenRec,
 } from '@/lib/push/comebackPush';
+import {
+  BILLING_ENTRY_KEY, BILLING_MAX_PER_RUN, BILLING_OFF_KEY, BILLING_SENT_KEY, BILLING_SENT_TTL_S, BILLING_SENT_UID_KEY, BILLING_ZSET,
+  billingDecision, parseBillingEntry, readBillingRc, type BillingTokenRec,
+} from '@/lib/push/billingPush';
 import { comebackCode } from '@/lib/app/comebackOffer';
 
 export const runtime = 'nodejs';
@@ -92,6 +97,10 @@ export async function GET(request: Request) {
     const d5On = trialSwitchOn(reminderFlag);
     // 지난 만료는 목록에서 걷는다(기록은 TTL 로 사라진다)
     if (!dry) await redis.zremrangebyscore(TRIAL_PUSH_DUE_ZSET, 0, now);
+    // ★12/29 결제 실패 알림을 맨 먼저 — 보내면 «최근 체험 알림» 표식이 서서 아래 D-2·가치 알림은 같은 날 가지 않는다. 실패해도 나머지는 그대로 돈다
+    let billing: Awaited<ReturnType<typeof runBilling>> | null = null;
+    try { if (!isOn(await redis.get(BILLING_OFF_KEY))) billing = await runBilling(now, dry); }
+    catch (e: any) { console.error('[Cron/TrialPush] billing', e?.message || e); }
     const skipped: Record<string, number> = {};
     const skip = (k: string) => { skipped[k] = (skipped[k] || 0) + 1; };
     const picked: Array<{ token: string; rec: TrialPushRecord; tokenRec: TokenRec | null; owner: string | null }> = [];
@@ -178,7 +187,7 @@ export async function GET(request: Request) {
       const v = results.value;
       const cb = comebackOn ? await runComeback(now, true, cbCode!) : null;
       const cbSim = searchParams.get('cbSim') === '1' ? await simComebackGate() : undefined;
-      return NextResponse.json({ ok: true, dry: true, ...(switchReadFailed ? { stageFailed: ['switches'] } : {}), ...(cbSim ? { comebackSim: cbSim } : {}), candidates, attemptsToday: Number(await redis.get(dayKey)) || 0, send: picked.length, skipped,
+      return NextResponse.json({ ok: true, dry: true, billing: billing ? { on: true, ...billing } : { on: false }, ...(switchReadFailed ? { stageFailed: ['switches'] } : {}), ...(cbSim ? { comebackSim: cbSim } : {}), candidates, attemptsToday: Number(await redis.get(dayKey)) || 0, send: picked.length, skipped,
         preview: picked.map(({ rec, tokenRec }) => ({ platform: rec.platform, locale: rec.locale, title: trialPushContent(rec, tokenRec?.tz).title, hoursLeft: Math.round((rec.expiresAt - now) / 3600_000) })),
         value: v ? { on: true, candidates: v.candidates, send: v.preview.length, skipped: v.skipped } : { on: false },
         valuePreview: v?.preview ?? [],
@@ -253,6 +262,11 @@ export async function GET(request: Request) {
     const prev = parseRecord<Record<string, number>>(await redis.get(statsKey)) || {};
     const stats: Record<string, number> = { ...prev, runs: (prev.runs || 0) + 1, candidates: (prev.candidates || 0) + candidates, sent: (prev.sent || 0) + sent, failed: (prev.failed || 0) + failed, dead: (prev.dead || 0) + dead };
     for (const [k, v] of Object.entries(skipped)) stats[`skip_${k}`] = (prev[`skip_${k}`] || 0) + v;
+    if (billing) {
+      const add = (k: string, n: number) => { if (n) stats[k] = (prev[k] || 0) + n; };
+      add('b_candidates', billing.candidates); add('b_sent', billing.sent); add('b_failed', billing.failed); add('b_dead', billing.dead);
+      for (const [k, v] of Object.entries(billing.skipped)) add(`b_skip_${k}`, v);
+    }
     if (value) {
       const add = (k: string, n: number) => { if (n) stats[k] = (prev[k] || 0) + n; };
       add('v_candidates', value.candidates); add('v_sent', value.sent); add('v_failed', value.failed); add('v_dead', value.dead);
@@ -486,6 +500,47 @@ async function simComebackGate() {
 
 const COMEBACK_RC_MAX = 30;
 const COMEBACK_BUDGET_MS = 20_000;
+/** ★12/29 체험 뒤 결제 실패 알림(lib/push/billingPush) — 대상 읽기 → 기기 조건 → RC 재확인 → 자리 잡기 → 한 통 */
+async function runBilling(now: number, dry: boolean) {
+  const skipped: Record<string, number> = {};
+  const skip = (k: string) => { skipped[k] = (skipped[k] || 0) + 1; };
+  const preview: Array<{ platform: string; locale: string | null; title: string; hoursLeft: number }> = [];
+  let sent = 0, failed = 0, dead = 0, rcFails = 0;
+  if (!dry) await redis.zremrangebyscore(BILLING_ZSET, 0, now + TRIAL_PUSH_MIN_MS);
+  const uhs = ((await redis.zrange(BILLING_ZSET, now + TRIAL_PUSH_MIN_MS, now + 60 * 86400_000, { byScore: true, offset: 0, count: 200 })) || []) as string[];
+  const secret = process.env.RC_COHORT_HMAC_SECRET || '';
+  const forget = async (uh: string) => { if (dry) return; await redis.zrem(BILLING_ZSET, uh); await redis.del(BILLING_ENTRY_KEY(uh)); };
+  for (const uh of uhs) {
+    if (sent + failed + dead + preview.length >= BILLING_MAX_PER_RUN || rcFails >= 2) { skip('deferred'); continue; }
+    const [entryRaw, bindRaw, sentRaw, lastRaw] = await redis.mget<unknown[]>(BILLING_ENTRY_KEY(uh), TRIAL_PUSH_UID_KEY(uh), BILLING_SENT_UID_KEY(uh), TRIAL_PUSH_LAST_UID_KEY(uh));
+    const entry = parseBillingEntry(entryRaw);
+    let token = boundToken(bindRaw), rec: BillingTokenRec | null = null, tokenSent = false;
+    if (token) {
+      const [recRaw, sentTokRaw, ownerRaw] = await redis.mget<unknown[]>(`push:tokens:${token}`, BILLING_SENT_KEY(token), TRIAL_PUSH_OWNER_KEY(token));
+      if (ownerRaw == null || String(ownerRaw) !== uh) token = null;
+      else { rec = parseRecord<BillingTokenRec>(recRaw); tokenSent = sentTokRaw != null; }
+    }
+    const d = billingDecision(entry, token, rec, now, { sent: sentRaw != null || tokenSent, recentPush: lastRaw != null });
+    if (d !== 'send') { skip(d); if (d === 'invalid' || d === 'sent') await forget(uh); continue; }
+    const uid = entry!.u ? openUid(entry!.u, secret) : null;
+    if (entry!.u && !uid) { skip('no_secret'); continue; }
+    const live = !uid ? entry!.x : await readBillingRc(uid, entry!.p, entry!.p === 'ios' ? process.env.NEXT_PUBLIC_RC_IOS_KEY : process.env.NEXT_PUBLIC_RC_ANDROID_KEY, now);
+    if (live === 'rc_unavailable') { rcFails++; skip(live); continue; }
+    if (live === 'resolved') { skip(live); await forget(uh); continue; }
+    if (live - now <= TRIAL_PUSH_MIN_MS) { skip('window'); continue; }
+    const content = trialPushContent({ locale: toTrialSaveLocale(rec!.locale || 'en'), expiresAt: live, billingIssue: true }, rec!.tz);
+    const row = { platform: entry!.p, locale: rec!.locale ?? null, title: content.title, hoursLeft: Math.round((live - now) / 3600_000) };
+    if (dry) { preview.push(row); continue; }
+    const c = Number(await redis.eval(CLAIM_GAP_LUA, [BILLING_SENT_KEY(token!), BILLING_SENT_UID_KEY(uh), TRIAL_PUSH_UID_KEY(uh), TRIAL_PUSH_OWNER_KEY(token!), TRIAL_PUSH_LAST_UID_KEY(uh)],
+      [bindValue(token!), String(live), String(BILLING_SENT_TTL_S), uh, String(TRIAL_PUSH_GAP_S)]));
+    if (c !== 1) { skip(c === -1 ? 'unbound' : c === -2 ? 'recent_push' : 'sent'); continue; }
+    const r = (await sendSignalPushes([{ id: token!, token: token!, platform: entry!.p, title: content.title, body: content.body, data: TRIAL_PUSH_DATA, quiet: false, thread: 'trial_end' }])).get(token!);
+    if (r === 'ok') sent++; else if (r === 'dead') dead++; else failed++;   // 표식을 놓지 않는다(중복보다 누락)
+    await forget(uh);
+  }
+  return { candidates: uhs.length, sent, failed, dead, skipped, preview };
+}
+
 async function runComeback(now: number, dry: boolean, code: string) {
   const t0 = performance.now();
   const skipped: Record<string, number> = {};

@@ -17,6 +17,7 @@ import { Redis } from '@upstash/redis';
 import { devKey } from '@/lib/signals/plan';
 import { NEWBIE_D2_MAX_AGE_H, NEWBIE_D2_SKIP_KEY } from '@/lib/push/newbieD2';
 import { TRIAL_PUSH_DUE_ZSET, TRIAL_PUSH_KEY, TRIAL_PUSH_RL_KEY, sanitizeTrialReport, trialPushWanted, validPushToken, type TrialPushRecord } from '@/lib/push/trialPush';
+import { enqueueBilling } from '@/lib/push/billingPush';
 import { TRIAL_VALUE_ZSET } from '@/lib/push/trialValuePush';
 import { RC_UID_RE, TRIAL_PUSH_OWNER_KEY, TRIAL_PUSH_UID_KEY, trialUidHash, verifyTrialWithRc, type TrialVerifyStore } from '@/lib/push/trialVerify';
 import { clientIpFrom } from '@/lib/guruLens/proAccess';
@@ -143,6 +144,8 @@ async function addVerified(req: NextRequest, token: string, uid: string, rec: Tr
   // ★11/19 가치 알림 대상 목록(점수 = 만료) — 시작 시각이 있는 확인된 체험만. 크론이 보내기 전에 기록·주인·묶음을 다시 확인하므로
   //   늦게 들어간 항목(그 사이 해제)은 건너뛰고 만료 뒤 걷힌다. 실패해도 보고 자체는 성공(다음 날 보고에 다시 넣는다)
   if (typeof out.startedAt === 'number') await redis.zadd(TRIAL_VALUE_ZSET, { score: out.expiresAt, member: token }).catch(() => {});
+  // ★12/29 체험 뒤 결제 실패 — D-2 «보냄» 표식과 따로 한 번 알린다(lib/push/billingPush). 실패해도 보고는 성공
+  if (trial.billingIssue) await enqueueBilling(redis, uid, out.expiresAt, rec.platform, process.env.RC_COHORT_HMAC_SECRET || '', now).catch(() => {});
   // 옛 토큰 정리(가벼운 청소 — 실패·경합으로 남아도 발송 크론이 «고객의 지금 토큰»에만, 고객당 한 번만 보낸다 · 관문 11121124).
   //   새 토큰을 «쓴 뒤에만» 옛 토큰을 대상에서 뺀다(거절된 옛 요청이 남의 대상을 지우지 않게 — 관문 11121105).
   //   옛 토큰의 주인이 지금도 이 고객이고 그 토큰에 더 새 쓰기가 없을 때만, 확인과 삭제를 한 번에(Lua — 관문 11121018 ②·11121021 ①)
