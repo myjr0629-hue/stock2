@@ -4,6 +4,8 @@ import { ANT_COPY } from '@/lib/seo/antLockup';
 import { CES_COPY } from '@/lib/seo/ces';
 import { AVG_COPY, averagePricePath } from '@/lib/seo/averagePriceCopy';
 import { PROFIT_COPY, stockProfitPath } from '@/lib/seo/stockProfitCopy';
+import { MY_COPY } from '@/lib/seo/my2026';
+import { stockYear } from '@/lib/seo/yearReturns';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { WhyShareCta } from '@/components/share/WhyShareCta';
 import { WhyPage, type Questions } from '@/components/seo/WhyPage';
@@ -104,6 +106,7 @@ export default async function WhyTickerPage(props: Props) {
   </section>;
   // 제목이 지난 거래일의 이유면 오늘 등락(날짜·시각 포함)과 «오늘은 확인된 이유 없음»을 제목 바로 아래에 둔다
   const past = tape ?? recentMove(view);
+  const year = stockYear(ticker, l);
   const top = past && <div style={{ marginBottom: 18 }}>{quoteBox}<p>{noReasonText(view, l)}</p></div>;
 
   return <WhyPage l={l} ticker={ticker} shareVia={shared ? sender : undefined} heading={heading} modified={view.modified} published={m?.at} top={top} faq={questions.length >= 2 ? questions : []}>
@@ -125,6 +128,7 @@ export default async function WhyTickerPage(props: Props) {
         <details><summary>{c.sources}</summary><ul>{sources(h, l)}</ul></details>
       </li>)}</ul>
     </section>}
+    {year && <section><h2>{year.title}</h2><p>{year.line}</p><a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a></section>}
     {next && <section><h2>{c.next}</h2><a href={earningsPath(l, t)}>{next}</a></section>}
     {['NVDA', 'AMD', 'TSLA', 'INTC', 'QCOM', 'MU'].includes(ticker) && <p><a href={`/${l}/ces-2027-stocks`}>{CES_COPY[l].link}</a></p>}
     <p><a href={averagePricePath(l)}>{AVG_COPY[l].link}</a></p>
