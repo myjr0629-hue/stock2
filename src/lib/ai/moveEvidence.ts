@@ -3,7 +3,7 @@ import { PREWARM_TICKERS } from '../popularTickers';
 export const moveKey = (ticker: string, date: string) => 'wl-ai:move:v2:' + date + ':' + ticker;
 
 // 많이 담지만 인기 목록에 없는 종목 — 빠지면 장전 글에 머문다
-const ALSO_HELD = ['MRVL', 'SNDK', 'RKLB', 'ASTS', 'IONQ', 'RGTI', 'OKLO', 'VST', 'NVO'];
+const ALSO_HELD = ['MRVL', 'SNDK', 'RKLB', 'ASTS', 'IONQ', 'RGTI', 'OKLO', 'VST', 'NVO', 'SPCX', 'ANT'];
 export const MOVE_TICKERS = [...ALSO_HELD, ...PREWARM_TICKERS];
 
 // 검증 단계에서 같은 사건으로 판정한 인용 기사끼리만 묶는다. 매체가 다르면
