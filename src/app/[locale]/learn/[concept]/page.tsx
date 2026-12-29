@@ -275,6 +275,9 @@ export default async function ConceptPage(
         {concept === 'max-pain' && (
           <a href={`/${lc}/rankings/maxpain-gap`} style={S.cta2}>{{ en: 'Max pain today: popular tickers', ko: '오늘의 맥스페인: 많이 찾는 종목', ja: '本日のマックスペイン：よく検索される銘柄' }[lc]} →</a>
         )}
+        {concept === 'gamma-squeeze' && (
+          <a href={`/${lc}/rankings/gamma-flip`} style={S.cta2}>{{ en: 'Stocks near their gamma flip today', ko: '오늘 감마가 바뀌는 가격에 가까운 종목', ja: '今日、ガンマの転換点に近い銘柄' }[lc]} →</a>
+        )}
         {concept === 'earnings-expected-move' && (
           <a href={`/${lc}/earnings-week`} style={S.cta2}>{{ en: 'Earnings this week', ko: '이번 주 실적', ja: '今週の決算' }[lc]} →</a>
         )}

@@ -45,6 +45,8 @@ export const CONCEPT_SLUGS = [
   'options-expiration-dates-2027',
   // [2026-12-27] «big tech earnings dates january 2027»·«GAFAM 決算 2027年1月 日程» — 저장된 일정으로 만드는 표(lib/seo/bigTechEarnings). 3월에 4월 실적 문구로 바꾼다.
   'big-tech-earnings-dates',
+  // [2026-12-30] «gamma squeeze meaning»·«감마 스퀴즈 뜻»·«ガンマスクイーズとは» — 세 언어 모두 자동완성 수요가 있는데 설명 화면이 없었다.
+  'gamma-squeeze',
 ] as const;
 export type ConceptSlug = (typeof CONCEPT_SLUGS)[number];
 
@@ -162,7 +164,23 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'The gamma flip', p: 'The price where net dealer gamma crosses zero is the flip point. Above it, moves tend to be damped; below it, amplified. It is not a support or resistance level — it is a change in the character of the tape.' },
         { h: 'What it cannot tell you', p: 'Gamma describes how a move is likely to behave, not whether one is coming. It is a volatility regime input, not a directional signal, and anyone presenting it as the latter is overselling it.' },
       ],
-      related: ['max-pain', 'options-flow'],
+      related: ['gamma-squeeze', 'max-pain', 'options-flow'],
+    },
+    'gamma-squeeze': {
+      slug: 'gamma-squeeze',
+      title: 'What Is a Gamma Squeeze? How It Differs From a Short Squeeze',
+      desc: 'A gamma squeeze is a fast rise fed by option sellers buying shares to hedge calls. See the share math in one example, how it differs from a short squeeze, and how it ends.',
+      h1: 'Gamma squeeze, explained',
+      lead: 'A gamma squeeze is a fast price rise that feeds on itself. Traders buy a lot of call options, the firms that sold those calls buy shares to protect themselves, and that buying pushes the price up further.',
+      sections: [
+        { h: 'A worked example', p: 'Say a market maker sells 1,000 call contracts, which cover 100,000 shares. At a delta of 0.30, it holds about 30,000 shares as a hedge. The stock rises and delta moves to 0.50, so it now needs 50,000 shares. It has to buy 20,000 more while the price is already going up. If that buying lifts the price again, delta rises again and the cycle repeats.' },
+        { h: 'Gamma squeeze vs. short squeeze', p: 'The forced buyer is different. In a short squeeze, traders who bet against the stock buy shares to close losing positions. In a gamma squeeze, option sellers buy shares to stay hedged, even if they have no view on the stock. The two can happen together, and price alone cannot tell you which one you are seeing.' },
+        { h: 'When one is more likely', p: 'Look for heavy call buying in contracts that expire soon, strikes just above the current price, and a stock with few shares changing hands. Dealers also need to be short those calls. If customers are mostly selling calls, dealers hold the other side and their hedging slows the move down.' },
+        { h: 'How it ends', p: 'The fuel is new call buying. When it stops, or the calls expire, dealers no longer need the shares they bought and can sell them. The same mechanism then works in reverse, so the drop can be as quick as the rise.' },
+        { h: 'Was GameStop in 2021 a gamma squeeze?', p: 'It is the most quoted example, but it is disputed. In its October 2021 report, SEC staff said they found no evidence of a gamma squeeze in GameStop that January, partly because market makers were buying calls overall, not selling them. Some researchers and options analysts disagree with that reading.' },
+        { h: 'What you can check', p: 'Net gamma shows whether dealer hedging is likely to slow a move or speed it up. The call wall shows where call positions are heaviest. Neither tells you that a squeeze is coming. Dealer positions are estimated from open interest, because nobody outside those firms sees their books.' },
+      ],
+      related: ['gamma-exposure', 'call-wall', 'options-flow'],
     },
     'call-wall': {
       slug: 'call-wall',
@@ -176,7 +194,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'When they break', p: 'These are crowd-positioning levels, not laws. A genuine catalyst — earnings, a rate decision, an unexpected filing — reprices the stock faster than positioning can hold it, and the wall gives way. The level then often flips role.' },
         { h: 'Using them well', p: 'Read them as where the crowd has money at risk, not as a forecast. They are most useful for framing a move that is already happening: knowing that price just cleared the call wall tells you something about who has to adjust next.' },
       ],
-      related: ['max-pain', 'gamma-exposure'],
+      related: ['max-pain', 'gamma-exposure', 'gamma-squeeze'],
     },
     'put-call-ratio': {
       slug: 'put-call-ratio',
@@ -363,7 +381,23 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: '감마 플립', p: '딜러 순감마가 0을 지나는 가격이 플립 지점입니다. 위에서는 움직임이 눌리고 아래에서는 증폭됩니다. 지지·저항선이 아니라 «장의 성격이 바뀌는 경계»입니다.' },
         { h: '알려주지 못하는 것', p: '감마는 움직임이 «어떻게» 전개될지를 말하지, 움직임이 «올지»를 말하지 않습니다. 변동성 레짐 입력값이지 방향 신호가 아니며, 방향 신호처럼 파는 쪽은 과장하는 겁니다.' },
       ],
-      related: ['max-pain', 'options-flow'],
+      related: ['gamma-squeeze', 'max-pain', 'options-flow'],
+    },
+    'gamma-squeeze': {
+      slug: 'gamma-squeeze',
+      title: '감마 스퀴즈 뜻 — 숏 스퀴즈와의 차이, 숫자 예시',
+      desc: '감마 스퀴즈 뜻: 콜옵션을 판 쪽이 손실을 막으려고 주식을 사면서 주가가 더 빠르게 오르는 현상입니다. 숫자 예시로 계산해 보고, 숏 스퀴즈와의 차이와 끝나는 과정을 설명합니다.',
+      h1: '감마 스퀴즈란 무엇인가요?',
+      lead: '감마 스퀴즈는 상승이 상승을 부르는 급등입니다. 사람들이 콜옵션을 많이 사면, 그 콜을 판 회사는 손실을 막으려고 주식을 삽니다. 그 매수가 주가를 다시 밀어 올립니다.',
+      sections: [
+        { h: '숫자로 해 보는 예시', p: '마켓메이커(옵션을 사고팔아 주는 회사)가 콜 1,000계약을 팔았다고 해 봅시다. 주식으로는 10만 주에 해당합니다. 델타가 0.30이면 약 3만 주를 사서 손실에 대비합니다. 주가가 올라 델타가 0.50이 되면 5만 주가 필요하므로, 이미 오르는 주식을 2만 주 더 사야 합니다. 이 매수로 주가가 또 오르면 델타도 다시 올라 같은 일이 반복됩니다.' },
+        { h: '숏 스퀴즈와 무엇이 다른가요?', p: '어쩔 수 없이 사는 쪽이 다릅니다. 숏 스퀴즈에서는 주가 하락에 건 공매도 투자자가 손실을 멈추려고 주식을 되삽니다. 감마 스퀴즈에서는 콜을 판 회사가 주가 전망과 상관없이 위험을 맞추려고 삽니다. 둘은 함께 일어날 수 있고, 주가만 보고는 어느 쪽인지 알 수 없습니다.' },
+        { h: '일어나기 쉬운 조건', p: '만기가 가까운 콜에 매수가 몰리고, 그 행사가가 현재가 바로 위에 있으며, 주식 거래량이 적은 종목일 때입니다. 마켓메이커가 콜을 판 쪽이어야 한다는 조건도 있습니다. 반대로 투자자가 콜을 주로 팔았다면 마켓메이커의 헤지는 움직임을 오히려 늦춥니다.' },
+        { h: '어떻게 끝나나요?', p: '연료는 새로운 콜 매수입니다. 매수가 멈추거나 콜이 만기를 맞으면 마켓메이커는 사 둔 주식이 필요 없어져 팔 수 있습니다. 같은 원리가 거꾸로 작동하므로 오를 때만큼 빠르게 떨어질 수 있습니다.' },
+        { h: '2021년 게임스탑은 감마 스퀴즈였나요?', p: '가장 많이 드는 사례지만 의견이 갈립니다. 미국 증권거래위원회(SEC) 직원들은 2021년 10월 보고서에서 그해 1월 게임스탑에 감마 스퀴즈가 있었다는 증거를 찾지 못했다고 밝혔습니다. 마켓메이커가 전체로는 콜을 판 것이 아니라 사고 있었다는 점이 근거 가운데 하나입니다. 일부 연구자와 옵션 분석가는 이 해석에 동의하지 않습니다.' },
+        { h: '무엇을 확인하면 되나요?', p: '순감마를 보면 마켓메이커의 헤지가 움직임을 늦출지 키울지 가늠할 수 있습니다. 콜월은 콜 포지션이 가장 많이 몰린 가격입니다. 둘 다 스퀴즈가 온다고 알려 주지는 않습니다. 마켓메이커의 실제 보유량은 밖에서 볼 수 없어 미결제약정으로 추정한 값입니다.' },
+      ],
+      related: ['gamma-exposure', 'call-wall', 'options-flow'],
     },
     'call-wall': {
       slug: 'call-wall',
@@ -377,7 +411,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: '무너질 때', p: '이건 군중 포지션이지 법칙이 아닙니다. 실적, 금리 결정, 예상 못 한 공시 같은 진짜 촉매가 나오면 포지션이 버티는 속도보다 빠르게 주가가 다시 매겨지고 벽은 뚫립니다. 그 뒤엔 역할이 뒤바뀌는 경우가 많습니다.' },
         { h: '잘 쓰는 법', p: '예측이 아니라 «군중의 돈이 걸린 자리»로 읽으세요. 이미 벌어지고 있는 움직임의 틀을 잡는 데 가장 유용합니다 — 방금 콜월을 뚫었다는 사실은 «다음에 누가 조정해야 하는가»를 알려줍니다.' },
       ],
-      related: ['max-pain', 'gamma-exposure'],
+      related: ['max-pain', 'gamma-exposure', 'gamma-squeeze'],
     },
     'put-call-ratio': {
       slug: 'put-call-ratio',
@@ -564,7 +598,23 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: 'ガンマフリップ', p: 'ディーラーのネットガンマがゼロを跨ぐ価格がフリップ地点です。その上では動きが抑えられ、下では増幅されます。支持線・抵抗線ではなく「相場の性格が変わる境目」です。' },
         { h: '示せないこと', p: 'ガンマは動きが「どう」展開するかを語り、動きが「来るか」は語りません。ボラティリティ・レジームの入力値であって方向シグナルではなく、方向シグナルとして売る側は誇張しています。' },
       ],
-      related: ['max-pain', 'options-flow'],
+      related: ['gamma-squeeze', 'max-pain', 'options-flow'],
+    },
+    'gamma-squeeze': {
+      slug: 'gamma-squeeze',
+      title: 'ガンマスクイーズとは？ショートスクイーズとの違いを数字の例で解説',
+      desc: 'ガンマスクイーズとは、コールを売った側が損失を防ぐために株を買い、株価がさらに速く上がる現象です。数字の例、ショートスクイーズとの違い、終わり方をわかりやすく説明します。',
+      h1: 'ガンマスクイーズとは？',
+      lead: 'ガンマスクイーズは、上昇がさらに上昇を呼ぶ急騰です。コールオプションがたくさん買われると、そのコールを売った会社は損失を防ぐために株を買います。その買いが株価をもう一段押し上げます。',
+      sections: [
+        { h: '数字で見る例', p: 'マーケットメーカー（オプションの売買に応じる会社）がコールを1,000枚売ったとします。株数にすると10万株分です。デルタが0.30なら、約3万株を買って損失に備えます。株価が上がってデルタが0.50になると5万株が必要になり、すでに上がっている株をさらに2万株買わなければなりません。この買いで株価がまた上がるとデルタも上がり、同じことが繰り返されます。' },
+        { h: 'ショートスクイーズとの違い', p: '買わざるを得ない人が違います。ショートスクイーズでは、値下がりに賭けた空売り投資家が損失を止めるために株を買い戻します。ガンマスクイーズでは、コールを売った会社が株価の見通しに関係なく、リスクを調整するために買います。両方が同時に起きることもあり、株価だけではどちらか判断できません。' },
+        { h: '起きやすい条件', p: '満期が近いコールに買いが集中し、権利行使価格が現在値のすぐ上にあり、株の売買が少ない銘柄のときです。マーケットメーカーがコールの売り手であることも条件です。逆に投資家が主にコールを売っている場合、マーケットメーカーのヘッジは値動きを抑える方向に働きます。' },
+        { h: 'どう終わるのか', p: '燃料は新しいコールの買いです。買いが止まるかコールが満期を迎えると、マーケットメーカーは買っておいた株が不要になり、売ることができます。同じ仕組みが逆に働くため、上昇と同じくらい速く下がることがあります。' },
+        { h: '2021年のゲームストップはガンマスクイーズだったのか', p: '最もよく挙げられる例ですが、見方は分かれています。米証券取引委員会（SEC）のスタッフは2021年10月の報告書で、同年1月のゲームストップにガンマスクイーズの証拠は見つからなかったとしました。マーケットメーカーが全体としてコールを売るのではなく買っていたことが理由の一つです。一部の研究者やオプション分析者はこの解釈に反対しています。' },
+        { h: '何を確認すればよいか', p: 'ネットガンマを見ると、マーケットメーカーのヘッジが値動きを抑えるのか大きくするのかの目安になります。コールウォールはコールの建玉が最も集まる価格です。どちらもスクイーズが来ることを知らせるものではありません。マーケットメーカーの実際の保有は外から見えないため、建玉から推定した値です。' },
+      ],
+      related: ['gamma-exposure', 'call-wall', 'options-flow'],
     },
     'call-wall': {
       slug: 'call-wall',
@@ -578,7 +628,7 @@ export const CONCEPTS: Record<Loc, Record<ConceptSlug, Concept>> = {
         { h: '崩れるとき', p: 'これは群衆のポジションであって法則ではありません。決算、金利決定、想定外の開示といった本物の触媒が出れば、ポジションが支える速度より速く株価が値洗いされ、ウォールは破られます。その後は役割が入れ替わることが多いです。' },
         { h: '上手な使い方', p: '予測ではなく「群衆の資金が置かれている場所」として読んでください。すでに起きている動きの枠組みを掴むのに最も有用です — いまコールウォールを抜けたという事実は「次に誰が調整しなければならないか」を教えてくれます。' },
       ],
-      related: ['max-pain', 'gamma-exposure'],
+      related: ['max-pain', 'gamma-exposure', 'gamma-squeeze'],
     },
     'put-call-ratio': {
       slug: 'put-call-ratio',
