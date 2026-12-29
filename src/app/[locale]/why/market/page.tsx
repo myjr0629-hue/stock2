@@ -4,7 +4,7 @@ import { WhyPage, type Questions } from '@/components/seo/WhyPage';
 import { toLoc } from '@/lib/earningsWeek';
 import { earningsSymbol, percent, timeET, WHY_COPY, whyMetadata, whyPath } from '@/lib/seo/whyPage';
 import { nameWithTicker } from '@/lib/seo/earningsPage';
-import { fundName, MARKET_COPY, marketHeading, marketSummary, rankedFunds, reasonContext } from '@/lib/seo/whyMarket';
+import { fundName, MARKET_COPY, marketDirection, marketHeading, marketSummary, rankedFunds, reasonContext } from '@/lib/seo/whyMarket';
 import { readWhyMarket } from '@/services/whyMarketService';
 import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 
@@ -21,7 +21,11 @@ async function load({ params }: Props) {
 
 export async function generateMetadata(props: Props) {
   const { l, v, heading } = await load(props);
-  return whyMetadata(l, heading, !!v.modified, 'market');
+  // 확인된 원인이 없는 날마다 noindex 를 붙이면 구글이 그때 읽고 화면을 통째로 뺀다(영어판이 그렇게 빠졌다).
+  // 지수 등락은 매일 있으므로 두 지수 시세가 있으면 검색에 남기고, 설명에 원인 미확인과 등락률을 함께 적는다.
+  const known = marketDirection(v.indices) !== 'unknown';
+  const meta = v.reason || !known ? heading : { ...heading, description: heading.description + ' ' + marketSummary(v, l) };
+  return whyMetadata(l, meta, known, 'market');
 }
 
 export default async function WhyMarket(props: Props) {

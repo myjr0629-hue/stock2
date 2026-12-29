@@ -158,19 +158,20 @@ test('상승, 엇갈림, 소폭 등락, 경계값, 선물 역방향과 원인 �
   reset(day, 650, 1, -1);
   shock();
   assert.match((await meta()).title, /Mixed/);
-  assert.equal((await meta()).robots.index, false);
+  assert.equal((await meta()).robots.index, true);
   reset(day, 660, -0.299, -0.1);
   assert.match((await meta()).title, /Mixed/);
   reset(day, 670);
   shock('up');
-  assert.equal((await meta()).robots.index, false);
+  assert.equal((await meta()).robots.index, true);
   assert.equal((await feed('en')).length, 0);
   assert.equal((await feed('ja', true)).length, 0);
   assert.deepEqual(await map(), []);
   assert.doesNotMatch(await html(), /"Article"|FAQPage/);
   assert.match(await html('ko'), /단일 원인은 확인되지/);
+  assert.match((await meta()).description, /^No single cause .*S&P 500 \(SPY\) [+\-−]\d/);
   shock().evidenceIds = [];
-  assert.equal((await meta()).robots.index, false);
+  assert.equal((await meta()).robots.index, true);
   reset(day, 680);
   shock();
   price('QQQ', -3, now - 310000);
@@ -229,7 +230,8 @@ test('스위치 차단, 읽기 실패, 예약 경로, 외부 요청 없음', asy
     reset(day, key === 'close' ? 1000 : 730 + key.length * 5);
     shock();
     failure = key;
-    assert.equal((await meta()).robots.index, false, key);
+    // 선물 급변 기록만 못 읽으면 지수 시세는 남아 있다 — 원인 미확인으로 검색에 남긴다
+    assert.equal((await meta()).robots.index, key === 'shock', key);
   }
   await assert.rejects(ticker.default(props()), /404/);
   await assert.rejects(page.default(props('fr')), /404/);
