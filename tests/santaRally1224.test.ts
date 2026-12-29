@@ -65,6 +65,7 @@ test('세 언어 화면 — 시작 전·진행·종료', async () => {
       Date.now = () => at('2027-01-06T12:00:00Z'); hist = { dates: ['2026-12-23', ...DAYS], closes: [100, 1, 1, 1, 1, 1, 1, 102] };
       const done = renderToStaticMarkup(await page.default(props));
       const end: any = await page.generateMetadata(props); assert.ok(end.title.includes('+2.00%') && !end.title.includes('1/5'), end.title);
+      if (l === 'ja') assert.ok(done.includes('米国株は年末年始に上がりやすい？') && done.includes('2023〜2025年に始まった3回') && end.title.includes('年末年始の米国株'));
       assert.match(done, /data-state="done".*\+2\.00%/s); assert.ok(!/최근 3번은|The last 3|直近3回は/.test(done));
     }
   } finally { Date.now = orig; }

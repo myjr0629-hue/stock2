@@ -72,10 +72,10 @@ const UI: Record<MhLoc, {
     appT: '내 종목이 왜 움직였는지 앱에서 보기', app: '무료 앱 받기', appNote: '아이폰·안드로이드. 장이 끝나면 마감 리포트를 볼 수 있습니다.', more: '함께 보기', hours: '미국 증시 휴장일과 장 시간', why: '오늘 시장이 움직인 이유', disc: '정보 제공 목적이며 투자 자문이 아닙니다. 과거의 경향이 반복된다는 보장은 없습니다.',
   },
   ja: {
-    title: (y) => `サンタクロースラリー${y}はいつからいつまで？確率と今年の成績`, h1: (y) => `サンタクロースラリー ${y}`,
-    desc: (y, s) => `${y}年のサンタクロースラリーの期間、今年のS&P 500の成績、1950年からの${s.n}回の記録をまとめました。`, kicker: 'サンタクロースラリー',
-    scored: (y, r, day) => r.state === 'done' ? [`サンタクロースラリー${y}の成績は${signed(r.pct)}、期間と確率`, `今年の期間のS&P 500（SPY）は${signed(r.pct)}でした。`]
-      : [`サンタクロースラリー${y}は${signed(r.pct)}（${day}時点）期間と確率`, `S&P 500（SPY）は${day}時点で${signed(r.pct)}、7営業日のうち${r.count}日目です。`],
+    title: (y) => `サンタクロースラリー${y}はいつから？年末年始の米国株の傾向と確率`, h1: (y) => `サンタクロースラリー ${y}`,
+    desc: (y, s) => `${y}年のサンタクロースラリーの期間、今年のS&P 500の成績、1950年からの${s.n}回の記録で、年末年始の米国株の傾向（アノマリー）をまとめました。`, kicker: 'サンタクロースラリー',
+    scored: (y, r, day) => r.state === 'done' ? [`サンタクロースラリー${y}の成績は${signed(r.pct)}、年末年始の米国株の傾向`, `今年の期間のS&P 500（SPY）は${signed(r.pct)}でした。`]
+      : [`サンタクロースラリー${y}は${signed(r.pct)}（${day}時点）年末年始の米国株の傾向`, `S&P 500（SPY）は${day}時点で${signed(r.pct)}、7営業日のうち${r.count}日目です。`],
     answer: (s, r, d) => r.state === 'running' ? [`7営業日のうち${r.count}日目、${signed(r.pct)}`, `S&P 500（SPY）の${d(s.base)}終値から${d(r.date)}終値まで。期間は${d(s.days[6])}に終わります。`]
       : r.state === 'done' ? [`今年の成績は${signed(r.pct)}`, `S&P 500（SPY）の${d(s.base)}終値から${d(r.date)}終値まで。`]
       : [`${d(s.days[0])}〜${d(s.days[6])}`, r.state === 'before' ? `${d(s.base)}の終値が出発点です。最初の終値が出ると、今年の成績をここに表示します。日付は米国時間です。` : '最新の終値はまだ届いていません。'],
@@ -83,6 +83,7 @@ const UI: Record<MhLoc, {
     chartT: '1950年からの全記録', up: '上昇', down: '下落', chartNote: 'S&P 500の終値から計算し、配当は含みません。年は期間が始まった年です。', recentT: '直近10回',
     faqT: 'よくある質問', faq: (s, d) => [
       ['サンタクロースラリーとは？', '12月最後の5営業日と1月最初の2営業日、合わせて7営業日に株価が上がりやすい傾向のことです。米国の年鑑Stock Trader’s Almanacが広めた定義です。'],
+      ['米国株は年末年始に上がりやすい？', yearEndJa()],
       ['今年はいつからいつまで？', `米国の日付で${d(s.days[0])}から${d(s.days[6])}までです。`],
       ['来なかった場合、翌年は悪くなる？', `そうとは限りません。下落で終わった${SANTA_NEXT_YEAR.afterDown.n}回のうち${SANTA_NEXT_YEAR.afterDown.up}回は、続く1年が上昇し、全体の平均は+${SANTA_NEXT_YEAR.afterDown.avg}%でした。上昇で終わった後の平均は+${SANTA_NEXT_YEAR.afterUp.avg}%です。`],
       ['年内最終取引日の株価は上がりやすい？', `以前は上がりやすかったものの、近年は違います。1950〜2025年の最終取引日${YEAR_EDGE.last.n}回のうち、S&P 500が上昇したのは${YEAR_EDGE.last.up}回です。2005年までは${YEAR_EDGE.last.early.n}回中${YEAR_EDGE.last.early.up}回でしたが、その後は${YEAR_EDGE.last.late.n}回中${YEAR_EDGE.last.late.up}回だけで、2021年から2025年までは毎年下落しました。今回の最終取引日は米国の日付で${d(s.days[4])}です。`],
@@ -94,6 +95,12 @@ const UI: Record<MhLoc, {
     appT: '保有銘柄が動いた理由をアプリで見る', app: '無料アプリを入手', appNote: 'iPhone・Android。取引終了後に引けレポートを読めます。', more: 'あわせて見る', hours: '米国株の休場日と取引時間', why: '市場が動いた理由', disc: '情報提供を目的としており、投資助言ではありません。過去の傾向が繰り返される保証はありません。',
   },
 };
+
+/** 일본 검색어 «年末年始 株価 傾向» 에 답하는 문장 — 숫자는 화면 표와 같은 기록에서 센다 */
+function yearEndJa(): string {
+  const s = santaStats();
+  return `1950年からの記録では上がりやすい時期です。12月最後の5営業日と1月最初の2営業日を合わせた期間に、S&P 500は${s.n}回中${s.up}回上昇し、平均は${signed(s.avg)}でした。${s.streak > 1 ? `ただし${SANTA_FIRST_YEAR + s.n - s.streak}〜${SANTA_FIRST_YEAR + s.n - 1}年に始まった${s.streak}回はすべて下落しました。` : ''}`;
+}
 
 /** 검색 제목에 넣는 짧은 날짜 — Dec 24 · 12/24 */
 const shortDay = (ymd: string, l: MhLoc) => l === 'en' ? new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8))}`;
