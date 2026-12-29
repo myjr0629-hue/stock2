@@ -13,8 +13,8 @@ test('자료 — 날짜·비율 형식, 정방향은 새 주식이 더 많고 �
     assert.match(s.date, /^202[67]-\d\d-\d\d$/, s.t); assert.match(s.ratio, /^\d+:\d+$/, s.t);
     const [a, b] = s.ratio.split(':').map(Number) as [number, number]; assert.equal(a > b, fwd, `${s.t} ${s.ratio}`);
   });
-  chk(raw.upcoming as Split[], true); chk(raw.done as Split[], true); chk(raw.reverse as Split[], false);
-  const all = [...raw.upcoming, ...raw.done, ...raw.reverse].map((s: Split) => s.t); assert.equal(new Set(all).size, all.length);
+  chk(raw.upcoming as Split[], true); chk(raw.done as Split[], true); chk(raw.reverse as Split[], false); chk(raw.reverseUp as Split[], false);
+  const all = [...raw.upcoming, ...raw.done, ...raw.reverse, ...raw.reverseUp].map((s: Split) => s.t); assert.equal(new Set(all).size, all.length);
   assert.ok((raw.done as Split[]).every((s) => s.date <= raw.checked));
 });
 test('계산 — 시행일이 지나면 끝난 분할로 옮기고, 주가 상위 30은 내림차순이며 마지막 분할이 모두 있다', () => {

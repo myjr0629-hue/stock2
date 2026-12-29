@@ -62,6 +62,11 @@ export default async function StockSplitsPage({ params }: P) {
       {h.up.length ? splits(h.up, c.upC) : <p className="ss-none">{c.none(a)}</p>}
       <p className="note">{c.upN(a)}</p>
 
+      <h2>{c.revUpT}</h2>
+      <p>{c.revUpP}</p>
+      {splits(h.reverseUp, c.upC)}
+      <p className="note">{c.revUpN}</p>
+
       <h2>{c.metaT}</h2>
       <p>{c.meta}</p>
       <p className="note">{c.metaSrc}</p>
