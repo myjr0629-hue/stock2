@@ -10,6 +10,7 @@
 //   기존 `seo` 계열 누적(21일 142)은 분리 전 기준선으로 남는다.
 // Does NOT touch the mobile apps or the app-view UI — a separate discovery surface.
 // ============================================================================
+import { splitLink, splitPath } from '@/lib/seo/splitHistory';
 import { whyLink } from '@/components/seo/WhyLink';
 import { earningsLink } from '@/components/seo/EarningsLink';
 import { readSessionQuote } from '@/services/whyPageService';
@@ -473,6 +474,7 @@ export default async function FlowTickerPage(
   const [intent, why, earnLink] = await Promise.all([getEarn(ticker), whyLink(ticker, locale), earningsLink(ticker, locale)]);
   const earnings = intent ? intentCopy(intent, locale) : null;
   const l = L[locale] ?? L.en;
+  const splitName = splitLink(ticker, locale === 'ko' || locale === 'ja' ? locale : 'en');
   const cards = (data?.cards || []).filter((c) => c.plainTitle);
   // 풋/콜 = 미결제약정 풋÷콜 하나만. (volumePcr 는 콜÷풋이라 대신 쓰면 방향이 뒤집힌다)
   const pcr = m.oiPcr;
@@ -799,6 +801,7 @@ export default async function FlowTickerPage(
       <section>
         <div style={S.relH}>{l.learnT}</div>
         <div style={S.relGrid}>
+          {splitName && <a href={splitPath(locale, ticker)} style={S.relA}>{splitName}</a>}
           {CONCEPT_SLUGS.map((c) => (
             <a key={c} href={`/${locale}/learn/${c}`} style={S.relA}>
               {(CONCEPTS[(locale as 'en' | 'ko' | 'ja')] || CONCEPTS.en)[c].h1}

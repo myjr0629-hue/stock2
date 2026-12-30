@@ -1,3 +1,4 @@
+import { splitLink, splitPath } from '@/lib/seo/splitHistory';
 import { OPENAI_COPY } from '@/lib/seo/openaiIpo';
 import { SPCX_COPY } from '@/lib/seo/spcxLockup';
 import { ANT_COPY } from '@/lib/seo/antLockup';
@@ -131,6 +132,7 @@ export default async function WhyTickerPage(props: Props) {
     {year && <section><h2>{year.title}</h2><p>{year.line}</p><a href={`/${l}/my-2026`}>{MY_COPY[l].link}</a></section>}
     {next && <section><h2>{c.next}</h2><a href={earningsPath(l, t)}>{next}</a></section>}
     {['NVDA', 'AMD', 'TSLA', 'INTC', 'QCOM', 'MU'].includes(ticker) && <p><a href={`/${l}/ces-2027-stocks`}>{CES_COPY[l].link}</a></p>}
+    {splitLink(ticker, l) && <p><a href={splitPath(l, ticker)}>{splitLink(ticker, l)}</a></p>}
     <p><a href={averagePricePath(l)}>{AVG_COPY[l].link}</a></p>
     <p><a href={stockProfitPath(l)}>{PROFIT_COPY[l].link}</a></p>
     {ticker === 'SPCX' && <p><a href={`/${l}/spacex-lockup`}>{SPCX_COPY[l].link}</a></p>}
