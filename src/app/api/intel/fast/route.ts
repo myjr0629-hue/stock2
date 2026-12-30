@@ -18,6 +18,7 @@ import { tryBackgroundLock, releaseBackgroundLock, ageSec } from '@/lib/cache/st
 import { dailyRsiWindow } from '@/lib/dailyRsi';
 import { carryPrices, carryRsi, etPhase, intelFastKey, intelFastWindow, usableEnvelope, INTEL_FAST_STORE_TTL_SEC, type IntelFastEnvelope } from '@/lib/cache/intelFastCache';
 import { CentralDataHub } from '@/services/centralDataHub';
+import { carrySparks, dailySpark, withToday } from '@/lib/dailySpark';
 import { getAnalysisCacheForTickers } from '@/services/analysisCache';
 import { readIntelTickerCache, readIntelImpliedMoves } from '@/services/intelFastFallback';
 import { readEodCloses } from '@/services/eodSnapshot';
@@ -126,9 +127,10 @@ export async function GET(request: Request) {
         try {
             body = await res.clone().json();
             if (res.ok && body?.success && Array.isArray(body.data) && body.data.length > 0) {
-                const before = body.meta?.unverified?.length || body.data.some((q: any) => q?.rsi == null) ? await getFromCache<IntelFastEnvelope>(key).catch(() => null) : null;
+                const before = body.meta?.unverified?.length || body.data.some((q: any) => q?.rsi == null || !(q?.sparkline?.length >= 2)) ? await getFromCache<IntelFastEnvelope>(key).catch(() => null) : null;
                 const rsiDates = carryRsi(body, before, dailyRsiWindow().to);
                 const priceAt = carryPrices(body, before, ph.key, Date.now(), maxStale);
+                carrySparks(body, before, shownRegularSessionDate(Date.now()));
                 if (opts.bg && ctx.saw429 > 0 && opts.prevUsable) {
                     // 한도에 막힌 갱신은 마지막 정상값으로 메운 값이다 — 정상본의 나이를 «방금»으로 새로 찍어 낡은 값을 신선한 척 만들지 않는다.
                     noteEvent('gov', 'no-overwrite');
@@ -653,6 +655,7 @@ async function computeSector(request: Request) {
             let pcr: number | null = null;
             let gammaRegime = 'NEUTRAL';
             let sparkline: number[] = [];
+            let sparkDate: string | undefined;
             let netPremium: number | null = null;
             let rsi: number | null = null;
             let rvol: number | null = null;
@@ -707,7 +710,13 @@ async function computeSector(request: Request) {
             //   예전엔 분석 캐시의 «벽 사이 폭»(콜월 − 풋플로어)이나 아래 AWS 이력(수집 Lambda 의 전일 종가 스트래들)을
             //   같은 칸에 «±x%»로 냈다. `cached?.flow?.impliedMove` 는 live/ticker 가 한 번도 싣지 않은 경로였다.
             impliedMove = readImpliedMoveFields(impliedMoves[ticker]);
-            sparkline = (analysis?.sparkline?.length ? analysis.sparkline : cached?.flow?.sparkline) || [];
+            // 분석 저장본은 최근 누가 연 종목에만 있다 — 없으면 live/ticker 가 이미 읽은 일봉 종가로 같은 20거래일 선을 잇는다.
+            sparkline = analysis?.sparkline?.length ? withToday(analysis.sparkline, session, prevClose, displayPrice) : [];
+            if (!sparkline.length) {
+                const day = shownRegularSessionDate(Date.now());
+                sparkline = dailySpark(cached?.display, day, displayPrice);
+                if (sparkline.length) sparkDate = day;
+            }
             // 못 잰 것은 «중립»이 아니라 «알 수 없음»이다
             gammaRegime = gammaLabel(gex);
 
@@ -763,6 +772,7 @@ async function computeSector(request: Request) {
                 pcr,
                 gammaRegime,
                 sparkline,
+                ...(sparkDate ? { sparkDate } : {}),
                 netPremium,
                 rsi,
                 rvol,

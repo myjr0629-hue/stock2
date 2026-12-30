@@ -6,6 +6,7 @@ import { readOi35Fallback, readLastGoodOi } from '@/services/oiNear35Fallback';
 import { normalizeVwap, selectVwap, sessionVwapFromBars } from '@/lib/vwap';
 import { shortVolFields } from '@/lib/shortVolume';
 import { dailyRsi14Latest, dailyRsiWindow, isCurrentDailyRsiDate } from '@/lib/dailyRsi';
+import { dailyCloses } from '@/lib/dailySpark';
 import { readSessionArchive, saveSessionArchive } from '@/lib/sessionArchive';
 import { getRegularSessionMinuteBars } from '@/services/stockApi';
 import { getRealtimeSessionVwap, readRealtimeSessionVwap } from '@/services/realtimeSessionVwap';
@@ -1450,6 +1451,7 @@ async function computeResponse(req: NextRequest): Promise<Response> {
             asOfET: priceAsOfET(session, snapRegDate || (historicalResults[0]?.t ? aggDateOf(historicalResults[0]) : null), Number(S.lastTrade?.t) / 1e6 || null, serverTs),
             rsi14,
             rsi14Date,
+            ...dailyCloses(historicalResults, historicalResults[0]?.t ? aggDateOf(historicalResults[0]) : null),
         },
 
         // [S-52.2.1] All 3 sessions - both frac and pct
