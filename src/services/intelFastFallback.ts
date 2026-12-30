@@ -30,17 +30,18 @@ export async function readIntelTickerCache(ticker: string): Promise<any | null> 
  */
 export async function readIntelImpliedMoves(tickers: string[], analysis: Record<string, any>, snapshots: Record<string, any> = {}): Promise<Record<string, ImpliedMoveFields>> {
     const result: Record<string, ImpliedMoveFields> = {};
+    const now = Date.now();
+    const session = shownRegularSessionDate(now);
+    const closed = cashSessionPhaseAt(now) !== 'regular';
     const need = tickers.filter(t => {
         const f = readImpliedMoveFields(analysis[t]);
         if (f.impliedMovePct == null) return true;
         result[t] = f;
-        return false;
+        // 정규장인데 분석 캐시가 직전 마감 값이면 구조에 온 오늘 값을 찾아본다. 못 찾으면 있던 값 그대로.
+        return !closed && f.impliedMoveBasis === 'eod' && f.impliedMoveSession != null && f.impliedMoveSession < session;
     });
     if (!need.length) return result;
-    const deadline = Date.now() + 700;
-    const now = Date.now();
-    const session = shownRegularSessionDate(now);
-    const closed = cashSessionPhaseAt(now) !== 'regular';
+    const deadline = now + 700;
     // 현재 체결·분봉은 원천 시각, 일봉 종가는 공급사의 정규장 날짜로 확인한다.
     // 조회 시각(updated)이나 옵션 chainDate는 현물 가격의 세션 근거가 아니다.
     const sameSession = (ms: number) => Number.isFinite(ms) && ms > 0 && ms <= now && etDateOf(ms) === session

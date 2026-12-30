@@ -294,6 +294,12 @@ async function test(name, run) {
                 mem.set('structure:v3:AMZN', structure(bad));
                 assert.equal((await helper.readIntelImpliedMoves(['AMZN'], {})).AMZN, undefined);
             }
+            // 분석 캐시가 직전 마감 값을 들고 있어도 구조에 오늘 값이 오면 바꾸고, 없으면 있던 값 그대로.
+            const at = Date.parse('2026-10-20T13:30:30Z'), old = { ...analysis(), ...IM.impliedMoveFields(prior()) };
+            mem.set('structure:v3:AMZN', structure({ ...move(), pct: 5.5, basis: 'live', asOf: at, chainDate: prev, session: '2026-10-20' }));
+            assert.equal((await helper.readIntelImpliedMoves(['AMZN'], { AMZN: old })).AMZN.impliedMovePct, 5.5);
+            mem.set('structure:v3:AMZN', structure(null));
+            assert.deepEqual((await helper.readIntelImpliedMoves(['AMZN'], { AMZN: old })).AMZN, IM.readImpliedMoveFields(old));
         } finally { Date.now = realNow; }
     });
     await test('정상 종목 값·메타데이터 무변경, 보충 읽기·공급사 호출·쓰기 0', async () => {
