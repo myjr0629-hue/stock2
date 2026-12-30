@@ -428,7 +428,7 @@ test('single owner, two charged calls, no leakage to reviewer, stable on magnitu
 });
 
 test('daily slots including review, fail closed on storage, rejection and both model faults', async () => {
-    assert.ok(MOVE_CAP_OPEN < MOVE_CAP && MOVE_CAP <= 1200);
+    assert.ok(MOVE_CAP_OPEN < MOVE_CAP && MOVE_CAP <= 2600);
     const C = MOVE_CAP_OPEN;
     const f = { ...make(), session: 'reg' as const };
     let calls = 0;

@@ -16,9 +16,10 @@ import type { EarningsRow } from './earningsCalendarService';
 const TTL = 5 * 86400;
 // 확인된 이유는 공개 «왜» 페이지의 지난 이력이 된다 — 5일이면 연휴 한 번에 지워져 검색에 오른 페이지가 비어 버린다
 const VERIFIED_TTL = 35 * 86400;
-export const MOVE_CAP = 1200;
+// 12/30 급변일에 장중 800회를 다 써 마감 전 2시간 넘게 이유가 비었다(IONQ +7%·CRWD·NVDA). 1회 약 $0.0006 — 상한까지 써도 하루 $1.6.
+export const MOVE_CAP = 2600;
 // 장중에 다 쓰면 가장 많이 읽히는 마감 뒤 이유를 만들지 못한다 — 마감 몫을 남긴다
-export const MOVE_CAP_OPEN = 800;
+export const MOVE_CAP_OPEN = 2000;
 // 호출을 하지 못해 답이 없는 것 — 저장돼 있어도 «답»이 아니므로 다시 묻는다
 const UNASKED = new Set(['cap', 'budget-unavailable']);
 const unasked = (d: Decision | null | undefined) => d?.status === 'none' && UNASKED.has(d.reason);
