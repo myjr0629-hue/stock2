@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PRO_ANNUAL_PRODUCT_ID, PRO_MONTHLY_PRODUCT_ID } from '../src/config/iap';
-import { BILLING_FIX_KEY, billingFixCopy, billingFixPeriod, canShowPaid, markPaidShown, paidMonthlyPeriod } from '../src/lib/app/paidRenewalOff';
+import { BILLING_FIX_KEY, billingFixCopy, billingFixPeriod, canShowPaid, consentFixCopy, markPaidShown, paidMonthlyPeriod } from '../src/lib/app/paidRenewalOff';
 import { trialRenewalOffNotice } from '../src/lib/app/trialRenewalOff';
 import { trialFromSubscriber } from '../src/lib/push/trialVerify';
 import { trialPushContent } from '../src/lib/push/trialPush';
@@ -57,4 +57,17 @@ test('서버 알림: 결제 실패는 결제 수단 문구, 해지는 예전 문
     assert.ok(c.title && c.body && c.manage && c.close);
   }
   assert.ok(isFunnelStage('bill_fix_show') && isFunnelStage('bill_fix_manage'));
+});
+
+test('한국 스토어 체험만 유료 전환 동의까지 안내한다', () => {
+  const ios = { store: 'APP_STORE', productIdentifier: PRO_MONTHLY_PRODUCT_ID };
+  const consent = (c: object, country?: string | null, on = 'ios') => billingFixPeriod(info({ ...ios, ...c }), on, now, country)?.billing?.consent;
+  assert.equal(consent({}, 'KOR'), true); assert.equal(consent({}, 'KR'), true);
+  assert.equal(consent({ store: 'PLAY_STORE' }, 'KR', 'android'), true);
+  for (const c of ['USA', 'JPN', '', null, undefined]) assert.equal(consent({}, c), undefined);
+  assert.equal(consent({ periodType: 'NORMAL' }, 'KOR'), undefined);
+  assert.equal(billingFixPeriod(info(ios), 'ios', now, 'KOR')?.period, billingFixPeriod(info(ios), 'ios', now)?.period, '표시 기록 열쇠는 그대로');
+  assert.match(consentFixCopy('ko', now + 6 * day).body, /유료 전환 동의/);
+  for (const l of ['ko', 'en', 'ja']) { const c = consentFixCopy(l, now + 6 * day); assert.ok(c.title && c.manage && c.close && !/[%₩$¥]/.test(c.body)); }
+  for (const locale of ['ko', 'en', 'ja'] as const) { const a = trialPushContent({ locale, expiresAt: now + 6 * day, billingIssue: true, consent: true }); assert.ok(a.title.length <= 48 && a.body.length <= 110, locale + a.body.length); }
 });

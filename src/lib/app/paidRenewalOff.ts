@@ -10,7 +10,7 @@ import { toTrialSaveLocale, trialEndDateText } from './trialSaveDate';
 export const PAID_OFF_KEY = 'signumhq.paidRenewalOff.v1';
 /** annual = «갱신 켜진 월간 → 연간» 안내(아이폰 전용) · billing = 결제 실패 유예 중 안내 · 둘 다 없으면 «갱신 꺼짐» 안내 */
 export type AnnualSwitch = { price: string; perMonth: string; pct: number };
-export type PaidPeriod = { store: TrialStore; period: string; expiresAt: number; annual?: AnnualSwitch; billing?: { productId: string } };
+export type PaidPeriod = { store: TrialStore; period: string; expiresAt: number; annual?: AnnualSwitch; billing?: { productId: string; consent?: true } };
 
 export const ANNUAL_SWITCH_KEY = 'signumhq.annualSwitch.v1';
 const DAY = 86_400_000;
@@ -38,7 +38,7 @@ export const BILLING_FIX_KEY = 'signumhq.billingFix.v1';
  * 체험 뒤 첫 결제·갱신 결제가 실패했지만 유예 덕분에 PRO 가 아직 살아 있는 사람(월간·연간, 체험·유료 모두).
  * 다시 사는 것이 아니라 결제 수단만 고치면 이어진다. 끝나는 시각은 유예 종료까지.
  */
-export function billingFixPeriod(info: Pick<CustomerInfo, 'entitlements'> & Partial<Pick<CustomerInfo, 'subscriptionsByProductIdentifier'>> | null, platform: string, now: number): PaidPeriod | null {
+export function billingFixPeriod(info: Pick<CustomerInfo, 'entitlements'> & Partial<Pick<CustomerInfo, 'subscriptionsByProductIdentifier'>> | null, platform: string, now: number, country?: string | null): PaidPeriod | null {
   const pro = info?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
   if (!pro?.isActive || (pro.billingIssueDetectedAt == null && pro.billingIssueDetectedAtMillis == null) ||
       pro.ownershipType === 'FAMILY_SHARED' || pro.isSandbox !== false) return null;
@@ -48,7 +48,9 @@ export function billingFixPeriod(info: Pick<CustomerInfo, 'entitlements'> & Part
     .map((value) => Date.parse(value ?? '')).filter(Number.isFinite);
   const expiresAt = Math.max(...ends);
   if (!Number.isFinite(now) || !(now < expiresAt)) return null;
-  return { store, period: `billing:${store}:${expiresAt}`, expiresAt, billing: { productId: pro.productIdentifier.split(':')[0] } };
+  // 한국 스토어의 체험 → 유료 전환은 따로 동의가 필요하다. 동의가 없어도 스토어는 «결제 문제»로 알려 준다 → 문구를 동의까지 넓힌다
+  const consent = pro.periodType?.toUpperCase() === 'TRIAL' && ['KR', 'KOR'].includes(country?.trim().toUpperCase() ?? '');
+  return { store, period: `billing:${store}:${expiresAt}`, expiresAt, billing: { productId: pro.productIdentifier.split(':')[0], ...(consent ? { consent: true as const } : {}) } };
 }
 
 export function paidMonthlyPeriod(info: Pick<CustomerInfo, 'entitlements' | 'activeSubscriptions'> | null, platform: string, now: number, willRenew = false): PaidPeriod | null {
@@ -129,6 +131,28 @@ export function billingFixCopy(locale: string, expiresAt: number) {
       title: 'お支払いが完了していません',
       body: `ストアで定期購入のお支払いを処理できませんでした。PROは${day}まで引き続きご利用いただけます。それまでにお支払い方法を確認すると、そのまま続けてご利用いただけます。`,
       manage: 'お支払い方法を確認する', close: '閉じる',
+    },
+  }[toTrialSaveLocale(locale)];
+}
+
+/** 한국 체험이 끝났는데 유료로 이어지지 않은 유예 안내 — 동의 없음과 결제 수단 문제를 앱이 가를 수 없어 둘 다 말한다 */
+export function consentFixCopy(locale: string, expiresAt: number) {
+  const day = trialEndDateText(expiresAt, locale).replace(' (', '(').replace(/ /g, '\u00a0');
+  return {
+    ko: {
+      title: '유료 전환이 완료되지 않았어요',
+      body: `무료 체험이 끝났지만 구독이 이어지지 않았습니다. PRO는 ${day}까지 그대로 쓸 수 있어요. 계속 쓰려면 그 전에 구독 관리에서 유료 전환 동의와 결제 수단을 확인해 주세요.`,
+      manage: '구독 관리에서 확인하기', close: '닫기',
+    },
+    en: {
+      title: 'Your subscription hasn’t started',
+      body: `Your free trial has ended, but the paid subscription didn’t start. PRO stays on until ${day}. To keep it, open your subscriptions before then, agree to paid renewal and check your payment method.`,
+      manage: 'Check in subscriptions', close: 'Close',
+    },
+    ja: {
+      title: '有料への切り替えが完了していません',
+      body: `無料体験は終了しましたが、定期購入が続いていません。PROは${day}まで引き続きご利用いただけます。続ける場合は、それまでに定期購入の管理画面で有料への切り替えの同意とお支払い方法をご確認ください。`,
+      manage: '管理画面で確認する', close: '閉じる',
     },
   }[toTrialSaveLocale(locale)];
 }

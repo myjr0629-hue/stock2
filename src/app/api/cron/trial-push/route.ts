@@ -44,7 +44,7 @@ import {
   comebackDeviceGate, comebackKoreaRecipient, openUid, parseEntry, readComebackRc, type ComebackEntry, type ComebackTokenRec,
 } from '@/lib/push/comebackPush';
 import {
-  BILLING_ENTRY_KEY, BILLING_MAX_PER_RUN, BILLING_OFF_KEY, BILLING_SENT_KEY, BILLING_SENT_TTL_S, BILLING_SENT_UID_KEY, BILLING_ZSET,
+  BILLING_CONSENT_KEY, BILLING_ENTRY_KEY, BILLING_MAX_PER_RUN, BILLING_OFF_KEY, BILLING_SENT_KEY, BILLING_SENT_TTL_S, BILLING_SENT_UID_KEY, BILLING_ZSET,
   billingDecision, parseBillingEntry, readBillingRc, type BillingTokenRec,
 } from '@/lib/push/billingPush';
 import { comebackCode } from '@/lib/app/comebackOffer';
@@ -509,10 +509,11 @@ async function runBilling(now: number, dry: boolean) {
   if (!dry) await redis.zremrangebyscore(BILLING_ZSET, 0, now + TRIAL_PUSH_MIN_MS);
   const uhs = ((await redis.zrange(BILLING_ZSET, now + TRIAL_PUSH_MIN_MS, now + 60 * 86400_000, { byScore: true, offset: 0, count: 200 })) || []) as string[];
   const secret = process.env.RC_COHORT_HMAC_SECRET || '';
-  const forget = async (uh: string) => { if (dry) return; await redis.zrem(BILLING_ZSET, uh); await redis.del(BILLING_ENTRY_KEY(uh)); };
+  const forget = async (uh: string) => { if (dry) return; await redis.zrem(BILLING_ZSET, uh); await redis.del(BILLING_ENTRY_KEY(uh), BILLING_CONSENT_KEY(uh)); };
   for (const uh of uhs) {
     if (sent + failed + dead + preview.length >= BILLING_MAX_PER_RUN || rcFails >= 2) { skip('deferred'); continue; }
-    const [entryRaw, bindRaw, sentRaw, lastRaw] = await redis.mget<unknown[]>(BILLING_ENTRY_KEY(uh), TRIAL_PUSH_UID_KEY(uh), BILLING_SENT_UID_KEY(uh), TRIAL_PUSH_LAST_UID_KEY(uh));
+    const [entryRaw, bindRaw, sentRaw, lastRaw, consentRaw] = await redis.mget<unknown[]>(BILLING_ENTRY_KEY(uh), TRIAL_PUSH_UID_KEY(uh), BILLING_SENT_UID_KEY(uh), TRIAL_PUSH_LAST_UID_KEY(uh), BILLING_CONSENT_KEY(uh));
+    const consent = consentRaw != null;
     const entry = parseBillingEntry(entryRaw);
     let token = boundToken(bindRaw), rec: BillingTokenRec | null = null, tokenSent = false;
     if (token) {
@@ -524,11 +525,11 @@ async function runBilling(now: number, dry: boolean) {
     if (d !== 'send') { skip(d); if (d === 'invalid' || d === 'sent') await forget(uh); continue; }
     const uid = entry!.u ? openUid(entry!.u, secret) : null;
     if (entry!.u && !uid) { skip('no_secret'); continue; }
-    const live = !uid ? entry!.x : await readBillingRc(uid, entry!.p, entry!.p === 'ios' ? process.env.NEXT_PUBLIC_RC_IOS_KEY : process.env.NEXT_PUBLIC_RC_ANDROID_KEY, now);
+    const live = !uid ? entry!.x : await readBillingRc(uid, entry!.p, entry!.p === 'ios' ? process.env.NEXT_PUBLIC_RC_IOS_KEY : process.env.NEXT_PUBLIC_RC_ANDROID_KEY, now, fetch, 3000, consent);
     if (live === 'rc_unavailable') { rcFails++; skip(live); continue; }
     if (live === 'resolved') { skip(live); await forget(uh); continue; }
     if (live - now <= TRIAL_PUSH_MIN_MS) { skip('window'); continue; }
-    const content = trialPushContent({ locale: toTrialSaveLocale(rec!.locale || 'en'), expiresAt: live, billingIssue: true }, rec!.tz);
+    const content = trialPushContent({ locale: toTrialSaveLocale(rec!.locale || 'en'), expiresAt: live, billingIssue: true, consent }, rec!.tz);
     const row = { platform: entry!.p, locale: rec!.locale ?? null, title: content.title, hoursLeft: Math.round((live - now) / 3600_000) };
     if (dry) { preview.push(row); continue; }
     const c = Number(await redis.eval(CLAIM_GAP_LUA, [BILLING_SENT_KEY(token!), BILLING_SENT_UID_KEY(uh), TRIAL_PUSH_UID_KEY(uh), TRIAL_PUSH_OWNER_KEY(token!), TRIAL_PUSH_LAST_UID_KEY(uh)],

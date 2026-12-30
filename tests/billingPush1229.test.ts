@@ -128,6 +128,30 @@ async function main() {
     zs.get(B.BILLING_ZSET)!.set(S.uh, GRACE); kv.set(B.BILLING_ENTRY_KEY(S.uh), JSON.stringify({ x: GRACE, u: '', p: 'android' }));
     kv.set(B.BILLING_OFF_KEY, '1'); await run(); assert.equal(sent.length, 1);
     kv.delete(B.BILLING_OFF_KEY); await run(); assert.equal(sent.length, 2); assert.equal(sent[1].token, S.token);
+    // (10) ★12/30 한국 «동의 없음» — BILLING_ISSUE 와 CANCELLATION(PRICE_INCREASE)이 어느 순서로 와도 대상에 남고 동의 문구로 간다
+    const KR = { locale: 'ko', tz: 'America/Denver', platform: 'ios' };
+    const both = { store: 'app_store', unsubscribe_detected_at: iso(NOW - H), billing_issues_detected_at: iso(NOW - H) };
+    const issue = { type: 'BILLING_ISSUE', store: 'APP_STORE' }, noConsent = { type: 'CANCELLATION', cancel_reason: 'PRICE_INCREASE', store: 'APP_STORE' };
+    for (const [c, order] of [['e', [issue, noConsent]], ['f', [noConsent, issue]]] as const) {
+      const K = setup(c, KR); rc.set(K.uid, failing(both));
+      for (const e2 of order) await hook({ ...e2, app_user_id: K.uid });
+      assert.ok(queued(K.uh)); assert.equal(kv.get(B.BILLING_CONSENT_KEY(K.uh)), '1');
+      const n = sent.length; await run(); assert.equal(sent.length, n + 1);
+      assert.match(sent[n].title, /동의가 필요/); assert.match(sent[n].body, /1월 3일/); assert.ok(!/결제 수단|할인/.test(sent[n].title + sent[n].body));
+      assert.equal(kv.has(B.BILLING_CONSENT_KEY(K.uh)), false);
+    }
+    // 동의해서 갱신되거나 스스로 해지하면 빠진다 · 동의 표식이 없으면 해지 감지된 결제 문제에는 보내지 않는다(예전 그대로)
+    for (const [c, done] of [['1', { type: 'RENEWAL', period_type: 'NORMAL' }], ['2', { type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE' }]] as const) {
+      const K = setup(c, KR); rc.set(K.uid, failing(both));
+      await hook({ ...issue, app_user_id: K.uid }); await hook({ ...noConsent, app_user_id: K.uid });
+      await hook({ ...done, store: 'APP_STORE', app_user_id: K.uid });
+      assert.ok(!queued(K.uh)); assert.equal(kv.has(B.BILLING_CONSENT_KEY(K.uh)), false);
+    }
+    const Z = setup('3', KR); rc.set(Z.uid, failing(both));
+    await hook({ ...issue, app_user_id: Z.uid }); const zn = sent.length; await run(); assert.equal(sent.length, zn); assert.ok(!queued(Z.uh));
+    // 유료 회차의 가격 인상 미동의·유예 없는 미동의는 예전처럼
+    assert.equal(B.billingWebhookAction({ event: { ...ev, ...noConsent, period_type: 'NORMAL' } }, NOW)?.kind, 'clear');
+    assert.equal(B.billingWebhookAction({ event: { ...ev, ...noConsent, expiration_at_ms: NOW - 1 } }, NOW), null);
     console.log('billingPush1229 ok');
   } finally { Date.now = realNow; }
 }

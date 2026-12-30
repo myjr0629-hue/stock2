@@ -148,10 +148,17 @@ const BILLING_COPY = {
   ja: { title: () => 'PROのお支払いが完了していません', body: (d: string) => `${d}までは引き続き使えます。アプリでお支払い方法をご確認ください。` },
 } as const;
 
-export function trialPushContent(rec: Pick<TrialPushRecord, 'locale' | 'expiresAt' | 'billingIssue'>, timeZone?: string): { title: string; body: string } {
+/** 한국 스토어 «유료 전환 동의 없음» — 고칠 것은 결제 수단이 아니라 동의다 */
+const CONSENT_COPY = {
+  ko: { title: () => 'PRO를 계속 쓰려면 동의가 필요해요', body: (d: string) => `유료 전환 동의가 없어 결제되지 않았어요. ${d}까지는 그대로 쓸 수 있으니 앱에서 확인해 주세요.` },
+  en: { title: () => 'Confirm to keep PRO', body: (d: string) => `You haven’t agreed to paid renewal, so you weren’t charged. PRO stays on until ${d}. Check in the app.` },
+  ja: { title: () => 'PROの継続には同意が必要です', body: (d: string) => `有料への切り替えに同意がなく、請求されていません。${d}までは使えます。アプリでご確認ください。` },
+} as const;
+
+export function trialPushContent(rec: Pick<TrialPushRecord, 'locale' | 'expiresAt' | 'billingIssue'> & { consent?: boolean }, timeZone?: string): { title: string; body: string } {
   const loc = toTrialSaveLocale(rec.locale);
   if (rec.billingIssue) {
-    const day = trialEndDateText(rec.expiresAt, loc, timeZone || fallbackTimeZone(loc)), b = BILLING_COPY[loc];
+    const day = trialEndDateText(rec.expiresAt, loc, timeZone || fallbackTimeZone(loc)), b = (rec.consent ? CONSENT_COPY : BILLING_COPY)[loc];
     return { title: b.title(), body: b.body(day) };
   }
   const c = PUSH_COPY[loc];

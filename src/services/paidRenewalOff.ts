@@ -44,13 +44,27 @@ export async function prepareAnnualSwitch(snapshot: Snapshot, current: () => boo
   return annualSwitchPeriod(fresh.customerInfo, fresh.platform, Date.now())?.period === found.period ? { ...found, annual } : null;
 }
 
+/** 스토어 국가 — 못 읽으면 null(예전 결제 수단 문구 그대로) */
+async function storeCountry(): Promise<string | null> {
+  try {
+    const { Purchases } = await import('@revenuecat/purchases-capacitor');
+    return await Promise.race([
+      Purchases.getStorefront().then((r) => r.countryCode ?? null),
+      new Promise<null>((resolve) => { setTimeout(() => resolve(null), 2000); }),
+    ]);
+  } catch { return null; }
+}
+
 /** 결제 실패 유예 중 → 결제 수단 안내. 같은 스위치(paid-renewoff), 새 읽기로 한 번 더 확인. */
 export async function prepareBillingFix(snapshot: Snapshot, current: () => boolean): Promise<PaidPeriod | null> {
   const target = billingFixPeriod(snapshot.customerInfo, snapshot.platform, Date.now());
   if (!target || !available(target) || !await switchOn('/api/app/paid-renewoff') || !current()) return null;
   const fresh = await readTrialRenewalOff(true);
   if (!fresh || !current() || !available(target)) return null;
-  return billingFixPeriod(fresh.customerInfo, fresh.platform, Date.now())?.period === target.period ? target : null;
+  const country = await storeCountry();
+  if (!current() || !available(target)) return null;
+  const found = billingFixPeriod(fresh.customerInfo, fresh.platform, Date.now(), country);
+  return found?.period === target.period ? found : null;
 }
 
 // 표시 뒤 다른 경로에서 갱신·권한이 바뀌어도 기간 표식은 그대로 둔다.
