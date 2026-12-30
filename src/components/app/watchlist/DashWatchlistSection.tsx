@@ -75,13 +75,7 @@ export function DashWatchlistSection({ locale, classes, session }: {
     const sessionOf = rt?.session === 'pre' || rt?.session === 'post' ? (rt.ext ? rt.session : 'closed') : rt?.session;
     return whyFits(why, sessionOf, rt?.changePct) ? { x, why, size: Math.abs(rt!.changePct!) } : null;
   }).filter((r) => !!r).sort((a, b) => b.size - a.size)[0];
-  const today = leadOf(ai.getWhy);
-  // 오늘 이유가 아직 없는 저녁(프리마켓) — 직전 정규장에서 가장 크게 움직인 내 종목의 확인된 이유를 날짜와 함께. 정규장에는 쓰지 않는다.
-  const prior = today ? undefined : top.flatMap((x) => {
-    const why = ai.getLast(x), session = data.rows[x]?.session;
-    return why && session && session !== 'reg' && why.until > Date.now() ? [{ x, why, size: Math.abs(why.change) }] : [];
-  }).sort((a, b) => b.size - a.size)[0];
-  const lead = today ?? prior, context = lead ? undefined : leadOf(ai.getContext);
+  const lead = leadOf(ai.getWhy), context = lead ? undefined : leadOf(ai.getContext);
 
   // 카드 면은 대시보드 카드(e9Surf) 그대로 + dSurf(아주 옅은 금빛 테두리·왼쪽 위 따뜻한 빛·한 단계 깊은 남색) —
   // 모서리·그림자·여백·글자는 이웃 카드와 같다(대표 9/29 «혼자 튀게 하는 것이 아닌 프리미엄한데 약간 다른 느낌»)
