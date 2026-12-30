@@ -22,10 +22,20 @@ assert.deepEqual(topWeeklyStocks([...stocks, { ticker: 'C', pct: 3, marketCap: n
 assert.match(weeklyPayload('ko', week, stocks)!.body, /12\/10\(목\) 새벽 4시/);
 assert.match(weeklyPayload('en', week, stocks)!.body, /12\/9 \(Wed\) at 2 p.m. ET/);
 assert.match(weeklyPayload('ja', nextPreviewWeek(Date.parse('2027-06-06T12:00Z')), stocks)!.body, /6\/10\(木\)午前3時/);
-for (const day of ['2026-12-13', '2027-10-24', '2027-12-05']) {
+for (const day of ['2026-12-13', '2027-10-24']) {
   assert.doesNotMatch(weeklyPayload('en', nextPreviewWeek(Date.parse(day + 'T12:00Z')), stocks)!.body, /FOMC|\n/);
 }
 assert.match(weeklyPayload('en', nextPreviewWeek(Date.parse('2027-11-14T12:00Z')), stocks)!.body, /FOMC/);
+// 12/30: FOMC 없는 주의 고용·물가 발표 + 변동폭 큰 순서 — 서머타임 주는 한 시간 이르다
+{
+  const at = (d: string) => nextPreviewWeek(Date.parse(d + 'T12:00Z'));
+  assert.match(weeklyPayload('ko', at('2027-01-03'), stocks, '2027-01-21')!.body, /^1\/8\(금\) 22:30 미국 고용보고서 발표\. \n/);
+  assert.match(weeklyPayload('en', at('2027-01-03'), stocks)!.body, /US jobs report: 1\/8 \(Fri\) at 8:30 a\.m\. ET/);
+  assert.match(weeklyPayload('ja', at('2027-01-10'), stocks)!.body, /1\/13\(水\) 22:30に米CPI発表/);
+  assert.match(weeklyPayload('ko', at('2027-07-11'), stocks)!.body, /7\/14\(수\) 21:30 미국 소비자물가 발표/);
+  assert.doesNotMatch(weeklyPayload('en', at('2027-12-05'), stocks)!.body, /jobs/);
+  assert.match(weeklyPayload('en', at('2027-01-03'), stocks)!.title, /B ±2.*A ±1/);
+}
 
 function mock(name: string, exports: unknown) {
   const id = require.resolve(name);
@@ -437,7 +447,7 @@ async function main() {
   cache.set('earnings:event-probe:v3:OTHER:2026-11-04:next', observation(2, '2026-11-06', '2026-10-30'));
   cache.set('swr:fundamentals:v4:OTHER', { data: { marketCap: 1 } });
   const extra = (await (await call('dry=1&locale=en')).json()).previews.en;
-  assert.match(extra.payload.title, /OTHER ±2.0% · SHOP ±7.8%$/);
+  assert.match(extra.payload.title, /SHOP ±7.8% · OTHER ±2.0%$/);
   // 동일한 앱 함수를 실제로 호출한다. 저장값 7.8과 종가가 달라지면 3.9를 새로 산출한다.
   cache.delete('earnings:event-probe:v3:SHOP:2026-11-03:same');
   const expiry = '2026-11-06';
