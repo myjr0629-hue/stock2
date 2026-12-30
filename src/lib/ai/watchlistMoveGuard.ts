@@ -24,11 +24,14 @@ export function publisher(a: MoveArticle) {
 // A second publisher must corroborate more than the ticker and direction.
 // The reviewer then checks actual event identity and attribution, including
 // distinct transactions involving the very same companies.
+// 매체마다 같은 일을 다른 낱말로 쓴다(12/30 «Google Gemini code theft» = «Alphabet Gemini intrusion»).
+const SAME: [RegExp, string][] = [[/^google$/, 'alphabet'], [/^cyber$/, 'cybersecurity'], [/^(?:theft|stolen|steal|hack(?:er|ed|ing)?|breach(?:e|ed)?|intrusion)$/, 'breach']];
+const canonical = (w: string) => SAME.find(([re]) => re.test(w))?.[1] ?? w;
 function eventWords(title: string, ticker: string) {
     const omit = [ticker, ...newsNamesFor(ticker).titleNames].join(' ').toLowerCase().split(/\s+/);
     const generic = /^(?:stock|share|price|today|trading|market|after|following|over|amid|with|from|this|that|nasdaq|nyse|rise|rose|fall|fell|climb|gain|jump|soar|rallie|slide|drop|higher|lower|surge|percent|news|deal|report|company|holding)$/;
     return new Set((title.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(w => !omit.includes(w))
-        .map(w => w.replace(/s$/, '')).filter(w => !generic.test(w)));
+        .map(w => w.replace(/s$/, '')).filter(w => !generic.test(w)).map(canonical));
 }
 function sourceFailure(cited: MoveArticle[], t: string) {
     const primary = publisher(cited[0]);
@@ -86,13 +89,11 @@ function sameQuantity(line: MoveLine, title: string) {
 // Each of these full index names has a unique number. Remove the name on
 // both sides so its digits cannot also substantiate a price or a count.
 const indexName = /(?<!\w)(?:S&P\s*(?:500|(?:MidCap|미드캡|ミッドキャップ)\s*400|(?:SmallCap|스몰캡|スモールキャップ)\s*600)|(?:Nasdaq|나스닥|ナスダック)[ ‐‑-]?100|(?:Russell|러셀|ラッセル)\s*[123]000)(?!\w|[.,]\d|\s*(?:%|percent|thousand|million|billion|trillion|dollars?|달러|퍼센트|ドル|パーセント))/gi;
-// «코로나19»·COVID-19 는 병 이름이다 — 제목이 COVID 라고만 써도 19 는 지어낸 숫자가 아니다
+// «코로나19»·COVID-19 는 병 이름이다 — 19 는 지어낸 숫자가 아니다. 제목에 없는 사실인지는 검토가 따로 본다
 const covid = /(?:코로나\s*|COVID-?|新型コロナ|コロナ)19(?!\d)/gi;
 function grounded(line: MoveLine, title: string, sentences: string) {
-    if (/\bcovid\b/i.test(title)) {
-        title = title.replace(covid, 'covid'); sentences = sentences.replace(covid, 'covid');
-        line = { ...line, en: line.en.replace(covid, 'covid'), ko: line.ko.replace(covid, 'covid'), ja: line.ja.replace(covid, 'covid') };
-    }
+    title = title.replace(covid, 'covid'); sentences = sentences.replace(covid, 'covid');
+    line = { ...line, en: line.en.replace(covid, 'covid'), ko: line.ko.replace(covid, 'covid'), ja: line.ja.replace(covid, 'covid') };
     const numbers = (s: string) => (s.normalize('NFKC').match(/\d+(?:,\d{3})*(?:\.\d+)?%?/g) ?? []).map(n => n.replace(/,/g, ''));
     const indices = (s: string) => (s.match(indexName) ?? []).map(name => name.replace(/\D/g, ''));
     title = title.normalize('NFKC');

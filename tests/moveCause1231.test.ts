@@ -155,8 +155,9 @@ test('12/30 실제 탈락: 고유명사 많은 문장, 코로나19, 한 매체 �
         ja: 'モデルナは、連邦控訴裁判所がコロナ19ワクチン特許の支払い判決を覆したことを受けて上昇しました。' };
     const court = 'Moderna Shares Rise as Federal Appeals Court Eliminates COVID Patent Payout';
     assert.equal(checkMove(JSON.stringify(mrna), facts('MRNA', 3.5, court)).ok, true);
-    const plain = checkMove(JSON.stringify(mrna), facts('MRNA', 3.5, court.replace('COVID ', '')));
-    assert.ok(!plain.ok && plain.reason === 'number');
+    assert.equal(checkMove(JSON.stringify(mrna), facts('MRNA', 3.5, court.replace('COVID ', ''))).ok, true);
+    const made = checkMove(JSON.stringify({ ...mrna, ko: mrna.ko.replace('배상', '19건 배상') }), facts('MRNA', 3.5, court));
+    assert.ok(!made.ok && made.reason === 'number');
 
     const googl = { cause: 'company', evidence: [1], en: 'Alphabet fell after disclosing a theft of its Gemini code.',
         ko: '알파벳은 제미나이 코드 도난을 공개한 뒤 하락했습니다.', ja: 'アルファベットは、ジェミニのコード盗難を公表した後に下落しました。' };
@@ -168,4 +169,14 @@ test('12/30 실제 탈락: 고유명사 많은 문장, 코로나19, 한 매체 �
     assert.equal(why(add('Google Stock Falls 1.6% as Alphabet Reports Gemini Theft', 'GuruFocus')), 'publisher');
     assert.equal(why(add('Alphabet Stock Rises as Gemini Theft Contained', 'FinanceFeeds')), 'publisher');
     assert.equal(why(add('Google Stock Falls 1.6% on Antitrust Ruling', 'FinanceFeeds')), 'publisher');
+});
+
+test('같은 사건을 다른 낱말로 쓴 두 매체는 한 사건이다', () => {
+    const line = { cause: 'sector', evidence: [1, 2], en: 'Rubrik rose with cybersecurity stocks after reports of a Google AI code theft.',
+        ko: '루브릭은 구글 AI 코드 도난 보도 이후 사이버 보안주와 함께 올랐습니다.', ja: 'ルブリックは、グーグルのAIコード盗難の報道を受け、サイバーセキュリティ株とともに上昇しました。' };
+    const f = facts('RBRK', 10.2, 'Rubrik (NYSE:RBRK) Stock Surges 11% Today as Cybersecurity Rally Extends After Alphabet Gemini Intrusion', 'kalkine.com');
+    const two = (title: string): MoveFacts => ({ ...f, articles: [...f.articles, { ...f.articles[0], title, source: 'International Business Times Australia' }] });
+    const why = (t: string) => { const c = checkMove(JSON.stringify(line), two(t)); return c.ok ? 'pass' : c.reason; };
+    assert.equal(why('Rubrik Stock Surges Nearly 9% Above $162 as Investors Rush to Cyber Recovery Firms After Google AI Code Theft'), 'pass');
+    assert.equal(why('Rubrik Stock Surges After Winning a Pentagon Contract'), 'unrelated-citation');
 });
