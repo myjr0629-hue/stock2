@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { Link, usePathname } from '@/i18n/routing';
+import { FOOTER_SEASON } from '@/lib/seo/footerSeason';
 
 /**
  * MobileLegalFooter — Compact legal footer for all mobile pages.
@@ -32,6 +33,9 @@ export function MobileLegalFooter() {
                 <Link href="/market-hours" className="underline hover:text-white transition-colors">
                     {isKorean ? '미국 증시 휴장일과 장 시간' : isJapanese ? '米国株の休場日と取引時間' : 'U.S. market hours and holidays'}
                 </Link>
+                {FOOTER_SEASON.map((x) => (
+                    <Link key={x.path} href={x.path} className="underline hover:text-white transition-colors">{isKorean ? x.ko : isJapanese ? x.ja : x.en}</Link>
+                ))}
                 <Link href="/tickers" className="underline hover:text-white transition-colors">
                     {isKorean ? '전체 종목 주가와 고급 지표' : isJapanese ? '全ティッカーの株価と上級データ' : 'All tickers: prices and advanced data'}
                 </Link>

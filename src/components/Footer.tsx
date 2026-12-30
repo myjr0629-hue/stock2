@@ -1,5 +1,6 @@
 'use client';
 
+import { FOOTER_SEASON } from '@/lib/seo/footerSeason';
 import { useTranslations } from 'next-intl';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
@@ -29,7 +30,7 @@ export function Footer() {
                     걸어야 홈에서 한 홉으로 닿고 내부 링크 가중치가 흐른다.
                     (2026-08-22 실측: 홈 → 티커 링크가 «0개»였다)
                     12/22: «왜 움직였나»·실적 허브도 같은 이유로 — 홈에서 가는 링크가 없었다 */}
-                <div className="text-[12px] text-slate-400 text-center mb-3 flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-4">
+                <div className="text-[12px] text-slate-400 text-center mb-3 flex flex-col sm:flex-row sm:flex-wrap items-center justify-center gap-1.5 sm:gap-x-4">
                     <Link href={`/${locale}/why`} className="underline hover:text-white transition-colors">
                         {isKorean ? '오늘 미국 주식, 왜 움직였나' : locale === 'ja' ? '今日の米国株、動いた理由' : 'Why U.S. stocks moved today'}
                     </Link>
@@ -39,6 +40,9 @@ export function Footer() {
                     <Link href={`/${locale}/market-hours`} className="underline hover:text-white transition-colors">
                         {isKorean ? '미국 증시 휴장일과 장 시간' : locale === 'ja' ? '米国株の休場日と取引時間' : 'U.S. market hours and holidays'}
                     </Link>
+                    {FOOTER_SEASON.map((x) => (
+                        <Link key={x.path} href={`/${locale}${x.path}`} className="underline hover:text-white transition-colors">{x[locale]}</Link>
+                    ))}
                     <Link href={`/${locale}/tickers`} className="underline hover:text-white transition-colors">
                         {isKorean ? '전체 종목 — 주가와 고급 지표(다크풀·맥스페인)'
                           : locale === 'ja' ? '全ティッカー — 株価と上級データ（ダークプール・マックスペイン）'
