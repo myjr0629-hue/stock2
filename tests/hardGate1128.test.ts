@@ -230,3 +230,20 @@ test('스토어 판정 연결 · 체험 없는 구매 상품 · 코드 PRO · �
   connected = false;
   assert.equal((await check()).decision, 'hg_noiap');
 });
+
+test('12/30 체험 머리 없는 결제 화면(설정·내 종목)도 기본 선택은 체험되는 월간 · 체험 없으면 예전대로 연간', () => {
+  const { ProPaywall } = require('../src/components/app/ProPaywall');
+  const make = (monthly: number | null, annual: number | null, extra: object = {}) => renderToStaticMarkup(createElement(ProPaywall, {
+    locale: 'ko', onClose() {}, src: 'settings', ...extra,
+    offers: [{ plan: 'annual', priceString: '₩89,000', trialDays: annual }, { plan: 'monthly', priceString: '₩11,900', trialDays: monthly }],
+  }));
+  const week = make(7, 7);
+  assert.match(week, /aria-checked="true" data-plan="monthly"/);
+  assert.match(week, /aria-checked="false" data-plan="annual"/);
+  assert.ok(week.includes('7일 무료로 시작') && week.includes('₩11,900'));
+  assert.ok(week.indexOf('data-plan="annual"') < week.indexOf('data-plan="monthly"'), '카드 순서는 그대로');
+  assert.match(make(7, 7, { src: 'wl_limit' }), /aria-checked="true" data-plan="monthly"/);
+  assert.match(make(null, null), /aria-checked="true" data-plan="annual"/);
+  assert.match(make(null, 7), /aria-checked="true" data-plan="annual"/);
+  assert.match(make(7, 7, { keepOpenWhilePro: true }), /aria-checked="true" data-plan="annual"/);
+});

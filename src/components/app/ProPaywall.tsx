@@ -738,7 +738,11 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
   const preferTrial = src === 'reverse24' || src === 'day0' || src === 'code_miss';
   const trialFirst = preferTrial && !plans.some(p => p.plan === defaultTrial && (p.trialDays ?? 0) > 0 && p.priceString)
     ? plans.find(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0 && p.priceString)?.plan ?? null : defaultTrial;
-  const { multi, selected: pickedPlan } = paywallSelection(plans, picked ?? trialFirst);
+  // ★12/30 설정·내 종목 등 체험 머리가 없는 화면도 기본 선택은 체험되는 월간 — 12/4 에 체험 화면만 월간으로 바꾸고 이쪽은 연간이 남아 있었다.
+  //   선택만 바꾼다(카드 순서·문구 그대로). 월간에 확인된 체험·가격이 없으면 예전 규칙.
+  const openDefault = trialFirst ?? (!trialHead && !context && !keepOpenWhilePro && !hardGate &&
+    plans.some(p => p.plan === 'monthly' && (p.trialDays ?? 0) > 0 && p.priceString) ? 'monthly' : null);
+  const { multi, selected: pickedPlan } = paywallSelection(plans, picked ?? openDefault);
   // 기본 선택 = 연간(있으면) — 없으면 월간 — 둘 다 없으면 첫 플랜(평생)
   const selected: PlanId = pickedPlan;
   const selectedOffer = multi ? (offers.find((o) => o.plan === selected) ?? null) : monthly;
@@ -791,6 +795,8 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
   }, [bfCard]);
 
   const trialScreen = !!trialDays && trialHead && !context && !keepOpenWhilePro;
+  // 설정에서 연 코드 창이 PRO 없이 돌아와도 같은 안내 한 줄을 받는다(37일 «다른 시트·화면» 미노출 10회)
+  const missScreen = trialScreen || (src === 'settings' && !!trialDays && !context && !keepOpenWhilePro);
   // iOS 전용 영수증이 두 줄로 접히면 작은 영어 관문에서 체험 버튼 하단이 잘린다.
   const receiptTrial = hardGate && receipt && loc === 'en' && trialScreen && plans.length > 1;
   // ★12/9 c29 — 이 화면에서 연 iOS 코드 창이 PRO 없이 돌아왔다(CodeMissTrialHost 가 자격·가격·PRO 를 방금 다시 확인) → 안에 기존 안내 한 줄
@@ -972,7 +978,7 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
     if (!selectedOffer || (attempt && !attempt.start())) return;
     onAskAction?.('cta');
     const purchaseTrial = retryReason === 'price' ? selectedOffer.trialDays : trialDays;
-    const inlineAtTap = trialScreen && inlineMissRef.current;   // 누른 순간 값 — 비동기 계측 전에 구매 진행으로 숨겨질 수 있다
+    const inlineAtTap = !!trialDays && inlineMissRef.current;   // 누른 순간 값 — 비동기 계측 전에 구매 진행으로 숨겨질 수 있다
     void funnel().then((m) => {
       m.trackFunnel('cta', { src: funnelSrc, ...(noticeArm && { arm: noticeArm }), ...gateDetail });
       if (hardGate && funnelSrc === 'hard_gate') {
@@ -1083,7 +1089,7 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
     });
   }, [waitingForC, gateVisible, funnelSrc]);
   useEffect(() => {
-    if (!trialScreen || src === 'code_miss' || typeof document.addEventListener !== 'function') return;
+    if (!missScreen || src === 'code_miss' || typeof document.addEventListener !== 'function') return;
     const take = (ev: Event) => {
       if (!alive.current || ev.defaultPrevented) return;
       const detail = (ev as CustomEvent<CodeMissInlineDetail | undefined>).detail;
@@ -1104,7 +1110,7 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
     };
     document.addEventListener(CODE_MISS_INLINE_EVENT, take);
     return () => document.removeEventListener(CODE_MISS_INLINE_EVENT, take);
-  }, [trialScreen, src, trialPlan?.plan, trialDays, onTop]);
+  }, [missScreen, src, trialPlan?.plan, trialDays, onTop]);
   // 거두기는 화면 상태(플랜 선택 등)와 무관하게 늘 듣는다(관문 12090742 ②)
   useEffect(() => {
     if (typeof document.addEventListener !== 'function') return;
@@ -1188,7 +1194,7 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
         </button>}
 
         <div className={s.head}>
-          {(src === 'code_miss' || inlineMiss) && trialScreen && <p className={s.codeMiss}>{CODE_MISS_INTRO[loc](trialDays)}</p>}
+          {(src === 'code_miss' || inlineMiss) && missScreen && <p className={s.codeMiss}>{CODE_MISS_INTRO[loc](trialDays)}</p>}
           <span className={s.eyebrow}>{trialAnnounce && trialHead && trialDays && !context && !keepOpenWhilePro ? t.trialAnnounceEyebrow : t.eyebrow}</span>
           {/* ★11/11 만료 페이월 제목엔 날짜가 들어간다 — 한국어가 «11 / 월»로 갈라지지 않게 낱말 단위 줄바꿈(그 모드에서만) */}
           <h1 className={s.title} style={context ? { wordBreak: 'keep-all' } : undefined}>{head.title}</h1>

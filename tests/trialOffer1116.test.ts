@@ -110,7 +110,9 @@ test('② 체험 있음 = 명시 CTA · 버튼 위 조건 · 24시간 고지 · 
   offers = [{ ...M, trialDays: 7 }, { ...A, trialDays: 7 }];
   const h = html();
   assert.ok(h.includes('7일 무료로 시작'), 'CTA');
-  assert.ok(h.includes('7일 무료 체험 후 연 ₩89,000 자동\u00a0결제\u00a0·\u00a0언제든\u00a0해지'));
+  // 12/30 설정에서도 체험되는 월간이 기본 선택
+  assert.ok(h.includes('7일 무료 체험 후 월 ₩11,900 자동\u00a0결제\u00a0·\u00a0언제든\u00a0해지'));
+  assert.match(h, /aria-checked="true" data-plan="monthly"/);
   assert.ok(h.indexOf('trialTerms') < h.indexOf('7일 무료로 시작'), '조건은 버튼 위');
   assert.ok(h.includes('오늘은 결제되지 않습니다') && h.includes('24시간 전까지 해지하면'));
   assert.ok(h.includes('월 ₩7,417 · 7일 무료 체험'), '연간 카드 월 환산 + 체험');
@@ -127,10 +129,11 @@ test('② 체험 있음 = 명시 CTA · 버튼 위 조건 · 24시간 고지 · 
   // 할인 카드(만료 페이월)를 고르면 체험 문구 없음
   const d = html({ context: { title: 't', lede: 'l', cta: 'c', sections: [] }, discountOffer: { priceString: '₩5,900', regularPriceString: '₩11,900', pct: 50 } });
   assert.ok(!d.includes('7일 무료로 시작'), '할인 카드 선택 시 체험 CTA 없음');
-  // 월간만 체험(연간은 자격 없음) → 기본 선택 연간이면 체험 문구 없음
+  // 월간만 체험(연간은 자격 없음) → 12/30 부터 체험되는 월간이 기본 선택
   offers = [{ ...M, trialDays: 7 }, A];
   const g = html();
-  assert.ok(!g.includes('7일 무료로 시작') && g.includes('PRO로 바로 열기'));
+  assert.ok(g.includes('7일 무료로 시작') && !g.includes('PRO로 바로 열기'));
+  assert.match(g, /aria-checked="true" data-plan="monthly"/);
   assert.ok(g.includes('7일 무료 체험'), '월간 카드에는 배지');
 });
 
@@ -138,7 +141,7 @@ test('② en·ja 문구', () => {
   offers = [{ ...M, priceString: '$9.99', trialDays: 7 }, { ...A, priceString: '$74.99', pricePerMonthString: '$6.25', trialDays: 7 }];
   const e = html({ locale: 'en' });
   assert.ok(e.includes('Start 7-day free trial'));
-  assert.ok(e.includes('Free for 7 days, then $74.99/year. Cancel anytime.'));
+  assert.ok(e.includes('Free for 7 days, then $9.99/month. Cancel anytime.'));
   const j = html({ locale: 'ja' });
   assert.ok(j.includes('7日間無料で始める'));
 });

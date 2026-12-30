@@ -381,12 +381,19 @@ test('iOS 코드 복귀 → 체험 제안 → 기존 결제 퍼널', async t => 
     assert.equal(again.defaultPrevented, true);
     assert.ok(container.textContent.includes(line));
     await tick(1);
-    // 체험 화면이 아니면(체험 머리 없음) 받지 않는다
-    await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'settings', offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    // 체험 머리 없는 화면(내 종목 한도 등)은 받지 않는다
+    await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'wl_limit', offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
     const ev2 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
     await act(async () => { doc.dispatchEvent(ev2); });
     assert.equal(ev2.defaultPrevented, false);
     assert.equal(count('fr_judge/cm_inline'), inlineBase + 2);
+    // 12/30 설정에서 연 코드 창은 같은 안내를 받는다
+    await act(async () => root.render(createElement(ProPaywall, { locale: 'ko', src: 'settings', offers: [{ ...offer, trialDays: 7 }], onClose() {} })));
+    const ev3 = new CustomEvent(CODE_MISS_INLINE_EVENT, { cancelable: true, detail: { startedAt: Date.now(), trials: [{ plan: 'monthly', product: 'monthly', trialDays: 7 }] } });
+    await act(async () => { doc.dispatchEvent(ev3); });
+    assert.equal(ev3.defaultPrevented, true);
+    assert.ok(container.textContent.includes(line));
+    assert.equal(count('fr_judge/cm_inline'), inlineBase + 3);
     purchase = 'ok'; await draw();
   });
   await t.test('12/9 c29 상품 식별자가 다르면(다른 월간 상품의 자격) 받지 않음', async () => {
