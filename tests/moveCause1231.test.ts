@@ -137,3 +137,35 @@ test('재질문 후에도 출처·검토 유지, 지수 없는 신뢰 제목에 
     assert.deepEqual(failed.calls.map(c => c.focus), [undefined, 1]);
     assert.equal(failed.reason, 'number');
 });
+
+test('12/30 실제 탈락: 고유명사 많은 문장, 코로나19, 한 매체 인용의 확인 기사', async () => {
+    const spcx = { cause: 'company', evidence: [1],
+        en: "SpaceX fell after a report that its engineers used Anthropic's Claude to train Grok, with Anthropic cutting off access.",
+        ko: 'SpaceX 주가는 엔지니어들이 Anthropic의 Claude로 Grok을 훈련했다는 보도 이후 하락했습니다. Anthropic이 접근을 차단한 것으로 전해졌습니다.',
+        ja: 'SpaceXの株価は、エンジニアがAnthropicのClaudeを使ってGrokを訓練したとの報道を受けて下落しました。Anthropicが利用を遮断したと伝えられています。' };
+    const grok = facts('SPCX', -2.3, "SpaceX Stock Falls on Report Engineers Trained Grok with Anthropic's AI");
+    const r = checkMove(JSON.stringify(spcx), grok);
+    assert.ok(r.ok && r.line.ko.endsWith('하락했습니다.') && !/차단/.test(r.line.ko));
+    // 이름이 아닌 영어 글은 여전히 막는다
+    assert.equal(checkMove(JSON.stringify({ ...spcx, ko: 'SpaceX fell after a report that engineers trained Grok 하락했습니다.' }), grok).ok, false);
+
+    const mrna = { cause: 'company', evidence: [1],
+        en: 'Moderna rose after a federal appeals court eliminated a patent payout in a COVID vaccine case.',
+        ko: '모더나는 연방 항소법원이 코로나19 백신 특허 배상 판결을 무효화한 뒤 올랐습니다.',
+        ja: 'モデルナは、連邦控訴裁判所がコロナ19ワクチン特許の支払い判決を覆したことを受けて上昇しました。' };
+    const court = 'Moderna Shares Rise as Federal Appeals Court Eliminates COVID Patent Payout';
+    assert.equal(checkMove(JSON.stringify(mrna), facts('MRNA', 3.5, court)).ok, true);
+    const plain = checkMove(JSON.stringify(mrna), facts('MRNA', 3.5, court.replace('COVID ', '')));
+    assert.ok(!plain.ok && plain.reason === 'number');
+
+    const googl = { cause: 'company', evidence: [1], en: 'Alphabet fell after disclosing a theft of its Gemini code.',
+        ko: '알파벳은 제미나이 코드 도난을 공개한 뒤 하락했습니다.', ja: 'アルファベットは、ジェミニのコード盗難を公表した後に下落しました。' };
+    const one = facts('GOOGL', -1.3, 'Alphabet Stock Slips as FBI Probes Theft of Gemini 4 Code', 'GuruFocus');
+    const add = (title: string, source: string): MoveFacts => ({ ...one, articles: [...one.articles, { ...one.articles[0], title, source }] });
+    const why = (f: MoveFacts) => { const c = checkMove(JSON.stringify(googl), f); return c.ok ? c.cited.length : c.reason; };
+    assert.equal(why(one), 'publisher');
+    assert.equal(why(add('Google Stock Falls 1.6% as Alphabet Reports Gemini Theft', 'FinanceFeeds')), 2);
+    assert.equal(why(add('Google Stock Falls 1.6% as Alphabet Reports Gemini Theft', 'GuruFocus')), 'publisher');
+    assert.equal(why(add('Alphabet Stock Rises as Gemini Theft Contained', 'FinanceFeeds')), 'publisher');
+    assert.equal(why(add('Google Stock Falls 1.6% on Antitrust Ruling', 'FinanceFeeds')), 'publisher');
+});

@@ -86,7 +86,13 @@ function sameQuantity(line: MoveLine, title: string) {
 // Each of these full index names has a unique number. Remove the name on
 // both sides so its digits cannot also substantiate a price or a count.
 const indexName = /(?<!\w)(?:S&P\s*(?:500|(?:MidCap|미드캡|ミッドキャップ)\s*400|(?:SmallCap|스몰캡|スモールキャップ)\s*600)|(?:Nasdaq|나스닥|ナスダック)[ ‐‑-]?100|(?:Russell|러셀|ラッセル)\s*[123]000)(?!\w|[.,]\d|\s*(?:%|percent|thousand|million|billion|trillion|dollars?|달러|퍼센트|ドル|パーセント))/gi;
+// «코로나19»·COVID-19 는 병 이름이다 — 제목이 COVID 라고만 써도 19 는 지어낸 숫자가 아니다
+const covid = /(?:코로나\s*|COVID-?|新型コロナ|コロナ)19(?!\d)/gi;
 function grounded(line: MoveLine, title: string, sentences: string) {
+    if (/\bcovid\b/i.test(title)) {
+        title = title.replace(covid, 'covid'); sentences = sentences.replace(covid, 'covid');
+        line = { ...line, en: line.en.replace(covid, 'covid'), ko: line.ko.replace(covid, 'covid'), ja: line.ja.replace(covid, 'covid') };
+    }
     const numbers = (s: string) => (s.normalize('NFKC').match(/\d+(?:,\d{3})*(?:\.\d+)?%?/g) ?? []).map(n => n.replace(/,/g, ''));
     const indices = (s: string) => (s.match(indexName) ?? []).map(name => name.replace(/\D/g, ''));
     title = title.normalize('NFKC');
@@ -116,6 +122,21 @@ function firstSentence(v: { en: string; ko: string; ja: string }) {
     if (!ko || !ja) return;
     v.ko = ko[1]; v.ja = ja[1];
     v.en = v.en.replace(/^(.+?[a-z\d]\.)\s+[A-Z][^.]*\.$/, '$1').replace(/, (?:which|with|and|[a-z]+ing) [^,.]+\.$/, '.');
+}
+
+// 회사·제품 이름은 번역하지 않는다. 영어 문장 가운데의 대문자 낱말을 이름으로 보고 빼야 «SpaceX… Anthropic… Claude… Grok»이 외국어 글로 오인되지 않는다.
+const withoutNames = (s: string, en: string) => {
+    const names = [en.split(/\s/)[0], ...(en.match(/(?<=\S\s)[A-Z][\w-]*/g) ?? [])].map(n => n.replace(/['’]s$|[^\w-]+$/g, '')).filter(n => n.length > 1);
+    return s.replace(/[A-Za-z][\w-]*/g, w => names.includes(w) ? '' : w);
+};
+
+// 검증되지 않은 매체 하나만 인용했을 때, 다른 매체가 같은 종목의 같은 방향 움직임을 같은 사건으로 쓴 제목을 확인 기사로 붙인다.
+function corroborate(lead: MoveArticle, f: MoveFacts, cause: 'company' | 'sector') {
+    const words = eventWords(lead.title, f.ticker), name = publisher(lead).name;
+    return f.articles.findIndex(a => a !== lead && inWindow(a, f) && publisher(a).name && publisher(a).name !== name
+        && a.title.toLowerCase() !== lead.title.toLowerCase() && !results.test(a.title)
+        && (cause !== 'company' || isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, cause, f.date)
+        && [...eventWords(a.title, f.ticker)].filter(w => words.has(w)).length >= 2);
 }
 
 // "Nvidia rose after Chipmaker Scores Crucial Court Victory": the headline's clause pasted in with its capitals.
@@ -150,6 +171,10 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     const lead = cited.findIndex(a => causeOf(a));
     if (lead > 0) { cited.unshift(...cited.splice(lead, 1)); v.evidence.unshift(...v.evidence.splice(lead, 1)); }
     if (lead >= 0) v.cause = causeOf(cited[0]);
+    if (lead >= 0 && cited.length === 1 && !publisher(cited[0]).trusted) {
+        const i = corroborate(cited[0], f, v.cause);
+        if (i >= 0) { cited.push(f.articles[i]); v.evidence.push(i + 1); }
+    }
     // A trusted lead stands on its own, so an unrelated second citation is dropped rather than failing the line.
     if (cited.length > 1 && publisher(cited[0]).trusted && sourceFailure(cited, f.ticker) === 'unrelated-citation') { cited.length = 1; v.evidence.length = 1; }
     const anchor = cited[0];
@@ -177,7 +202,7 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     if (sourceReason) return fail(sourceReason);
     if (banned.test(sentences.replace(/\b(?:deal|agreement) to buy\b/gi, 'acquisition').replace(/재매도/g, '재판매'))) return fail('language-policy');
     if ([...line.en].length < 40 || line.ko.length < 10 || line.ja.length < 10 ||
-        (['en','ko','ja'] as const).some(k => [...line[k]].length > (k === 'en' ? 170 : 130) || /[\r\n<>]|https?:/i.test(line[k]) || lineLocaleReasons(line[k], k).length)
+        (['en','ko','ja'] as const).some(k => [...line[k]].length > (k === 'en' ? 170 : 130) || /[\r\n<>]|https?:/i.test(line[k]) || lineLocaleReasons(k === 'en' ? line.en : withoutNames(line[k], line.en), k).length)
         || /\p{Script=Han}/u.test(line.ko) || !/습니다\.$/.test(line.ko) || !/(?:です|ます|ました|でした)。$/.test(line.ja)
         || !line.en.endsWith('.') || /[.!?]\s+[A-Z]/.test(line.en.replace(/\b(?:[A-Z]\.){2,}/g, '')) || /。.+。/.test(line.ja) || /[.!?]\s+[A-Z가-힣]/.test(line.ko)) return fail('style');
     return { ok: true, line, cited };
