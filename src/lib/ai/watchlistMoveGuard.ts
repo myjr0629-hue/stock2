@@ -3,6 +3,7 @@ import { repairJaInsight } from './watchlistDepth';
 import { eventNumbersGrounded } from './todayPicksEvent';
 import { lineLocaleReasons } from './watchlistLine';
 import { hasMalformedGrouping, amountsOk, sourceAmounts, translatedAmounts } from './amountGuard';
+import { etWallTimeToMs } from '@/lib/marketSession';
 import { inWindow, isCompanyTitle, moveDirection, type MoveArticle, type MoveFacts } from './watchlistMove';
 
 const publisherAliases: Record<string, string> = {
@@ -170,6 +171,18 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
         || /\p{Script=Han}/u.test(line.ko) || !/습니다\.$/.test(line.ko) || !/(?:です|ます|ました|でした)。$/.test(line.ja)
         || !line.en.endsWith('.') || /[.!?]\s+[A-Z]/.test(line.en.replace(/\b(?:[A-Z]\.){2,}/g, '')) || /。.+。/.test(line.ja) || /[.!?]\s+[A-Z가-힣]/.test(line.ko)) return fail('style');
     return { ok: true, line, cited };
+}
+
+/**
+ * [2026-12-30] 전날 처음 나온 소식이라도, 그날 정규장 중에 서로 다른 언론사 둘이 «이 종목이 오늘 그 일로 움직였다»고 쓰면 그날의 이유다
+ * (12/29 MU −4.54%: CXMT 블랙리스트 제외는 12/28 보도, 이튿날 두 곳이 하락 이유로 지목했는데 버려졌다).
+ * 검토가 fresh 하나만 거절했을 때만 쓴다. 옛 재료의 재탕 한 건으로는 통과하지 못한다.
+ */
+export function restatedInSession(cited: MoveArticle[], f: MoveFacts, cause: 'company' | 'sector'): boolean {
+    if (f.session === 'pre' || Math.abs(f.change) < 2 || !cited.length || !publisher(cited[0]).trusted) return false;
+    const open = etWallTimeToMs(f.date, 570);
+    const names = cited.filter(a => Date.parse(a.publishedAt) >= open && moveDirection(f.ticker, a.title, f.change, cause, f.date)).map(a => publisher(a).name);
+    return new Set(names.filter(Boolean)).size >= 2;
 }
 
 const reviewFields = ['supported', 'one_event', 'today', 'fresh', 'direction_ok', 'same_meaning', 'ko_natural', 'ja_natural'];

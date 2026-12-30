@@ -109,5 +109,10 @@ export async function readLastClose(tickers: readonly string[], now = Date.now()
     });
     return { date, until, moves };
 }
+/** 종목 화면 — 새 장이 열렸는데 오늘 이유가 아직 없는 동안 쓰는 직전 정규장의 이유. 날짜를 앞에 붙인다. */
+export function lastCloseLines(last: LastClose | null, loc: AiLineLocale, lead: (date: string, loc: AiLineLocale) => string): Record<string, WatchlistWhyLine> {
+    return Object.fromEntries(Object.entries(last?.moves ?? {}).map(([t, m]) =>
+        [t, { why: lead(last!.date, loc) + m.text[loc], next: null, until: last!.until, session: 'closed' as const, change: m.change }]));
+}
 export const whyLineOf = (m: PublicMove, loc: AiLineLocale): WatchlistWhyLine =>
     ({ why: m.text[loc], next: null, until: m.until, session: m.session, change: m.change });

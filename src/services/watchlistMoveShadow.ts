@@ -7,7 +7,7 @@ import { LADDER_PURPOSES, runLadder, type LadderDeps } from '@/lib/ai/llmLadder'
 import { upstashStore, type LlmStore } from '@/lib/ai/llmStore';
 import { tickerName } from '@/lib/app/tickerNames';
 import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, moveGroupLabel, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle, inWindow, moveDirection } from '@/lib/ai/watchlistMove';
-import { alreadyReported, checkMove, groupExplains, publisher, relatedEarlier, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
+import { alreadyReported, checkMove, groupExplains, publisher, relatedEarlier, restatedInSession, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
 import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
 import { claimAiRegenSlot, mgetFromCacheStrict, setInCache } from './redisClient';
 import { articleRef, mergeMoveNews, moveNewsKey, refreshMoveNews } from './watchlistMoveNews';
@@ -160,6 +160,7 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
                 // An answer that left out a field is not a verdict. Ask the same question once more.
                 if ((reason === 'review-schema' || reason === 'review-json') && !await reserve()) reason = await ask();
             } catch { return none('review-unavailable', audit); }
+            if (reason === 'review-fresh' && restatedInSession(draft.cited, facts, draft.line.cause)) reason = null;
             return reason ? none(reason, audit) : { ...audit, status: 'ai', line: draft.line };
         };
         const verdict = await audited();

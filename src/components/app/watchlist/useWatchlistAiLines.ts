@@ -21,7 +21,7 @@ const STALE_HINT_GAP_MS = 10 * 60_000;
 const TIMEOUT_MS = 6_000;
 const MEM_MAX = 400;
 
-type Slot = { at: number; e: AiLineEntry | null; why?: WatchlistWhyLine; context?: WatchlistWhyLine };
+type Slot = { at: number; e: AiLineEntry | null; why?: WatchlistWhyLine; context?: WatchlistWhyLine; last?: WatchlistWhyLine };
 const mem = new Map<string, Slot>();          // `${loc}:${T}`
 const inflight = new Set<string>();
 const hinted = new Map<string, number>();     // `${loc}:${T}` → 마지막 «다시 써 달라» 시각
@@ -47,7 +47,7 @@ function isEntry(x: any): x is AiLineEntry {
   return !!x && typeof x === 'object' && typeof x.text === 'string' && !textIntegrityReasons(x.text).length && (x.insight == null || (typeof x.insight === 'string' && !textIntegrityReasons(x.insight).length)) && (x.insightUntil == null || typeof x.insightUntil === 'number') && typeof x.chain === 'string' && !!x.lv && typeof x.lv === 'object' && !!x.sides && typeof x.sides === 'object';
 }
 
-async function fetchLines(tickers: string[], loc: AiLineLocale, stale: string[]): Promise<{ lines: Record<string, AiLineEntry | null>; pending: string[]; why: Record<string, WatchlistWhyLine>; context: Record<string, WatchlistWhyLine> }> {
+async function fetchLines(tickers: string[], loc: AiLineLocale, stale: string[]): Promise<{ lines: Record<string, AiLineEntry | null>; pending: string[]; why: Record<string, WatchlistWhyLine>; context: Record<string, WatchlistWhyLine>; last: Record<string, WatchlistWhyLine> }> {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const tid = setTimeout(() => ctl?.abort(), TIMEOUT_MS);
   try {
@@ -68,7 +68,7 @@ async function fetchLines(tickers: string[], loc: AiLineLocale, stale: string[])
       }
       return out;
     };
-    return { lines, pending, why: pick(j?.why), context: pick(j?.context) };
+    return { lines, pending, why: pick(j?.why), context: pick(j?.context), last: pick(j?.last) };
   } finally {
     clearTimeout(tid);
   }
@@ -87,9 +87,9 @@ function load(tickers: string[], loc: AiLineLocale, opts: { force?: boolean; sta
   if (inflight.has(ik)) return;
   inflight.add(ik);
   fetchLines(due, loc, stale)
-    .then(({ lines, pending, why, context }) => {
+    .then(({ lines, pending, why, context, last }) => {
       const at = Date.now();
-      for (const t of due) { mem.delete(mk(loc, t)); mem.set(mk(loc, t), { at, e: lines[t] ?? null, why: why[t], context: context[t] }); }
+      for (const t of due) { mem.delete(mk(loc, t)); mem.set(mk(loc, t), { at, e: lines[t] ?? null, why: why[t], context: context[t], last: last[t] }); }
       while (mem.size > MEM_MAX) mem.delete(mem.keys().next().value as string);
       const attempt = opts.attempt ?? 0;
       const want = pending.filter((t) => due.includes(t));
@@ -110,6 +110,8 @@ export interface WatchlistAiLines {
   getWhy: (t: string) => WatchlistWhyLine | undefined;
   /** 확인된 이유가 없을 때 쓰는 실측 비교 한 줄(AI 글 아님) */
   getContext: (t: string) => WatchlistWhyLine | undefined;
+  /** 직전 정규장의 확인된 이유(날짜 포함) — 새 장이 열리고 오늘 이유가 나오기 전까지만 */
+  getLast: (t: string) => WatchlistWhyLine | undefined;
   /** 이 종목의 글(자리표 그대로) — 아직 모르거나 없으면 null */
   get: (t: string) => AiLineEntry | null;
   /** 글이 «지금 지형»과 달라 그리지 않은 종목들 — 서버에 다시 써 달라고 알린다(종목당 10분에 한 번) */
@@ -150,7 +152,8 @@ export function useWatchlistAiLines(tickers: readonly string[], loc: AiLineLocal
 
   const getWhy = useCallback((t: string) => v && enabled ? mem.get(mk(loc, t.toUpperCase()))?.why : undefined, [v, loc, enabled]);
   const getContext = useCallback((t: string) => v && enabled ? mem.get(mk(loc, t.toUpperCase()))?.context : undefined, [v, loc, enabled]);
-  return { get, getWhy, getContext, reportStale, version: v };
+  const getLast = useCallback((t: string) => v && enabled ? mem.get(mk(loc, t.toUpperCase()))?.last : undefined, [v, loc, enabled]);
+  return { get, getWhy, getContext, getLast, reportStale, version: v };
 }
 
 // ── 측정 — 줄이 «처음 보였다»는 앱 실행당 종목마다 한 번만 ──

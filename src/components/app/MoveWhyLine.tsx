@@ -35,8 +35,15 @@ export function MoveContextText({ line, ticker, place, onOpen }: { line: Watchli
 
 /** 종목 화면 — 가격 바로 아래. session·changePct 는 화면이 보여 주는 그 값이다. */
 export function MoveWhyHero({ ticker, session, changePct, loc }: { ticker: string; session: string; changePct: number | null; loc: Loc }) {
-  const { getWhy, getContext } = useWatchlistAiLines([ticker], loc, !!ticker);
-  const why = getWhy(ticker), context = getContext(ticker);
+  const { getWhy, getContext, getLast } = useWatchlistAiLines([ticker], loc, !!ticker);
+  const why = getWhy(ticker), context = getContext(ticker), last = getLast(ticker);
   if (whyFits(why, session, changePct)) return <MoveWhyText why={why} loc={loc} ticker={ticker} place="hero" />;
-  return whyFits(context, session, changePct) ? <MoveContextText line={context} ticker={ticker} place="hero" /> : null;
+  // 오늘 이유가 아직 없는 저녁(프리마켓) — 오늘 움직임의 비교 한 줄 뒤에, 직전 정규장의 확인된 이유를 날짜와 함께 이어 준다
+  const prior = session !== 'reg' && last && last.until > Date.now() ? last : null;
+  const fits = whyFits(context, session, changePct);
+  if (!fits && !prior) return null;
+  return <>
+    {fits && <MoveContextText line={context} ticker={ticker} place="hero" />}
+    {prior && <MoveWhyText why={prior} loc={loc} ticker={ticker} place="hero" />}
+  </>;
 }

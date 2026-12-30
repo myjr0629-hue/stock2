@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { restatedInSession } from '../src/lib/ai/watchlistMoveGuard';
+import { lastCloseLines, type LastClose } from '../src/services/watchlistMovePublic';
+import { closeDateLead } from '../src/services/gateMyInsight';
+import type { MoveArticle, MoveFacts } from '../src/lib/ai/watchlistMove';
+
+const a = (title: string, source: string, publishedAt: string): MoveArticle => ({ title, source, publishedAt, via: 'rss' });
+const f = (ticker: string, change: number, session = 'closed', date = '2026-12-29') => ({ ticker, change, session, date }) as MoveFacts;
+// 12/29 운영 저장본 그대로
+const mu = [a('SK Hynix and Micron shares fell 4% as Chinese memory maker CXMT came off the Pentagon blacklist.', '24/7 Wall Street', '2026-12-29T18:48:25.000Z'),
+    a('Micron shares fall as export rules and CXMT delisting weigh', 'StreetInsider', '2026-12-29T15:33:37.000Z')];
+assert.equal(restatedInSession(mu, f('MU', -4.54), 'company'), true, '그날 두 언론사가 다시 이유로 지목');
+assert.equal(restatedInSession(mu.slice(0, 1), f('MU', -4.54), 'company'), false, '한 곳뿐이면 안 된다');
+assert.equal(restatedInSession([mu[0], { ...mu[1], source: '24/7 Wall Street' }], f('MU', -4.54), 'company'), false, '같은 언론사 둘은 한 곳');
+assert.equal(restatedInSession([mu[0], { ...mu[1], publishedAt: '2026-12-29T13:00:00.000Z' }], f('MU', -4.54), 'company'), false, '개장 전 기사는 그날 장의 이유로 세지 않는다');
+assert.equal(restatedInSession(mu, f('MU', 4.54), 'company'), false, '방향이 반대');
+assert.equal(restatedInSession(mu, f('MU', -1.2), 'company'), false, '작은 움직임');
+assert.equal(restatedInSession(mu, f('MU', -4.54, 'pre'), 'company'), false, '프리마켓에는 쓰지 않는다');
+assert.equal(restatedInSession([a('Lam Research stock rebounds after new export control law', 'StreetInsider', '2026-12-28T15:23:00.000Z')], f('LRCX', 3.84, 'closed', '2026-12-28'), 'company'), false);
+
+const last: LastClose = { date: '2026-12-29', until: 1_798_646_400_000, moves: { IONQ: { change: 8.39, text: { ko: '아이온큐는 S&P 미드캡 400 지수 편입이 발표되면서 상승했습니다.', en: 'IonQ rose after it was named to join the S&P MidCap 400.', ja: 'IonQは、S&P MidCap 400への組み入れが発表されたことを受けて上昇しました。' } } } };
+assert.equal(lastCloseLines(last, 'ko', closeDateLead).IONQ.why, '12/29(화) 아이온큐는 S&P 미드캡 400 지수 편입이 발표되면서 상승했습니다.');
+assert.equal(lastCloseLines(last, 'en', closeDateLead).IONQ.why, 'Dec 29: IonQ rose after it was named to join the S&P MidCap 400.');
+assert.equal(lastCloseLines(last, 'ja', closeDateLead).IONQ.why.startsWith('12/29(火) '), true);
+assert.deepEqual(lastCloseLines(null, 'ko', closeDateLead), {});
+console.log('moveRestated1230: ok');
