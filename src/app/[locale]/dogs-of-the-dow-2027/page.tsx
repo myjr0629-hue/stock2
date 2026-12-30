@@ -6,7 +6,7 @@ import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo/earningsPage';
 import { moveText } from '@/lib/seo/earningsHistory';
-import { DOG_COPY, dogFacts, dogName, dowDogs, yieldText, type Dog } from '@/lib/seo/dowDogs';
+import { DOG_COPY, dogFacts, dogName, dogYears, dowDogs, yieldText, type Dog } from '@/lib/seo/dowDogs';
 import { MY_COPY } from '@/lib/seo/my2026';
 import { NDX_COPY } from '@/lib/seo/ndxChanges';
 import { DIVIDEND_COPY } from '@/lib/seo/dividendYields';
@@ -24,6 +24,10 @@ const CSS = `
 .dg-vs b{display:block;font-size:32px;line-height:1.2;font-weight:900;font-variant-numeric:tabular-nums}
 .dg-vs span{display:block;font-size:14px;font-weight:700;color:#17191E}
 .mv td small i{font-style:normal;font-weight:700;color:#C2410C}
+.mv .dg-y th,.mv .dg-y td{width:33.3%;font-variant-numeric:tabular-nums}
+.mv .dg-y td,.mv .dg-y td:last-child{font-size:16px;font-weight:500}
+.mv .dg-y b{font-weight:850}
+.mv .dg-y th:nth-child(2),.mv .dg-y td:nth-child(2){text-align:right}
 .dg-n{display:block;font-size:15.5px;font-weight:750;line-height:1.4}
 `;
 
@@ -80,6 +84,13 @@ export default async function DowDogsPage({ params }: P) {
         <tbody>{h.last.map((r, i) => <tr key={r.t}><td className="n">{i + 1}</td><td>{name(r.t)}{r.small && <small><i>{c.sm}</i></small>}</td><td>{moveText(r.pct)}</td></tr>)}</tbody>
       </table>
       <p className="note">{c.n1(a)}</p>
+
+      <h2>{c.tp}</h2>
+      <table className="dg-y">
+        <thead><tr>{c.cp.map((x) => <th key={x} scope="col">{x}</th>)}</tr></thead>
+        <tbody>{dogYears().map((r) => <tr key={r.y}><td>{r.y}</td><td>{r.dogs > r.dow ? <b>{moveText(r.dogs)}</b> : moveText(r.dogs)}</td><td>{r.dow > r.dogs ? <b>{moveText(r.dow)}</b> : moveText(r.dow)}</td></tr>)}</tbody>
+      </table>
+      <p className="note">{c.np(a)}</p>
 
       <h2>{c.t2}</h2>
       {yields(h.rest, 11)}

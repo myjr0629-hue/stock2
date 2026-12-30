@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import raw from '../src/data/dowDogs2027.json';
-import { DOG_COPY, dogFacts, dowDogs, isDow30 } from '../src/lib/seo/dowDogs';
+import { DOG_COPY, dogFacts, dogYears, dowDogs, isDow30 } from '../src/lib/seo/dowDogs';
 import { PV_GROUPS } from '../src/lib/marketing/pageViewHuman';
 import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
 
@@ -21,11 +21,16 @@ test('계산 — 수익률 순서, 범위, 작은 개는 10종목 중 주가 낮
 test('문구 — 확정 전에는 후보, 확정 뒤에는 명단·세 언어·등록', () => {
   for (const l of ['en', 'ko', 'ja'] as const) {
     const a = dogFacts(l), c = DOG_COPY[l], f = { ...a, full: true };
-    assert.ok(c.desc(a).length < 210, l); assert.equal(c.faq(a).length, 4); assert.notEqual(c.title(a), c.title({ ...a, full: !a.full }));
+    assert.ok(c.desc(a).length < 210, l); assert.equal(c.faq(a).length, 5); assert.notEqual(c.title(a), c.title({ ...a, full: !a.full }));
     assert.doesNotMatch([c.lead(f), c.t0(f), c.title(f)].join(' '), /candidate|후보|候補/); assert.doesNotMatch([c.lead(a), c.n0(a), c.n1(a), ...c.faq(a).flat()].join(' '), /undefined|NaN/);
   }
   assert.ok((PV_GROUPS as readonly string[]).includes('dow_dogs')); assert.equal(isFoundingBarExcludedPath('/ja/dogs-of-the-dow-2027'), true);
   assert.match(fs.readFileSync('src/app/[locale]/layout.tsx', 'utf8'), /\|dogs-of-the-dow-2027\|/); assert.match(fs.readFileSync('src/lib/seo/sitemap.ts', 'utf8'), /\/dogs-of-the-dow-2027`/);
+});
+test('연도별 성적 — 2026~2022, 2026년은 저장 종가와 같다', () => {
+  const y = dogYears(), h = dowDogs(); assert.deepEqual(y.map((r) => r.y), [2026, 2025, 2024, 2023, 2022]);
+  assert.equal(y[0]!.dogs, h.avg); assert.equal(y[0]!.dow, h.dow); assert.equal(dogFacts('en').wins, y.filter((r) => r.dogs > r.dow).length);
+  assert.ok(y.every((r) => Math.abs(r.dogs) < 60 && Math.abs(r.dow) < 40));
 });
 test('다우 30종목의 실적 페이지에서만 링크한다', () => {
   for (const t of ['NKE', 'IBM', 'GOOGL']) assert.equal(isDow30(t), true, t);
