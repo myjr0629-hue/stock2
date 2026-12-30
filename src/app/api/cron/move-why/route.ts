@@ -4,10 +4,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { MOVE_TICKERS } from '@/lib/ai/moveEvidence';
 import { etDateOf, isNonTradingDay } from '@/lib/marketCalendar';
 import { generateLines } from '@/services/watchlistAiLineService';
+import { freshWhyWide, WHY_WIDE_KEY, WHY_WIDE_MAX } from '@/lib/ai/whyWide';
 import { loadMovers } from '@/services/todayPicksService';
 import { moveDay, moveKey } from '@/services/watchlistMovePublic';
 import { readWhyMarket } from '@/services/whyMarketService';
-import { readWhyFeed, rememberWhyPages } from '@/services/whyPageService';
+import { isWhyTicker, readWhyFeed, rememberWhyPages } from '@/services/whyPageService';
 import { getFromCache, mgetFromCache, setInCache } from '@/services/redisClient';
 import { INDEXNOW_HOST, submitIndexNow } from '@/lib/seo/indexNow';
 
@@ -52,13 +53,17 @@ export async function GET(req: NextRequest) {
     if (isNonTradingDay(etDateOf(t0))) return NextResponse.json({ success: true, skipped: 'non-trading-day' });
     const movers = await loadMovers(t0).then(m => m.rows.map(r => r.ticker)).catch(() => [] as string[]);
     // 크게 움직인 종목부터 — 시간이 모자라면 뒤쪽 인기 종목이 다음 회차로 밀린다.
-    const targets = [...new Set([...movers.slice(0, 25), ...MOVE_TICKERS])];
+    // 급등락 목록은 정규장과 마감 직후에 비어 있다 — 그때는 거래대금이 큰 급등락 종목을 대신 넣는다.
+    const known = new Set(MOVE_TICKERS);
+    const wide = movers.length ? [] : freshWhyWide(await getFromCache<unknown>(WHY_WIDE_KEY).catch(() => null), t0)
+        .filter(t => !known.has(t) && isWhyTicker(t)).slice(0, WHY_WIDE_MAX);
+    const targets = [...new Set([...movers.slice(0, 25), ...MOVE_TICKERS, ...wide])];
     // 저장소는 한 번에 읽는 키 수가 제한된다 — 100종목을 넘기면 읽기가 통째로 비어 아무것도 갱신되지 않는다
     for (let i = 0; i < targets.length && Date.now() < t0 + 235_000; i += CHUNK) {
         await generateLines([], { publicOnly: true, whyTickers: targets.slice(i, i + CHUNK), loc: 'en', deadline: t0 + 270_000 });
     }
     const updated = await countUpdated(targets, t0);
     const told = await tellSearchEngines(Date.now()).catch((e: Error) => { console.warn('[Cron/MoveWhy] 검색 통보 실패:', e?.message); return 0; });
-    console[updated ? 'log' : 'error'](`[Cron/MoveWhy] ${targets.length}종목 중 ${updated} 갱신 ${Date.now() - t0}ms 검색 통보 ${told}`);
+    console[updated ? 'log' : 'error'](`[Cron/MoveWhy] ${targets.length}종목 중 ${updated} 갱신 ${Date.now() - t0}ms 검색 통보 ${told} 넓힘 ${wide.length}`);
     return NextResponse.json({ success: true, tickers: targets.length, updated, movers: movers.length, ms: Date.now() - t0 });
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { fetchMassive } from '@/services/massiveClient';
 import { getFromCache, setInCache } from '@/services/redisClient';
+import { pickWhyWide, WHY_WIDE_KEY } from '@/lib/ai/whyWide';
 import { applySplitGuard } from '@/services/splitGuard';
 import { applyRegularClose, byGainers, byLosers, byTradingValue, hasMoverSet, isCommonTickerSymbol, isRegularSessionOpen, lastEodVerdict } from '@/services/moverSession';
 import { tryBackgroundLock, releaseBackgroundLock, ageSec } from '@/lib/cache/staleLock';
@@ -291,6 +292,8 @@ async function buildMoversFresh(cacheKey: string, lastGoodKey: string): Promise<
                 await setInCache(cacheKey, cachedData, 60);
                 // Preserve last regular valid snapshot for weekends/holidays/offline data windows.
                 await setInCache(lastGoodKey, cachedData, 7 * 24 * 60 * 60);
+                // «왜» 크론이 읽는 큰 종목 목록 — 화면 응답에는 넣지 않는다. 실패해도 무버는 그대로 나간다
+                await setInCache(WHY_WIDE_KEY, { ts: Date.now(), tickers: pickWhyWide(rankingUniverse) }, 3600).catch(() => false);
             } else {
                 const lastGood = await getFromCache<any>(lastGoodKey);
                 if (hasMoverSet(lastGood)) {
