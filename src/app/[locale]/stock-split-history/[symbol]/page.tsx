@@ -4,6 +4,7 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { publicBase } from '@/lib/net/publicBase';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo/earningsPage';
+import { WhyAppBar } from '@/components/seo/WhyAppBar';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { HIST_COPY, SPLIT_TICKERS, afterPrice, bareName, histFacts, isSplitTicker, pastDate, splitHistory, splitPath as path, splitSymbol } from '@/lib/seo/splitHistory';
 import { SPLIT_HUB_COPY, splitHubPath } from '@/lib/seo/splitHub';
@@ -78,6 +79,7 @@ export default async function SplitHistoryPage({ params }: P) {
       </div>
       <h2>{c.others}</h2>
       <div className="sh-o">{SPLIT_TICKERS.filter((x) => x !== t).map((x) => <a key={x} href={path(l, x)}>{bareName(x, l)}</a>)}</div>
+      <WhyAppBar l={l} from={`seo_split_${t.toLowerCase().replace('.', '')}`} />
       <footer>{c.disc}</footer>
     </main>
   );

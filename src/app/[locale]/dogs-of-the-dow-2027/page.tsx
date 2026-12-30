@@ -10,6 +10,7 @@ import { DOG_COPY, dogFacts, dogName, dowDogs, yieldText, type Dog } from '@/lib
 import { MY_COPY } from '@/lib/seo/my2026';
 import { NDX_COPY } from '@/lib/seo/ndxChanges';
 import { DIVIDEND_COPY } from '@/lib/seo/dividendYields';
+import { WhyAppBar } from '@/components/seo/WhyAppBar';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { SP_COPY, YEAR_COPY, usd } from '@/lib/seo/yearReturns';
 
@@ -96,6 +97,7 @@ export default async function DowDogsPage({ params }: P) {
         <a href={`/${l}/best-stocks-2026`}>{YEAR_COPY[l].link}</a>
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
       </div>
+      <WhyAppBar l={l} from="seo_dogs2027" />
       <footer>{c.disc}</footer>
     </main>
   );

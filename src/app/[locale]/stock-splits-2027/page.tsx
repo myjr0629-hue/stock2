@@ -9,6 +9,7 @@ import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo
 import { MY_COPY } from '@/lib/seo/my2026';
 import { NDX_COPY } from '@/lib/seo/ndxChanges';
 import { PRICE_COPY, priceDatePath } from '@/lib/seo/priceOnDate';
+import { WhyAppBar } from '@/components/seo/WhyAppBar';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
 import { HIST_COPY, SPLIT_TICKERS, bareName, splitPath } from '@/lib/seo/splitHistory';
 import { splitHubPath } from '@/lib/seo/splitHub';
@@ -109,6 +110,7 @@ export default async function StockSplitsPage({ params }: P) {
         <a href={`/${l}/sp500-stocks-2026`}>{SP_COPY[l].link}</a>
         <a href={`/${l}/why/${WHY_BUSINESS_PATH}`}>{WHY_BUSINESS_COPY[l].linkOut}</a>
       </div>
+      <WhyAppBar l={l} from="seo_splits2027" />
       <footer>{c.disc}</footer>
     </main>
   );
