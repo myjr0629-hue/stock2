@@ -18,7 +18,7 @@ import { publicBase } from '@/lib/net/publicBase';
 import { CONCEPTS, CONCEPT_SLUGS, type ConceptSlug } from '@/lib/seo/concepts';
 import { markPageView } from '@/lib/marketing/pageViewMark';
 import { MAX_PAIN_TICKERS } from '@/lib/seo/maxPainTickers';
-import { bankRows } from '@/lib/seo/bankEarnings';
+import { bankMoveLegend, bankMoves, bankRows } from '@/lib/seo/bankEarnings';
 import { bigTechDesc, bigTechLead, bigTechRows, bigTechText } from '@/lib/seo/bigTechEarnings';
 import { readEarningsPageSnapshot } from '@/services/earningsPageService';
 import { EM_COPY } from '@/lib/seo/expectedMoveTool';
@@ -124,6 +124,9 @@ export default async function ConceptPage(
   await markPageView('learn', lc); // 사람 페이지뷰 — 응답 뒤 집계(lib/marketing/pageViewHuman)
   const c = CONCEPTS[lc][concept];
   const big = await bigTech(concept, lc);
+  const nowMs = Date.now();
+  const banks = concept === 'bank-earnings-dates' ? bankRows(lc, etClock().date) : [];
+  const moves = banks.length ? bankMoves(lc, banks, await readEarningsPageSnapshot(nowMs), nowMs) : {};
   const t = UI[lc];
   const base = publicBase();
   const url = `${base}/${lc}/learn/${concept}`;
@@ -183,14 +186,17 @@ export default async function ConceptPage(
       <p style={S.lead}>{big?.lead ?? c.lead}</p>
 
       {concept === 'bank-earnings-dates' && (
-        <div style={S.rows}>
-          {bankRows(lc, etClock().date).map((r) => (
-            <a key={r.ticker} href={`/${lc}/earnings/${r.ticker}`} style={S.row}>
-              <b style={S.rowName}>{r.name}</b>
-              <span style={S.rowDate}>{r.date}<small style={S.rowWhen}>{r.when}</small></span>
-            </a>
-          ))}
-        </div>
+        <>
+          <div style={S.rows}>
+            {banks.map((r) => (
+              <a key={r.ticker} href={`/${lc}/earnings/${r.ticker}`} style={S.row}>
+                <span><b style={S.rowName}>{r.name}</b>{(moves[r.ticker] ?? []).map((x, i) => <small key={x} style={i || !x.includes('±') ? S.rowWhen : { ...S.rowWhen, color: '#17191E' }}>{x}</small>)}</span>
+                <span style={S.rowDate}>{r.date}<small style={S.rowWhen}>{r.when}</small></span>
+              </a>
+            ))}
+          </div>
+          {Object.values(moves).some((x) => x.length) && <p style={{ ...S.appNote, textAlign: 'left', marginTop: 10 }}>{bankMoveLegend(lc)}</p>}
+        </>
       )}
 
       {big && (

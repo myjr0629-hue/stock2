@@ -1,6 +1,6 @@
 // 은행 실적 발표일 화면 — 본문에 적은 날짜가 회사 공지 목록과 같고, 공지 없는 은행은 표에 넣지 않는다
 import assert from 'node:assert/strict';
-import { bankLink, bankRows, BANKS } from '../src/lib/seo/bankEarnings';
+import { bankLink, bankMoves, bankRows, BANKS } from '../src/lib/seo/bankEarnings';
 import { CONFIRMED_EARNINGS } from '../src/lib/earningsConfirmed';
 import { CALENDAR_ONLY_EARNINGS } from '../src/lib/earningsCalendarOnly';
 import { CONCEPTS } from '../src/lib/seo/concepts';
@@ -20,4 +20,8 @@ for (const l of ['en', 'ko', 'ja'] as const) {
   assert.ok(c.title.length <= 60 && c.desc.length <= 185, `${l} ${c.title.length} ${c.desc.length}`);
 }
 assert.match(bankLink('en', Date.parse('2027-01-31T20:00:00Z'))!, /January 2027/); assert.equal(bankLink('ko', Date.parse('2027-02-01T20:00:00Z')), null);
+// 저장본이 비면 변동폭 줄을 만들지 않는다. 있으면 이번 발표 값만 쓴다
+const now = Date.parse('2026-12-31T02:00:00Z');
+const empty = { calendarOk: true, next: {}, pack: null, records: {}, recordsOk: true } as any;
+for (const l of ['en', 'ko', 'ja'] as const) for (const x of Object.values(bankMoves(l, bankRows(l, '2026-12-30'), empty, now))) assert.deepEqual(x, []);
 console.log('은행 실적 발표일 통과');
