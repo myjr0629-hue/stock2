@@ -36,7 +36,7 @@ export function bankMoves(loc: Loc, rows: readonly BankRow[], snap: EarningsPage
   return Object.fromEntries(rows.map((r) => {
     const v = buildEarningsPageView(r.ticker, snap, nowMs), h = v.history[0];
     const move = v.next?.date === r.etDate && v.implied ? `${M[loc].move} ${expectedText(v.implied.pct)}` : null;
-    const last = h ? `${M[loc].last} ${md(h.date, loc)} ${expectedText(h.expectedPct)} → ${actualText(h.actualPct, h.expectedPct)}` : null;
+    const last = h ? `${M[loc].last}${loc === 'en' ? ` ${md(h.date, loc)}` : ''} ${expectedText(h.expectedPct)} → ${actualText(h.actualPct, h.expectedPct)}` : null;
     return [r.ticker, [move, last].filter((x): x is string => !!x)];
   }));
 }
