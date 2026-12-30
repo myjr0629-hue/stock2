@@ -24,7 +24,11 @@ export const MOVE_CAP_OPEN = 2000;
 const UNASKED = new Set(['cap', 'budget-unavailable']);
 // 형식 검사에서만 떨어졌던 문장이 지금 규칙으로는 통과하면, 저장된 «없음»을 되풀이하지 않고 다시 묻는다
 const FORM = new Set(['style', 'number', 'publisher']);
-const nowPasses = (d: Decision & { facts?: MoveFacts }) => d.status === 'none' && FORM.has(d.reason) && !!d.facts && !!d.writer && checkMove(d.writer.raw, d.facts).ok;
+const nowPasses = (d: Decision & { facts?: MoveFacts }) => {
+    if (d.status !== 'none' || !d.facts || !d.writer || !(FORM.has(d.reason) || d.reason === 'review-fresh')) return false;
+    const c = checkMove(d.writer.raw, d.facts);
+    return c.ok && (FORM.has(d.reason) || restatedInSession(c.cited, d.facts, c.line.cause));
+};
 const unasked = (d: (Decision & { facts?: MoveFacts }) | null | undefined) => !!d && d.status === 'none' && (UNASKED.has(d.reason) || nowPasses(d));
 export const moveDueKey = (ticker: string, date: string) => 'wl-ai:move-due:v2:' + date + ':' + ticker;
 export { moveKey };

@@ -215,12 +215,15 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
  * 검토가 fresh 하나만 거절했을 때만 쓴다. 옛 재료의 재탕 한 건으로는 통과하지 못한다.
  */
 export function restatedInSession(cited: MoveArticle[], f: MoveFacts, cause: 'company' | 'sector'): boolean {
-    if (f.session === 'pre' || Math.abs(f.change) < 2 || !cited.length || !publisher(cited[0]).trusted) return false;
+    if (f.session === 'pre' || Math.abs(f.change) < 2 || !cited.length) return false;
     const open = etWallTimeToMs(f.date, 570);
     // A new Why candidate must not overturn a freshness rejection.
-    const names = cited.filter(a => Date.parse(a.publishedAt) >= open && !whyMove(a.title)
-        && moveDirection(f.ticker, a.title, f.change, cause, f.date)).map(a => publisher(a).name);
-    return new Set(names.filter(Boolean)).size >= 2;
+    // 글쓴이가 하나만 인용해도, 같은 사건을 이유로 쓴 그날의 다른 기사까지 센다. 그중 하나는 검증된 매체여야 한다.
+    const words = eventWords(cited[0].title, f.ticker);
+    const same = [...new Set([...cited, ...(f.articles ?? [])])].filter(a => cited.includes(a) || inWindow(a, f) && [...eventWords(a.title, f.ticker)].filter(w => words.has(w)).length >= 2)
+        .filter(a => Date.parse(a.publishedAt) >= open && !whyMove(a.title)
+            && (cause !== 'company' || isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, cause, f.date)).map(publisher);
+    return same.some(p => p.trusted) && new Set(same.map(p => p.name).filter(Boolean)).size >= 2;
 }
 
 const reviewFields = ['supported', 'one_event', 'today', 'fresh', 'direction_ok', 'same_meaning', 'ko_natural', 'ja_natural'];

@@ -18,6 +18,17 @@ assert.equal(restatedInSession(mu, f('MU', -1.2), 'company'), false, '작은 움
 assert.equal(restatedInSession(mu, f('MU', -4.54, 'pre'), 'company'), false, '프리마켓에는 쓰지 않는다');
 assert.equal(restatedInSession([a('Lam Research stock rebounds after new export control law', 'StreetInsider', '2026-12-28T15:23:00.000Z')], f('LRCX', 3.84, 'closed', '2026-12-28'), 'company'), false);
 
+// 12/30 S +7.74% — 하나만 인용했지만 그날 다른 매체들도 같은 침해 사건을 이유로 썼다
+const day = { ...f('S', 7.74, 'closed', '2026-12-30'), start: Date.parse('2026-12-29T21:00:00Z'), end: Date.parse('2026-12-30T21:00:00Z') };
+const s = [a('SentinelOne climbs 9% as cybersecurity shares rise on Google AI-code breach (S)', 'Seeking Alpha', '2026-12-30T16:00:00Z'),
+    a('SentinelOne Stock Jumps as Cyber Rally Extends After Alphabet Gemini Intrusion', 'kalkine.com', '2026-12-30T17:00:00Z')];
+const within = (articles: MoveArticle[]) => ({ ...day, articles }) as MoveFacts;
+assert.equal(restatedInSession(s.slice(0, 1), within(s), 'company'), true);
+assert.equal(restatedInSession(s.slice(1), within(s), 'company'), true, '검증된 매체가 함께 썼으면 된다');
+assert.equal(restatedInSession(s.slice(1), within([s[1], { ...s[0], source: 'tikr.com' }]), 'company'), false, '검증된 매체가 하나도 없다');
+assert.equal(restatedInSession(s.slice(0, 1), within([s[0], a('SentinelOne Stock Jumps After Winning a Navy Contract', 'kalkine.com', '2026-12-30T17:00:00Z')]), 'company'), false, '다른 사건');
+assert.equal(restatedInSession(s.slice(0, 1), within([s[0], { ...s[1], publishedAt: '2026-12-29T17:00:00Z' }]), 'company'), false, '전날 기사');
+
 const last: LastClose = { date: '2026-12-29', until: 1_798_646_400_000, moves: { IONQ: { change: 8.39, text: { ko: '아이온큐는 S&P 미드캡 400 지수 편입이 발표되면서 상승했습니다.', en: 'IonQ rose after it was named to join the S&P MidCap 400.', ja: 'IonQは、S&P MidCap 400への組み入れが発表されたことを受けて上昇しました。' } } } };
 assert.equal(lastCloseLines(last, 'ko', closeDateLead).IONQ.why, '12/29(화) 아이온큐는 S&P 미드캡 400 지수 편입이 발표되면서 상승했습니다.');
 assert.equal(lastCloseLines(last, 'en', closeDateLead).IONQ.why, 'Dec 29: IonQ rose after it was named to join the S&P MidCap 400.');
