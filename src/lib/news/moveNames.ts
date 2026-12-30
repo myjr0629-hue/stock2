@@ -1,8 +1,23 @@
 // 앱 이름표(tickerNames)에 없는 종목의 «제목용 영어 이름» — «왜 움직였나» 기사 찾기·제목 판정 전용(2026-12-29).
 // 앱 이름표에 넣지 않는 까닭: 그 표는 AI 문장 검사도 읽어서, 여기 이름이 다른 종목 문장에 나오면 그 문장이 떨어진다.
 // 이름이 일반 단어인 회사(Ball·Progressive·Waters·Dow·Fox·Gap 등)는 Corp·Inc 를 붙인 이름만 둔다.
-// 첫 이름이 뉴스 검색어다. 지수 종목 이름은 src/lib/seo/earningsIndex.ts 에서 왔다.
+// 첫 이름이 뉴스 검색어다. 2026-12-31 거래대금 상위인데 이름이 빠져 기사를 못 찾던 종목(RBRK +10%·USAR·BB 등)을 더했다. 지수 종목 이름은 src/lib/seo/earningsIndex.ts 에서 왔다.
 const RAW = `
+SKHY:SK hynix|SK Hynix;USAR:USA Rare Earth;MP:MP Materials;CLS:Celestica;LSCC:Lattice Semiconductor;RBRK:Rubrik;MDLN:Medline;
+CRDO:Credo Technology|Credo;INSM:Insmed;NTSK:Netskope;CM:CIBC|Canadian Imperial Bank of Commerce;CRML:Critical Metals Corp;AAL:American Airlines;
+ET:Energy Transfer LP;LNG:Cheniere|Cheniere Energy;NTRA:Natera;AZN:AstraZeneca;TLN:Talen Energy;AEM:Agnico Eagle;RVMD:Revolution Medicines;BP:BP;
+TD:TD Bank|Toronto-Dominion Bank;RELY:Remitly;ROIV:Roivant;ENTG:Entegris;FIVE:Five Below;CDE:Coeur Mining;NTR:Nutrien;SHEL:Shell plc;SEZL:Sezzle;
+B:Barrick|Barrick Mining;AHR:American Healthcare REIT;MTSI:MACOM;UL:Unilever;YOU:Clear Secure;NOK:Nokia;HL:Hecla Mining|Hecla;CLF:Cleveland-Cliffs;
+CNQ:Canadian Natural Resources;HNGE:Hinge Health;PBR:Petrobras;BB:BlackBerry;BURL:Burlington Stores;SU:Suncor|Suncor Energy;NLY:Annaly|Annaly Capital;
+TENB:Tenable;QXO:QXO;CRBG:Corebridge Financial|Corebridge;GH:Guardant Health|Guardant;WCN:Waste Connections;ALC:Alcon;
+BNS:Bank of Nova Scotia|Scotiabank;SMTC:Semtech;FLYW:Flywire;AAOI:Applied Optoelectronics;FPS:Forgent Power|Forgent;STM:STMicroelectronics;
+BJ:BJ's Wholesale;ATI:ATI Inc;RYTM:Rhythm Pharmaceuticals;MTZ:MasTec;AXTI:AXT Inc;CPNG:Coupang;FTAI:FTAI Aviation;CAG:Conagra|Conagra Brands;
+ELAN:Elanco;BTI:British American Tobacco;ELF:e.l.f. Beauty|Elf Beauty;NXT:Nextpower;THC:Tenet Healthcare;STLA:Stellantis;AGNC:AGNC;
+TEVA:Teva|Teva Pharmaceutical;UUUU:Energy Fuels Inc;TSEM:Tower Semiconductor;QLYS:Qualys;DT:Dynatrace;BHP:BHP;CHYM:Chime Financial;
+BEP:Brookfield Renewable;SITM:SiTime;TWST:Twist Bioscience;ONON:On Holding;RRC:Range Resources;RPRX:Royalty Pharma;TXG:10x Genomics;
+CRS:Carpenter Technology;STRL:Sterling Infrastructure;TXRH:Texas Roadhouse;FRO:Frontline plc;FN:Fabrinet;GKOS:Glaukos;RIO:Rio Tinto;FROG:JFrog;
+ASX:ASE Technology;CACI:CACI;ARGX:argenx|Argenx;EAT:Brinker International|Brinker;VIK:Viking Holdings;MOH:Molina Healthcare;AA:Alcoa;
+TGTX:TG Therapeutics;HDB:HDFC Bank;CHKP:Check Point Software;RIG:Transocean;UMC:United Microelectronics;MKSI:MKS Inc;
 A:Agilent|Agilent Technologies;ABT:Abbott|Abbott Laboratories;ACGL:Arch Capital;ACHR:Archer Aviation;ACN:Accenture;ADI:Analog Devices;
 ADM:ADM|Archer Daniels Midland|Archer-Daniels-Midland;ADP:ADP|Automatic Data Processing;ADSK:Autodesk;AEE:Ameren;AEP:American Electric Power;
 AFL:Aflac;AI:C3.ai|C3 AI;AIG:AIG|American International Group;AIZ:Assurant;AJG:Arthur J. Gallagher|Gallagher;AKAM:Akamai|Akamai Technologies;
