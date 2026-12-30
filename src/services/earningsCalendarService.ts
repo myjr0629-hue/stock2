@@ -250,6 +250,9 @@ export async function getMarketEarningsCalendar(opts: { fresh?: boolean } = {}):
   return r.ok ? { ...r, payload: withConfirmedDates(r.payload) } : r;
 }
 
+/** 방금 읽은 원본의 확장 행(공통 유니버스 밖 종목의 추정치). 이 인스턴스 메모만 본다 — 없으면 빈 목록(추가 읽기·공급사 호출 0). */
+export function memoPageRows(): EarningsRow[] { return memo?.payload?.pageRows ?? []; }
+
 /** 실패를 짧게 남긴다 — 서버리스는 응답 뒤 쓰기를 끝내지 못할 수 있어 기다린다(작은 값) */
 async function rememberFailure(reason: string, probe?: Record<string, string>): Promise<EarningsCalendarResult> {
   const failedAt = new Date(Date.now()).toISOString();

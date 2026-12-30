@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getMarketEarningsCalendar } from '@/services/earningsCalendarService';
 import { refreshImpliedPack } from '@/services/earningsImpliedService';
+import { warmCalendarOnlyImplied } from '@/services/earningsCalendarOnlyService';
 import { etDateOf, isNonTradingDay } from '@/lib/marketCalendar';
 
 export const dynamic = 'force-dynamic';
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest) {
     const rows = cal && cal.ok ? (cal.payload.rows || []) : [];
     if (!rows.length) return NextResponse.json({ success: true, skipped: 'no-calendar' });
     const r = await refreshImpliedPack(rows, { force, deadlineMs });
-    console.log(`[Cron/EarningsImplied] ${JSON.stringify(r)}`);
-    return NextResponse.json({ success: r.ok || r.skipped === 'locked', ...r });
+    const calendarOnly = await warmCalendarOnlyImplied(rows, deadlineMs).catch(() => ({ skipped: 'error' }));
+    console.log(`[Cron/EarningsImplied] ${JSON.stringify({ ...r, calendarOnly })}`);
+    return NextResponse.json({ success: r.ok || r.skipped === 'locked', ...r, calendarOnly });
 }

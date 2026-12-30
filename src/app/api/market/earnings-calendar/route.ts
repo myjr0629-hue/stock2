@@ -8,7 +8,7 @@
 
 import { NextResponse, after } from 'next/server';
 import { getFromCache, setInCache } from '@/services/redisClient';
-import { getMarketEarningsCalendar, type EarningsCalendarResult } from '@/services/earningsCalendarService';
+import { getMarketEarningsCalendar, memoPageRows, type EarningsCalendarResult } from '@/services/earningsCalendarService';
 import { attachBriefs, briefEntryKey, briefNeedsFill, EARNINGS_BRIEF_KEY, type BriefPack } from '@/lib/earnings/earningsBrief';
 import { attachImplied, impliedPackStale, impliedRowKey, type ImpliedPack } from '@/lib/earnings/earningsImplied';
 import { isFrozenTime, rowImpliedFromFrozen } from '@/lib/earnings/frozenExpected';
@@ -17,7 +17,7 @@ import { readFrozenExpected } from '@/services/frozenExpectedService';
 import { addDaysYmd, phaseOf } from '@/lib/earningsWeek';
 import { etDateOf } from '@/lib/marketCalendar';
 import { readImpliedPack, refreshImpliedPack } from '@/services/earningsImpliedService';
-import { attachCalendarOnlyImplied, calendarOnlyAddition } from '@/services/earningsCalendarOnlyService';
+import { attachCalendarOnlyImplied, calendarOnlyAddition, withStoredEstimates } from '@/services/earningsCalendarOnlyService';
 import { attachCalendarReportedImplied } from '@/services/calendarReportedImpliedService';
 import { publicBase } from '@/lib/net/publicBase';
 
@@ -133,6 +133,7 @@ export async function GET(req: Request) {
     // 캘린더 캐시와 브리프는 수명이 다르다 — 응답 직전에 합친다(캐시에는 «브리프 없는» 원본).
     const raw = r.payload.rows || [];
     const add = calendarScope ? calendarOnlyAddition(raw) : { rows: raw, extra: [] as any[] };
+    if (calendarScope) add.rows = withStoredEstimates(add.rows, add.extra, memoPageRows());
     const [m, im, ex] = await Promise.all([attachEarningsBrief(add.rows, raw), attachEarningsImplied(raw), attachCalendarOnlyImplied(add.extra)]);
     const impliedByKey = new Map([...im.rows, ...ex.rows].map((x: any) => [`${x.ticker}|${x.date}`, x.implied ?? null]));
     const baseRows = m.rows.map((x: any) => ({ ...x, implied: impliedByKey.get(`${x.ticker}|${x.date}`) ?? null }));

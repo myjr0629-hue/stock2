@@ -195,11 +195,11 @@ const EXTRA = LIB.CALENDAR_ONLY_EARNINGS.map((c) => c.ticker);
   commonPack = { ...commonPack, at: 1 };  // 낡음 → 응답 뒤 갱신이 돈다(대상 확인)
   const scoped = await (await GET(new Request('https://signumhq.test/api/market/earnings-calendar?scope=calendar'))).json();
   await drainAfter();
-  await t('scope=calendar — SHOP 11/3 장전 행(숫자 칸 null) + 기존 행 값·순서 동일', () => {
+  await t('scope=calendar — SHOP 11/3 장전 행(날짜는 회사 공지, 추정치는 저장본 — 12/31) + 기존 행 값·순서 동일', () => {
     const shop = scoped.rows.find((r: any) => r.ticker === 'SHOP');
     assert.ok(shop, 'SHOP 행이 없다');
     assert.equal(shop.date, '2026-11-03'); assert.equal(shop.hour, 'bmo');
-    assert.equal(shop.epsEstimate, null); assert.equal(shop.revenueEstimate, null);
+    assert.equal(shop.epsEstimate, 0.3); assert.equal(shop.revenueEstimate, 3e9);
     const common = scoped.rows.filter((r: any) => !EXTRA.includes(r.ticker));
     // 변동폭 칸은 묶음 시각만 다르다(낡음 표시) — 행 값 비교에서는 같은 묶음이 붙는다
     assert.deepEqual(common.map((r: any) => r.ticker), plain.rows.map((r: any) => r.ticker));

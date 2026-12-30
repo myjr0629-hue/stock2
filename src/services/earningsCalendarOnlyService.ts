@@ -4,12 +4,13 @@
 //   공통 행·캘린더 캐시·변동폭 묶음(earnings:implied:v1)·브리프 크론 대상은 그대로다.
 // ============================================================================
 
-import { earningsCalendarUniverse } from '@/services/earningsCalendarService';
+import { earningsCalendarUniverse, type EarningsRow } from '@/services/earningsCalendarService';
 import { buildImpliedPack } from '@/services/earningsImpliedService';
 import { attachImplied, type ImpliedPack } from '@/lib/earnings/earningsImplied';
 import { CONFIRMED_EARNINGS, type ConfirmedEarnings } from '@/lib/earningsConfirmed';
 import { CALENDAR_ONLY_EARNINGS, calendarOnlyEntries, withCalendarOnlyRows } from '@/lib/earningsCalendarOnly';
 import { etDateOf } from '@/lib/marketCalendar';
+import { getFromCache, setInCache } from '@/services/redisClient';
 
 /** 공통 행(덮기 끝난 것)에 캘린더 전용 행을 덧붙인다. 실패하면 덧붙이지 않는다(기존 응답 그대로). */
 export function calendarOnlyAddition(raw: any[], nowMs: number = Date.now(), list: readonly ConfirmedEarnings[] = CALENDAR_ONLY_EARNINGS): { rows: any[]; extra: any[] } {
@@ -21,6 +22,37 @@ export function calendarOnlyAddition(raw: any[], nowMs: number = Date.now(), lis
   } catch {
     return { rows: raw, extra: [] };
   }
+}
+
+/** 같은 종목의 저장된 추정치를 빈 칸에만 잇는다. 회사 공지일과 3일 넘게 다르면 다른 분기일 수 있어 잇지 않는다. */
+export function withStoredEstimates(rows: any[], extra: any[], stored: readonly EarningsRow[]): any[] {
+  if (!extra.length || !stored.length) return rows;
+  const only = new Set(extra.map((x) => x.ticker));
+  const days = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
+  return rows.map((x) => {
+    if (!only.has(x.ticker) || x.epsEstimate != null || x.revenueEstimate != null) return x;
+    const hit = stored.filter((s) => s.ticker === x.ticker && days(s.date, x.date) <= 3).sort((a, b) => days(a.date, x.date) - days(b.date, x.date))[0];
+    return hit ? { ...x, epsEstimate: hit.epsEstimate, revenueEstimate: hit.revenueEstimate } : x;
+  });
+}
+
+const WARM_KEY = 'earnings:implied:calendar-only:at';
+const WARM_EVERY_MS = 150 * 60_000;
+const WARM_DAYS = 21;
+/**
+ * 21일 안에 발표하는 캘린더 전용 종목의 월간 체인을 2시간 30분마다 한 번 확인해 관측 저장본(36시간)을 만든다.
+ * 화면은 그 저장본만 읽는다. 429 가 나면 buildImpliedPack 이 나머지 조회를 멈춘다. 크론에서만 부른다.
+ */
+export async function warmCalendarOnlyImplied(raw: any[], deadlineMs: number, nowMs: number = Date.now()): Promise<{ skipped?: string; total?: number; withValue?: number }> {
+  if (deadlineMs - nowMs < 10_000) return { skipped: 'deadline' };
+  const last = Number(await getFromCache<number>(WARM_KEY).catch(() => null));
+  if (last > 0 && nowMs - last < WARM_EVERY_MS) return { skipped: 'recent' };
+  const until = etDateOf(nowMs + WARM_DAYS * 86_400_000);
+  const near = calendarOnlyAddition(raw, nowMs).extra.filter((x) => x.date <= until);
+  if (!near.length) return { skipped: 'none' };
+  await setInCache(WARM_KEY, nowMs, 6 * 3600).catch(() => false);   // 먼저 적는다 — 실패해도 10분마다 다시 치지 않는다
+  const pack = await buildImpliedPack(near.map((x) => ({ ticker: x.ticker, date: x.date, hour: x.hour })), nowMs, { probeMonthly: true, deadlineMs });
+  return { total: near.length, withValue: Object.values(pack.cells).filter((c) => c.p != null).length };
 }
 
 /**
