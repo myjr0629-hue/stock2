@@ -14,7 +14,7 @@ import s from './GiftAnnounceSheet.module.css';
 export function PaidRenewalOffSheet({ view, locale, onClose, onManage }: {
   view: PaidPeriod; locale: string; onClose: () => void; onManage: () => void;
 }) {
-  const copy = view.billing ? (view.billing.consent ? consentFixCopy : billingFixCopy)(locale, view.expiresAt) : view.annual ? annualSwitchCopy(locale, view.expiresAt, view.annual) : paidCopy(locale, view.expiresAt);
+  const copy = view.billing ? view.billing.consent ? consentFixCopy(locale) : billingFixCopy(locale, view.expiresAt) : view.annual ? annualSwitchCopy(locale, view.expiresAt, view.annual) : paidCopy(locale, view.expiresAt);
   const title = useId();
   const sheet = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);

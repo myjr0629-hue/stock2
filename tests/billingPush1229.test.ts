@@ -135,9 +135,9 @@ async function main() {
     for (const [c, order] of [['e', [issue, noConsent]], ['f', [noConsent, issue]]] as const) {
       const K = setup(c, KR); rc.set(K.uid, failing(both));
       for (const e2 of order) await hook({ ...e2, app_user_id: K.uid });
-      assert.ok(queued(K.uh)); assert.equal(kv.get(B.BILLING_CONSENT_KEY(K.uh)), '1');
+      assert.ok(queued(K.uh)); assert.equal(kv.get(B.BILLING_CONSENT_KEY(K.uh)), 'grace');
       const n = sent.length; await run(); assert.equal(sent.length, n + 1);
-      assert.match(sent[n].title, /동의가 필요/); assert.match(sent[n].body, /1월 3일/); assert.ok(!/결제 수단|할인/.test(sent[n].title + sent[n].body));
+      assert.match(sent[n].title, /동의가 필요/); assert.ok(!/결제 수단|할인/.test(sent[n].title + sent[n].body));
       assert.equal(kv.has(B.BILLING_CONSENT_KEY(K.uh)), false);
     }
     // 동의해서 갱신되거나 스스로 해지하면 빠진다 · 동의 표식이 없으면 해지 감지된 결제 문제에는 보내지 않는다(예전 그대로)
@@ -149,6 +149,17 @@ async function main() {
     }
     const Z = setup('3', KR); rc.set(Z.uid, failing(both));
     await hook({ ...issue, app_user_id: Z.uid }); const zn = sent.length; await run(); assert.equal(sent.length, zn); assert.ok(!queued(Z.uh));
+    // 유예가 곧바로 끝나면(만료 사유 PRICE_INCREASE) «끝났어요» 한 통 — 이미 받은 사람·다시 구독한 사람에게는 없다 · 스스로 해지한 만료는 예전처럼 빠진다
+    const over = { type: 'EXPIRATION', expiration_reason: 'PRICE_INCREASE', store: 'APP_STORE', expiration_at_ms: NOW - H };
+    const gone = failing({ ...both, grace_period_expires_date: null }); (gone.subscriber.entitlements.pro as any).grace_period_expires_date = null;
+    const E1 = setup('4', KR); rc.set(E1.uid, gone);
+    await hook({ ...noConsent, app_user_id: E1.uid }); await hook({ ...over, app_user_id: E1.uid });
+    assert.equal(kv.get(B.BILLING_CONSENT_KEY(E1.uh)), 'ended');
+    let en = sent.length; await run(); assert.equal(sent.length, en + 1); assert.match(sent[en].title, /이용이 끝났어요/);
+    await hook({ ...over, app_user_id: E1.uid }); await run(); assert.equal(sent.length, en + 1);
+    const E2 = setup('5', KR); rc.set(E2.uid, failing({ period_type: 'normal', expires_date: iso(NOW + 30 * D) }));
+    await hook({ ...over, app_user_id: E2.uid }); assert.ok(queued(E2.uh)); await run(); assert.equal(sent.length, en + 1); assert.ok(!queued(E2.uh));
+    const E3 = setup('6', KR); await hook({ ...issue, app_user_id: E3.uid }); await hook({ ...over, expiration_reason: 'UNSUBSCRIBE', app_user_id: E3.uid }); assert.ok(!queued(E3.uh));
     // 유료 회차의 가격 인상 미동의·유예 없는 미동의는 예전처럼
     assert.equal(B.billingWebhookAction({ event: { ...ev, ...noConsent, period_type: 'NORMAL' } }, NOW)?.kind, 'clear');
     assert.equal(B.billingWebhookAction({ event: { ...ev, ...noConsent, expiration_at_ms: NOW - 1 } }, NOW), null);

@@ -67,7 +67,7 @@ test('한국 스토어 체험만 유료 전환 동의까지 안내한다', () =>
   for (const c of ['USA', 'JPN', '', null, undefined]) assert.equal(consent({}, c), undefined);
   assert.equal(consent({ periodType: 'NORMAL' }, 'KOR'), undefined);
   assert.equal(billingFixPeriod(info(ios), 'ios', now, 'KOR')?.period, billingFixPeriod(info(ios), 'ios', now)?.period, '표시 기록 열쇠는 그대로');
-  assert.match(consentFixCopy('ko', now + 6 * day).body, /유료 전환 동의/);
-  for (const l of ['ko', 'en', 'ja']) { const c = consentFixCopy(l, now + 6 * day); assert.ok(c.title && c.manage && c.close && !/[%₩$¥]/.test(c.body)); }
-  for (const locale of ['ko', 'en', 'ja'] as const) { const a = trialPushContent({ locale, expiresAt: now + 6 * day, billingIssue: true, consent: true }); assert.ok(a.title.length <= 48 && a.body.length <= 110, locale + a.body.length); }
+  assert.match(consentFixCopy('ko').body, /유료 전환 동의/);
+  for (const l of ['ko', 'en', 'ja']) { const c = consentFixCopy(l); assert.ok(c.title && c.manage && c.close && !/[%₩$¥\d월]/.test(c.body.replace('7日',''))); }
+  for (const locale of ['ko', 'en', 'ja'] as const) for (const consent of ['grace', 'ended'] as const) { const a = trialPushContent({ locale, expiresAt: now + 6 * day, billingIssue: true, consent }); assert.ok(!/\d/.test(a.title + a.body), '날짜를 약속하지 않는다'); assert.ok(a.title.length <= 48 && a.body.length <= 110, locale + a.body.length); }
 });

@@ -17,7 +17,12 @@ import { toTrialSaveLocale } from '@/lib/app/trialSaveDate';
 
 export const BILLING_ZSET = 'push:billing:due';
 export const BILLING_ENTRY_KEY = (uh: string) => `push:billing:e:${uh}`;
-/** 한국 «유료 전환 동의 없음»(해지 사유 PRICE_INCREASE) 표식 — 결제 실패와 거의 동시에 오므로 항목과 따로 적는다(서로 덮어쓰지 않게) */
+/** 한국 «유료 전환 동의 없음»(해지·만료 사유 PRICE_INCREASE) 표식 — 결제 실패와 거의 동시에 오므로 항목과 따로 적는다(서로 덮어쓰지 않게).
+ *  grace = 유예 중 · ended = PRO 종료. 유예 종료 시각은 믿지 않는다: 1/12 까지라던 유예가 7시간 만에 끝난 실측(12/27) → 문구에 날짜를 쓰지 않는다 */
+export type ConsentState = 'grace' | 'ended';
+export const consentState = (v: unknown): ConsentState | null => (v === 'grace' || v === 'ended' ? v : null);
+/** 종료 안내를 보낼 수 있는 기간 */
+export const CONSENT_ENDED_MS = 3 * 86400_000;
 export const BILLING_CONSENT_KEY = (uh: string) => `push:billing:c:${uh}`;
 export const BILLING_SENT_KEY = (token: string) => `push:billing:sent:${token}`;
 export const BILLING_SENT_UID_KEY = (uh: string) => `push:billing:sentuid:${uh}`;
@@ -40,24 +45,26 @@ const uidOk = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 /** 결제가 풀렸거나(갱신·재개) 더는 알릴 일이 아닌 것(해지·만료·상품 변경) */
 const CLEAR_TYPES = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'UNCANCELLATION', 'PRODUCT_CHANGE', 'EXPIRATION']);
 
-export function billingWebhookAction(body: unknown, now: number): { kind: 'enqueue'; uids: string[]; graceEnd: number; platform: 'ios' | 'android'; consent?: true } | { kind: 'clear'; uids: string[] } | null {
+export function billingWebhookAction(body: unknown, now: number): { kind: 'enqueue'; uids: string[]; graceEnd: number; platform: 'ios' | 'android'; consent?: ConsentState } | { kind: 'clear'; uids: string[] } | null {
   const e = (body as { event?: Record<string, unknown> } | null)?.event;
   if (!e || typeof e !== 'object' || typeof e.type !== 'string' || e.environment !== 'PRODUCTION') return null;
   const uids = [...new Set([e.app_user_id, e.original_app_user_id, ...(Array.isArray(e.aliases) ? e.aliases.slice(0, 5) : [])].filter(uidOk))];
   if (!uids.length) return null;
   // 결제 실패도 CANCELLATION(BILLING_ERROR)을 함께 보낸다 — 그것은 해제가 아니다
-  // ★12/30 체험 끝의 PRICE_INCREASE 도 해제가 아니다 — 한국 «유료 전환 동의 없음». 유예 안에 동의하면 이어진다(12/10 체험: 27시간 뒤 갱신 실측)
+  // ★12/30 체험 끝의 PRICE_INCREASE 도 해제가 아니다 — 한국 «유료 전환 동의 없음». 종료 뒤 27시간에 다시 이어진 실측(12/10 체험)
   const consent = e.type === 'CANCELLATION' && e.cancel_reason === 'PRICE_INCREASE' && e.period_type === 'TRIAL';
-  if (CLEAR_TYPES.has(e.type) || (e.type === 'CANCELLATION' && e.cancel_reason !== 'BILLING_ERROR' && !consent)) return { kind: 'clear', uids };
-  if ((e.type !== 'BILLING_ISSUE' && !consent) || e.period_type !== 'TRIAL') return null;
+  const ended = e.type === 'EXPIRATION' && e.expiration_reason === 'PRICE_INCREASE' && e.period_type === 'TRIAL';
+  if (!ended && (CLEAR_TYPES.has(e.type) || (e.type === 'CANCELLATION' && e.cancel_reason !== 'BILLING_ERROR' && !consent))) return { kind: 'clear', uids };
+  if ((e.type !== 'BILLING_ISSUE' && !consent && !ended) || e.period_type !== 'TRIAL') return null;
   const platform = e.store === 'APP_STORE' ? 'ios' : e.store === 'PLAY_STORE' ? 'android' : null;
   if (!platform) return null;
   const ents = Array.isArray(e.entitlement_ids) ? e.entitlement_ids : null;
   if (ents && !ents.includes(PRO_ENTITLEMENT_ID)) return null;
+  if (ended) return { kind: 'enqueue', uids, graceEnd: now + CONSENT_ENDED_MS, platform, consent: 'ended' };
   const graceEnd = [e.grace_period_expiration_at_ms, e.expiration_at_ms].find((x): x is number => typeof x === 'number' && Number.isFinite(x) && x > now);
   // 유예가 없으면 PRO 가 이미 꺼졌다 — «○일까지 쓸 수 있어요»가 거짓이 된다
   if (graceEnd === undefined || graceEnd > now + BILLING_HORIZON_MS) return null;
-  return { kind: 'enqueue', uids, graceEnd, platform, ...(consent ? { consent: true as const } : {}) };
+  return { kind: 'enqueue', uids, graceEnd, platform, ...(consent ? { consent: 'grace' as const } : {}) };
 }
 
 /** 대상에 넣기 — 이미 보낸 고객은 넣지 않는다 */
@@ -83,7 +90,7 @@ export async function applyBillingWebhook(body: unknown, redis: ComebackRedis, s
   for (const uid of a.uids) {
     const uh = trialUidHash(uid), token = boundToken(await redis.get(TRIAL_PUSH_UID_KEY(uh)));
     if (!token || String((await redis.get(TRIAL_PUSH_OWNER_KEY(token))) ?? '') !== uh) continue;
-    if (a.consent) await redis.set(BILLING_CONSENT_KEY(uh), '1', { ex: Math.max(60, Math.ceil((a.graceEnd - now) / 1000)) });
+    if (a.consent) await redis.set(BILLING_CONSENT_KEY(uh), a.consent, { ex: Math.max(60, Math.ceil((a.graceEnd - now) / 1000)) });
     return enqueueBilling(redis, uid, a.graceEnd, a.platform, secret, now);
   }
   return 'no_token';
@@ -110,7 +117,7 @@ export function billingDecision(entry: BillingEntry | null, token: string | null
 }
 
 /** 보내기 직전 RC 재확인 — 지금도 «체험 뒤 결제 문제 · 유예 중»이면 유예 종료 시각, 아니면 'resolved', 못 읽으면 'rc_unavailable' */
-export async function readBillingRc(uid: string, platform: 'ios' | 'android', key: string | undefined, now: number, fetchImpl: typeof fetch = fetch, timeoutMs = 3000, consent = false): Promise<number | 'resolved' | 'rc_unavailable'> {
+export async function readBillingRc(uid: string, platform: 'ios' | 'android', key: string | undefined, now: number, fetchImpl: typeof fetch = fetch, timeoutMs = 3000, consent: ConsentState | null = null): Promise<number | 'resolved' | 'rc_unavailable'> {
   if (!key) return 'rc_unavailable';
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -122,6 +129,12 @@ export async function readBillingRc(uid: string, platform: 'ios' | 'android', ke
     if (!res.ok) return 'rc_unavailable';
     const json = await res.json();
     if (!json || typeof json !== 'object' || !('subscriber' in json)) return 'rc_unavailable';
+    if (consent === 'ended') {
+      // 다시 구독했거나 다른 권한이 살아 있으면 «끝났어요»가 거짓이다
+      const pro = (json as { subscriber?: Record<string, any> }).subscriber?.entitlements?.[PRO_ENTITLEMENT_ID];
+      const end = Math.max(...[pro?.expires_date, pro?.grace_period_expires_date].map((x) => Date.parse(x ?? '')).filter(Number.isFinite));
+      return pro && Number.isFinite(end) && end <= now ? now + CONSENT_ENDED_MS : 'resolved';
+    }
     const t = trialFromSubscriber(json, now);
     // 동의 없음은 결제 문제와 해지 감지가 함께 서 있다 — 스스로 해지한 사람은 해지 웹훅이 이미 대상에서 뺐다
     return t?.billingIssue || (consent && t?.billingAndOff) ? t.expiresAt : 'resolved';

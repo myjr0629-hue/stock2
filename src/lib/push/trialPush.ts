@@ -148,17 +148,25 @@ const BILLING_COPY = {
   ja: { title: () => 'PROのお支払いが完了していません', body: (d: string) => `${d}までは引き続き使えます。アプリでお支払い方法をご確認ください。` },
 } as const;
 
-/** 한국 스토어 «유료 전환 동의 없음» — 고칠 것은 결제 수단이 아니라 동의다 */
+/** 한국 스토어 «유료 전환 동의 없음» — 고칠 것은 결제 수단이 아니라 동의다. 유예가 약속보다 일찍 끝날 수 있어 날짜를 쓰지 않는다 */
 const CONSENT_COPY = {
-  ko: { title: () => 'PRO를 계속 쓰려면 동의가 필요해요', body: (d: string) => `유료 전환 동의가 없어 결제되지 않았어요. ${d}까지는 그대로 쓸 수 있으니 앱에서 확인해 주세요.` },
-  en: { title: () => 'Confirm to keep PRO', body: (d: string) => `You haven’t agreed to paid renewal, so you weren’t charged. PRO stays on until ${d}. Check in the app.` },
-  ja: { title: () => 'PROの継続には同意が必要です', body: (d: string) => `有料への切り替えに同意がなく、請求されていません。${d}までは使えます。アプリでご確認ください。` },
+  grace: {
+    ko: { title: 'PRO를 계속 쓰려면 동의가 필요해요', body: '유료 전환 동의가 없어 결제되지 않았어요. 계속 쓰려면 앱에서 확인해 주세요.' },
+    en: { title: 'Confirm to keep PRO', body: 'You haven’t agreed to paid renewal, so you weren’t charged. To keep PRO, check in the app.' },
+    ja: { title: 'PROの継続には同意が必要です', body: '有料への切り替えに同意がなく、請求されていません。続ける場合はアプリでご確認ください。' },
+  },
+  ended: {
+    ko: { title: 'PRO 이용이 끝났어요', body: '유료 전환 동의가 없어 결제되지 않고 종료됐어요. 앱에서 구독 상태를 확인할 수 있어요.' },
+    en: { title: 'Your PRO access has ended', body: 'You hadn’t agreed to paid renewal, so you weren’t charged and PRO ended. Check it in the app.' },
+    ja: { title: 'PROのご利用が終了しました', body: '有料への切り替えに同意がなく、請求されずに終了しました。アプリで状況をご確認いただけます。' },
+  },
 } as const;
 
-export function trialPushContent(rec: Pick<TrialPushRecord, 'locale' | 'expiresAt' | 'billingIssue'> & { consent?: boolean }, timeZone?: string): { title: string; body: string } {
+export function trialPushContent(rec: Pick<TrialPushRecord, 'locale' | 'expiresAt' | 'billingIssue'> & { consent?: 'grace' | 'ended' | null }, timeZone?: string): { title: string; body: string } {
   const loc = toTrialSaveLocale(rec.locale);
+  if (rec.consent) return { ...CONSENT_COPY[rec.consent][loc] };
   if (rec.billingIssue) {
-    const day = trialEndDateText(rec.expiresAt, loc, timeZone || fallbackTimeZone(loc)), b = (rec.consent ? CONSENT_COPY : BILLING_COPY)[loc];
+    const day = trialEndDateText(rec.expiresAt, loc, timeZone || fallbackTimeZone(loc)), b = BILLING_COPY[loc];
     return { title: b.title(), body: b.body(day) };
   }
   const c = PUSH_COPY[loc];

@@ -135,23 +135,25 @@ export function billingFixCopy(locale: string, expiresAt: number) {
   }[toTrialSaveLocale(locale)];
 }
 
-/** 한국 체험이 끝났는데 유료로 이어지지 않은 유예 안내 — 동의 없음과 결제 수단 문제를 앱이 가를 수 없어 둘 다 말한다 */
-export function consentFixCopy(locale: string, expiresAt: number) {
-  const day = trialEndDateText(expiresAt, locale).replace(' (', '(').replace(/ /g, '\u00a0');
+/**
+ * 한국 체험이 끝났는데 유료로 이어지지 않은 유예 안내 — 동의 없음과 결제 수단 문제를 앱이 가를 수 없어 둘 다 말한다.
+ * 동의가 없을 때의 유예는 스토어가 알려 준 날짜보다 일찍 끝날 수 있어(12/27 실측 7시간) 날짜를 약속하지 않는다.
+ */
+export function consentFixCopy(locale: string) {
   return {
     ko: {
       title: '유료 전환이 완료되지 않았어요',
-      body: `무료 체험이 끝났지만 구독이 이어지지 않았습니다. PRO는 ${day}까지 그대로 쓸 수 있어요. 계속 쓰려면 그 전에 구독 관리에서 유료 전환 동의와 결제 수단을 확인해 주세요.`,
+      body: '무료 체험이 끝났지만 구독이 이어지지 않았습니다. PRO를 계속 쓰려면 구독 관리에서 유료 전환 동의와 결제 수단을 확인해 주세요. 확인하지 않으면 PRO가 곧 꺼집니다.',
       manage: '구독 관리에서 확인하기', close: '닫기',
     },
     en: {
       title: 'Your subscription hasn’t started',
-      body: `Your free trial has ended, but the paid subscription didn’t start. PRO stays on until ${day}. To keep it, open your subscriptions before then, agree to paid renewal and check your payment method.`,
+      body: 'Your free trial has ended, but the paid subscription didn’t start. To keep PRO, open your subscriptions, agree to paid renewal and check your payment method. Otherwise PRO will turn off soon.',
       manage: 'Check in subscriptions', close: 'Close',
     },
     ja: {
       title: '有料への切り替えが完了していません',
-      body: `無料体験は終了しましたが、定期購入が続いていません。PROは${day}まで引き続きご利用いただけます。続ける場合は、それまでに定期購入の管理画面で有料への切り替えの同意とお支払い方法をご確認ください。`,
+      body: '無料体験は終了しましたが、定期購入が続いていません。PROを続ける場合は、定期購入の管理画面で有料への切り替えの同意とお支払い方法をご確認ください。確認がない場合、PROはまもなく終了します。',
       manage: '管理画面で確認する', close: '閉じる',
     },
   }[toTrialSaveLocale(locale)];

@@ -45,7 +45,7 @@ import {
 } from '@/lib/push/comebackPush';
 import {
   BILLING_CONSENT_KEY, BILLING_ENTRY_KEY, BILLING_MAX_PER_RUN, BILLING_OFF_KEY, BILLING_SENT_KEY, BILLING_SENT_TTL_S, BILLING_SENT_UID_KEY, BILLING_ZSET,
-  billingDecision, parseBillingEntry, readBillingRc, type BillingTokenRec,
+  billingDecision, consentState, parseBillingEntry, readBillingRc, type BillingTokenRec,
 } from '@/lib/push/billingPush';
 import { comebackCode } from '@/lib/app/comebackOffer';
 
@@ -513,7 +513,7 @@ async function runBilling(now: number, dry: boolean) {
   for (const uh of uhs) {
     if (sent + failed + dead + preview.length >= BILLING_MAX_PER_RUN || rcFails >= 2) { skip('deferred'); continue; }
     const [entryRaw, bindRaw, sentRaw, lastRaw, consentRaw] = await redis.mget<unknown[]>(BILLING_ENTRY_KEY(uh), TRIAL_PUSH_UID_KEY(uh), BILLING_SENT_UID_KEY(uh), TRIAL_PUSH_LAST_UID_KEY(uh), BILLING_CONSENT_KEY(uh));
-    const consent = consentRaw != null;
+    const consent = consentState(consentRaw);
     const entry = parseBillingEntry(entryRaw);
     let token = boundToken(bindRaw), rec: BillingTokenRec | null = null, tokenSent = false;
     if (token) {
