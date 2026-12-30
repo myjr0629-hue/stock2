@@ -280,6 +280,22 @@ async function test(name, run) {
         mem.set('structure:v3:AMZN', structure({ ...move(), chainDate: '2026-10-19', session: '2026-10-19' }));
         assert.equal((await helper.readIntelImpliedMoves(['AMZN'], {})).AMZN, undefined);
     });
+    await test('정규장: 직전 거래일 마감 값은 날짜째 넘기고 그보다 오래된 값·다른 만기는 제외', async () => {
+        const realNow = Date.now, prev = '2026-10-19';
+        const prior = (o = {}) => ({ ...move(), basis: 'eod', asOf: null, chainDate: prev, session: prev, ...o });
+        try {
+            Date.now = () => Date.parse('2026-10-20T13:31:00Z'); // 09:31 ET
+            mem.delete('cache:analysis:v3:AMZN'); mem.delete('polygon:snapshot:probe:AMZN');
+            mem.set('structure:v3:AMZN', structure(prior()));
+            const got = (await helper.readIntelImpliedMoves(['AMZN'], {})).AMZN;
+            assert.equal(got.impliedMoveSession, prev); assert.equal(got.impliedMoveBasis, 'eod'); assert.ok(got.impliedMovePct > 0);
+            assert.equal(IM.impliedMoveSessionNote(got, 'ko'), '10/19 종가');
+            for (const bad of [prior({ chainDate: '2026-10-16', session: '2026-10-16' }), prior({ basis: 'live', asOf: Date.parse('2026-10-19T19:00:00Z') })]) {
+                mem.set('structure:v3:AMZN', structure(bad));
+                assert.equal((await helper.readIntelImpliedMoves(['AMZN'], {})).AMZN, undefined);
+            }
+        } finally { Date.now = realNow; }
+    });
     await test('정상 종목 값·메타데이터 무변경, 보충 읽기·공급사 호출·쓰기 0', async () => {
         const entries = Object.fromEntries(tickers.map(t => [t, analysis()]));
         const copy = structuredClone(entries);

@@ -1,6 +1,6 @@
 // Intel 결측 보충: 저장본만 읽는다. 공급사 호출·캐시 쓰기는 추가하지 않는다.
 import { mgetFromCache } from '@/services/redisClient';
-import { etTradingDateOf, shownRegularSessionDate, etDateOf, cashSessionPhaseAt } from '@/lib/marketCalendar';
+import { etTradingDateOf, shownRegularSessionDate, prevTradingDate, etDateOf, cashSessionPhaseAt } from '@/lib/marketCalendar';
 import { regularReferencePrice } from '@/lib/quoteBasis';
 import { readImpliedMoveFields, impliedMoveFields, type ImpliedMoveFields } from '@/lib/impliedMove';
 import { peekStoredStructure, impliedMoveOfStructure } from '@/services/impliedMoveService';
@@ -26,7 +26,7 @@ export async function readIntelTickerCache(ticker: string): Promise<any | null> 
 
 /**
  * 분석 캐시의 생존 여부와 무관하게 결측 종목을 보충한다. 분석 행을 만들거나 timestamp를 갱신하지 않는다.
- * 기존 유효값은 그대로, 새 보충은 표시 정규장과 같은 세션·같은 ATM 정의만. 전체 700ms 상한.
+ * 기존 유효값은 그대로, 새 보충은 표시 정규장과 같은 세션(정규장엔 직전 거래일 마감 값도 날짜와 함께)·같은 ATM 정의만. 전체 700ms 상한.
  */
 export async function readIntelImpliedMoves(tickers: string[], analysis: Record<string, any>, snapshots: Record<string, any> = {}): Promise<Record<string, ImpliedMoveFields>> {
     const result: Record<string, ImpliedMoveFields> = {};
@@ -59,7 +59,11 @@ export async function readIntelImpliedMoves(tickers: string[], analysis: Record<
             }, closed);
             const im = await impliedMoveOfStructure(t, st, spot, { retryNull: true, referenceSession: session });
             const f = impliedMoveFields(im);
-            if (Date.now() < deadline && f.impliedMovePct != null && f.impliedMoveSession === session) fills[t] = f;
+            // 개장 직후 수집기가 오늘 호가를 아직 안 돌았으면 구조에는 직전 거래일 마감 값만 있다(12/30 09:31 ET 70종목 중 60종목 «—»).
+            //   같은 만기의 직전 거래일 마감 값이면 비우지 않고 넘긴다 — 화면이 «12/29 종가»로 날짜를 붙이고, 오늘 값이 오면 바뀐다.
+            const priorClose = !closed && f.impliedMoveBasis === 'eod' && f.impliedMoveSession === prevTradingDate(session)
+                && f.impliedMoveExpiry === st?.expiration;
+            if (Date.now() < deadline && f.impliedMovePct != null && (f.impliedMoveSession === session || priorClose)) fills[t] = f;
         } catch { /* 이 종목 보충 실패는 다른 종목의 정상값을 지우지 않는다. */ }
     }));
     try { await withinImpliedDeadline(() => work, deadline); } catch { /* 완료된 종목만 반환 */ }
