@@ -26,10 +26,10 @@ export const isDow30 = (t: string): boolean => Object.prototype.hasOwnProperty.c
 export const yieldText = (n: number) => `${n.toFixed(2)}%`;
 export const dogName = (t: string, l: Loc) => stockName(t, l);
 
-export type DogFacts = { full: boolean; asOf: string; first: string; firstY: string; second: string; third: string; list: string; small: string; avg: string; avgSmall: string; dow: string; spy: string; up: number; best: string; bestPct: string; worst: string; worstPct: string; beat: boolean };
+export type DogFacts = { checked: string; full: boolean; asOf: string; first: string; firstY: string; second: string; third: string; list: string; small: string; avg: string; avgSmall: string; dow: string; spy: string; up: number; best: string; bestPct: string; worst: string; worstPct: string; beat: boolean };
 export function dogFacts(l: Loc): DogFacts {
   const h = dowDogs(), n = (t: string) => dogName(t, l), sep = l === 'ja' ? '、' : ', ', b = h.last[0]!, w = h.last[h.last.length - 1]!;
-  return { full: h.full, asOf: dayText(h.asOf, l), first: n(h.top[0]!.t), firstY: yieldText(h.top[0]!.yield), second: n(h.top[1]!.t), third: n(h.top[2]!.t), list: h.top.map((r) => n(r.t)).join(sep), small: h.top.filter((r) => h.small.has(r.t)).map((r) => n(r.t)).join(sep),
+  return { checked: dayText(D.checked, l), full: h.full, asOf: dayText(h.asOf, l), first: n(h.top[0]!.t), firstY: yieldText(h.top[0]!.yield), second: n(h.top[1]!.t), third: n(h.top[2]!.t), list: h.top.map((r) => n(r.t)).join(sep), small: h.top.filter((r) => h.small.has(r.t)).map((r) => n(r.t)).join(sep),
     avg: moveText(h.avg), avgSmall: moveText(h.avgSmall), dow: moveText(h.dow), spy: moveText(h.spy), up: h.up, best: n(b.t), bestPct: moveText(b.pct), worst: n(w.t), worstPct: moveText(w.pct), beat: h.avg > h.dow };
 }
 
@@ -45,7 +45,7 @@ export const DOG_COPY: Record<Loc, Copy> = {
     desc: (a) => `${a.full ? 'The 10 highest-yielding Dow stocks for 2027' : `The 10 highest-yielding Dow stocks as of ${a.asOf}`}, led by ${a.first} at ${a.firstY}. The 2026 Dogs moved ${a.avg} on average, against ${a.dow} for the Dow ETF.`,
     lead: (a) => (a.full ? `These are the 10 Dow stocks with the highest dividend yields at the last close of 2026. They form the Dogs of the Dow for 2027.` : `The 2027 list is set by the closing prices on December 31. These 10 Dow stocks have the highest dividend yields as of the ${a.asOf} close.`),
     t0: (a) => (a.full ? 'The 10 Dogs for 2027' : 'The 10 candidates for 2027'), c0: ['Stock · price and yearly dividend', 'Yield'], sub: (p, d) => `${p} · ${d} a year`, small: 'Small Dog',
-    n0: (a) => `Yield is the latest declared regular dividend times the number of payments a year, divided by the ${a.asOf} close. Special dividends are not counted. Small Dogs are the five lowest-priced of the 10.`,
+    n0: (a) => `Yield is the latest declared regular dividend times the number of payments a year, divided by the ${a.asOf} close. Special dividends are not counted. Dividend amounts are from company announcements, checked ${a.checked}. Small Dogs are the five lowest-priced of the 10.`,
     appT: 'See why your stocks moved, in one line', app: 'Get the free app', appNote: 'iPhone and Android',
     t1: 'How the 2026 Dogs did', vs: ['2026 Dogs, average', 'Dow ETF (DIA)'], c1: ['Stock', '2026 change'], sm: 'Small Dog 2026', n1: (a) => `Price change from the last close of 2025 through ${a.asOf}, dividends not included. The five Small Dogs averaged ${a.avgSmall}. The S&P 500 ETF (SPY) moved ${a.spy}. Verizon left the Dow on June 29, 2026, and is counted here for the full year.`,
     t2: 'The other 20 Dow stocks by yield', faqT: 'Questions', faq: (a) => [
@@ -60,7 +60,7 @@ export const DOG_COPY: Record<Loc, Copy> = {
     desc: (a) => `다우 30종목 중 배당수익률 상위 10종목${a.full ? '' : `(${a.asOf} 종가 기준 후보)`}입니다. 1위는 ${a.first} ${a.firstY}입니다. 2026년 다우의 개 10종목은 평균 ${a.avg}, 다우 ETF는 ${a.dow}였습니다.`,
     lead: (a) => (a.full ? '2026년 마지막 종가로 계산한 다우 30종목의 배당수익률 상위 10개입니다. 이 10종목이 2027년 다우의 개입니다.' : `2027년 명단은 12월 31일 종가로 정해집니다. 아래는 ${a.asOf} 종가로 계산한 배당수익률 상위 10종목입니다.`),
     t0: (a) => (a.full ? '2027년 다우의 개 10종목' : '2027년 후보 10종목'), c0: ['종목 · 주가와 연간 배당금', '배당수익률'], sub: (p, d) => `${p} · 연 ${d}`, small: '스몰 도그',
-    n0: (a) => `배당수익률은 가장 최근 선언한 정기 배당금에 연간 지급 횟수를 곱해 ${a.asOf} 종가로 나눈 값입니다. 특별배당은 넣지 않았습니다. 스몰 도그는 10종목 가운데 주가가 낮은 5종목입니다.`,
+    n0: (a) => `배당수익률은 가장 최근 선언한 정기 배당금에 연간 지급 횟수를 곱해 ${a.asOf} 종가로 나눈 값입니다. 특별배당은 넣지 않았습니다. 배당금은 각 회사가 발표한 금액이며 ${a.checked}에 확인했습니다. 스몰 도그는 10종목 가운데 주가가 낮은 5종목입니다.`,
     appT: '내 종목이 왜 움직였는지 한 줄로 보기', app: '무료 앱 받기', appNote: '아이폰·안드로이드',
     t1: '2026년 다우의 개 성적', vs: ['2026년 10종목 평균', '다우 ETF(DIA)'], c1: ['종목', '2026년 등락률'], sm: '2026년 스몰 도그', n1: (a) => `2025년 마지막 종가부터 ${a.asOf} 종가까지의 주가 등락률이며 배당은 넣지 않았습니다. 스몰 도그 5종목의 평균은 ${a.avgSmall}, S&P 500 ETF(SPY)는 ${a.spy}입니다. 버라이즌은 2026년 6월 29일 다우에서 빠졌지만 1년 전체를 계산에 넣었습니다.`,
     t2: '나머지 다우 20종목의 배당수익률', faqT: '자주 묻는 질문', faq: (a) => [
@@ -75,7 +75,7 @@ export const DOG_COPY: Record<Loc, Copy> = {
     desc: (a) => `ダウ30銘柄のうち配当利回り上位10銘柄${a.full ? '' : `（${a.asOf}の終値時点の候補）`}です。1位は${a.first}で${a.firstY}。2026年のダウの犬10銘柄は平均${a.avg}、ダウETFは${a.dow}でした。`,
     lead: (a) => (a.full ? '2026年最後の終値で計算した、ダウ30銘柄の配当利回り上位10銘柄です。この10銘柄が2027年のダウの犬です。' : `2027年の銘柄は12月31日の終値で決まります。以下は${a.asOf}の終値で計算した配当利回り上位10銘柄です。`),
     t0: (a) => (a.full ? '2027年のダウの犬10銘柄' : '2027年の候補10銘柄'), c0: ['銘柄・株価と年間配当', '配当利回り'], sub: (p, d) => `${p}・年${d}`, small: 'スモール・ドッグ',
-    n0: (a) => `配当利回りは、直近に発表された定期配当に年間の支払い回数を掛け、${a.asOf}の終値で割った値です。特別配当は含みません。スモール・ドッグは、10銘柄のうち株価が低い5銘柄です。`,
+    n0: (a) => `配当利回りは、直近に発表された定期配当に年間の支払い回数を掛け、${a.asOf}の終値で割った値です。特別配当は含みません。配当額は各社の発表によるもので、${a.checked}に確認しました。スモール・ドッグは、10銘柄のうち株価が低い5銘柄です。`,
     appT: '保有銘柄が動いた理由を一行で見る', app: '無料アプリを入手', appNote: 'iPhone・Android',
     t1: '2026年のダウの犬の成績', vs: ['2026年の10銘柄平均', 'ダウETF（DIA）'], c1: ['銘柄', '2026年の騰落率'], sm: '2026年のスモール・ドッグ', n1: (a) => `2025年最後の終値から${a.asOf}の終値までの株価の騰落率で、配当は含みません。スモール・ドッグ5銘柄の平均は${a.avgSmall}、S&P500 ETF（SPY）は${a.spy}です。ベライゾンは2026年6月29日にダウから外れましたが、1年分をそのまま計算に含めました。`,
     t2: '残りのダウ20銘柄の配当利回り', faqT: 'よくある質問', faq: (a) => [
