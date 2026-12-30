@@ -6,7 +6,7 @@ import { FreshTierSkipped, withFreshTier } from '@/lib/ai/freshTier';
 import { LADDER_PURPOSES, runLadder, type LadderDeps } from '@/lib/ai/llmLadder';
 import { upstashStore, type LlmStore } from '@/lib/ai/llmStore';
 import { tickerName } from '@/lib/app/tickerNames';
-import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, moveGroupLabel, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle, inWindow, moveDirection } from '@/lib/ai/watchlistMove';
+import { buildMoveFacts, MOVE_SYSTEM, REVIEW_SYSTEM, movePeer, moveGroupLabel, releaseTime, isMoveEtf, type MoveArticle, type MoveFacts, isCompanyTitle, inWindow, moveDirection, whyMove } from '@/lib/ai/watchlistMove';
 import { alreadyReported, checkMove, groupExplains, publisher, relatedEarlier, restatedInSession, reviewFailure, type MoveLine } from '@/lib/ai/watchlistMoveGuard';
 import { buildWhyFacts, type WhyTickerNews } from '@/lib/ai/watchlistWhy';
 import { claimAiRegenSlot, mgetFromCacheStrict, setInCache } from './redisClient';
@@ -56,9 +56,9 @@ const CORRECT = 'Correct it, or cite only the one headline that supports the who
 const SWAP = 'The headline you cited was rejected and has been removed. Check the stated headline ids for one headline that alone links the measured move to a specific event, and cite it. If it is not trusted, also cite one trusted headline reporting the same event. Say nothing the first does not say. If the link is vague, conflicting or unsupported, answer none.' + SELF;
 // Headlines that state this stock's or its group's measured move together with a cause word. The writer sometimes
 // answers none while one of these is in the list; it is asked once more with their ids. Every check still applies.
-const CAUSE_WORD = /\b(?:as|after|on|amid|following|due to|because)\b/i;
-function statedCauses(f: MoveFacts) {
-    return f.articles.flatMap((a, i) => inWindow(a, f) && CAUSE_WORD.test(a.title) && (['company', 'sector'] as const).some(c =>
+const CAUSE_WORD = /\b(?:as|after|on(?!\s+(?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day\b)|amid|following|due to|because)\s+\S/i;
+export function statedCauses(f: MoveFacts) {
+    return f.articles.flatMap((a, i) => inWindow(a, f) && (CAUSE_WORD.test(a.title) || whyMove(a.title)) && (['company', 'sector'] as const).some(c =>
         (c === 'sector' ? groupExplains(f, a.title) : isCompanyTitle(f.ticker, a.title)) && moveDirection(f.ticker, a.title, f.change, c, f.date)) ? [i + 1] : []).slice(0, 8);
 }
 type Answer = { raw: string } & Partial<Awaited<ReturnType<typeof callMoveModel>>>;
@@ -177,7 +177,11 @@ export async function decideMove(facts: MoveFacts, at: number, store: Pick<LlmSt
             if (!other.length || !await rewrite(SWAP, { headlines: list(view.articles), stated: other })) return last;
             return checked.ok ? audited() : last;
         };
-        if (!await rewrite('An auditor rejected this: ' + note + ' ' + CORRECT)) return verdict;
+        // A secondary Why headline disappears with the rejected lead at SWAP.
+        // Point it out during the existing correction, before removing both.
+        const secondary = checked.cited.slice(1).filter(a => whyMove(a.title));
+        const hints = secondary.length ? statedCauses(facts).filter(id => secondary.includes(articles[id - 1])) : [];
+        if (!await rewrite('An auditor rejected this: ' + note + ' ' + CORRECT, hints.length ? { stated: hints } : {})) return verdict;
         const second = checked.ok ? await audited() : verdict;
         return second.status === 'none' && /^review-(?!json|schema|unavailable)/.test(second.reason) ? swap(second) : second;
     }

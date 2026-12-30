@@ -125,12 +125,28 @@ function otherSpan(rest: string, date?: string) {
     return !!day && weekdays.indexOf(day) !== new Date(date + 'T12:00:00Z').getUTCDay();
 }
 
+// Only the question names the moving stock. A name or price verb in the event
+// ("Google confirms ... — Why are A and B rallying?") cannot supply either.
+const commentary = /\?|\b(?:opinion|outlook|forecast|could|would|should|might|buy|sell|think|expect|predict|my|what|why|how|here['’]s|closer look|price target)\b/i;
+export function whyMove(title: string) {
+    const front = /^(.+?)\s*[—–-]\s*why\s+(?:is|are)\s+(.+)$/i.exec(title);
+    const back = /^why\s+(.+?\s+(?:is|are)\s+[^:]+):\s*(.*)$/i.exec(title);
+    if (!front && !back) return; // ordinary headline
+    const event = front ? front[1] : back![2];
+    const question = front ? front[2] : back![1];
+    const move = /^(.+?)\s+(up|down|[a-z]+ing|trading (?:higher|lower))(?:\s+\d+(?:\.\d+)?%)?(?:\s+today)?\??$/i.exec(question);
+    if (!move || !/[a-z]+\b.*\b[a-z]+/i.test(event) || commentary.test(event)) return null;
+    return { subject: move[1], verb: move[2] };
+}
+
 // Only a grammatical price subject counts. For example, a rise in the
 // company's sales, a supplier or a price target is not a rise in the stock.
 export function moveDirection(t: string, title: string, change: number, cause: 'company' | 'sector', date?: string) {
     const motion = change > 0 ? up : down;
     if (date && ledByDate(title, date) === false) return false;
     if (/\b(?:after[- ]hours|yesterday|last (?:week|month|year))\b/i.test(title)) return false;
+    const why = whyMove(title);
+    if (why !== undefined) return !!why && cause === 'company' && companySubject(t, why.subject) && motion.test(why.verb);
     for (const match of title.matchAll(new RegExp(motion.source, 'gi'))) {
         const before = title.slice(0, match.index).trim();
         const clause = before.split(/;|[?!]|,\s+|\s+(?:as|while|after|but)\s+/i).pop()!.trim();

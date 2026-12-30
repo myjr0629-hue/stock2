@@ -4,7 +4,7 @@ import { eventNumbersGrounded } from './todayPicksEvent';
 import { lineLocaleReasons } from './watchlistLine';
 import { hasMalformedGrouping, amountsOk, sourceAmounts, translatedAmounts } from './amountGuard';
 import { etWallTimeToMs } from '@/lib/marketSession';
-import { inWindow, isCompanyTitle, moveDirection, type MoveArticle, type MoveFacts } from './watchlistMove';
+import { inWindow, isCompanyTitle, moveDirection, whyMove, type MoveArticle, type MoveFacts } from './watchlistMove';
 
 const publisherAliases: Record<string, string> = {
     yahoofinance: 'finance.yahoo.com', financialtimes: 'ft.com', thewallstreetjournal: 'wsj.com',
@@ -83,10 +83,21 @@ function sameQuantity(line: MoveLine, title: string) {
     return Number.isSafeInteger(value) && value > 0 && translatedAmounts(ko, 'ko')[0] === value && translatedAmounts(ja, 'ja')[0] === value;
 }
 
+// Each of these full index names has a unique number. Remove the name on
+// both sides so its digits cannot also substantiate a price or a count.
+const indexName = /(?<!\w)(?:S&P\s*(?:500|(?:MidCap|미드캡|ミッドキャップ)\s*400|(?:SmallCap|스몰캡|スモールキャップ)\s*600)|(?:Nasdaq|나스닥|ナスダック)[ ‐‑-]?100|(?:Russell|러셀|ラッセル)\s*[123]000)(?!\w|[.,]\d|\s*(?:%|percent|thousand|million|billion|trillion|dollars?|달러|퍼센트|ドル|パーセント))/gi;
 function grounded(line: MoveLine, title: string, sentences: string) {
     const numbers = (s: string) => (s.normalize('NFKC').match(/\d+(?:,\d{3})*(?:\.\d+)?%?/g) ?? []).map(n => n.replace(/,/g, ''));
+    const indices = (s: string) => (s.match(indexName) ?? []).map(name => name.replace(/\D/g, ''));
+    title = title.normalize('NFKC');
+    const cited = indices(title);
+    if (indices(sentences).some(n => !cited.includes(n))) return false;
+    title = title.replace(indexName, 'index');
+    sentences = sentences.replace(indexName, 'index');
     const allowed = new Set(numbers(title));
-    return !hasMalformedGrouping(sentences) && (numbers(sentences).every(n => allowed.has(n)) || sameQuantity(line, title));
+    return !hasMalformedGrouping(sentences) && (numbers(sentences).every(n => allowed.has(n)) || sameQuantity(line, title))
+        && eventNumbersGrounded(line.en.normalize('NFKC').replace(indexName, 'index'), title)
+        && amountsOk(title, line.ko, 'ko') && amountsOk(title, line.ja, 'ja');
 }
 
 // 글을 쓴 뒤 등락 폭이 작아질 수 있어 알림에서도 현재 수치로 다시 검사한다.
@@ -151,8 +162,7 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
     if ((v.cause === 'company' && !isCompanyTitle(f.ticker, title)) || !moveDirection(f.ticker, title, f.change, v.cause, f.date)) return fail('subject-direction');
     if (v.cause === 'sector' && !groupExplains(f, title)) return fail('sector-gap');
     if (pasted(line.en, title)) return fail('style');
-    if (!grounded(line, title, sentences) || !eventNumbersGrounded(line.en, title)
-        || !amountsOk(title, line.ko, 'ko') || !amountsOk(title, line.ja, 'ja')) return fail('number');
+    if (!grounded(line, title, sentences)) return fail('number');
     // The stock's own move goes stale even when a headline gives it: the sentence outlives the number.
     for (const [, n] of sentences.matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent|퍼센트|パーセント)/gi)) {
         if (Math.abs(Number(n) - Math.abs(f.change)) <= 1.5) return fail('number');
@@ -181,7 +191,9 @@ export function checkMove(raw: string, f: MoveFacts): MoveCheck {
 export function restatedInSession(cited: MoveArticle[], f: MoveFacts, cause: 'company' | 'sector'): boolean {
     if (f.session === 'pre' || Math.abs(f.change) < 2 || !cited.length || !publisher(cited[0]).trusted) return false;
     const open = etWallTimeToMs(f.date, 570);
-    const names = cited.filter(a => Date.parse(a.publishedAt) >= open && moveDirection(f.ticker, a.title, f.change, cause, f.date)).map(a => publisher(a).name);
+    // A new Why candidate must not overturn a freshness rejection.
+    const names = cited.filter(a => Date.parse(a.publishedAt) >= open && !whyMove(a.title)
+        && moveDirection(f.ticker, a.title, f.change, cause, f.date)).map(a => publisher(a).name);
     return new Set(names.filter(Boolean)).size >= 2;
 }
 
