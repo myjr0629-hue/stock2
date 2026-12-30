@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { restatedInSession } from '../src/lib/ai/watchlistMoveGuard';
 import { lastCloseLines, type LastClose } from '../src/services/watchlistMovePublic';
 import { closeDateLead } from '../src/services/gateMyInsight';
-import type { MoveArticle, MoveFacts } from '../src/lib/ai/watchlistMove';
+import { moveDirection, type MoveArticle, type MoveFacts } from '../src/lib/ai/watchlistMove';
 
 const a = (title: string, source: string, publishedAt: string): MoveArticle => ({ title, source, publishedAt, via: 'rss' });
 const f = (ticker: string, change: number, session = 'closed', date = '2026-12-29') => ({ ticker, change, session, date }) as MoveFacts;
@@ -23,4 +23,11 @@ assert.equal(lastCloseLines(last, 'ko', closeDateLead).IONQ.why, '12/29(화) 아
 assert.equal(lastCloseLines(last, 'en', closeDateLead).IONQ.why, 'Dec 29: IonQ rose after it was named to join the S&P MidCap 400.');
 assert.equal(lastCloseLines(last, 'ja', closeDateLead).IONQ.why.startsWith('12/29(火) '), true);
 assert.deepEqual(lastCloseLines(null, 'ko', closeDateLead), {});
+// 12/29 CSCO +2.08% — «사상 최고»는 상승이다. 내린 날에는 이유가 되지 않는다.
+const high = 'Cisco stock hits all-time high amid cybersecurity rally';
+assert.equal(moveDirection('CSCO', high, 2.08, 'company', '2026-12-29'), true);
+assert.equal(moveDirection('CSCO', high, -2.08, 'company', '2026-12-29'), false);
+assert.equal(moveDirection('CSCO', 'Cisco supplier stock hits all-time high amid cybersecurity rally', 2.08, 'company', '2026-12-29'), false, '다른 회사의 최고가');
+assert.equal(moveDirection('CSCO', 'Cisco revenue hits a record high on AI orders', 2.08, 'company', '2026-12-29'), false, '매출의 최고 기록');
+assert.equal(moveDirection('CSCO', 'Cisco stock hits 52-week low after guidance cut', -3, 'company', '2026-12-29'), true);
 console.log('moveRestated1230: ok');

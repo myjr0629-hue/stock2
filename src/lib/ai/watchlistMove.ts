@@ -58,8 +58,8 @@ export const REVIEW_SYSTEM = [
     'ko_natural and ja_natural: each reads naturally to a native financial reader. Return only JSON. Write "reason" first: one or two short Korean sentences that check the title against the rules above. Then give those eight boolean fields, and make each one agree with the reason.',
 ].join('\n');
 
-const up = /\b(?:ris(?:e[sn]?|ing)|rose|gain(?:s|ed|ing)?|rall(?:y|ies|ied|ying)|climb(?:s|ed|ing)?|surg(?:es?|ed|ing)|jump(?:s|ed|ing)?|soar(?:s|ed|ing)?|advanc(?:es?|ed|ing)|rebound(?:s|ed)?|(?:edges?|edged|powers?|trades?|trading|moves?|moved|opens?|clos(?:es?|ed)|end(?:s|ed)|finish(?:es|ed)) higher|up)\b/i;
-const down = /\b(?:fall(?:s|ing)?|fell|slid(?:es?|ing)?|slip(?:s|ped|ping)?|tumbl(?:es?|ed|ing)|drop(?:s|ped|ping)?|dives?|plung(?:es?|ed|ing)|sinks?|sank|slump(?:s|ed)?|declin(?:es?|ed|ing)|(?:edges?|edged|trades?|trading|moves?|moved|opens?|clos(?:es?|ed)|end(?:s|ed)|finish(?:es|ed)) lower|down)\b/i;
+const up = /\b(?:ris(?:e[sn]?|ing)|rose|gain(?:s|ed|ing)?|rall(?:y|ies|ied|ying)|climb(?:s|ed|ing)?|surg(?:es?|ed|ing)|jump(?:s|ed|ing)?|soar(?:s|ed|ing)?|advanc(?:es?|ed|ing)|rebound(?:s|ed)?|(?:edges?|edged|powers?|trades?|trading|moves?|moved|opens?|clos(?:es?|ed)|end(?:s|ed)|finish(?:es|ed)) higher|(?:hits?|reach(?:es|ed)|sets?) (?:an? )?(?:new )?(?:all-time|record|52-week) high|up)\b/i;
+const down = /\b(?:fall(?:s|ing)?|fell|slid(?:es?|ing)?|slip(?:s|ped|ping)?|tumbl(?:es?|ed|ing)|drop(?:s|ped|ping)?|dives?|plung(?:es?|ed|ing)|sinks?|sank|slump(?:s|ed)?|declin(?:es?|ed|ing)|(?:edges?|edged|trades?|trading|moves?|moved|opens?|clos(?:es?|ed)|end(?:s|ed)|finish(?:es|ed)) lower|(?:hits?|reach(?:es|ed)|sets?) (?:an? )?(?:new )?(?:all-time|record|52-week) low|down)\b/i;
 
 // "Stock Market Today, Dec. 23: Nvidia Rises on ..." opens with the session date.
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
