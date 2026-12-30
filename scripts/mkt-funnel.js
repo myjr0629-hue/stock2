@@ -1057,7 +1057,7 @@ async function main() {
     });
     function printAdPass(p, src) {
       const [shown, started, ads, ok, failed, trials] = HG_AD_PASS.map(stage => counts[p][`${src}_${stage}`] || 0);
-      console.log(`     광고 하루 이용 보임→시작 ${shown}→${started} · 광고 편 완료 ${ads} · 하루 이용 확정 ${ok} · 실패 ${failed} · 체험 시작 ${trials}`);
+      console.log(`     광고 하루 이용 보임→시작 ${shown}→${started} · 광고 편 완료 ${ads} · 하루 이용 확정 ${ok} · 실패 ${failed} ‖ 이 관문 전체의 체험 시작(광고와 무관) ${trials}`);
     }
     { const i = counts.ios, f = (s) => `${i[`hg_ios_trial_${s}`] || 0}/${i[`hg_ios_plain_${s}`] || 0}`;
       console.log(`\n── iOS 관문 열림 때 무료 체험 표시/없음(12/10~)  신규 ${f('hard_gate')} · 기존 ${f('hard_gate_all')} · 종목 1개 ${f('hard_gate_onestock')}`); }

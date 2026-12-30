@@ -444,7 +444,7 @@ test('mkt-funnel 실제 출력 · 출처·플랫폼별 광고 완료와 체험 �
   assert.ok(lines.includes('web  꺼짐(플랫폼) 26'));
   const rows = lines.filter(l => l.includes('광고 하루 이용 보임→시작'));
   assert.deepEqual(rows, [0, 10, 40, 50, 20, 30].map(n =>
-    `     광고 하루 이용 보임→시작 ${n + 6}→${n + 5} · 광고 편 완료 ${n + 4} · 하루 이용 확정 ${n + 3} · 실패 ${n + 2} · 체험 시작 ${n + 1}`));
+    `     광고 하루 이용 보임→시작 ${n + 6}→${n + 5} · 광고 편 완료 ${n + 4} · 하루 이용 확정 ${n + 3} · 실패 ${n + 2} ‖ 이 관문 전체의 체험 시작(광고와 무관) ${n + 1}`));
   assert.deepEqual(lines.filter(l => l.startsWith('광고 하루 이용 실패 코드')), [
     '광고 하루 이용 실패 코드 (신규·기존 합계)  android/blocked_pending 4 · ios/unavailable 2',
   ]);
