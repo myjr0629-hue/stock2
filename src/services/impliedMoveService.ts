@@ -678,7 +678,7 @@ async function resolveImpliedMoves(reqs: ImpliedMoveRequest[], structures: any[]
     const now = Date.now();
     const date = etDateOf(now);
     const closed = isNonTradingDay(date) || etMinutesOf(now) >= sessionCloseMinutes(date) || etMinutesOf(now) < 570;
-    let eod = closed ? await readEodCloses().catch(() => null) : null;
+    let eod = closed ? await readEodCloses({ staleOk: true }).catch(() => null) : null;
     const results: ResolvedImpliedMove[] = [];
     const needProbe: Array<{ idx: number; ticker: string; expiry: string | null; after?: string | null; timing?: ImpliedTiming; spot: number; session: string | null; spotAt?: number | null; spotStale?: boolean }> = [];
     reqs.forEach((r, i) => {

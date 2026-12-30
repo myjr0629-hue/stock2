@@ -8,10 +8,34 @@
  */
 export const EOD_SNAPSHOT_KEY = 'intrinio:eod:snapshot';
 export type EodCloses = { date: string; rows: Map<string, { c: number; chgPct: number; v: number }> };
-let _eodCache: { at: number; data: EodCloses | null } | null = null;
+const FRESH_MS = 5 * 60_000;
+const FAIL_RETRY_MS = 30_000;
+const STALE_MAX_MS = 30 * 60_000;
+let _eodCache: { at: number; data: EodCloses } | null = null;
+let _failedAt = 0;
+let _inFlight: Promise<EodCloses | null> | null = null;
 
-export async function readEodCloses(): Promise<EodCloses | null> {
-    if (_eodCache && Date.now() - _eodCache.at < 5 * 60_000) return _eodCache.data;
+/**
+ * ★ [2026-12-30] 큰 값이라 읽는 데 수백 ms~수 초 걸린다. 인텔 «예상 변동폭»은 0.7초만 기다리므로
+ *   같은 순간의 읽기가 여러 번 나가거나, 실패(없음)를 5분 기억하면 섹터 하나가 통째로 «—»가 됐다.
+ *   · 동시에 부르면 한 번만 읽는다 · 실패는 30초만 기억한다
+ *   · staleOk = 이미 가진 사본(30분 이내)이 있으면 새로 읽는 동안 그 사본을 준다. 날짜(date)는 쓰는 쪽이 그대로 대조한다.
+ */
+export async function readEodCloses(opts: { staleOk?: boolean } = {}): Promise<EodCloses | null> {
+    const now = Date.now();
+    if (_eodCache && now - _eodCache.at < FRESH_MS) return _eodCache.data;
+    const held = opts.staleOk && _eodCache && now - _eodCache.at < STALE_MAX_MS ? _eodCache.data : null;
+    if (!_inFlight) {
+        if (_failedAt && now - _failedAt < FAIL_RETRY_MS) return held;
+        _inFlight = fetchEodCloses().then((data) => {
+            if (data) { _eodCache = { at: Date.now(), data }; _failedAt = 0; } else _failedAt = Date.now();
+            return data;
+        }).finally(() => { _inFlight = null; });
+    }
+    return held ?? _inFlight;
+}
+
+async function fetchEodCloses(): Promise<EodCloses | null> {
     let data: EodCloses | null = null;
     try {
         const proxy = process.env.EC2_REDIS_PROXY_URL || 'http://52.23.98.13:8081';
@@ -38,6 +62,5 @@ export async function readEodCloses(): Promise<EodCloses | null> {
             }
         } finally { clearTimeout(timer); }
     } catch { data = null; }
-    _eodCache = { at: Date.now(), data };
     return data;
 }

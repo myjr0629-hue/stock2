@@ -39,7 +39,9 @@ let analysis: Record<string, any> = {};
 let unified: any = null;
 const written: Array<[string, any]> = [];
 const deferred: Array<() => Promise<any>> = [];
-(globalThis as any).fetch = async () => {
+(globalThis as any).fetch = async (url?: any) => {
+    // 종가 묶음(eodSnapshot)을 먼저 읽어 두는 것은 가격 허브 호출이 아니다(12/30)
+    if (String(url).includes('eod%3Asnapshot')) throw new Error('no eod snapshot');
     hubCalls++; if (!hub) throw new Error('hub down');
     return { ok: true, json: async () => ({ now: clock(), ticks: Object.fromEntries(Object.entries(hub!).map(([t, p]) => [t, { p, trade: clock() - 1000, rx: clock() - 800 }])) }) };
 };

@@ -20,6 +20,7 @@ import { carryPrices, carryRsi, etPhase, intelFastKey, intelFastWindow, usableEn
 import { CentralDataHub } from '@/services/centralDataHub';
 import { getAnalysisCacheForTickers } from '@/services/analysisCache';
 import { readIntelTickerCache, readIntelImpliedMoves } from '@/services/intelFastFallback';
+import { readEodCloses } from '@/services/eodSnapshot';
 import { readImpliedMoveFields, NO_IMPLIED_MOVE, type ImpliedMoveFields } from '@/lib/impliedMove';
 import { GET as getLiveTicker } from '@/app/api/live/ticker/route';
 import { xsSnapshotOverride } from '@/services/xsScores';
@@ -291,6 +292,8 @@ async function computeSector(request: Request) {
             }
             return Object.fromEntries(await bySymbol);
         };
+        // 정규장 밖의 예상 변동폭은 종가 묶음(수백 KB)이 있어야 나온다 — 아래 읽기들과 나란히 먼저 시작해 둔다(기다리지 않는다).
+        if (cashSessionPhaseAt(Date.now()) !== 'regular') void readEodCloses({ staleOk: true }).catch(() => null);
         const [snapshotMap, marketStatus, analysisCache, ...interleaved] = await Promise.all([
             // 1. Polygon batch snapshot — single API call for all tickers (~500ms)
             loadSnapshots(),
