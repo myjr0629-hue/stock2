@@ -16,7 +16,7 @@ type PriceTrial = { key: string; period: string; canBuy: boolean; phase: 'active
 
 function priceTrial(info: CustomerInfo, platform: string, now: number): PriceTrial | null {
   const pro = info.entitlements?.all?.[PRO_ENTITLEMENT_ID];
-  if (!pro || pro.isSandbox !== false || pro.ownershipType !== 'PURCHASED' || pro.billingIssueDetectedAt ||
+  if (!pro || pro.isSandbox !== false || pro.ownershipType !== 'PURCHASED' || (pro.billingIssueDetectedAt && (pro.isActive || platform !== 'ios')) ||
       pro.periodType !== 'TRIAL' || !hasOnlyTrialPurchases(info, pro)) return null;
   if (!(platform === 'ios' && pro.store === 'APP_STORE' || platform === 'android' && pro.store === 'PLAY_STORE')) return null;
   const start = Date.parse(pro.latestPurchaseDate);

@@ -53,7 +53,8 @@ function iosLapsedEligible(info: Info): boolean {
   const pro = info.entitlements?.all?.[PRO_ENTITLEMENT_ID];
   if (!pro || pro.store !== 'APP_STORE' || pro.isActive !== false || pro.willRenew !== false || pro.isSandbox === true) return false;
   if (pro.periodType !== 'TRIAL') return false;
-  if (pro.billingIssueDetectedAt || pro.ownershipType === 'FAMILY_SHARED') return false;
+  // 결제 문제 표식은 보지 않는다 — 위에서 권한이 이미 끝난 사람만 남았고, 한국은 유료 전환 동의가 없을 때도 이 표식이 붙는다(12/30)
+  if (pro.ownershipType === 'FAMILY_SHARED') return false;
   return hasOnlyTrialPurchases(info, pro);
 }
 

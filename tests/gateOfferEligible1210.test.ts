@@ -23,3 +23,10 @@ test('never purchased → eligible; any purchase → not', () => {
   assert.equal(gateOfferEligible(clean as any), true);
   assert.equal(gateOfferEligible({ ...clean, allPurchasedProductIdentifiers: ['lifetime'] } as any), false);
 });
+test('iPhone — 결제 문제(한국은 동의 없음)로 체험이 끝난 사람도 첫 달 할인 대상, 권한이 살아 있거나 결제 이력이 있으면 아니다(12/30)', () => {
+  const ios = trial({ store: 'APP_STORE', billingIssueDetectedAt: '2026-12-30T03:39:00Z' }) as any;
+  assert.equal(gateOfferEligible(ios, 'ios'), true); assert.equal(expiredOfferEligible(ios), true);
+  assert.equal(gateOfferEligible({ ...ios, activeSubscriptions: [PRO_MONTHLY_PRODUCT_ID] }, 'ios'), false);
+  assert.equal(gateOfferEligible({ ...ios, nonSubscriptionTransactions: [{}] }, 'ios'), false);
+  assert.equal(gateOfferEligible(trial({ store: 'APP_STORE', periodType: 'NORMAL' }) as any, 'ios'), false);
+});

@@ -73,7 +73,10 @@ test('시험 고객(샌드박스 — TestFlight·Play 라이선스 테스터)에
 
 test('그 밖의 제외: 가족 공유 · 결제 문제 · 갱신 켜짐(결제 재시도) · 다른 스토어 · 오래전 만료 · 아직 만료 전 · 깨진 날짜', () => {
   assert.equal(show(info({ c: { ownershipType: 'FAMILY_SHARED' } })), null);
-  assert.equal(show(info({ c: { billingIssueDetectedAt: new Date(expiresAt).toISOString() } })), null);
+  const issue = { billingIssueDetectedAt: new Date(expiresAt).toISOString() };
+  assert.ok(show(info({ c: issue })), '아이폰 — 동의 없음·결제 실패로 권한이 끝난 뒤에는 보인다(12/30)');
+  assert.equal(show(info({ c: { ...issue, store: 'PLAY_STORE' } }), { platform: 'android' }), null, '안드로이드 결제 문제는 그대로 제외');
+  assert.equal(show(info({ c: issue, active: { periodType: 'TRIAL', willRenew: false } })), null, '유예 중(권한 활성)에는 안 뜬다');
   assert.equal(show(info({ c: { willRenew: true } })), null);
   assert.equal(show(info(), { platform: 'android' }), null, '애플 체험을 안드 기기에서');
   assert.equal(show(info({ c: { store: 'PLAY_STORE' } })), null, 'Play 체험을 아이폰에서');

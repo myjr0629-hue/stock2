@@ -6,7 +6,8 @@
 //   마지막 3일 시트·갱신 끈 직후 1회(lib/app/trialRenewalOff)는 «체험 중»에만 뜬다 — 이 모듈은 «체험이 끝난 뒤»만 본다(겹침 없음).
 // 판정은 RevenueCat 고객 정보만으로(RC 권한 'pro'):
 //   · 활성 'pro' 없음 · 활성 구독(activeSubscriptions) 없음 — 유료·평생·코드 체험 중(애플 오퍼 코드·Play 프로모션)·체험 중은 전부 제외
-//   · entitlements.all.pro: isActive=false · periodType=TRIAL · willRenew=false · 결제 문제(billingIssueDetectedAt) 없음
+//   · entitlements.all.pro: isActive=false · periodType=TRIAL · willRenew=false · 결제 문제(billingIssueDetectedAt)는 안드로이드만 제외
+//     (12/30: 한국 iPhone 은 유료 전환 동의가 없으면 «결제 문제»로 끝난다 — 갱신을 켜 둔, 가장 살 뜻이 있던 사람이 빠지고 있었다. 유예까지 지나 권한이 끝난 뒤만 본다)
 //   · 시험 고객(isSandbox — TestFlight·Play 라이선스 테스터) 제외 · 가족 공유 제외 · 스토어=기기
 //   · 만료가 «최근»(TRIAL_EXPIRED_RECENT_MS 안) — 오래전 만료자에게 갑자기 뜨지 않는다
 //   · 체험 기간당 한 번(기기 저장 «기간|현지 날짜») · 오늘 체험 시트(D-3·조기)를 이미 봤으면 내일로(하루 1회 상한 공유)
@@ -53,7 +54,7 @@ export function trialExpiredNotice(info: Info | null | undefined, platform: stri
   if (Array.isArray(info.activeSubscriptions) && info.activeSubscriptions.length > 0) return null;
   const pro = info.entitlements?.all?.[PRO_ENTITLEMENT_ID];
   if (!pro || pro.isActive !== false || pro.periodType !== 'TRIAL' || pro.willRenew !== false) return null;
-  if (pro.billingIssueDetectedAt || pro.isSandbox === true || pro.ownershipType === 'FAMILY_SHARED') return null;
+  if ((pro.billingIssueDetectedAt && pro.store !== 'APP_STORE') || pro.isSandbox === true || pro.ownershipType === 'FAMILY_SHARED') return null;
   const store = pro.store;
   if (!((store === 'APP_STORE' && platform === 'ios') || (store === 'PLAY_STORE' && platform === 'android'))) return null;
   const startedAt = Date.parse(pro.latestPurchaseDate ?? '');
@@ -67,6 +68,8 @@ export function trialExpiredNotice(info: Info | null | undefined, platform: stri
 
 export function codeuserWeekNotice(info: Info | null | undefined, platform: string, now: number, seen: string | null, marks?: TrialSheetMarks) {
   if (!expiredOfferEligible(info)) return null;
+  // 갱신을 켜 뒀는데 결제·동의가 안 돼 끝난 사람은 무료 주가 아니라 «첫 달 할인»으로 — 한국에서 무료 주를 또 주면 같은 동의 문제로 다시 끝난다(12/30)
+  if (info?.entitlements?.all?.[PRO_ENTITLEMENT_ID]?.billingIssueDetectedAt) return null;
   return trialExpiredNotice(info, platform, now, seen, undefined, marks, 120 * 86400_000);
 }
 
