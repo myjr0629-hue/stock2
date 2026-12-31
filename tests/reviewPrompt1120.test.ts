@@ -154,6 +154,23 @@ try {
     win.location.pathname = '/ko/app-view/dash';
   });
 
+  t('12/31 오래 쓴 사람(20일째) — 마지막 요청에서 45일이 지났을 때만 한 번 더', () => {
+    const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return hook.localReviewDay(d); };
+    const keep = { p: local.getItem('signumhq.review.prompted'), d: local.getItem('signumhq.review.days'), a: local.getItem('signumhq.review.prompted.attempt.2') };
+    const run = (used: number, last: number, any: number, done = [2, 7, 0]) => {
+      local.setItem('signumhq.review.days', JSON.stringify(Array.from({ length: used }, (_, i) => day(used - i))));
+      local.setItem('signumhq.review.prompted', JSON.stringify(done)); local.setItem('signumhq.review.prompted.attempt.20', '0');
+      local.setItem('signumhq.review.lastAsked', day(last)); local.setItem('signum.review.lastAnyDay', day(any));
+      newLaunch(); hook.resetReviewModalRetries(); timers = []; const before = requests;
+      bridge.maybePromptReview(2500); flushAll(); return requests - before;
+    };
+    assert.equal(run(19, 60, 60), 1, '오늘까지 20일째'); assert.deepEqual(JSON.parse(local.getItem('signumhq.review.prompted')!), [2, 7, 0, 20]);
+    assert.equal(run(18, 60, 60), 0); assert.equal(run(25, 44, 60), 0); assert.equal(run(25, 60, 10), 0, '다른 순간이 최근에 물었다');
+    assert.equal(run(25, 45, 45), 1); assert.equal(run(25, 60, 60, [2, 7, 0, 20]), 0, '한 번뿐');
+    assert.equal(bridge.reviewDaysBetween(null, '2026-12-31'), Infinity); assert.equal(bridge.reviewDaysBetween('2026-12-30', '2027-01-02'), 3);
+    local.setItem('signumhq.review.days', keep.d!); local.setItem('signumhq.review.prompted', keep.p!); local.setItem('signumhq.review.prompted.attempt.2', keep.a ?? '0');
+  });
+
   t('재시도는 실행당 최대 3번 — 시트가 계속 바뀌어도 무한히 붙잡지 않는다', () => {
     local.setItem('signumhq.review.prompted', '[]');
     local.setItem('signumhq.review.prompted.attempt.2', '0');

@@ -5,7 +5,7 @@
 
 'use client';
 
-import { attemptReview, reviewAskedToday, reviewAttempts } from '@/hooks/useReviewPrompt';
+import { attemptReview, reviewAskedToday, reviewAttempts, REVIEW_ANY_DAY_KEY } from '@/hooks/useReviewPrompt';
 import { isAppInForeground } from './appActivity';
 import { RATING_MOMENT_PUSH } from '@/lib/app/ratingMoments';
 import { paymentSheetPending } from '@/lib/app/paymentSheetActivity';
@@ -293,6 +293,15 @@ const REVIEW_SESSIONS_KEY = 'signumhq.review.sessions';
 const REVIEW_LAST_KEY = 'signumhq.review.lastAsked';
 const REVIEW_MILESTONES = [2, 7];
 const REVIEW_SESSION_MILESTONE = 4;
+// ★12/31 오래 쓴 사람에게 한 번 더 — 2·7일째가 지나면 다시 묻지 않아, 가장 오래 쓴 사람이 가장 덜 물어졌다.
+//   마지막 요청(어느 순간이든)에서 45일이 지났을 때만. 1년 3번 상한은 OS 가 지킨다.
+const REVIEW_LOYAL_DAYS = 20;
+const REVIEW_LOYAL_GAP_DAYS = 45;
+/** 두 현지 날짜(YYYY-MM-DD) 사이 날 수. 기록이 없거나 깨졌으면 Infinity(물은 적 없음) */
+export function reviewDaysBetween(from: string | null, to: string): number {
+  const n = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+  return Number.isFinite(n) ? n : Infinity;
+}
 
 export function maybePromptReview(delayMs = 2500): void {
   if (!canRequestReview()) return;
@@ -338,6 +347,8 @@ export function maybePromptReview(delayMs = 2500): void {
     // 세션 경로(0 으로 표시): 앱을 4번째 여는 사람이면 «사용일»이 하루여도 충분히 관여한 것이다.
     // 첫 세션·둘째 세션에는 절대 뜨지 않는다 — 온보딩 중 요청은 낮은 별점을 부른다.
     if (hit == null && sessions >= REVIEW_SESSION_MILESTONE && !prompted.includes(0) && reviewAttempts(REVIEW_DONE_KEY, 0) < 2) hit = 0;
+    if (hit == null && days.length >= REVIEW_LOYAL_DAYS && !prompted.includes(REVIEW_LOYAL_DAYS) && reviewAttempts(REVIEW_DONE_KEY, REVIEW_LOYAL_DAYS) < 2
+      && [lastAsked, localStorage.getItem(REVIEW_ANY_DAY_KEY)].every((x) => reviewDaysBetween(x, today) >= REVIEW_LOYAL_GAP_DAYS)) hit = REVIEW_LOYAL_DAYS;
     if (hit == null) return;
     const sessionAttemptKey = `${REVIEW_DONE_KEY}.attempt.${hit}`;
     // 같은 실행에서 두 번 시도하지 않게 하는 표식 — sessionStorage 가 막힌 기기에서도 사용일 경로는 계속 간다(관문 11040412)
