@@ -36,6 +36,11 @@ export function iosStayHintFlag(v: string | undefined = process.env.COUPON_IOS_S
  *  맞춤 코드 SIGNUMFREE·SIGNUM 은 12/31 23:59 GMT 까지지만 풀은 일회용이라 더 이른 일회용 종료에 맞춘다. 묶음을 바꾸면 풀·이 값·ANDROID_POOL_SIZE 를 같이. */
 export const PLAY_PROMO_END = Date.parse('2026-12-31T00:00:00Z');
 
+/** 지금 서버 풀(promo:play:pool)에 든 묶음의 종료 — «일회용 0228»(프로모션 132036664, 300장 중 200장 · 2027-03-01 00:00 GMT).
+ *  ★2026-12-31 안드로이드 쿠폰 «화면»은 PLAY_PROMO_END 에 끝낸다(연장 안 함). 초대한 사람에게 약속한 1개월 코드(lib/invite)는 계속 나가야 하므로 종료를 따로 둔다.
+ *  묶음을 바꾸면 풀과 이 값을 같이(redeem/coupon-pool-load.cjs --swap-0228). */
+export const PLAY_REWARD_END = Date.parse('2027-03-01T00:00:00Z');
+
 /** 안드로이드 쿠폰 «…까지» 날짜 — PLAY_PROMO_END 의 전날(GMT 달력). ko·ja «12/30» · en «Dec 30»(space 로 NBSP 지정). 순수 함수. */
 export function playPromoUntil(lang: PreviewLang, space = ' '): string {
   const d = new Date(PLAY_PROMO_END - 1);

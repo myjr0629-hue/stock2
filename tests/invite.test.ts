@@ -489,12 +489,12 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
     assert.equal(Number(await s.get(K.credit(REF_A))) + Number(await s.get(K.credit(REF_B))), 2 - minted);
   });
   await regression('#6 Play 만료 직전 지급, 경계·이후에는 추출 0 및 대기 유지', async () => {
-    const { PLAY_PROMO_END } = await import('../src/lib/marketing/coupon');
-    for (const now of [PLAY_PROMO_END - 1, PLAY_PROMO_END, PLAY_PROMO_END + 86_400_000]) {
+    const { PLAY_REWARD_END } = await import('../src/lib/marketing/coupon');
+    for (const now of [PLAY_REWARD_END - 1, PLAY_REWARD_END, PLAY_REWARD_END + 86_400_000]) {
       const s = memoryInviteStore(); await seedPool(s, 0, ANDROID_REWARD_POOL_RESERVE + 1);
       await s.incr(K.credit(REF_A), 100);
       const r = (await inbox(s, { key: KEY_A, os: 'android', now, vercelEnv: 'preview' }))!;
-      const live = now < PLAY_PROMO_END;
+      const live = now < PLAY_REWARD_END;
       assert.equal(r.minted, live ? 1 : 0); assert.equal(r.waiting, live ? 0 : 1); assert.equal(await s.scard(couponKeys('preview').pool), ANDROID_REWARD_POOL_RESERVE + (live ? 0 : 1));
     }
   });

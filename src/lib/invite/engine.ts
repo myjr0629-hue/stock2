@@ -21,7 +21,7 @@
  *   운영은 promo:inv:*, 미리보기·로컬은 promo:pv:inv:* — 시험 풀이 진짜 번호를 건드리지 않게.
  * 개인정보: IP 원문은 저장하지 않는다 — 서버 비밀값을 열쇠로 한 HMAC 앞 24자(되돌릴 수 없음)만, 72시간(터치)·30일(IP 칸) 뒤 사라진다. 이름·연락처와 연결하지 않는다.
  */
-import { PLAY_PROMO_END, couponKeys } from '@/lib/marketing/coupon';
+import { PLAY_REWARD_END, couponKeys } from '@/lib/marketing/coupon';
 import { normalizeGiftRef } from '@/lib/gift/gift';
 import { inviteRefOf, normalizeInviteKey } from './identity';
 import { isInviteFrom } from './kinds';
@@ -257,7 +257,7 @@ export async function inbox(store: InviteStore, i: { key: unknown; os: unknown; 
     for (let n = 0; n < INVITER_LIFETIME_CAP; n++) {
       const result = await store.mintOne({
         keys: [k.credit(ref), pool, `${pool}:bad`, k.box(ref)],
-        os: i.os, now, playEnd: PLAY_PROMO_END, reserve: ANDROID_REWARD_POOL_RESERVE, boxTtl: LONG_TTL,
+        os: i.os, now, playEnd: PLAY_REWARD_END, reserve: ANDROID_REWARD_POOL_RESERVE, boxTtl: LONG_TTL,
       });
       if (result !== 'minted') break;
       minted++;

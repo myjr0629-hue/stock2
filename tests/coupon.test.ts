@@ -61,6 +61,9 @@ import {
 import { couponHtml, couponSubline } from '../src/lib/marketing/couponHtml';
 import { claimPlayCoupon, claimDenyReason, clientIp, ipHash, type CouponStore } from '../src/lib/marketing/couponClaim';
 import { refreshProAfterRedeem } from '../src/lib/app/redeem';
+// 쿠폰 화면은 2026-12-31 00:00 GMT 에 끝났다 — 끝나기 전 동작을 고정하는 시험이라 시계를 그 전날부터 흐르게 한다.
+const realNow = Date.now.bind(Date); const shift = Date.parse('2026-12-30T03:00:00Z') - realNow();
+Date.now = () => realNow() + shift;
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const claimRoute = require('../src/app/api/coupon/claim/route');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
