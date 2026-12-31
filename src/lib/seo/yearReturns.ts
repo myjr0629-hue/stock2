@@ -56,7 +56,7 @@ export const YEAR_COPY: Record<Loc, YearCopy> = {
   },
   ko: {
     link: '2026년 가장 많이 오른 미국 주식', kicker: '2026년 미국 주식', h1: '2026년 가장 많이 오른 미국 주식',
-    title: (n, a) => `2026년 가장 많이 오른 미국 주식 ${n}종목${a.full ? '(연간 확정)' : ''}: 1위 ${a.top} ${a.topPct}`,
+    title: (_, a) => `2026년 가장 많이 오른 미국 주식: ${a.n}종목 중 1위 ${a.top} ${a.topPct}`,
     desc: (a) => `미국 주식 ${a.n}종목의 2026년 주가 상승률 순위입니다. ${a.asOf} 종가 기준 1위 ${a.top} ${a.topPct}, 2위 ${a.second} ${a.secondPct}. S&P 500 ETF(SPY)는 ${a.spy}입니다.`,
     lead: (a) => `2025년 마지막 종가와 ${a.asOf} 종가를 비교했습니다. ${a.n}종목 가운데 ${a.up}종목이 올랐습니다. 중간값은 ${a.median}, S&P 500 ETF(SPY)는 ${a.spy}입니다.`,
     topT: (n) => `상위 ${n}종목`, worstT: (n) => `가장 많이 내린 ${n}종목`, dayUpT: '하루 상승률이 가장 컸던 종목', dayDownT: '하루 하락률이 가장 컸던 종목', col: ['종목', '2026년'], colDay: ['종목', '하루 등락'],
