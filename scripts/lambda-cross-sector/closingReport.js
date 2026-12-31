@@ -486,7 +486,7 @@ function repairSpecifics({ evidence, narrative, reasons }) {
         const frags = [...new Set([...t.matchAll(re)].map(x => x[0]))].slice(0, 4);
         if (frags.length) out.push(`${m[1]}.${m[2]}: rewrite these fragments without the flagged word — ${frags.map(f => `«${f}»`).join(', ')} (${m[2] === 'ja' ? '予想 → 市場予想' : '매수/매도 → 매수세/매도세, 전망 → 시장 예상치'}).`);
     }
-    if (rs.some(r => /:ja:advice$/.test(r))) out.push('Japanese: write 市場予想 (never a bare 予想), 選別的な買い (never 選別買い), 売り圧力/買いが入った for observed trading (never end a sentence with «…の買いです»), and avoid 見通し/予測/推奨.');
+    if (rs.some(r => /:ja:advice$/.test(r))) out.push('Japanese: write 市場予想 (never a bare 予想), 選別的な買い (never 選別買い), 売り圧力/買いが入った for observed trading (never end a sentence with «…の買いです»), 建玉が前回より増えた/減った for CFTC net positions (never ネット買い/ネット売り), and avoid 見通し/予測/推奨.');
     return out.length ? `Specific fixes:\n- ${out.join('\n- ')}\n` : '';
 }
 
