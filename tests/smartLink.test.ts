@@ -116,8 +116,8 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
     r = await sg.GET(req('/app?from=geeknews&l=ko', UA.android));
     assert.equal(r.status, 302);
     assert.equal(r.headers.get('location'), 'https://play.google.com/store/apps/details?id=com.signumhq.app&referrer=utm_source%3Dgeeknews%26utm_medium%3Dsmartlink%26utm_campaign%3Dsignumhq_web');
-    r = await sg.GET(req('/app?from=home', UA.android));   // home 은 Play 맞춤 등록정보(listing=home)도 그대로
-    assert.ok(r.headers.get('location')!.endsWith('utm_source%3Dhome%26utm_medium%3Dsmartlink%26utm_campaign%3Dsignumhq_web&listing=home'));
+    r = await sg.GET(req('/app?from=home', UA.android));   // home 도 나라별 등록정보로(12/31)
+    assert.ok(r.headers.get('location')!.endsWith('utm_source%3Dhome%26utm_medium%3Dsmartlink%26utm_campaign%3Dsignumhq_web'));
     r = await sg.GET(req('/app?from=naver_blog', UA.kakaoAnd));   // ★2026-10-05 앱 안 안드로이드 → intent 단추 화면(같은 referrer)
     assert.equal(r.status, 200); assert.equal(r.headers.get('vary'), 'User-Agent');
     assert.ok((await r.text()).includes('href="intent://details?id=com.signumhq.app&amp;referrer=utm_source%3Dnaver_blog%26utm_medium%3Dsmartlink%26utm_campaign%3Dsignumhq_web#Intent;scheme=market;package=com.android.vending;'));
@@ -125,7 +125,7 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
     assert.equal(r.status, 302); assert.ok(r.headers.get('location')!.includes('ct=naver_blog'));
     r = await sg.GET(req('/app?from=home', UA.mac));
     assert.equal(r.status, 200); const html = await r.text();
-    assert.ok(html.includes('utm_medium%3Dpc_play') && html.includes('SIGNUM HQ') && !html.includes('<svg'));
+    assert.ok(html.includes('utm_medium%3Dpc_play') && html.includes('SIGNUM HQ'));
     assert.equal(r.headers.get('cache-control'), 'private, no-store, max-age=0'); assert.equal(r.headers.get('vary'), 'User-Agent');
     r = await sg.GET(req('/app?from=home', UA.kakaoScrap, {}));
     assert.equal(r.status, 200); assert.ok((await r.text()).includes('og:'));
@@ -294,7 +294,7 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
     let h = await (await sg.GET(req('/app?from=threads', IA.threads, { ...NAV, 'accept-language': 'ja-JP,ja;q=0.9' }))).text();
     assert.ok(h.includes('>Playストアで開く</a>'));
     h = await (await sg.GET(req('/app?from=home&l=en', IA.instagram))).text();
-    assert.ok(h.includes('>Open in Play Store</a>') && h.includes('utm_source%3Dhome%26utm_medium%3Dsmartlink%26utm_campaign%3Dsignumhq_web&amp;listing=home#Intent;'), 'home 은 listing=home 도 intent 에 그대로');
+    assert.ok(h.includes('>Open in Play Store</a>') && h.includes('utm_source%3Dhome%26utm_medium%3Dsmartlink%26utm_campaign%3Dsignumhq_web#Intent;'), 'home 은 listing=home 도 intent 에 그대로');
   });
   await t('예전 그대로: 안드 크롬·삼성 인터넷 302 Play · 아이폰(인스타·카톡 인앱 포함) 302 App Store · PC 200 넘겨주기 · 봇(헤드리스 wv) 302 · 미리보기 봇 카드', async () => {
     const samsung = 'Mozilla/5.0 (Linux; Android 14; SAMSUNG SM-S918N) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36';

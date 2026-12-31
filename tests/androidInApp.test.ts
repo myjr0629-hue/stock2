@@ -158,14 +158,14 @@ const t = async (name: string, fn: () => void | Promise<void>) => { await fn(); 
     assert.equal(p.extras.browser_fallback_url, https);
     assert.equal(new URL(p.extras.browser_fallback_url).searchParams.get('referrer'), 'utm_source=threads&utm_medium=smartlink&utm_campaign=signumhq_web');
   });
-  await t('설치 변형: home(listing=home 유지) · 코드 링크(utm_content=code) · 태그 없음(리퍼러 없음) · 우리 Play 주소가 아니면 원본 그대로', () => {
+  await t('설치 변형: home(listing 없음) · 코드 링크(utm_content=code) · 태그 없음(리퍼러 없음) · 우리 Play 주소가 아니면 원본 그대로', () => {
     for (const https of [playUrlWithReferrer(BASE, 'home'), playUrlWithReferrer(BASE, 'threads', 'signum', 'smartlink', 'code'), playUrlWithReferrer(BASE, null)]) {
       const p = parseIntentUri(playIntentUrl(https));
       assert.equal(p.data, https.replace('https://play.google.com/store/apps/details?', 'market://details?'), https);
       assert.equal(p.extras.browser_fallback_url, https);
       assert.equal(p.pkg, 'com.android.vending');
     }
-    assert.ok(playIntentUrl(playUrlWithReferrer(BASE, 'home')).startsWith('intent://details?id=com.signumhq.app&referrer=utm_source%3Dhome%26utm_medium%3Dsmartlink%26utm_campaign%3Dsignumhq_web&listing=home#Intent;'));
+    assert.ok(playIntentUrl(playUrlWithReferrer(BASE, 'home')).startsWith('intent://details?id=com.signumhq.app&referrer=utm_source%3Dhome%26utm_medium%3Dsmartlink%26utm_campaign%3Dsignumhq_web#Intent;'));
     assert.equal(q(parseIntentUri(playIntentUrl(playUrlWithReferrer(BASE, 'threads', 'signum', 'smartlink', 'code'))).data, 'referrer'),
       'utm_source=threads&utm_medium=smartlink&utm_campaign=signumhq_web&utm_content=code');
     assert.equal(playIntentUrl('https://apps.apple.com/app/x/id1'), 'https://apps.apple.com/app/x/id1');

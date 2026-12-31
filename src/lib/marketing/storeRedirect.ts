@@ -45,7 +45,8 @@ export type StoreApp = 'signum' | 'uc' | 'wim';
 
 /** Play 맞춤 스토어 등록정보가 «있는» from 태그. 없으면 안 붙인다(붙여도 무해하지만 의도를 남긴다). */
 const PLAY_CUSTOM_LISTINGS: Record<StoreApp, ReadonlySet<string>> = {
-  signum: new Set(['home']),
+  // ★12/31 home 도 뺐다 — 웹 홈 등록정보는 옛 그림이라, 새 첫 장이 있는 나라별 등록정보로 보낸다.
+  signum: new Set<string>(),
   uc: new Set<string>(),
   wim: new Set<string>(),
 };
