@@ -120,7 +120,9 @@ export const MARKET_WHY_REPORT_SWITCH = 'market-why:report:on';
 /** 리포트 생성기에 넣을 뉴스 항목(원문 제목·매체·시각 그대로). 쓸 수 없으면 빈 배열 */
 export function marketWhyNews(d: MarketWhyDoc | null | undefined, day: string, now: number, spxPct: unknown) {
   if (!d || d.session !== 'closed' || typeof spxPct !== 'number' || !spxPct || Math.sign(spxPct) !== Math.sign(d.change) || !marketWhyFits(d, day, now, d.change > 0 ? 'up' : 'down')) return [];
-  return d.sources.slice(0, 3).map(s => ({ title: s.title, publishedAt: s.publishedAt, source: s.source, description: 'This outlet reported this as the reason U.S. stocks ' + (d.change > 0 ? 'rose' : 'fell') + ' in this session.' }));
+  // 매체마다 하나만 — 같은 매체의 기사 둘을 «세 매체»로 센 일이 있었다(1/1 첫 리포트)
+  const outlets = [...new Map([...d.sources].reverse().map(s => [publisher({ ...s } as MoveArticle).name, s])).values()].reverse();
+  return outlets.slice(0, 3).map(s => ({ title: s.title, publishedAt: s.publishedAt, source: s.source, description: 'This outlet reported this as the reason U.S. stocks ' + (d.change > 0 ? 'rose' : 'fell') + ' in this session.' }));
 }
 
 /** 장마감 알림의 본문만 따로 켠다 */

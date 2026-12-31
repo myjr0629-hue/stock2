@@ -314,7 +314,7 @@ function evidenceProblems(s, evidence) {
 // 서로 다른 매체 두 곳 이상이 «시장 전체가 이 일로 움직였다»고 쓴 기사(id market-91~) — 있을 때만 why 의 첫 근거로 쓴다(2027-01-01)
 function marketWhyDirective(evidence) {
     const ids = (Array.isArray(evidence?.news) ? evidence.news : []).map(n => String(n?.id || '')).filter(id => /^market-9\d$/.test(id));
-    return ids.length < 2 ? '' : `\nFor why, ${ids.join(' and ')} each report the reason the WHOLE U.S. market moved in this session, and different outlets gave the same reason. This overrides every other rule about the first candidate and about attributing the market move. Open why in all three languages with that reason in plain words, as what these outlets reported, and cite one or two of them with source and exact publishedEt. For this reason only, do not add that a direct cause is unconfirmed; say it is what the outlets reported. Then add which supplied readings agree with it.`;
+    return ids.length < 2 ? '' : `\nFor why, ${ids.join(' and ')} each report the reason the WHOLE U.S. market moved in this session, and different outlets gave the same reason. This overrides every other rule about the first candidate and about attributing the market move. Open why in all three languages with that reason in plain words, as what these outlets reported, and cite one or two of them with source and exact publishedEt. If you count outlets, there are exactly ${ids.length}. For this reason only, do not add that a direct cause is unconfirmed; say it is what the outlets reported. Then add which supplied readings agree with it.`;
 }
 
 function moveDirective(evidence) {

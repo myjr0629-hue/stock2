@@ -70,6 +70,8 @@ test('장마감 리포트 근거 — 방향이 같은 마감 이유만, 기사 �
   const doc = { at, date: D, session: 'closed', change: -1.07, status: 'ai', line: good, sources: real.slice(0, 2), count: 3 };
   const items = marketWhyNews(doc, D, at + 1, -0.89);
   assert.equal(items.length, 2); assert.match(items[0].description, /stocks fell/);
+  const twice = marketWhyNews({ ...doc, sources: [real[1], real[0], { ...real[0], title: 'Update: Equities Fall Intraday; Oil Jumps' }] }, D, at + 1, -0.89);
+  assert.deepEqual(twice.map((x: any) => x.source), ['Seeking Alpha', 'Yahoo Finance'], '같은 매체는 하나만');
   for (const [d, p] of [[doc, 0.2], [doc, null], [{ ...doc, session: 'reg' }, -1], [{ ...doc, status: 'none' }, -1], [null, -1]]) assert.deepEqual(marketWhyNews(d, D, at + 1, p), []);
   const news = C.newsEvidence(items, D, new Date(at), 960).map((n: object, i: number) => ({ ...n, id: 'market-' + (91 + i) }));
   assert.equal(news.length, 2); assert.equal(news[0].source, 'Yahoo Finance');
