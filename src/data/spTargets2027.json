@@ -2,8 +2,8 @@
 "checked": "2026-12-27",
 "note": "두 갈래 조사가 같은 값만. 범위로 낸 WFII·LPL, 12개월 목표인 RBC, 값이 갈린 Nomura·Federated Hermes 는 제외. spx 는 ^GSPC·FRED 대조(2025-12-31 6845.50).",
 "spx": {
-"asOf": "2026-12-24",
-"close": 7430.93,
+"asOf": "2026-12-31",
+"close": 7265.61,
 "base": 6845.5
 },
 "t2027": [
