@@ -22,6 +22,15 @@ const nextDefault = createRequire(import.meta.url)('next/dist/shared/lib/router/
 assert.ok(re.source.includes(nextDefault.source), 'Next 기본 목록을 통째로 품어야 한다(링크 미리보기 봇 보호)');
 
 const BOTS = {
+  'ChatGPT 검색': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot',
+  'ChatGPT 사용자 요청': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot',
+  'GPTBot': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot',
+  'PerplexityBot': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
+  'Perplexity 사용자 요청': 'Mozilla/5.0 (compatible; Perplexity-User/1.0)',
+  'Claude 검색': 'Mozilla/5.0 (compatible; Claude-SearchBot/1.0)',
+  'ClaudeBot': 'Mozilla/5.0 (compatible; ClaudeBot/1.0)',
+  'Bluesky': 'Mozilla/5.0 (compatible; Bluesky Cardyb/1.1; +mailto:support@bsky.app)',
+  '다음': 'Mozilla/5.0 (compatible; Daum/4.1; +http://cs.daum.net/)',
   '카카오 스크랩': 'kakaotalk-scrap/1.0',
   'LINE': 'Line-poker/1.0',
   'Apple': 'Applebot/0.1',
@@ -43,6 +52,9 @@ const PEOPLE = {
   '맥 크롬': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36',
   '안드로이드 크롬': 'Mozilla/5.0 (Linux; Android 14; SM-S918N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36',
   '삼성 인터넷': 'Mozilla/5.0 (Linux; Android 14; SM-S918N) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36',
+  '라인 인앱': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.20.0',
+  '다음 앱': 'Mozilla/5.0 (Linux; Android 14; SM-S918N; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/129.0.0.0 Mobile Safari/537.36;DaumApps/8.2.0 DaumDevice/mobile',
+  'ChatGPT 앱 안 브라우저': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ChatGPT/1.2025 Mobile/15E148',
   '카카오톡 인앱': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KAKAOTALK 10.8.5',
   '네이버 앱': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 NAVER(inapp; search; 2000; 12.10.2)',
   '구글 앱(iOS)': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/372.0.740 Mobile/15E148 Safari/604.1',

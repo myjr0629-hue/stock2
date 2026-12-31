@@ -24,7 +24,10 @@ function headMetadataBots() {
     try {
         nextDefault = createRequire(import.meta.url)('next/dist/shared/lib/router/utils/html-bots').HTML_LIMITED_BOT_UA_RE.source;
     } catch { /* 사본으로 — 링크 미리보기 봇(트위터·슬랙 등)이 head 를 잃지 않게 */ }
-    return new RegExp(`Googlebot|Applebot|kakaotalk-scrap|line-?poker|${nextDefault}`, 'i');
+    // AI 검색·미리보기 로봇(2026-12-31 실측: 전부 본문 끝에서 받았다). 스크립트를 실행하지 않아 제목 자리에 차트 막대의 <title> 이나 빈 값을 읽는다.
+    //   사람이 쓰는 앱 웹뷰(«Line/», «DaumApps», «KAKAOTALK», «Mastodon» 앱)와 겹치지 않는 이름만 넣는다.
+    const ai = 'GPTBot|OAI-SearchBot|ChatGPT-User|PerplexityBot|Perplexity-User|ClaudeBot|Claude-SearchBot|Claude-User|MistralAI-User|DuckAssistBot|meta-external|GoogleOther|Amazonbot|CCBot|Bluesky Cardyb|Iframely|Daumoa|Daum/\\d';
+    return new RegExp(`Googlebot|Applebot|kakaotalk-scrap|line-?poker|${ai}|${nextDefault}`, 'i');
 }
 
 /**
