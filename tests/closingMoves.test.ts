@@ -164,7 +164,7 @@ test('Lambda GET 일괄 읽기와 Vercel의 실제 조립 코드가 같은 뉴�
         const snippet = source.slice(start, source.indexOf('const prompt = CLOSING.buildClosingPrompt', start));
         const deps = { CLOSING: C, readClosingMoves, readMoveBatch, mgetFromCacheStrict: read, validSnapshots: [],
             todayDate: day, now, closeMinutes: 960, idxSpx: cash.spx, idxNasdaq: cash.nasdaq, cashCloses: cash,
-            readings: {}, marketNews: market, sectorSummaries: [{ news: sectorNews }], upcomingEvents: [] };
+            readings: {}, whyNews: [], marketNews: market, sectorSummaries: [{ news: sectorNews }], upcomingEvents: [] };
         const assembled = await new Function(...Object.keys(deps), 'return (async () => {' + snippet +
             'return reportEvidence; })()')(...Object.values(deps));
         assert.deepEqual(assembled.news, expected);

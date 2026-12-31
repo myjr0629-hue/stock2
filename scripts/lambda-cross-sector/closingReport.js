@@ -311,6 +311,12 @@ function evidenceProblems(s, evidence) {
     return [...new Set(out)];
 }
 
+// 서로 다른 매체 두 곳 이상이 «시장 전체가 이 일로 움직였다»고 쓴 기사(id market-91~) — 있을 때만 why 의 첫 근거로 쓴다(2027-01-01)
+function marketWhyDirective(evidence) {
+    const ids = (Array.isArray(evidence?.news) ? evidence.news : []).map(n => String(n?.id || '')).filter(id => /^market-9\d$/.test(id));
+    return ids.length < 2 ? '' : `\nFor why, ${ids.join(' and ')} each report the reason the WHOLE U.S. market moved in this session, and different outlets gave the same reason. This overrides every other rule about the first candidate and about attributing the market move. Open why in all three languages with that reason in plain words, as what these outlets reported, and cite one or two of them with source and exact publishedEt. For this reason only, do not add that a direct cause is unconfirmed; say it is what the outlets reported. Then add which supplied readings agree with it.`;
+}
+
 function moveDirective(evidence) {
     if (!evidence?.news?.some(n => n?.id === 'move-1')) return '';
     return `\nFor why, move-1 is the largest group of distinct stocks linked to one reported event. If it covers at least 3 stocks, use that event as the FIRST candidate in all three languages. For each move item used, explain only which sector saw stocks rise or fall alongside that news. Never attribute the whole index or market move to it in any field. The count is from our observations, not a claim by the publisher or proof of causality. Cite the source and exact publishedEt in each language and put the ID only in causeRefs as reported_context.`;
@@ -499,7 +505,7 @@ function narrativeRepairPrompt({ sessionDate, evidence, macroStr, narrative, rea
 Return ONLY valid JSON {"closingNarrative": {...}} with the same schema (version:1, verdict, whatHappened, why, indicators, watchNext as {ko,en,ja}, causeRefs) that fixes every failed check and keeps everything else.
 Check meanings: length = too long — rewrite that field within the target ${JSON.stringify(TARGETS)} characters (count characters; shorten by dropping detail, never cut mid-sentence) · cross-lang-facts = the numbers/signs/ET times in that field must be the identical set in ko, en and ja · verdict = one sentence with S&P 500 and NASDAQ Composite cash-close signed changes exactly as supplied · news-time = why must quote each causeRefs item's full publishedEt verbatim in every language · after-close-cause / news-phase = a report after the cash close is never a preceding cause (kind after_close or retrospective) · event-time / event-next = watchNext must quote the nearest supplied event's full timeEt · ko:jargon = no Cross-Asset, 콘탱고, 백워데이션, 리스크온/오프 in Korean · script = Korean in Hangul, Japanese in Japanese; English only for tickers, company and metric names · advice = no buy/sell advice, targets, guarantees or forecasts (in Japanese a bare 予想 counts — write 市場予想) · sentences = verdict must be exactly one sentence · news-id-text = remove internal IDs like market-4 from the text (keep them only in causeRefs) · amount = amounts must keep the same magnitude across languages · stray-english = Korean/Japanese text has an English word outside quotes (e.g. «two指数») — write it in Korean/Japanese · split-mismatch = the verdict calls the indices split/mixed (엇갈/割れ/split) although S&P 500 and NASDAQ Composite moved the same way — say both rose (or fell) and name the Dow separately only if it moved the other way.
 ${repairSpecifics({ evidence, narrative, reasons })}Keep what already passed: in ko and ja keep the translated calendar event names (no English event names or MoM/YoY) and the sector names (ko 반도체 코어·사이버 쉴드…, ja シリコンコア・サイバーシールド…); never quote analyst price targets or ratings.
-Use only this evidence; never invent numbers, events or times.${moveDirective(evidence)}
+Use only this evidence; never invent numbers, events or times.${moveDirective(evidence)}${marketWhyDirective(evidence)}
 ## Evidence
 ${JSON.stringify(evidence, null, 1)}
 ## Same-session readings
@@ -537,7 +543,7 @@ ${macroStr || 'not provided'}${levelsSection || ''}
 ## Sector snapshots (check sessionDate; no stale snapshot is included)
 Use gamma.gammaRegime as supplied for aggregate exposure. dominantRegime describes stock counts. Null or unknown has no direction. Never infer a gamma regime from price versus a flip.
 ${JSON.stringify(sectorSummaries, null, 1)}
-${narrativeDirective()}${moveDirective(evidence)}${nextSessionLine(evidence)}${gammaVariant === 'b' ? '\nFor gammaOptions.insight, name the measured universe first. Explain what its signed GEX implies for hedge responses to a move in that universe. Within the same two lines, identify the next same-universe GEX observation that would weaken this reading. Use PCR only when its supplied basis adds evidence. Never transfer a SPY level to M7 or infer investor intent.' : ''}
+${narrativeDirective()}${moveDirective(evidence)}${marketWhyDirective(evidence)}${nextSessionLine(evidence)}${gammaVariant === 'b' ? '\nFor gammaOptions.insight, name the measured universe first. Explain what its signed GEX implies for hedge responses to a move in that universe. Within the same two lines, identify the next same-universe GEX observation that would weaken this reading. Use PCR only when its supplied basis adds evidence. Never transfer a SPY level to M7 or infer investor intent.' : ''}
 ## OUTPUT FORMAT
 Return ONLY valid JSON (no markdown fences, no extra text). The JSON must follow this exact structure (closingNarrative FIRST — it is required):
 

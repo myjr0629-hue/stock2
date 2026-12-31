@@ -8,6 +8,7 @@
 
 import { hasModelCredentials } from '@/lib/ai/bedrockPolicy';
 import { readPromptVariant } from '@/lib/ai/promptVariant';
+import { MARKET_WHY_REPORT_SWITCH, marketWhyKey, marketWhyNews, type MarketWhyDoc } from '@/lib/ai/marketMove';
 import { dryClock, replaySnapshotAllowed } from '@/lib/ai/crossBriefDryClock';
 import { NextResponse } from 'next/server';
 import { getLatestSnapshot, getSnapshotByDate } from '@/lib/supabase/snapshot';
@@ -397,10 +398,14 @@ export async function POST(req: Request) {
         const readings = { btc: redisBtc, fearGreed: redisFng, vix: redisVix, vix3m: redisVix3m, us10y: redisTnx, dollar: redisDxy,
             usdkrw: redisUsdkrw, usdjpy: redisUsdjpy, gold: redisGold, oil: redisOil, tlt: redisTlt,
             futures: { es: redisSpx, nq: redisNq, rty: redisRut } };
+        // 두 매체 이상이 확인한 «시장 전체의 이유» — id 는 market-91 부터(기존 번호와 겹치지 않게). 읽지 못하면 예전 근거만 쓴다
+        const [whyOn, whyDoc] = await mgetFromCacheStrict<unknown>([MARKET_WHY_REPORT_SWITCH, marketWhyKey(todayDate)]).catch(() => [null, null]);
+        const whyNews = whyOn === 1 || whyOn === '1'
+            ? CLOSING.newsEvidence(marketWhyNews(whyDoc as MarketWhyDoc | null, todayDate, now.getTime(), cashCloses?.spx?.changePct), todayDate, now, closeMinutes).map((n: any, i: number) => ({ ...n, id: `market-${91 + i}` })) : [];
         const moves = await readClosingMoves(mgetFromCacheStrict, validSnapshots, todayDate, now, closeMinutes, { spx: idxSpx, nasdaq: idxNasdaq });
         const moveNews = CLOSING.newsEvidence(moves, todayDate, now, closeMinutes, 'move');
         const reportEvidence = { sessionDate: todayDate, readings, regularClose: cashCloses,
-            news: [...moveNews, ...marketNews, ...sectorSummaries.flatMap(s => s.news)], events: upcomingEvents };
+            news: [...whyNews, ...moveNews, ...marketNews, ...sectorSummaries.flatMap(s => s.news)], events: upcomingEvents };
         const prompt = CLOSING.buildClosingPrompt({ gammaVariant: await readPromptVariant('close:gamma:b'), sessionDate: todayDate, macroStr, levelsSection: levelsPromptSection(levelsBlock.block),
             evidence: reportEvidence, sectorSummaries, keyLevelsSchema: KEYLEVELS_SCHEMA_EXAMPLE, keyLevelsRequirement: KEYLEVELS_REQUIREMENT });
 

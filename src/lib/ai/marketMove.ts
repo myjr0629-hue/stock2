@@ -115,6 +115,14 @@ export function marketWhyFits(d: MarketWhyDoc | null | undefined, day: string, n
   return !!d && d.status === 'ai' && d.date === day && d.at <= now && etClock(d.at).date === day && Math.sign(d.change) === (direction === 'up' ? 1 : -1) && !!d.line && (d.sources?.length ?? 0) >= 2;
 }
 
+/** 장마감 리포트의 «왜» 근거로 넣는 것도 따로 켠다 */
+export const MARKET_WHY_REPORT_SWITCH = 'market-why:report:on';
+/** 리포트 생성기에 넣을 뉴스 항목(원문 제목·매체·시각 그대로). 쓸 수 없으면 빈 배열 */
+export function marketWhyNews(d: MarketWhyDoc | null | undefined, day: string, now: number, spxPct: unknown) {
+  if (!d || d.session !== 'closed' || typeof spxPct !== 'number' || !spxPct || Math.sign(spxPct) !== Math.sign(d.change) || !marketWhyFits(d, day, now, d.change > 0 ? 'up' : 'down')) return [];
+  return d.sources.slice(0, 3).map(s => ({ title: s.title, publishedAt: s.publishedAt, source: s.source, description: 'This outlet reported this as the reason U.S. stocks ' + (d.change > 0 ? 'rose' : 'fell') + ' in this session.' }));
+}
+
 /** 장마감 알림의 본문만 따로 켠다 */
 export const MARKET_WHY_PUSH_SWITCH = 'market-why:push:on';
 /** 장마감 알림 본문 — 마감 뒤에 확인된 이유가 있고, 마감 리포트의 S&P 500 등락(공식 종가)과 방향이 같을 때만. 없으면 null(쓰던 본문) */

@@ -63,3 +63,16 @@ test('장마감 알림 본문 — 마감 뒤 이유와 공식 종가의 방향�
   assert.match(marketPushLines(doc, D, at + 1, 'The S&P 500 fell 0.84% on the day.')!.ko, /^S&P 500 −0\.84%\. /);
   for (const [d, text] of [[doc, 'The S&P 500 rose +0.12% while the Nasdaq fell -0.3%.'], [doc, 'Stocks ended lower.'], [doc, null], [{ ...doc, session: 'reg' }, en], [{ ...doc, date: '2026-12-30' }, en], [{ ...doc, status: 'none' }, en], [null, en], [{ ...doc, change: 1 }, en]] as const) assert.equal(marketPushLines(d as never, D, at + 1, text), null);
 });
+
+test('장마감 리포트 근거 — 방향이 같은 마감 이유만, 기사 둘 이상일 때만 지시가 붙는다', () => {
+  const { marketWhyNews } = require('../src/lib/ai/marketMove');
+  const C = require('../scripts/lambda-cross-sector/closingReport');
+  const doc = { at, date: D, session: 'closed', change: -1.07, status: 'ai', line: good, sources: real.slice(0, 2), count: 3 };
+  const items = marketWhyNews(doc, D, at + 1, -0.89);
+  assert.equal(items.length, 2); assert.match(items[0].description, /stocks fell/);
+  for (const [d, p] of [[doc, 0.2], [doc, null], [{ ...doc, session: 'reg' }, -1], [{ ...doc, status: 'none' }, -1], [null, -1]]) assert.deepEqual(marketWhyNews(d, D, at + 1, p), []);
+  const news = C.newsEvidence(items, D, new Date(at), 960).map((n: object, i: number) => ({ ...n, id: 'market-' + (91 + i) }));
+  assert.equal(news.length, 2); assert.equal(news[0].source, 'Yahoo Finance');
+  const ask = (n: object[]) => C.buildClosingPrompt({ sessionDate: D, macroStr: '', evidence: { news: n }, sectorSummaries: [], keyLevelsSchema: '', keyLevelsRequirement: '' });
+  assert.match(ask(news), /market-91 and market-92 each report the reason/); assert.doesNotMatch(ask(news.slice(0, 1)), /each report the reason/); assert.doesNotMatch(ask([]), /each report the reason/);
+});
