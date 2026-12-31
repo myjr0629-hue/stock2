@@ -60,7 +60,7 @@ t('관문 11060907: retry 는 엄격 읽기로 판정하고, 생성 본체는 re
     assert.match(cron, /ec\.values\[i\] \?\? \(shouldFallbackToUpstash\(k, true\) \? upstash\.values\[i\] \?\? null : null\)/);
     assert.match(cron, /판정 불가\(저장소 읽기 실패\) — 건너뜀/);
     assert.match(cron, /mode === 'retry' \? '\?retry=1' : ''/);
-    assert.match(gen, /const keepExisting = retryOnly && !briefData\.guard\.ok;/);
+    assert.match(gen, /const servable = evaluateServedV4\(briefData, today\)\.ok;\s+const keepExisting = \(retryOnly && !briefData\.guard\.ok\)\s+\|\| \(!servable && !dryRun && evaluateServedV4\(await getFromCache<any>\(getCacheKey\(today\)\), today\)\.ok\);/);
     assert.match(gen, /if \(!dryRun && !keepExisting\) await setInCache\(getCacheKey\(today\)/);
     assert.match(cron, /NextToken/);
 });

@@ -562,7 +562,10 @@ export async function POST(req: Request) {
         });
         if (!briefData.guard.ok) console.warn(`[CrossSectorBrief V4] 서빙 가드 탈락(저장은 함, GET 은 v3 로): ${briefData.guard.reasons.join(', ')}`);
 
-        const keepExisting = retryOnly && !briefData.guard.ok;
+        // 화면에 나갈 수 없는 새 판본이 «지금 잘 나오는» 판본을 지우지 못하게 한다(1/1: 수동 재생성이 덮어써 70초 동안 오늘 리포트가 비었다)
+        const servable = evaluateServedV4(briefData, today).ok;
+        const keepExisting = (retryOnly && !briefData.guard.ok)
+            || (!servable && !dryRun && evaluateServedV4(await getFromCache<any>(getCacheKey(today)), today).ok);
         if (keepExisting) console.warn(`[CrossSectorBrief V4] 재시도 결과가 서빙 가드 탈락 — 저장하지 않음(기존 판본 유지): ${briefData.guard.reasons.join(', ')}`);
         if (!dryRun && !keepExisting) await setInCache(getCacheKey(today), briefData, 259200); // 72h TTL — covers weekends (Fri→Mon)
         const elapsed = Date.now() - startTime;
