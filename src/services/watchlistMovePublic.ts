@@ -8,6 +8,7 @@ import { etClock, etWallTimeToMs, shiftDate } from '@/lib/marketSession';
 import { mgetFromCache, mgetFromCacheStrict } from './redisClient';
 import { moveKey } from '@/lib/ai/moveEvidence';
 import { moveContext } from '@/lib/ai/moveContext';
+import { MARKET_WHY_APP_SWITCH, marketWhyFits, marketWhyKey, type MarketWhyDoc } from '@/lib/ai/marketMove';
 export { moveKey };
 
 export const MOVE_PUBLIC_SWITCH = 'wl-ai:move-public:v1';
@@ -50,15 +51,17 @@ export async function readMoveContexts(tickers: readonly string[], loc: AiLineLo
     const out: Record<string, WatchlistWhyLine> = {}, list = [...new Set(tickers)];
     if (!list.length) return out;
     const date = moveDay(now), prev = prevTradingDate(date);
-    const [on, ...docs] = await mgetFromCache<unknown>([MOVE_PUBLIC_SWITCH, ...list.flatMap(t => [moveKey(t, date), moveKey(t, prev)])]).catch(() => []);
+    const [on, appOn, saved, ...docs] = await mgetFromCache<unknown>([MOVE_PUBLIC_SWITCH, MARKET_WHY_APP_SWITCH, marketWhyKey(date), ...list.flatMap(t => [moveKey(t, date), moveKey(t, prev)])]).catch(() => []);
     if (on !== 1 && on !== '1') return out;
+    const m = appOn === 1 || appOn === '1' ? saved as MarketWhyDoc | null : null;
     list.forEach((t, i) => {
         const d = docs[2 * i] as FactsDoc | null, p = docs[2 * i + 1] as FactsDoc | null, f = d?.facts;
         if (!d || d.status !== 'none' || !f || f.ticker !== t || f.date !== date || !(d.at <= now)) return;
         if (f.session !== 'pre' && f.session !== 'reg' && f.session !== 'closed') return;
         const until = moveUntil(date, f.session);
         if (now >= until || (f.session !== 'closed' && now - d.at > CONTEXT_MAX_AGE)) return;
-        const text = moveContext(f, p?.facts?.session === 'closed' && p.facts.date === prev ? p.facts.change : null);
+        const market = f.session !== 'pre' && marketWhyFits(m, date, now, f.change > 0 ? 'up' : 'down') ? m.line : null;
+        const text = moveContext(f, p?.facts?.session === 'closed' && p.facts.date === prev ? p.facts.change : null, market);
         if (text) out[t] = { why: text[loc], next: null, until: f.session === 'closed' ? until : Math.min(until, d.at + CONTEXT_MAX_AGE), session: f.session, change: f.change };
     });
     return out;

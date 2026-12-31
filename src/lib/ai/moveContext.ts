@@ -21,7 +21,7 @@ const pct = (x: number) => (x < 0 ? '−' : '+') + Math.abs(x).toFixed(2) + '%';
 const size = (x: number) => Math.abs(x).toFixed(2) + '%';
 
 /** 화면의 등락률과 반올림까지 같은 값으로만 비교한다. 견줄 값이 없으면 null(줄을 그리지 않는다). */
-export function moveContext(f: ContextFacts | null | undefined, prevClose: number | null): Local | null {
+export function moveContext(f: ContextFacts | null | undefined, prevClose: number | null, market: Local | null = null): Local | null {
     if (!f || !num(f.change) || Math.abs(f.change) < MIN_MOVE || isMoveEtf(f.ticker)) return null;
     const own = f.sector && f.sector.symbol === movePeer(f.ticker) && num(f.sector.change) && GROUP[f.sector.symbol] ? f.sector : null;
     const peer = own ?? (num(f.market) ? { symbol: 'SPY', change: f.market } : null);
@@ -47,6 +47,9 @@ export function moveContext(f: ContextFacts | null | undefined, prevClose: numbe
         en: `${name.en} ${up ? 'rose' : 'fell'} as well ${tag}.`,
         ja: `${name.ja}もそろって${up ? '上昇' : '下落'}しました${tag}。`,
     };
+    // 시장 전체도 같은 방향이고 그 까닭이 확인된 날에는 전날 등락 대신 그 까닭을 잇는다. 이 종목의 원인이라고는 말하지 않는다
+    if (market && num(f.market) && Math.abs(f.market) >= FLAT && Math.sign(f.market) === Math.sign(f.change) && Math.sign(peer.change) === Math.sign(f.change) && Math.abs(peer.change) >= FLAT)
+        return { ko: line.ko + ' ' + market.ko, en: line.en + ' ' + market.en, ja: line.ja + market.ja };
     if (!num(prevClose) || Math.abs(prevClose) < 2) return line;
     const was = prevClose > 0;
     return {

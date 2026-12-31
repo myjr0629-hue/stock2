@@ -44,3 +44,19 @@ test('read only for stocks without a verified reason, in the session it was meas
   cache.delete(MOVE_PUBLIC_SWITCH);
   assert.deepEqual(await readMoveContexts(['NVDA'], 'en', open), {});
 });
+
+test('시장 전체의 이유 — 따로 켠 스위치·같은 방향·정규장 뒤에만 잇는다', async () => {
+  const line = { evidence: [1, 2], ko: '미국 증시는 유가가 급등하면서 내렸습니다.', en: 'U.S. stocks fell as oil prices surged.', ja: '米国株は原油価格の急騰を受けて下落しました。' };
+  const why = (o: object = {}) => ({ at: now - 3600_000, date: '2026-12-23', session: 'closed', change: -1.2, status: 'ai', count: 5, line, sources: [{}, {}], ...o });
+  const down = { sector: { symbol: 'SMH', change: -2 }, change: -3, market: -1.2 };
+  const read = async (facts: object = down, d: object = {}) => { cache.set(moveKey('NVDA', '2026-12-23'), doc(d, facts)); return (await readMoveContexts(['NVDA'], 'ko', now)).NVDA?.why ?? ''; };
+  cache.set('market-why:v1:2026-12-23', why());
+  assert.doesNotMatch(await read(), /유가/, '스위치가 꺼져 있으면 지금 문장 그대로');
+  cache.set('market-why:app:on', 1);
+  assert.equal(await read(), '반도체 업종도 함께 내렸습니다(SMH -2.00%). 미국 증시는 유가가 급등하면서 내렸습니다.'.replace('-2', '−2'));
+  assert.doesNotMatch(await read({ ...down, change: 3, sector: { symbol: 'SMH', change: 2 } }), /유가/, '오른 종목');
+  assert.doesNotMatch(await read({ ...down, sector: { symbol: 'SMH', change: 1 } }), /유가/, '업종이 반대로 움직임');
+  assert.doesNotMatch(await read({ ...down, market: -0.1 }), /유가/, '그 회차의 시장은 거의 그대로');
+  cache.set('market-why:v1:2026-12-23', why({ status: 'none' })); assert.doesNotMatch(await read(), /유가/);
+  cache.set('market-why:v1:2026-12-23', why({ date: '2026-12-22' })); assert.doesNotMatch(await read(), /유가/);
+});

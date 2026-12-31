@@ -108,6 +108,8 @@ export type MarketWhyDoc = { at: number; date: string; session: MarketFacts['ses
   line?: MarketLine; sources?: { title: string; source: string; publishedAt: string }[]; count: number; note?: string };
 export const marketWhyKey = (date: string) => 'market-why:v1:' + date;
 export const MARKET_WHY_SWITCH = 'market-why:on';
+/** 앱의 종목 줄에 붙이는 것은 따로 켠다 — 정규장 자료로 대조한 뒤에만 */
+export const MARKET_WHY_APP_SWITCH = 'market-why:app:on';
 /** 저장된 문장을 지금 화면에 써도 되는가 — 같은 날·같은 방향·정규장 뒤에 만든 것 */
 export function marketWhyFits(d: MarketWhyDoc | null | undefined, day: string, now: number, direction: 'up' | 'down'): d is MarketWhyDoc & { line: MarketLine; sources: NonNullable<MarketWhyDoc['sources']> } {
   return !!d && d.status === 'ai' && d.date === day && d.at <= now && etClock(d.at).date === day && Math.sign(d.change) === (direction === 'up' ? 1 : -1) && !!d.line && (d.sources?.length ?? 0) >= 2;
