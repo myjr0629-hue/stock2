@@ -1,13 +1,13 @@
 /** 애플 만료일과 유효 판정의 단일 정의. 표시는 기존 관례대로 애플 만료일의 전날이다. */
-function expiry(appleMidnight: string, throughExpiryDay = false) {
+function expiry(appleMidnight: string) {
   const appleExpiresAt = Date.parse(appleMidnight);
-  return { appleExpiresAt, validUntil: appleExpiresAt + (throughExpiryDay ? 86400000 : 0) };
+  return { appleExpiresAt, validUntil: appleExpiresAt };
 }
 
 const DEFAULT_EXPIRY = expiry('2026-10-31T00:00:00-07:00');
 const CODE_EXPIRY = new Map([
-  // 기존 연장 판정(12/31 하루가 끝나는 1/1 00:00 PST까지)을 유지한다.
-  ['SIGNUMPRO', expiry('2026-12-31T00:00:00-08:00', true)],
+  // 애플은 만료일 0시(PST)에 이미 끈다 — 12/31 07:45 PST 실측에서 12/31 만료 코드가 전부 꺼져 있었다. 하루를 더 주지 않는다.
+  ['SIGNUMPRO', expiry('2026-12-31T00:00:00-08:00')],
   // 2027년 선물·공유 링크용(GIFT_PROMO_CODE) — SIGNUMPRO 가 끝나도 «친구에게 1개월 선물» 카드가 사라지지 않게 미리 바꿔 끼운다.
   ['SIGNUMHQPRO', expiry('2027-06-15T00:00:00-07:00')],
 ]);

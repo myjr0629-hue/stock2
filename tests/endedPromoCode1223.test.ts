@@ -14,8 +14,8 @@ test('끝난 채널 코드는 «없는 코드», 살아 있는 동안은 그대�
 
 test('12/31까지 사는 코드는 그날이 지나야 끝난다', () => {
   for (const c of ['SIGNUMPRO', 'SAMPLEPRO']) {
-    assert.equal(isEndedPromoCode(c, at('2026-12-31T23:00:00-08:00')), false, c);
-    assert.equal(isEndedPromoCode(c, at('2027-01-01T00:00:01-08:00')), true, c);
+    assert.equal(isEndedPromoCode(c, at('2026-12-30T23:00:00-08:00')), false, c);
+    assert.equal(isEndedPromoCode(c, at('2026-12-31T00:00:01-08:00')), true, c);
   }
 });
 

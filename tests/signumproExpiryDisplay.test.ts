@@ -145,7 +145,7 @@ async function main() {
   process.env.COUPON_ANDROID = '1';
   delete process.env.GIFT_SHARE_ENABLED;
   try {
-    const expiry = Date.parse('2027-01-01T08:00:00Z');
+    const expiry = Date.parse('2026-12-31T08:00:00Z');
     for (const now of [
       Date.parse('2026-10-21T00:00:00Z'), Date.parse('2026-11-15T00:00:00Z'),
       Date.parse('2026-12-30T08:00:00Z'), expiry - 1, expiry, expiry + 1,

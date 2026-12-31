@@ -7,7 +7,7 @@ import { giftConfig } from '../src/lib/gift/giftConfig';
 import { androidCouponLive } from '../src/lib/marketing/coupon';
 
 const legacyExpiry = Date.parse('2026-10-31T07:00:00Z');
-const signumExpiry = Date.parse('2027-01-01T08:00:00Z');
+const signumExpiry = Date.parse('2026-12-31T08:00:00Z');
 let checks = 0;
 function check(actual: unknown, expected: unknown, label: string) {
   assert.deepEqual(actual, expected, label);
