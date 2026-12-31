@@ -57,18 +57,9 @@ const PLAY_CUSTOM_LISTINGS: Record<StoreApp, ReadonlySet<string>> = {
  */
 const KO_NAVER_CPP = '8202cd7d-a522-41a8-b372-47e0e2806c8c';
 const APPLE_CUSTOM_PRODUCT_PAGES: Record<StoreApp, Readonly<Record<string, string>>> = {
-  signum: {
-    home: 'a0522489-c6f8-4050-8e56-bc89b27f0927',
-    naver_blog: KO_NAVER_CPP, naver_kin: KO_NAVER_CPP, tistory: KO_NAVER_CPP, okky: KO_NAVER_CPP,
-    naver_sa: KO_NAVER_CPP, daum: KO_NAVER_CPP, kr_media: KO_NAVER_CPP,
-    // ★2026-10-04 폰 클릭 상위 태그 매핑(ASC API 로 승인·로케일·스크린샷 확인). 8202cd7d 는 en-US·ko 두 로케일이고
-    //   첫 장이 «의회 거래 → 옵션 지도 → 플로우»(en-1-congress·en-2-options·en-3-flow / ko-…)인 «데이터 먼저» 페이지다.
-    //   geeknews = 한국 개발자 커뮤니티(okky 와 같은 결) · threads = 한국어 본글 위주(영어 사용자는 en-US 판을 본다)
-    //   · hf_datasets = 의회 거래·공매도 데이터셋 독자(첫 장 «의회 거래»와 내용이 같다).
-    //   indiehackers 는 연결하지 않는다 — 제작기 독자에게 맞는 CPP 가 없다(web home 은 «웹에서 본 그 화면» 문구라 결이 다르다).
-    //   threads_jp 도 연결하지 않는다 — 8202cd7d 에 ja 로케일이 없다.
-    geeknews: KO_NAVER_CPP, threads: KO_NAVER_CPP, hf_datasets: KO_NAVER_CPP,
-  },
+  // ★2026-12-31 SIGNUM 은 의회 거래 자료(hf_datasets)만 맞춤 페이지로 — 홈·한국 커뮤니티용 두 페이지는 9월의 작은 글씨 화면이라
+  //   새 첫 장(«내 종목, 오늘 왜 움직였나?»)이 있는 기본 페이지로 보낸다. 되돌리기: 이 커밋을 되돌린다.
+  signum: { hf_datasets: KO_NAVER_CPP },
   uc: { home: 'f2559d55-be1a-41a1-989b-5940a5ff4d8a' },
   wim: { home: '4347070b-174a-4620-bd93-942caca7cf2c' },
 };
@@ -82,9 +73,12 @@ const EARNINGS_CPP = '733de44b-12e6-4177-839d-f997945af2ae';
 // SIGNUM 공유 실적 카드와 검색 링크(종목·허브·하단 고정 링크 포함).
 // ★12/21 실적 채점표(/earnings/scorecard → scorecard_<loc>)·시나리오(scenario_<loc>) 하단 바와
 //   매체 제안 링크(us_score_pub·jp_score_pub)도 같은 CPP 로 — 기본 페이지 첫 장(실시간 주가·AI)은 채점표에서 온 사람과 맥락이 끊긴다.
-const EARNINGS_FROM = /^(?:share_earn|seo_[a-z0-9_]{1,20}|seo_learn_(?:bank|bigtech|googlesheets)earningsdates?|(?:medium|bsky|note)_[a-z0-9_]{1,40}|(?:scorecard|scenario)_(?:en|ja|ko)|(?:us|jp)_score_pub)$/;
+// ★12/31 seo_* 전부와 글 태그 전부가 여기로 가던 것을 실적 화면·실적 글로 좁혔다 — «왜 움직였나»를 누른 사람은 기본 페이지 첫 장이 그 말 그대로다.
+//   종목 실적 화면 태그 = seo_<티커>(5자 이하, _b 꼴 포함)[_sticky]. 같은 모양의 다른 화면 태그는 NOT_TICKER 로 뺀다.
+const NOT_TICKER = /^seo_(?:uc|sg|wim|ces|ndx|hours|santa|en|ko|ja)(?:_sticky)?$/;
+const EARNINGS_FROM = /^(?:share_earn|seo_(?:earnings|[a-z][a-z0-9]{0,4}(?:_[a-z])?)(?:_sticky)?|seo_earnmoves|seo_tool_expectedmove|seo_learn_[a-z]*earnings[a-z]*|(?:medium|bsky|note)_(?:mu\d|bank|earn|move|scorecard)[a-z0-9_]{0,40}|(?:scorecard|scenario)_(?:en|ja|ko)|(?:us|jp)_score_pub)$/;
 function earningsProductPage(app: StoreApp, from: string): string | undefined {
-  return app === 'signum' && EARNINGS_FROM.test(from) ? EARNINGS_CPP : undefined;
+  return app === 'signum' && EARNINGS_FROM.test(from) && !NOT_TICKER.test(from) ? EARNINGS_CPP : undefined;
 }
 
 const join = (url: string, qs: string) => `${url}${url.includes('?') ? '&' : '?'}${qs}`;

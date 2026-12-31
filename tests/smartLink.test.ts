@@ -89,13 +89,16 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
     assert.equal(appleUrlWithCampaign(base, 'threads', '129074309'), `${base}?pt=129074309&ct=threads&mt=8`);
     assert.equal(appleUrlWithCampaign(base, 'threads', null), base);
     assert.equal(appleUrlWithCampaign(base, null, '129074309'), base);
-    assert.equal(appleStoreUrl(base, 'home', 'signum', '129074309'), `${base}?ppid=a0522489-c6f8-4050-8e56-bc89b27f0927&pt=129074309&ct=home&mt=8`);
-    for (const tag of ['geeknews', 'threads', 'hf_datasets', 'naver_blog']) assert.ok(appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=8202cd7d-a522-41a8-b372-47e0e2806c8c&pt=1234&ct=' + tag + '&mt=8'), tag);
-    for (const tag of ['indiehackers', 'threads_jp', 'bluesky']) assert.ok(!appleStoreUrl(base, tag, 'signum', '1234').includes('ppid='), tag);
+    assert.equal(appleStoreUrl(base, 'home', 'signum', '129074309'), `${base}?pt=129074309&ct=home&mt=8`);
+    for (const tag of ['hf_datasets']) assert.ok(appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=8202cd7d-a522-41a8-b372-47e0e2806c8c&pt=1234&ct=' + tag + '&mt=8'), tag);
+    for (const tag of ['indiehackers', 'threads_jp', 'bluesky', 'geeknews', 'naver_blog', 'asamo_0101']) assert.ok(!appleStoreUrl(base, tag, 'signum', '1234').includes('ppid='), tag);
     // ★12/17 영어·일본어 실적 글 → 실적 CPP(733de44b). uc·wim 과 형식 밖 태그는 그대로.
     for (const tag of ['medium_mu1217', 'bsky_mu1217', 'note_mu1217']) assert.ok(appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b-12e6-4177-839d-f997945af2ae&pt=1234&ct=' + tag + '&mt=8'), tag);
     for (const tag of ['medium', 'note_', 'notes_mu']) assert.ok(!appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b'), tag);
     assert.ok(!appleStoreUrl(base, 'medium_mu1217', 'uc', '1234').includes('ppid=733de44b'));
+    // ★12/31 실적 화면·실적 글만 실적 CPP, 나머지 검색 화면·글은 기본 페이지
+    for (const tag of ['seo_nvda', 'seo_nvda_sticky', 'seo_brk_b', 'seo_earnings', 'seo_earnings_sticky', 'seo_earnmoves', 'seo_tool_expectedmove', 'seo_learn_bankearningsdates', 'note_bank0106']) assert.ok(appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b'), tag);
+    for (const tag of ['seo_dogs2027', 'seo_dogs2027_sticky', 'seo_splits2027', 'seo_split_nvda', 'seo_best2026', 'seo_ces', 'seo_ndx', 'seo_hours', 'seo_santa', 'seo_openai', 'seo_sg', 'seo_sg_top', 'seo_en', 'seo_washsale', 'note_dogs2027', 'medium_best2026', 'bsky_lastday']) assert.ok(!appleStoreUrl(base, tag, 'signum', '1234').includes('ppid='), tag);
     // ★12/21 채점표·시나리오 하단 바·매체 제안 링크 → 실적 CPP. 로케일 밖·접두만 같은 태그는 그대로.
     for (const tag of ['scorecard_en', 'scorecard_ja', 'scorecard_ko', 'scenario_en', 'us_score_pub', 'jp_score_pub']) assert.ok(appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b-12e6-4177-839d-f997945af2ae&pt=1234&ct=' + tag + '&mt=8'), tag);
     for (const tag of ['scorecard_fr', 'scorecard', 'kr_score_pub']) assert.ok(!appleStoreUrl(base, tag, 'signum', '1234').includes('ppid=733de44b'), tag);
@@ -107,9 +110,9 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
   await t('라우트 분기(/app): 아이폰 → App Store(ppid+pt+ct) · 안드 크롬 → Play(referrer) · PC → 넘겨주기 200 · 카톡 안드 인앱 → 앱 안 화면 200(2026-10-05) · 카톡 iOS → 302 · 미리보기 봇 → 카드', async () => {
     let r = await sg.GET(req('/app?from=home', UA.iphone));
     assert.equal(r.status, 302);
-    assert.equal(r.headers.get('location'), 'https://apps.apple.com/app/signum-hq-stock-market-intel/id6783130444?ppid=a0522489-c6f8-4050-8e56-bc89b27f0927&pt=129074309&ct=home&mt=8');
+    assert.equal(r.headers.get('location'), 'https://apps.apple.com/app/signum-hq-stock-market-intel/id6783130444?pt=129074309&ct=home&mt=8');
     r = await sg.GET(req('/app?from=threads', UA.instaIos));
-    assert.ok(r.headers.get('location')!.endsWith('?ppid=8202cd7d-a522-41a8-b372-47e0e2806c8c&pt=129074309&ct=threads&mt=8'));
+    assert.ok(r.headers.get('location')!.endsWith('id6783130444?pt=129074309&ct=threads&mt=8'));
     r = await sg.GET(req('/app?from=geeknews&l=ko', UA.android));
     assert.equal(r.status, 302);
     assert.equal(r.headers.get('location'), 'https://play.google.com/store/apps/details?id=com.signumhq.app&referrer=utm_source%3Dgeeknews%26utm_medium%3Dsmartlink%26utm_campaign%3Dsignumhq_web');
@@ -260,7 +263,7 @@ const t = async (name: string, fn: () => void | Promise<void>) => {
     assert.equal(clickKey('code', 'threads', '2026-10-04', 'production'), 'clk:code:threads:2026-10-04');
     for (const bad of ['AB', 'abc-123', 'X'.repeat(41)]) {
       const r = await sg.GET(req(`/app?from=home&code=${bad}`, UA.iphone));
-      assert.equal(r.headers.get('location'), 'https://apps.apple.com/app/signum-hq-stock-market-intel/id6783130444?ppid=a0522489-c6f8-4050-8e56-bc89b27f0927&pt=129074309&ct=home&mt=8', bad);
+      assert.equal(r.headers.get('location'), 'https://apps.apple.com/app/signum-hq-stock-market-intel/id6783130444?pt=129074309&ct=home&mt=8', bad);
     }
   });
   // ── ★2026-10-05 안드로이드 «앱 안 브라우저» → intent 단추 화면(lib/marketing/androidInApp.ts) — 크롬·삼성·아이폰·PC·봇·우리 앱은 예전 그대로 ──
