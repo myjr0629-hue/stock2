@@ -12,7 +12,7 @@ test('자료 화면 앱 띠 — 서버 HTML 은 비어 있고 화면마다 표�
     assert.ok(el.props.button && el.props.sub && el.props.closeLabel);
     assert.equal(renderToStaticMarkup(el), '');
   }
-  for (const p of ['dogs-of-the-dow-2027', 'stock-splits-2027', 'stock-split-history/[symbol]']) {
-    assert.match(readFileSync(`src/app/[locale]/${p}/page.tsx`, 'utf8'), /<WhyAppBar l=\{l\} from=/);
+  for (const p of ['dogs-of-the-dow-2027', 'stock-splits-2027', 'stock-split-history/[symbol]', 'my-2026']) {
+    assert.match(readFileSync(`src/app/[locale]/${p}/page.tsx`, 'utf8'), /<WhyAppBar l=\{l\} from=/, p);
   }
 });
