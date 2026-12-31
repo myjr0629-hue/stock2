@@ -232,6 +232,15 @@ test('only an exact translation of the lead dollar amount or share count passes'
         { ko: line.ko }, { en: priced.en.replace('$1', '$11') }, { en: priced.en.replace('$1 billion', '1 billion shares') },
         { ko: priced.ko.replace('공급', '3년 공급') },
     ]) assert.equal(reason(deal, { ...priced, ...patch }), 'number');
+    // 단위 없이 쓴 달러(«$50,000» = 5만 달러) — 12/31 MSTR
+    const btc = make([article('Strategy Stock Surges as Bitcoin Rebounds Above $50,000', 'Benzinga')], 2.69, 'MSTR');
+    const coin = {
+        en: 'Strategy rose as bitcoin rebounded above $50,000.', ko: '스트래티지 주가는 비트코인이 5만 달러 위로 반등하면서 올랐습니다.',
+        ja: 'ストラテジーの株価は、ビットコインが5万ドルを上回って反発したことを受けて上昇しました。',
+    };
+    assert.equal(reason(btc, coin), 'pass');
+    for (const patch of [{ ko: coin.ko.replace('5만', '6만') }, { ja: coin.ja.replace('5万', '50万') }, { en: coin.en.replace('$50,000', '$500,000') }, { ko: coin.ko.replace('달러', '원') }])
+        assert.equal(reason(btc, { ...coin, ...patch }), 'number');
     const resale = article('IonQ sinks after registering 3.45 million shares for resale');
     const shares = {
         en: 'IonQ shares fell after the company registered 3.45 million shares for resale.',

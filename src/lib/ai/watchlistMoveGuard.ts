@@ -75,14 +75,15 @@ const banned = /감마|콜\s*월|풋\s*월|맥스페인|매수|매도|사세요|
 // equal dollar amount or share count in all three sentences and the lead title.
 function sameQuantity(line: MoveLine, title: string) {
     const [en, ko, ja] = [line.en, line.ko, line.ja].map(s => s.normalize('NFKC'));
-    if (![en, ko, ja].every(s => s.match(/\d+(?:\.\d+)?/g)?.length === 1)) return false;
-    const amount = /(?<![\w.,$+\-−])(?:\$\d+(?:\.\d{1,6})? (?:million|billion|trillion)|\d+(?:\.\d{1,6})? (?:million|billion) shares)\b/gi;
+    if (![en, ko, ja].every(s => s.match(/\d+(?:,\d{3})*(?:\.\d+)?/g)?.length === 1)) return false;
+    // «$50,000» 처럼 단위 없이 쓴 달러도 «5만 달러·5万ドル» 과 같은 값이면 같은 숫자다(12/31 MSTR 이유가 이것 때문에 버려졌다)
+    const amount = /(?<![\w.,$+\-−])(?:\$\d{1,3}(?:,\d{3})+(?![\d.,]*\d|\s*(?:thousand|million|billion|trillion))|\$\d+(?:\.\d{1,6})? (?:million|billion|trillion)|\d+(?:\.\d{1,6})? (?:million|billion) shares)\b/gi;
     const token = en.match(amount)?.[0].toLowerCase();
     if (!token || !title.normalize('NFKC').match(amount)?.some(s => s.toLowerCase() === token)) return false;
     const dollars = token.startsWith('$');
     if (!(dollars ? /(?<![\d.,$+\-−])\d+[만억조]\s*달러/ : /(?<![\d.,$+\-−])\d+[만억조]\s*주/).test(ko)
         || !(dollars ? /(?<![\d.,$+\-−])\d+[万億兆]ドル/ : /(?<![\d.,$+\-−])\d+[万億兆]株/).test(ja)) return false;
-    const [value] = sourceAmounts(token);
+    const [value] = /^\$[\d,]+$/.test(token) ? [Number(token.replace(/[$,]/g, ''))] : sourceAmounts(token);
     return Number.isSafeInteger(value) && value > 0 && translatedAmounts(ko, 'ko')[0] === value && translatedAmounts(ja, 'ja')[0] === value;
 }
 
