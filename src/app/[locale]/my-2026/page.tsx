@@ -20,7 +20,7 @@ const path = (l: string) => `/${l}/my-2026`;
 export async function generateMetadata({ params, searchParams }: P): Promise<Metadata> {
   const l = toLoc((await params).locale), c = MY_COPY[l], base = publicBase(), url = `${base}${path(l)}`, card = myCard(parsePicks((await searchParams).t));
   const q = card ? `?t=${card.picks.map((p) => p.t).join(',')}` : '';
-  const title = card ? `${c.h1}: ${moveText(card.avg)}` : c.title, description = card ? `${c.beat(card.beat)}. ${c.lead}` : c.desc, image = `${url}/og${q}`;
+  const title = card ? `${c.h1}: ${moveText(card.avg)}` : c.title, description = card ? `${c.beat(card.beat)}${l === 'ja' ? '。' : '. '}${c.lead}` : c.desc, image = `${url}/og${q}`;
   return {
     title, description, ...(card ? { robots: { index: false, follow: true } } : {}),
     alternates: { canonical: url, languages: { ...Object.fromEntries(EP_LOCALES.map((x) => [x, `${base}${path(x)}`])), 'x-default': `${base}${path('en')}` } },
