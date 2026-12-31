@@ -40,7 +40,7 @@ export function yearExtras(l: Loc) {
 }
 /** 많이 찾는 ETF 의 2026년 — 이름은 «무엇을 담는가» 한마디. SGOV 는 수익이 거의 분배금이라 가격 등락률이 뜻이 없어 뺀다 */
 const ETF_WHAT: Record<string, Record<Loc, string>> = {
-  SPY: { en: 'S&P 500', ko: 'S&P 500', ja: 'S&P500' }, VOO: { en: 'S&P 500 (Vanguard)', ko: 'S&P 500 (뱅가드)', ja: 'S&P500（バンガード）' }, VTI: { en: 'Total US market', ko: '미국 전체 시장', ja: '米国株全体' },
+  SPY: { en: 'S&P 500', ko: 'S&P 500', ja: 'S&P500' }, VOO: { en: 'S&P 500 (Vanguard)', ko: 'S&P 500 (뱅가드)', ja: 'S&P500（バンガード）' }, SPYM: { en: 'S&P 500 (lower fee)', ko: 'S&P 500 (낮은 보수)', ja: 'S&P500（低コスト）' }, VTI: { en: 'Total US market', ko: '미국 전체 시장', ja: '米国株全体' },
   QQQ: { en: 'Nasdaq-100', ko: '나스닥 100', ja: 'ナスダック100' }, QQQM: { en: 'Nasdaq-100 (lower fee)', ko: '나스닥 100 (낮은 보수)', ja: 'ナスダック100（低コスト）' }, DIA: { en: 'Dow Jones', ko: '다우존스', ja: 'ダウ平均' },
   IWM: { en: 'Russell 2000', ko: '러셀 2000', ja: 'ラッセル2000' }, SCHD: { en: 'US dividend stocks', ko: '미국 배당주', ja: '米国高配当株' }, SMH: { en: 'Semiconductors', ko: '반도체', ja: '半導体' },
   JEPI: { en: 'S&P 500 income', ko: 'S&P 500 월배당', ja: 'S&P500 毎月分配' }, JEPQ: { en: 'Nasdaq income', ko: '나스닥 월배당', ja: 'ナスダック 毎月分配' }, QLD: { en: '2x Nasdaq-100', ko: '나스닥 100 2배', ja: 'ナスダック100 2倍' },
