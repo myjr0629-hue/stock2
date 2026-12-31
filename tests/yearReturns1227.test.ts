@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import { SP500, SP_COPY, YEAR_COPY, stockYear, usd, yearReturns } from '../src/lib/seo/yearReturns';
+import { SP500, SP_COPY, YEAR_COPY, etfYear, stockYear, usd, yearReturns } from '../src/lib/seo/yearReturns';
 import { PV_GROUPS } from '../src/lib/marketing/pageViewHuman';
 import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
 
@@ -39,4 +39,12 @@ test('S&P 500 순위 — 편입 종목만, 제외 종목 수·문구·등록', (
   const a = { n: 492, top: 'Moderna (MRNA)', topPct: '+750.7%', second: 'Sandisk (SNDK)', secondPct: '+194.8%', last: 'Fair Isaac (FICO)', lastPct: '−62.4%', spy: '+8.6%', up: 320, median: '+5.0%', asOf: 'Dec 24', full: false };
   for (const l of ['en', 'ko', 'ja'] as const) { assert.match(SP_COPY[l].title(30, a), /S&P ?500/); assert.ok(SP_COPY[l].desc(a).length < 190, l); assert.notEqual(SP_COPY[l].link, YEAR_COPY[l].link); }
   assert.ok((PV_GROUPS as readonly string[]).includes('sp500_year')); assert.equal(isFoundingBarExcludedPath('/ja/sp500-stocks-2026'), true);
+});
+
+test('ETF 2026년 표 — 자료의 ETF 가 모두 이름을 갖고(SGOV 제외) 등락률 순, 세 언어', () => {
+  const d = JSON.parse(fs.readFileSync('src/data/yearReturns2026.json', 'utf8'));
+  for (const l of ['en', 'ko', 'ja'] as const) {
+    const r = etfYear(l); assert.equal(r.length, Object.keys(d.etfs).length); // -SGOV +SPY
+    assert.ok(r.every((x, i) => x.what && Number.isFinite(x.pct) && (!i || r[i - 1]!.pct >= x.pct)));
+  }
 });

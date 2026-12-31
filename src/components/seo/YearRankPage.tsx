@@ -13,7 +13,7 @@ import { NDX_COPY } from '@/lib/seo/ndxChanges';
 import { DIVIDEND_COPY } from '@/lib/seo/dividendYields';
 import { MOVES_COPY } from '@/lib/seo/earningsMoves';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
-import { SP500, SP_COPY, YEAR_COPY, dayText, moveText, stockName, usd, yearReturns, type DayMove } from '@/lib/seo/yearReturns';
+import { ETF_YEAR_COPY, SP500, SP_COPY, YEAR_COPY, dayText, etfYear, moveText, stockName, usd, yearReturns, type DayMove } from '@/lib/seo/yearReturns';
 import { WHY_BUSINESS_COPY, WHY_BUSINESS_PATH } from '@/lib/seo/whyBusiness';
 import { WhyAppBar } from './WhyAppBar';
 
@@ -96,6 +96,15 @@ export async function YearRankPage({ kind, locale }: { kind: YearRankKind; local
 
       <h2>{c.worstT(LOW)}</h2>
       {year(Y.ranks.slice(-LOW).reverse(), (i) => size - i)}
+
+      {kind === 'all' && <>
+        <h2>{ETF_YEAR_COPY[l].t}</h2>
+        <table>
+          <thead><tr><th scope="col">ETF</th><th scope="col">{c.col[1]}</th></tr></thead>
+          <tbody>{etfYear(l).map((r) => <tr key={r.t} data-etf={r.t}><td><b>{r.t}</b> · {r.what}<small>{`${usd(r.from)} → ${usd(r.to)}`}</small></td><td>{moveText(r.pct)}</td></tr>)}</tbody>
+        </table>
+        <p className="note">{ETF_YEAR_COPY[l].note}</p>
+      </>}
 
       {m7.length > 0 && <>
         <h2>{M7_COPY[l].t}</h2>

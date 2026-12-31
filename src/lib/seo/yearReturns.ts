@@ -38,6 +38,21 @@ export function yearExtras(l: Loc) {
   return { qqq: etf('QQQ'), dia: etf('DIA'), iwm: etf('IWM'), up: m.filter((r) => r.pct > 0).length, avg: moveText(m.reduce((x, r) => x + r.pct, 0) / m.length),
     list: m.map((r) => `${stockName(r.t, l)} ${moveText(r.pct)}`).join(l === 'ja' ? '、' : ', ') };
 }
+/** 많이 찾는 ETF 의 2026년 — 이름은 «무엇을 담는가» 한마디. SGOV 는 수익이 거의 분배금이라 가격 등락률이 뜻이 없어 뺀다 */
+const ETF_WHAT: Record<string, Record<Loc, string>> = {
+  SPY: { en: 'S&P 500', ko: 'S&P 500', ja: 'S&P500' }, VOO: { en: 'S&P 500 (Vanguard)', ko: 'S&P 500 (뱅가드)', ja: 'S&P500（バンガード）' }, VTI: { en: 'Total US market', ko: '미국 전체 시장', ja: '米国株全体' },
+  QQQ: { en: 'Nasdaq-100', ko: '나스닥 100', ja: 'ナスダック100' }, QQQM: { en: 'Nasdaq-100 (lower fee)', ko: '나스닥 100 (낮은 보수)', ja: 'ナスダック100（低コスト）' }, DIA: { en: 'Dow Jones', ko: '다우존스', ja: 'ダウ平均' },
+  IWM: { en: 'Russell 2000', ko: '러셀 2000', ja: 'ラッセル2000' }, SCHD: { en: 'US dividend stocks', ko: '미국 배당주', ja: '米国高配当株' }, SMH: { en: 'Semiconductors', ko: '반도체', ja: '半導体' },
+  JEPI: { en: 'S&P 500 income', ko: 'S&P 500 월배당', ja: 'S&P500 毎月分配' }, JEPQ: { en: 'Nasdaq income', ko: '나스닥 월배당', ja: 'ナスダック 毎月分配' }, QLD: { en: '2x Nasdaq-100', ko: '나스닥 100 2배', ja: 'ナスダック100 2倍' },
+  TQQQ: { en: '3x Nasdaq-100', ko: '나스닥 100 3배', ja: 'ナスダック100 3倍' }, SOXL: { en: '3x semiconductors', ko: '반도체 3배', ja: '半導体 3倍' }, TSLL: { en: '2x Tesla', ko: '테슬라 2배', ja: 'テスラ 2倍' },
+};
+export const etfYear = (l: Loc) => Object.entries({ ...DATA.etfs, SPY: DATA.spy }).filter(([t]) => ETF_WHAT[t])
+  .map(([t, [from, to]]) => ({ t, what: ETF_WHAT[t]![l], from, to, pct: pctOf(from, to) })).sort((x, y) => y.pct - x.pct);
+export const ETF_YEAR_COPY: Record<Loc, { t: string; note: string }> = {
+  en: { t: 'How QQQ, VOO, SCHD and other ETFs did in 2026', note: 'Popular US-listed ETFs, not a ranking of every ETF. Price change only, so funds that pay out a lot, such as JEPI, JEPQ and SCHD, returned more than shown.' },
+  ko: { t: 'QQQ·VOO·SCHD 등 미국 ETF 2026년 수익률', note: '많이 찾는 미국 ETF만 모았으며 전체 ETF 순위는 아닙니다. 가격 등락률이라 배당은 빠져 있습니다. JEPI, JEPQ, SCHD처럼 배당이 많은 ETF의 실제 수익률은 이보다 높습니다.' },
+  ja: { t: 'QQQ・VOO・SCHDなど米国ETFの2026年の騰落率', note: 'よく見られる米国ETFだけを並べたもので、全ETFのランキングではありません。価格の騰落率で、分配金は含みません。JEPI、JEPQ、SCHDのように分配金が多いETFの実際のリターンはこれより高くなります。' },
+};
 export const usd = (n: number) => `$${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 
 type In = { n: number; top: string; topPct: string; second: string; secondPct: string; last: string; lastPct: string; spy: string; up: number; median: string; asOf: string; full: boolean };
