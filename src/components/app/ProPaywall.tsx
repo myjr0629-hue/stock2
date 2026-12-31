@@ -51,7 +51,8 @@ import { getProSnapshot } from '@/lib/app/proEntitlement';
 import { CODE_MISS_INLINE_CLEAR_EVENT, CODE_MISS_INLINE_EVENT, type CodeMissInlineDetail } from '@/lib/app/codeMissInline';
 import { currentOneStock, oneStockCopy, type AskAction } from '@/lib/app/oneStock';
 import { gateReceiptCopy } from '@/lib/app/gateReceiptCopy';
-import { GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
+import { GATE_AD_BACK, GATE_VALUE_BRIDGE, type GateValue } from '@/lib/app/gateValue';
+import { adPassUsedBefore } from '@/lib/app/hardGateAdPass';
 import { type Day0Route, isMorePlayRetrySource, isPlayNoticeSource, type PlayNoticeArm, isGateValueSurface, type FirstAction, type GateVariant, type GateOffer, type FunnelSrc } from '@/lib/app/funnelSchema';
 import type { PlanId } from '@/config/iap';
 import { hardGateOfferEvent } from '@/lib/app/hardGateOffer';
@@ -557,7 +558,11 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
   // ★12/10 만료가 지난 카드(장후 발표 카드를 받은 뒤 고정 시각이 지난 복귀 등)는 그리지 않는다.
   //   판정 시각은 화면이 열린 순간 하나로 고정 — 같은 방문의 열림·버튼이 같은 변형으로 집계되게(검토 12100849 ②)
   const [openedAt] = useState(() => Date.now());
-  const card = (onAskAction || isGateValueSurface(funnelSrc)) && value?.locale === loc && !(value.expiresAt != null && value.expiresAt <= openedAt) ? value : null;
+  // ★1/1 광고로 하루를 쓴 적이 있고 7일 체험을 받을 수 있는 사람 — 종목 카드 대신 «체험하면 광고 없이 7일». 열린 순간 한 번만 정한다.
+  const [adBack] = useState<GateValue | null>(() => (funnelSrc === 'hard_gate' || funnelSrc === 'hard_gate_all') && !onS1Shown
+    && !!offersProp?.some(o => o.trialDays === 7 && !!o.priceString?.trim()) && adPassUsedBefore()
+    ? { locale: loc, ticker: '', why: GATE_AD_BACK[loc][0], kind: 'adback' } : null);
+  const card = adBack?.locale === loc ? adBack : (onAskAction || isGateValueSurface(funnelSrc)) && value?.locale === loc && !(value.expiresAt != null && value.expiresAt <= openedAt) ? value : null;
   const variant: GateVariant | undefined = isGateValueSurface(funnelSrc) ? (card ? (card.kind ?? 'value') : 'base') : undefined;
   // ★12/14 iOS 만 — 안드는 결제 수단 예고 실험(12/17 판독) 중이고, 영어+Play 안내에서 주 버튼이 375×667 첫 화면 밖으로 밀린다(fix2 계산 −31px).
   const [receiptIos] = useState(() => shellPlatform() === 'ios');
@@ -1203,9 +1208,9 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
 
         {oneStockTicker && funnelSrc === 'hard_gate_onestock' && <p data-one-stock-gate="" className={s.gateValue}>{oneStockCopy(loc).gate(oneStockTicker, (trialDays ?? 0) > 0)}</p>}
         {card && <div className={s.gateValue} data-gate-value="">
-          <p className={s.gateInsight}><strong>{card.ticker}</strong> · {card.why}</p>
+          <p className={s.gateInsight}>{card.kind !== 'adback' && <><strong>{card.ticker}</strong> · </>}{card.why}</p>
           {receipt && <p className={s.fine} data-gate-receipt="">{receipt}</p>}
-          <p className={s.gateBridge}>{GATE_VALUE_BRIDGE[loc]}</p>
+          <p className={s.gateBridge}>{card.kind === 'adback' ? GATE_AD_BACK[loc][1] : GATE_VALUE_BRIDGE[loc]}</p>
         </div>}
 
         {/* ★11/11 체험 만료 뒤 — «체험 동안»(실제 값만) · «무료 플랜에서 달라지는 것». 없는 값의 줄은 lib/app/trialExpired 가 뺀다 */}

@@ -220,7 +220,8 @@ test(`${platform} ${src} ${required}편 실제 호스트·시트·보상·ET 만
   now = Date.parse('2026-12-01T05:00:00Z');
   await resume();
   await act(async () => { await new Promise(r => setImmediate(r)); });
-  assert.equal(html(), original);
+  if (src !== 'hard_gate_onestock') assert.match(html(), /<div data-gate-value=""><p>지난번에는 광고를 보고 PRO를 하루 쓰셨습니다\.<\/p>/);
+  assert.equal(html().replace(/<div data-gate-value="">.*?<\/div>/, ''), original, '다음 날은 광고 이용 경험 카드 한 장만 다르다');
   assert.equal(adPassGranted(adPassDay()), false);
 
   // 스위치 off 뒤 도착한 광고 콜백은 보상을 주지 않는다.

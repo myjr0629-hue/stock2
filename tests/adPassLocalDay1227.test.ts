@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { adPassDay, adPassGranted, canOfferAdPass, completedAdPassAds, confirmReducedRequirement, nextAdPassMidnight,
+import { GATE_AD_BACK } from '../src/lib/app/gateValue';
+import { gateFunnelDetail } from '../src/lib/app/funnelSchema';
+import { adPassDay, adPassGranted, adPassUsedBefore, canOfferAdPass, completedAdPassAds, confirmReducedRequirement, nextAdPassMidnight,
   recordAdPassReward, recordGateCancel, recordGateView } from '../src/lib/app/hardGateAdPass';
 
 const KEY = 'signumhq.app.hardGate.adPass.';
@@ -90,4 +92,19 @@ test('이용권을 보는 모든 화면은 같은 하루를 쓰고, 별도 규�
     assert.ok(reads.every(call => call === 'adPassGranted(adPassDay()' || call === 'adPassGranted(today)'), file);
   }
   assert.doesNotMatch(readFileSync('src/services/gateExitOffer.ts', 'utf8'), /adPassDay/);
+});
+
+test('광고로 하루 이용한 적 — 받은 날은 아니고 다음 날부터, 받은 적 없거나 값이 깨지면 아니다', t => {
+  const { saved, go } = device(t, 'Asia/Seoul', '2026-12-31T09:00:00+09:00');
+  assert.equal(adPassUsedBefore(), false, '받은 적 없음');
+  assert.equal(watch(), 'granted'); assert.equal(adPassUsedBefore(), false, '오늘 이용 중');
+  go('2027-01-01T00:00:00+09:00'); assert.equal(adPassUsedBefore(), true);
+  go('2027-01-20T09:00:00+09:00'); assert.equal(adPassUsedBefore(), true);
+  saved.set(KEY + 'granted', '2026-12-20'); assert.equal(adPassUsedBefore(), true, '예전 형식 날짜');
+  saved.set(KEY + 'granted', 'x'); assert.equal(adPassUsedBefore(), false);
+  Reflect.deleteProperty(globalThis, 'window'); assert.equal(adPassUsedBefore(), false, '저장소 없음');
+});
+test('광고 이용 경험 카드 — 세 언어 두 줄, 계측 변형', () => {
+  for (const [a, b] of Object.values(GATE_AD_BACK)) { assert.ok(a.length < 60 && b.length < 60); assert.match(b, /7/); }
+  assert.deepEqual(gateFunnelDetail('cta', 'hard_gate_all', 'ko', 'adback'), { locale: 'ko', variant: 'adback' });
 });

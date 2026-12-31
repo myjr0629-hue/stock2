@@ -44,6 +44,11 @@ function write(key: AdPassField, value: string) {
 
 export function adPassGranted(day: string) { return onDay(read('granted'), day); }
 
+/** 지난 어느 날 광고를 보고 하루 이용을 받은 적이 있고 오늘은 아직인 사람 — 관문 카드가 «체험하면 광고 없이 7일»을 말해 줄 대상 */
+export function adPassUsedBefore(day: string = adPassDay()) {
+  return /^L?\d{4}-\d{2}-\d{2}$/.test(read('granted') ?? '') && !adPassGranted(day);
+}
+
 export function recordGateView(day: string) {
   return write(onDay(read('firstView'), day) ? 'repeatView' : 'firstView', day);
 }

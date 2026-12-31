@@ -15,8 +15,8 @@ function validReceipt(r: GateReceipt | undefined): r is GateReceipt {
     && typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date);
 }
 
-export const GATE_CARD_KINDS = ['mine', 'mineai', 'whypop'] as const;
-export type GateCardKind = (typeof GATE_CARD_KINDS)[number];
+export const GATE_CARD_KINDS = ['mine', 'mineai', 'whypop'] as const;   // 서버가 주는 카드
+export type GateCardKind = (typeof GATE_CARD_KINDS)[number] | 'adback';   // adback = ★1/1 기기 안에서만 — 광고로 하루 이용한 적이 있는 사람
 
 export interface GateValue {
   locale: Loc;
@@ -32,6 +32,13 @@ export const GATE_VALUE_BRIDGE: Record<Loc, string> = {
   ko: 'PRO에서 내 종목의 해석을 매일 확인하세요.',
   en: 'Get daily insights on your stocks with PRO.',
   ja: 'PROで気になる銘柄の解説を毎日チェック。',
+};
+
+/** ★2027-01-01 광고를 보고 하루 이용한 적이 있는 사람 — 12/27~31 iOS 기존 관문 22번 열림에 광고 시작 12·체험 0. 7일 체험을 받을 수 있을 때만 쓴다. */
+export const GATE_AD_BACK: Record<Loc, [string, string]> = {
+  ko: ['지난번에는 광고를 보고 PRO를 하루 쓰셨습니다.', '체험을 시작하면 7일 동안 광고 없이 씁니다.'],
+  en: ['Last time, you watched ads for one day of PRO.', 'The free trial gives you 7 days with no ads.'],
+  ja: ['前回は広告を見て、PROを1日使いました。', '体験を始めると、7日間は広告なしで使えます。'],
 };
 
 export const GATE_VALUE_MAX_AGE_MS = 72 * 3600_000;
