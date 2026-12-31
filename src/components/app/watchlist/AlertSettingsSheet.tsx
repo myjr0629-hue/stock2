@@ -24,6 +24,7 @@ import { levelOutOfRangeText } from '@/lib/optionLevelGate';
 import { wlCopy } from './copy';
 import { wlText } from './starActions';
 import { WlIcon, type WlIconName } from './icons';
+import { askLoudPushIfQuiet } from '@/lib/native/pushLoud';
 import s from './watchlist.module.css';
 
 const EV_META: Record<AlertEventId, { icon: WlIconName; tile: string; fill?: boolean }> = {
@@ -174,6 +175,7 @@ export function AlertSettingsSheet({ loc, ticker, levels, levelsOut, levelsDelay
       return;
     }
     dirty.current = true;
+    if (!(prefs.tickers[ticker] || []).includes(id)) void askLoudPushIfQuiet();
     setPrefs((p) => {
       const cur = new Set(p.tickers[ticker] || []);
       if (cur.has(id)) cur.delete(id); else cur.add(id);

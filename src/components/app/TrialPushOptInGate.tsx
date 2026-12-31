@@ -20,7 +20,7 @@ import { isNativeShell } from '@/lib/app/onboardingConfig';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { PRO_ACTIVATED_EVENT } from '@/lib/app/ratingMoments';
-import { checkPushPerm } from '@/lib/native/pushPerm';
+import { checkPushPermLoud } from '@/lib/native/pushPerm';
 import { freshCustomerInfo } from '@/lib/native/rcFresh';
 import {
   ONBOARDED_KEY, READ_RETRY_MAX, READ_RETRY_MS, REFRESH_MIN_MS, SHOW_STREAK, TICK_MS, TRIAL_VALUE_EVENT, VERIFY_MS,
@@ -84,7 +84,7 @@ export function TrialPushOptInGate() {
       // 보이기 직전 — 권한을 다시 읽고, 읽은 «뒤»의 화면 상태와 같은 트리거로 한 번 더(사이에 바뀌었으면 박자를 이어 간다)
       finalizing = true;
       try {
-        const p2 = await checkPushPerm();
+        const p2 = await checkPushPermLoud();
         if (!alive || run.done) return;
         // 막판 권한 읽기만 실패(모름) — 앞서 읽은 'prompt' 를 지우지 않고 박자를 처음부터 다시(멈추지 않게 · 관문 7차)
         if (p2 === 'unknown') { streak = { n: 0, trigger: null }; return; }
@@ -117,7 +117,7 @@ export function TrialPushOptInGate() {
       if (!document.querySelector('[aria-modal="true"]')) release ??= holdReoffer();
       reading = true;
       try {
-        const p = await checkPushPerm();
+        const p = await checkPushPermLoud();
         if (!alive) return;
         perm = p;
         // 체험을 모르는 채로 «멈출 것인가»만 먼저(웹·이미 봄·권한 정해짐 = 끝 · 권한 모름·설정 OFF = 이번엔 넘김)

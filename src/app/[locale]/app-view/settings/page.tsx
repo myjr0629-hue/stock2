@@ -31,6 +31,7 @@ import { WATCHLIST_PERSIST_KEYS } from '@/lib/app/watchlist';
 import { TRIAL_PUSH_OPTIN_KEY } from '@/lib/app/trialPushOptIn';
 import { openExternalUrl, openStoreReview, getNativeAppVersion, hapticImpact, isNativeApp, platform as nativePlatform } from '@/lib/native/capacitorBridge';
 import { promoShown, promoToast, toPromoLoc } from '@/lib/push/promoConsent';
+import { askLoudPushIfQuiet } from '@/lib/native/pushLoud';
 import s from './settings.module.css';
 
 function deviceTz(): string | null {
@@ -418,6 +419,7 @@ export default function SettingsPage() {
   }, []);
 
   const updatePrefs = useCallback((patch: Partial<typeof prefs>) => {
+    if (Object.values(patch).some(v => v === true)) void askLoudPushIfQuiet();
     setPrefs(prev => {
       const next = { ...prev, ...patch };
       savePrefs(next);

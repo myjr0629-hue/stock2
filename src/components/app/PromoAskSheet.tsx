@@ -18,6 +18,7 @@ import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { bfLive } from '@/lib/app/blackFriday';
 import { promoAskCopy, recordAnswer, type MiniStore, type PromoAskSrc } from '@/lib/app/promoAsk';
 import { savePromoConsent } from '@/lib/push/promoSave';
+import { askLoudPushIfQuiet } from '@/lib/native/pushLoud';
 
 function localStore(): MiniStore | null {
   try { return window.localStorage; } catch { return null; }
@@ -75,6 +76,7 @@ export function PromoAskSheet({ loc, src, onDone }: { loc: string; src: PromoAsk
     recordAnswer(localStore(), 'yes');
     trackFunnel('promo_ask_yes', { src });
     onDone('yes', true);
+    void askLoudPushIfQuiet();
   };
 
   return (

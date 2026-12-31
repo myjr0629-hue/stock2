@@ -16,7 +16,7 @@ import { useBannerSuppression } from '@/hooks/useBannerSuppression';
 import { isNativeShell } from '@/lib/app/onboardingConfig';
 import { readStoredPushPrefs } from '@/lib/push/prefs';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
-import { checkPushPerm } from '@/lib/native/pushPerm';
+import { checkPushPermLoud } from '@/lib/native/pushPerm';
 import { freshCustomerInfo } from '@/lib/native/rcFresh';
 import { VERIFY_MS, outcomeStage, prefsOff, runTrialPushAccept, trialFromInfo, trialPushCopy, type TrialInfo, type TrialPushSrc } from '@/lib/app/trialPushOptIn';
 import base from './AppFirstRunOnboarding.module.css';
@@ -36,7 +36,7 @@ export function TrialPushOptInSheet({ loc, src, trial, onClose }: { loc: string;
         if (!isNativeShell() || prefsOff(readStoredPushPrefs()) || trial.expiresAt <= Date.now()) return false;
         return trialFromInfo(await freshCustomerInfo(VERIFY_MS, { noCache: true }) as Parameters<typeof trialFromInfo>[0], Date.now()) !== null;
       },
-      checkPerm: checkPushPerm,
+      checkPerm: checkPushPermLoud,
       requestAndRegister: requestPushAndRegister,
     });
     const st = outcomeStage(o);

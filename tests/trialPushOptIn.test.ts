@@ -255,7 +255,7 @@ t('박자: 같은 트리거 show 가 2박자 연속일 때만 · 바뀌거나 �
 });
 t('판정기(소스): 권한 재확인 «뒤»의 화면으로 다시 판정 → 기록 성공 뒤에만 보임 · 아니면 박자 계속 · 체험 시작 이벤트로 다시 읽기', () => {
   const g = read('src/components/app/TrialPushOptInGate.tsx');
-  const p2 = g.indexOf('const p2 = await checkPushPerm();');
+  const p2 = g.indexOf('const p2 = await checkPushPermLoud();');
   const last = g.indexOf('const last = tickStep(snapshot(p2), trialValueSeen());');
   const claim = g.indexOf('if (!claimShown(store)) { finish(); return; }');
   assert.ok(p2 > 0 && p2 < last && last < claim && claim < g.indexOf("trackFunnel('trial_push_shown'"));
