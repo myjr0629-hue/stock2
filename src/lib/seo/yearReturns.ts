@@ -8,7 +8,7 @@ import type { Loc } from '@/lib/earningsWeek';
 
 /** [작년 마지막 종가, 최근 종가, 가장 오른 날, 등락률, 가장 내린 날, 등락률] */
 type Row = [number, number, string, number, string, number];
-type Data = { asOf: string; base: string; spy: [number, number]; rows: Record<string, Row> };
+type Data = { asOf: string; base: string; spy: [number, number]; etfs?: Record<string, [number, number]>; rows: Record<string, Row> };
 export type YearRank = { t: string; pct: number; from: number; to: number };
 export type DayMove = { t: string; date: string; pct: number };
 const DATA = raw as unknown as Data;
@@ -30,6 +30,14 @@ export function yearReturns(d: Data = DATA, only?: ReadonlySet<string>) {
     median: ranks.length % 2 ? ranks[m]!.pct : (ranks[m - 1]!.pct + ranks[m]!.pct) / 2,
   };
 }
+const MAG7 = ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'NVDA', 'TSLA'];
+/** 「나스닥·다우는?」「매그니피센트 7은?」 답 — 같은 자료의 지수 ETF 와 7종목. 배당 제외 */
+export function yearExtras(l: Loc) {
+  const e = DATA.etfs!, etf = (t: string) => moveText(pctOf(e[t]![0], e[t]![1]));
+  const m = MAG7.map((t) => ({ t, pct: pctOf(DATA.rows[t]![0], DATA.rows[t]![1]) })).sort((a, b) => b.pct - a.pct);
+  return { qqq: etf('QQQ'), dia: etf('DIA'), iwm: etf('IWM'), up: m.filter((r) => r.pct > 0).length, avg: moveText(m.reduce((x, r) => x + r.pct, 0) / m.length),
+    list: m.map((r) => `${stockName(r.t, l)} ${moveText(r.pct)}`).join(l === 'ja' ? '、' : ', ') };
+}
 export const usd = (n: number) => `$${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 
 type In = { n: number; top: string; topPct: string; second: string; secondPct: string; last: string; lastPct: string; spy: string; up: number; median: string; asOf: string; full: boolean };
@@ -49,6 +57,8 @@ export const YEAR_COPY: Record<Loc, YearCopy> = {
     faqT: 'Common questions', faq: (a) => [
       ['What is the best-performing stock of 2026?', `${a.top}, up ${a.topPct.replace('+', '')} ${a.full ? 'for the year' : `through ${a.asOf}`}, among the ${a.n} US stocks here.`],
       ['How did the S&P 500 do in 2026?', `The S&P 500 ETF (SPY) moved ${a.spy} ${a.full ? 'for the year' : `through ${a.asOf}`}, before dividends.`],
+      ['How did the Nasdaq and the Dow do in 2026?', `Nasdaq-100 ETF (QQQ): ${yearExtras('en').qqq}. Dow ETF (DIA): ${yearExtras('en').dia}. Russell 2000 ETF (IWM): ${yearExtras('en').iwm}. ${a.full ? 'Full year' : `Through ${a.asOf}`}, before dividends.`],
+      ['How did the Magnificent 7 do in 2026?', `${yearExtras('en').up} of the 7 rose, and the average was ${yearExtras('en').avg}. ${yearExtras('en').list}.`],
       ['Which stock fell the most?', `${a.last}, at ${a.lastPct}.`],
       ['Will 2026’s winners keep rising in 2027?', 'This list cannot tell you. It records what already happened.'],
     ],
@@ -64,6 +74,8 @@ export const YEAR_COPY: Record<Loc, YearCopy> = {
     faqT: '자주 묻는 질문', faq: (a) => [
       ['2026년에 가장 많이 오른 미국 주식은 무엇인가요?', `여기 있는 ${a.n}종목 가운데 ${a.top}입니다. ${a.asOf} 종가까지 ${a.topPct} 올랐습니다.`.replace('+', '')],
       ['2026년 S&P 500은 얼마나 올랐나요?', `S&P 500 ETF(SPY)는 ${a.asOf} 종가까지 ${a.spy}입니다. 배당은 뺀 값입니다.`],
+      ['2026년 나스닥과 다우는 얼마나 올랐나요?', `나스닥 100 ETF(QQQ) ${yearExtras('ko').qqq}, 다우 ETF(DIA) ${yearExtras('ko').dia}, 러셀 2000 ETF(IWM) ${yearExtras('ko').iwm}입니다. ${a.asOf} 종가까지이며 배당은 뺀 값입니다.`],
+      ['2026년 매그니피센트 7의 성적은요?', `7종목 가운데 ${yearExtras('ko').up}종목이 올랐고 평균은 ${yearExtras('ko').avg}입니다. ${yearExtras('ko').list}`],
       ['가장 많이 내린 종목은요?', `${a.last}입니다. ${a.lastPct}를 기록했습니다.`],
       ['2026년에 많이 오른 종목이 2027년에도 오를까요?', '이 순위로는 알 수 없습니다. 이미 지나간 결과만 보여 줍니다.'],
     ],
@@ -79,6 +91,8 @@ export const YEAR_COPY: Record<Loc, YearCopy> = {
     faqT: 'よくある質問', faq: (a) => [
       ['2026年に最も上がった米国株は？', `ここにある${a.n}銘柄の中では${a.top}です。${a.asOf}の終値までで${a.topPct}でした。`],
       ['2026年のS&P500はどのくらい上がった？', `S&P500のETF(SPY)は${a.asOf}の終値までで${a.spy}です。配当は含みません。`],
+      ['2026年のナスダックとダウはどのくらい上がった？', `ナスダック100のETF(QQQ)は${yearExtras('ja').qqq}、ダウのETF(DIA)は${yearExtras('ja').dia}、ラッセル2000のETF(IWM)は${yearExtras('ja').iwm}です。${a.asOf}の終値までで、配当は含みません。`],
+      ['2026年のマグニフィセント・セブンの成績は？', `7銘柄のうち${yearExtras('ja').up}銘柄が上昇し、平均は${yearExtras('ja').avg}でした。${yearExtras('ja').list}。`],
       ['最も下がった銘柄は？', `${a.last}で、${a.lastPct}でした。`],
       ['2026年に上がった銘柄は2027年も上がる？', 'この順位からは分かりません。すでに起きた結果だけを示しています。'],
     ],
@@ -90,7 +104,7 @@ export const SP_COPY: Record<Loc, YearCopy> = {
   en: {
     ...YEAR_COPY.en, link: 'Best and worst S&P 500 stocks of 2026', kicker: 'S&P 500 in 2026', h1: 'Best- and worst-performing S&P\u00a0500 stocks of 2026',
     // 12/31: 구글 검색어가 거의 다 «best performing stock (in) s&p 500 2026» — 그 말과 답을 제목에. 기준일은 설명 첫 문장에 있다
-    title: (_, a) => `Best-Performing S&P 500 Stocks of 2026: ${a.top} ${a.topPct}`,
+    title: (_, a) => `Best & Worst S&P 500 Stocks of 2026: ${a.top} ${a.topPct}`,
     desc: (a) => `S&P 500 stocks ranked by 2026 price change${a.full ? ' for the full year' : ` through ${a.asOf}`}. Best: ${a.top} ${a.topPct}. Worst: ${a.last} ${a.lastPct}. ${a.up} of ${a.n} are up; the median stock moved ${a.median}.`,
     lead: (a) => `Price change from the last close of 2025 to the ${a.asOf} close. ${a.up} of ${a.n} members are up. The median stock moved ${a.median}, against ${a.spy} for the index ETF (SPY).`,
     topT: (n) => `${n} best performers`, worstT: (n) => `${n} worst performers`,

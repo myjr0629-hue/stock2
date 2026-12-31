@@ -22,7 +22,7 @@ test('실자료 — 분할이 반영됐고(가격 단절 없음) 기업분리 �
 });
 test('문구 — 세 언어, 연간 확정 제목, 등록', () => {
   const a = { n: 533, top: 'Moderna (MRNA)', topPct: '+750.7%', second: 'Sandisk (SNDK)', secondPct: '+194.8%', last: 'NuScale Power (SMR)', lastPct: '−78.6%', spy: '+8.6%', up: 300, median: '+5.0%', asOf: 'Dec 24', full: false };
-  for (const l of ['en', 'ko', 'ja'] as const) { assert.ok(YEAR_COPY[l].desc(a).length < 190, l); assert.equal(YEAR_COPY[l].faq(a).length, 4); assert.doesNotMatch(YEAR_COPY[l].title(30, { ...a, full: true }), /Dec 24/); }
+  for (const l of ['en', 'ko', 'ja'] as const) { assert.ok(YEAR_COPY[l].desc(a).length < 190, l); assert.equal(YEAR_COPY[l].faq(a).length, 6); assert.doesNotMatch(YEAR_COPY[l].faq(a).flat().join(' '), /undefined|NaN/); assert.doesNotMatch(YEAR_COPY[l].title(30, { ...a, full: true }), /Dec 24/); }
   assert.ok((PV_GROUPS as readonly string[]).includes('best_stocks'));
   assert.equal(isFoundingBarExcludedPath('/ko/best-stocks-2026'), true);
   assert.match(fs.readFileSync('src/app/[locale]/layout.tsx', 'utf8'), /\|best-stocks-2026\|/);
