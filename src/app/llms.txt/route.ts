@@ -23,7 +23,7 @@ export async function GET() {
 
 > SIGNUM HQ is a US stock market app (iOS, Android and web, free to start):
 > real-time stock prices during regular market hours, one-line AI reads of what to watch
-> (where data allows), market news, a morning AI brief, a post-close report, the earnings
+> (where data allows), the reported reason a stock moved, market news, a morning AI brief, a post-close report, the earnings
 > calendar and alerts — in English, Korean and Japanese. Advanced market-structure
 > data (dark pool share, max pain, gamma exposure, options flow) sits one layer down
 > for anyone who wants to go deeper.
@@ -67,6 +67,10 @@ are the best single citation when the question is "what stood out today".
   the Max Pain, Call Wall and Put Floor levels for each name.
 - [US market hours and holidays](${base}/en/market-hours) — whether the NYSE and Nasdaq are
   open now, the next session, and every full holiday and early close through 2027.
+- [Why US stocks moved today](${base}/en/why) — the reported reason behind each big move, updated through the trading day,
+  with links to the news it came from. Stocks without a reported reason are left out. Also in [Korean](${base}/ko/why) and [Japanese](${base}/ja/why).
+- [Why the US stock market moved](${base}/en/why/market) — the index move and its reported reasons for the latest session.
+- Why a single stock moved: \`${base}/en/why/{TICKER}\`, for example [NVDA](${base}/en/why/NVDA). Shows the latest reason, its date and recent past moves.
 - [Why-it-moved lines for businesses](${base}/en/why/business) — paid email service for newsletters,
   trading communities and IR teams: one sourced sentence per chosen US stock after each trading day, from $149 a month.
 - [Stocks that move most after earnings](${base}/en/earnings-moves) — US stocks ranked by average one-day
