@@ -18,6 +18,11 @@ assert.equal(recapCopy(['AAPL', 'BAD'], 'en', data)!.title, 'AAPL in 2026: -10.0
 assert.equal(recapCopy(['MSFT'], 'ja', data)!.title, 'MSFTの2026年 0.0%');
 assert.equal(recapCopy(['QQQ', 'AAPL'], 'en', data)!.title, 'Best of your stocks in 2026: QQQ +20.0%');
 for (const empty of [undefined, [], ['ZZZZ'], ['SPY']]) assert.deepEqual([recapCopy(empty, 'en', data)!.ticker, recapCopy(empty, 'en', data)!.title], [null, 'S&P 500 ETF in 2026: +8.6%. And your stocks?']);
+// 가진 종목이 모두 내렸으면 1위라고 쓰지 않는다
+const fell = { ...data, rows: { ...data.rows, TSLA: [100, 80] } };
+assert.equal(recapCopy(['TSLA', 'AAPL'], 'ko', fell)!.title, '2026년 내 종목 중 가장 덜 내린 AAPL -10.0%');
+assert.equal(recapCopy(['TSLA', 'AAPL'], 'en', fell)!.title, 'Smallest drop of your stocks in 2026: AAPL -10.0%');
+assert.equal(recapCopy(['TSLA', 'AAPL'], 'ja', fell)!.title, '2026年に下げが最も小さかった登録銘柄 AAPL -10.0%');
 // SPY가 가장 높으면 1위라고 쓰지 않는다
 assert.equal(recapCopy(['SPY', 'AAPL'], 'en', data)!.title, 'AAPL in 2026: -10.0%');
 assert.doesNotMatch(recapCopy(['SPY', 'AAPL'], 'ko', data)!.body, /평균/);

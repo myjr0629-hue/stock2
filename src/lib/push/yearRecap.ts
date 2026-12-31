@@ -44,13 +44,15 @@ export function recapCopy(watchlist: unknown, locale: Loc, data: Data = DATA) {
   const t = best.ticker, p = pct(best.value);
   // SPY가 가장 높으면 «1위»라고 쓰지 않는다
   const ranked = mine.length > 1 && best === mine[0];
+  // 전부 내렸으면 «1위»가 아니라 «가장 덜 내린»
+  const down = best.value < 0;
   const avg = pct(mine.reduce((sum, x) => sum + x.value, 0) / mine.length);
   const [title, body] = {
-    ko: [ranked ? `내 종목 2026년 1위 ${t} ${p}` : `${t} 2026년 ${p}`,
+    ko: [ranked ? (down ? `2026년 내 종목 중 가장 덜 내린 ${t} ${p}` : `내 종목 2026년 1위 ${t} ${p}`) : `${t} 2026년 ${p}`,
       `${ranked ? `내 종목 평균은 ${avg}, ` : ''}S&P 500 ETF(SPY)는 ${s}입니다(배당 제외). 2026년 성적표를 확인해 보세요.`],
-    en: [ranked ? `Best of your stocks in 2026: ${t} ${p}` : `${t} in 2026: ${p}`,
+    en: [ranked ? (down ? `Smallest drop of your stocks in 2026: ${t} ${p}` : `Best of your stocks in 2026: ${t} ${p}`) : `${t} in 2026: ${p}`,
       `${ranked ? `Your average: ${avg}. ` : ''}S&P 500 ETF (SPY): ${s}, before dividends. See your 2026 report card.`],
-    ja: [ranked ? `登録銘柄の2026年1位 ${t} ${p}` : `${t}の2026年 ${p}`,
+    ja: [ranked ? (down ? `2026年に下げが最も小さかった登録銘柄 ${t} ${p}` : `登録銘柄の2026年1位 ${t} ${p}`) : `${t}の2026年 ${p}`,
       `${ranked ? `登録銘柄の平均は${avg}、` : ''}S&P 500 ETF（SPY）は${s}（配当除く）。2026年の成績表を見られます。`],
   }[locale];
   return { ticker: t, title, body };
