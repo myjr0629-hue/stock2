@@ -80,7 +80,9 @@ export interface LadderConfig {
      * primaryWhen(2026-11-10) = 이 문자열이 userPrompt 에 있을 때만 primary(같은 용도 안의 한 출력만 먼저 — 예: Guardian 중 Tactical). 없으면 primary 대로.
      *   primaryModel·primaryTimeoutMs = 그 출력(primaryWhen 일치)에만 쓰는 모델·시간 상한 — 같은 용도의 다른 출력은 model·timeoutMs 그대로(관문 11100248 ②).
      */
-    openai?: { model: string; effort?: OaEffort; timeoutMs: number; primary?: boolean; primaryWhen?: string; primaryModel?: string; primaryTimeoutMs?: number };
+    // extraCreditFirst(2026-12-31) = 증가분(예열)에서는 primary 를 쓰지 않는다. 예열은 기한 있는 크레딧을 쓰려고 도는데, OpenAI 가 먼저 받으면
+    //   페이싱 조절기가 «덜 썼다»고 보고 단계를 계속 올린다. 크레딧 단이 안 되면 예전처럼 OpenAI 로 간다. 사용자 호출의 순서는 그대로.
+    openai?: { model: string; effort?: OaEffort; timeoutMs: number; primary?: boolean; primaryWhen?: string; primaryModel?: string; primaryTimeoutMs?: number; extraCreditFirst?: boolean };
 }
 
 const defaultOpenai = { model: 'gpt-6-luna', timeoutMs: 20_000 };
@@ -112,7 +114,7 @@ export const LADDER_PURPOSES: Record<string, LadderConfig> = {
     //   36호출(종목 10 × 3언어 + 피드) 짝 비교: 깊이 종합 24.7 → 30.1 (+5.0, 95% CI [1.7, 8.3], 25/36 표본에서 우세) · 가드 23/36 동률 · 칸 초과 5/666 · 길이 ×1.12 · 호출당 $0.0011 → $0.0012
     //   ★2026-11-07 OpenAI gpt-6-luna 를 «먼저»(primary — Anthropic 크레딧 아끼기, 매달 갱신되는 OpenAI 크레딧 사용). 운영 실입력 9건(3종목×ko·en·ja):
     //   가드 9/9 vs Haiku 9/9 · p50 1.9s vs 1.4s · 호출당 $0.00022 vs $0.00059. 못 넘으면 예전 순서(Haiku 5.5 → …). 근거 QUALITY.md(signum-work/2026-11-07/openai)
-    UC: { effort: 'low', thinking: 'disabled', timeoutMs: 20_000, depth: true, depthWhen: 'HOW TO READ THE MONEY SIGNALS', openai: { model: 'gpt-6-luna', effort: 'none', timeoutMs: 12_000, primary: true } },
+    UC: { effort: 'low', thinking: 'disabled', timeoutMs: 20_000, depth: true, depthWhen: 'HOW TO READ THE MONEY SIGNALS', openai: { model: 'gpt-6-luna', effort: 'none', timeoutMs: 12_000, primary: true, extraCreditFirst: true } },
     //   UC 번역 보정(enforceLanguage): 8/8 vs 8/8 · p50 1.5s vs 5.9s
     UCTranslate: { effort: 'low', timeoutMs: 12_000, openai: defaultOpenai },
     //   뉴스 다이제스트(5건×3개 언어): 운영 가드(newsDigestGate) 8/8 vs 8/8 · 사고 끔 p50 13s vs 26s.
@@ -908,7 +910,7 @@ export async function runLadder(
         const useSonnet = !!cfg!.sonnet && (!fresh || freshTierAllowsSonnet());
         // OpenAI 단(2026-11-07): 설정이 있으면 ① 다음(primary 면 맨 앞). 증가분에서도 시도한다 — AWS 가 아니라 선불 크레딧이다.
         const oa: RungId[] = cfg!.openai ? ['oa'] : [];
-        const oaFirst = !!cfg!.openai?.primary && (!cfg!.openai.primaryWhen || req.userPrompt.includes(cfg!.openai.primaryWhen));
+        const oaFirst = !!cfg!.openai?.primary && !(fresh && cfg!.openai.extraCreditFirst) && (!cfg!.openai.primaryWhen || req.userPrompt.includes(cfg!.openai.primaryWhen));
         const head: RungId[] = oaFirst ? oa : [];
         const mid: RungId[] = oaFirst ? [] : oa;
         const rungs: RungId[] = [...head, ...(useSonnet && !whyRetry ? ['a55s' as const] : []), 'a55', ...(whyRetry ? ['a55s' as const] : []), ...mid, ...(fresh || cfg.creditOnly ? [] : ['b55i' as const, 'b55m' as const])];

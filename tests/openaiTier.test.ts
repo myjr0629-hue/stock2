@@ -221,12 +221,31 @@ const req = (over: Record<string, unknown> = {}) => ({ purpose: 'CrossSector', s
         assert.ok(Math.abs(oaPacedAllowanceUsd(170, Date.UTC(2027, 0, 1) - 1) - (170 + OA_PACE_SLACK_USD)) < 0.01);
         assert.ok(Math.abs(oaPacedAllowanceUsd(170, NOW) - (170 * 6.5 / 30 + OA_PACE_SLACK_USD)) < 1e-9);   // 11/7 12:00Z
     });
+    await t('12/31 UC 예열(증가분)은 크레딧 먼저, 안 되면 OpenAI · 사용자 호출은 OpenAI 먼저 그대로', async () => {
+        const a = mk({ allow: LADDER_PURPOSES, a: () => a55ok('A55') });
+        const x = await withFreshTier(() => runLadder(req({ purpose: 'UC' }), legacy(a.calls), a.deps));
+        assert.equal(x.text, 'A55'); assert.ok(!a.calls.includes('oa'));
+        _resetLadderStateForTest();
+        const b = mk({ allow: LADDER_PURPOSES, a: () => { throw new LadderRungError('server', 60, '500'); } });
+        const y = await withFreshTier(() => runLadder(req({ purpose: 'UC' }), legacy(b.calls), b.deps));
+        assert.equal(y.provider, 'oa');
+        _resetLadderStateForTest();
+        const c = mk({ allow: LADDER_PURPOSES, a: () => a55ok('A55') });
+        const z = await runLadder(req({ purpose: 'UC' }), legacy(c.calls), c.deps);
+        assert.equal(z.provider, 'oa');
+        _resetLadderStateForTest();
+    });
     await t('12/3 고르게 쓰기 — 진도 앞이면 증가분(UC 예열)만 OpenAI 를 건너뛰고, 필수(내 종목 AI 줄)·사용자 호출은 그대로', async () => {
         const spent = String(oaPacedAllowanceUsd(OA_DEFAULT_MONTHLY_CAP_USD, NOW) + 1);   // 상한($170)보다는 아래
         const m1 = mk({ allow: LADDER_PURPOSES, a: () => a55ok('A55') });
         await m1.store.setEx(OA_KEYS.cost(oaMonthId(NOW)), spent, 3600);
         const o1 = await withFreshTier(() => runLadder(req({ purpose: 'UC' }), legacy(m1.calls), m1.deps));
-        assert.ok(!m1.calls.includes('oa')); assert.ok(o1.trail.includes('oa:oa-pace')); assert.equal(o1.text, 'A55');
+        assert.ok(!m1.calls.includes('oa')); assert.equal(o1.text, 'A55');
+        _resetLadderStateForTest();
+        const m1b = mk({ allow: LADDER_PURPOSES, a: () => { throw new LadderRungError('server', 60, '500'); } });
+        await m1b.store.setEx(OA_KEYS.cost(oaMonthId(NOW)), spent, 3600);
+        await assert.rejects(withFreshTier(() => runLadder(req({ purpose: 'UC' }), legacy(m1b.calls), m1b.deps)), (e: any) => e.trail.includes('oa:oa-pace'));
+        assert.ok(!m1b.calls.includes('oa'));
         _resetLadderStateForTest();
         const m2 = mk({ allow: LADDER_PURPOSES, a: () => a55ok('A55') });
         await m2.store.setEx(OA_KEYS.cost(oaMonthId(NOW)), spent, 3600);
