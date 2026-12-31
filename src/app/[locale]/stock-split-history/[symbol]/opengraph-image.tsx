@@ -1,6 +1,6 @@
 // 공유 그림 — 기본 글꼴이 라틴 전용이라 글자는 영어만. (2026-12-27)
 import { ImageResponse } from 'next/og';
-import { afterPrice, bareName, histFacts, isSplitTicker, pastDate, splitHistory, splitSymbol } from '@/lib/seo/splitHistory';
+import { afterPrice, bareName, histFacts, isPreIpo, isSplitTicker, pastDate, splitHistory, splitSymbol } from '@/lib/seo/splitHistory';
 import { ratioText } from '@/lib/seo/stockSplits';
 import { usd } from '@/lib/seo/yearReturns';
 
@@ -16,7 +16,7 @@ export default async function SplitHistoryOg({ params }: { params: Promise<{ sym
   return new ImageResponse(
     <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', padding: '38px 48px', backgroundColor: '#FAF8F3', color: '#17191E' }}>
       <div style={{ display: 'flex', fontSize: 48, fontWeight: 700 }}>{`${bareName(t, 'en')} stock split history`}</div>
-      <div style={{ display: 'flex', fontSize: 24, color: '#55606B', marginTop: 6, marginBottom: 22 }}>{h.forward.length ? `1 original share is now ${a.shares} shares` : `Never split. Last close ${a.price}`}</div>
+      <div style={{ display: 'flex', fontSize: 24, color: '#55606B', marginTop: 6, marginBottom: 22 }}>{isPreIpo(t) ? 'Both splits came before the 2026 IPO' : h.forward.length ? `1 original share is now ${a.shares} shares` : `Never split. Last close ${a.price}`}</div>
       {rows.map((x) => { const after = afterPrice(x); return (
         <div key={x.date} style={{ display: 'flex', alignItems: 'center', height: 78, borderTop: '1px solid #E7E3DA' }}>
           <div style={{ display: 'flex', width: 300, fontSize: 30 }}>{pastDate(x, 'en')}</div>

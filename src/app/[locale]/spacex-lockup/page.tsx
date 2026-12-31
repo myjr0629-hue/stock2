@@ -7,6 +7,7 @@ import { EP_LOCALES, toLoc } from '@/lib/seo/earningsPage';
 import { NDX_COPY } from '@/lib/seo/ndxChanges';
 import { OPENAI_COPY } from '@/lib/seo/openaiIpo';
 import { LOCKUP_CSS, RANK_CSS } from '@/lib/seo/rankPageCss';
+import { splitLink, splitPath } from '@/lib/seo/splitHistory';
 import { dayMove, DONE, pct1, shares, SPCX_COPY, spcxState, stepLabel } from '@/lib/seo/spcxLockup';
 import { longDate } from '@/lib/seo/stockSplits';
 import { whyPath } from '@/lib/seo/whyPage';
@@ -90,6 +91,7 @@ export default async function SpcxLockupPage({ params }: Props) {
       <div className="mv-more">
         <a href={`/${l}/earnings/SPCX`}>{c.earnings}</a>
         <a href={whyPath(l, 'SPCX')}>{c.why}</a>
+        <a href={splitPath(l, 'SPCX')}>{splitLink('SPCX', l)}</a>
         <a href={`/${l}/anthropic-lockup`}>{ANT_COPY[l].link}</a>
         <a href={`/${l}/openai-ipo`}>{OPENAI_COPY[l].link}</a>
         <a href={`/${l}/nasdaq-100-changes`}>{NDX_COPY[l].link}</a>

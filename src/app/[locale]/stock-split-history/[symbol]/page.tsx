@@ -6,7 +6,7 @@ import { markPageView } from '@/lib/marketing/pageViewMark';
 import { EP_LOCALES, earningsPath, isEarningsPageTicker, toLoc } from '@/lib/seo/earningsPage';
 import { WhyAppBar } from '@/components/seo/WhyAppBar';
 import { RANK_CSS } from '@/lib/seo/rankPageCss';
-import { HIST_COPY, SPLIT_TICKERS, afterPrice, bareName, histFacts, isSplitTicker, pastDate, splitHistory, splitPath as path, splitSymbol } from '@/lib/seo/splitHistory';
+import { histCopy, SPLIT_TICKERS, afterPrice, bareName, histFacts, isSplitTicker, pastDate, splitHistory, splitPath as path, splitSymbol } from '@/lib/seo/splitHistory';
 import { SPLIT_HUB_COPY, splitHubPath } from '@/lib/seo/splitHub';
 import { ratioText } from '@/lib/seo/stockSplits';
 import { usd } from '@/lib/seo/yearReturns';
@@ -26,7 +26,7 @@ const CSS = `
 
 export async function generateMetadata({ params }: P): Promise<Metadata> {
   const p = await params, l = toLoc(p.locale), t = splitSymbol(p.symbol); if (!isSplitTicker(t)) return {};
-  const c = HIST_COPY[l], a = histFacts(t, l), base = publicBase(), url = `${base}${path(l, t)}`, title = c.title(a), description = c.desc(a);
+  const c = histCopy(l, t), a = histFacts(t, l), base = publicBase(), url = `${base}${path(l, t)}`, title = c.title(a), description = c.desc(a);
   return {
     title, description,
     alternates: { canonical: url, languages: { ...Object.fromEntries(EP_LOCALES.map((x) => [x, `${base}${path(x, t)}`])), 'x-default': `${base}${path('en', t)}` } },
@@ -38,7 +38,7 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
 export default async function SplitHistoryPage({ params }: P) {
   const p = await params, l = toLoc(p.locale), t = splitSymbol(p.symbol); if (!isSplitTicker(t)) notFound();
   if (decodeURIComponent(p.symbol) !== t.replace('.', '-')) permanentRedirect(path(l, t));
-  const c = HIST_COPY[l], base = publicBase(), h = splitHistory(t), a = histFacts(t, l), faq = c.faq(a);
+  const c = histCopy(l, t), base = publicBase(), h = splitHistory(t), a = histFacts(t, l), faq = c.faq(a);
   await markPageView('split_history', l);
   const ld = { '@context': 'https://schema.org', '@graph': [
     { '@type': 'FAQPage', inLanguage: l, mainEntity: [[c.nextT(a), c.next(a)] as [string, string], ...faq].map(([q, x]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: x } })) },

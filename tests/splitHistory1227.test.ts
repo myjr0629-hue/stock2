@@ -4,13 +4,13 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import raw from '../src/data/splitHistory.json';
 import all from '../src/data/stockSplits2027.json';
-import { HIST_COPY, SPLIT_TICKERS, afterPrice, histFacts, splitHistory, splitLink } from '../src/lib/seo/splitHistory';
+import { histCopy, SPLIT_TICKERS, afterPrice, histFacts, splitHistory, splitLink } from '../src/lib/seo/splitHistory';
 import { SPLIT_HUB_COPY, splitHubFacts, splitHubPath, splitHubRows } from '../src/lib/seo/splitHub';
 import { PV_GROUPS } from '../src/lib/marketing/pageViewHuman';
 import { isFoundingBarExcludedPath } from '../src/components/landing/foundingBarExclude';
 
 test('자료 — 형식·날짜 중복 없음, 2026년 분할은 일정표와 같고 마지막 분할 연도도 같다', () => {
-  assert.equal(SPLIT_TICKERS.length, 30);
+  assert.equal(SPLIT_TICKERS.length, 31);
   for (const [t, rows] of Object.entries(raw.rows as Record<string, { date: string; ratio: string; before?: number }[]>)) {
     assert.equal(new Set(rows.map((r) => r.date)).size, rows.length, t);
     for (const r of rows) { assert.match(r.date, /^(19|20)\d\d-\d\d-\d\d$/, t); assert.match(r.ratio, /^\d+:\d+$/, t); if (r.before != null) assert.ok(r.before > 5 && r.before < 7000, t); }
@@ -25,7 +25,7 @@ test('계산 — 엔비디아 1주는 480주, 분할 뒤 가격', () => {
 });
 test('문구 — 모든 종목·세 언어', () => {
   for (const t of SPLIT_TICKERS) for (const l of ['en', 'ko', 'ja'] as const) {
-    const a = histFacts(t, l), c = HIST_COPY[l], s = [c.title(a), c.h1(a), c.desc(a), c.lead(a), c.next(a), c.note(a), ...c.stats(a).flat(), ...c.faq(a).flat()].join(' ');
+    const a = histFacts(t, l), c = histCopy(l, t), s = [c.title(a), c.h1(a), c.desc(a), c.lead(a), c.next(a), c.note(a), ...c.stats(a).flat(), ...c.faq(a).flat()].join(' ');
     assert.doesNotMatch(s, /undefined|NaN|null|Infinity/, `${t} ${l}`); assert.ok(c.title(a).length < 80, `${t} ${l} ${c.title(a).length}`); assert.ok(c.desc(a).length < 200, `${t} ${l}`);
   }
   assert.equal(splitLink('NVDA', 'ko'), '엔비디아 액면분할 역사'); assert.equal(splitLink('ZZZZ', 'en'), null);
@@ -43,4 +43,9 @@ test('모음 화면 — 30개·최근 분할 순·세 언어 문구·등록', ()
     assert.equal(isFoundingBarExcludedPath(splitHubPath(l)), true);
   }
   assert.match(fs.readFileSync('src/lib/seo/sitemap.ts', 'utf8'), /splitHubPath\(loc\)/);
+});
+
+test('스페이스X — 상장 전 두 번, 모음에는 없고 자기 화면은 공모가를 시세처럼 쓰지 않는다', () => {
+  assert.equal(splitHistory('SPCX').factor, 50); assert.ok(!splitHubRows('en').some((r) => r.t === 'SPCX'));
+  for (const l of ['en', 'ko', 'ja'] as const) { const a = histFacts('SPCX', l), c = histCopy(l, 'SPCX'); assert.doesNotMatch([c.desc(a), c.lead(a), c.next(a), c.note(a), ...c.stats(a).flat()].join(' '), /\$/); }
 });

@@ -1,6 +1,6 @@
 // 액면분할 기록 모음 — /stock-split-history. splitHistory.json 만 쓰는 순수 함수. (2026-12-27)
 import type { Loc } from '@/lib/earningsWeek';
-import { SPLIT_TICKERS, bareName, histFacts, pastDate, splitHistory } from '@/lib/seo/splitHistory';
+import { LISTED_SPLITS, bareName, histFacts, pastDate, splitHistory } from '@/lib/seo/splitHistory';
 import { ratioText } from '@/lib/seo/stockSplits';
 
 export const splitHubPath = (l: string) => `/${l}/stock-split-history`;
@@ -8,7 +8,7 @@ export type HubRow = { t: string; name: string; n: number; rev: number; date: st
 
 /** 최근에 분할한 순서, 한 번도 안 한 종목은 맨 아래 */
 export function splitHubRows(l: Loc, now = Date.now()): HubRow[] {
-  return SPLIT_TICKERS.map((t) => {
+  return LISTED_SPLITS.map((t) => {
     const h = splitHistory(t, now), f = h.forward[0];
     return { t, name: bareName(t, l), n: h.forward.length, rev: h.reverse.length, date: f ? pastDate(f, l) : '', ratio: f ? ratioText(f.ratio, l) : '', shares: histFacts(t, l, now).shares, factor: h.factor, iso: f?.date ?? '' };
   }).sort((a, b) => b.iso.localeCompare(a.iso) || a.name.localeCompare(b.name));

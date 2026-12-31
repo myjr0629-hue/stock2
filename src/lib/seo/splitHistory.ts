@@ -9,8 +9,14 @@ import { dayText, stockName, usd, yearReturns } from '@/lib/seo/yearReturns';
 export type Past = { date: string; ratio: string; before?: number; /** 날짜를 한 출처로만 확인 — 연도만 보인다 */ y?: 1 };
 export const pastDate = (p: Past, l: Loc) => (p.y ? { en: p.date.slice(0, 4), ko: `${p.date.slice(0, 4)}년`, ja: `${p.date.slice(0, 4)}年` }[l] : longDate(p.date, l));
 const D = raw as unknown as { checked: string; rows: Record<string, Past[]> };
-export const SPLIT_TICKERS: readonly string[] = Object.keys(D.rows);
-export const isSplitTicker = (t: string) => Object.hasOwn(D.rows, t);
+/** 상장한 회사의 기록(모음 화면은 이것만) */
+export const LISTED_SPLITS: readonly string[] = Object.keys(D.rows);
+/** 상장 «전»에만 나눈 회사 — SpaceX. 2022년 10:1(CNBC 가 본 사내 메일), 2026년 5월 5:1(6월 말 분기 보고서·블룸버그). 확인일 2027-01-01, 거래소 분할 기록 0 */
+const PRE_IPO: Record<string, Past[]> = { SPCX: [{ date: '2026-05-01', ratio: '5:1', y: 1 }, { date: '2022-02-01', ratio: '10:1', y: 1 }] };
+export const isPreIpo = (t: string) => Object.hasOwn(PRE_IPO, t);
+const rowsOf = (t: string) => D.rows[t] ?? PRE_IPO[t];
+export const SPLIT_TICKERS: readonly string[] = [...LISTED_SPLITS, ...Object.keys(PRE_IPO)];
+export const isSplitTicker = (t: string) => rowsOf(t) != null && Object.hasOwn({ ...D.rows, ...PRE_IPO }, t);
 /** 주소에는 점을 쓰지 않는다(점이 든 주소는 언어 처리에서 빠진다) — BRK.B ↔ BRK-B */
 export const splitPath = (l: string, t: string) => `/${l}/stock-split-history/${t.replace('.', '-')}`;
 export const splitSymbol = (s: string) => decodeURIComponent(s).toUpperCase().replace('-', '.');
@@ -20,6 +26,7 @@ const num = (n: number) => { const x = Math.round(n * 100) / 100; return x.toLoc
 const SAY: Record<string, Partial<Record<Loc, string>>> = {
   COST: { en: 'Costco' }, META: { en: 'Meta' }, GOOGL: { en: 'Google', ko: '구글', ja: 'グーグル' }, PLTR: { en: 'Palantir', ja: 'パランティア' }, AMD: { en: 'AMD' }, MU: { en: 'Micron' },
   SMCI: { en: 'Super Micro' }, CMG: { en: 'Chipotle', ko: '치폴레', ja: 'チポトレ' }, 'BRK.B': { en: 'Berkshire Hathaway', ko: '버크셔 해서웨이', ja: 'バークシャー・ハサウェイ' },
+  SPCX: { en: 'SpaceX', ko: '스페이스X', ja: 'スペースX' },
   ORLY: { en: "O'Reilly", ko: '오라일리', ja: 'オライリー' },
 };
 /** 「엔비디아(NVDA)」에서 이름만 */
@@ -29,7 +36,7 @@ export const splitLink = (t: string, l: Loc) => (isSplitTicker(t) ? { en: `${bar
 const fullName = (t: string, l: Loc) => { const n = bareName(t, l); return n === t ? n : `${n}${l === 'en' ? ' ' : ''}(${t})`; };
 
 export function splitHistory(t: string, now = Date.now()) {
-  const past = [...D.rows[t]!].sort((a, b) => b.date.localeCompare(a.date)), price = yearReturns().ranks.find((r) => r.t === t)?.to;
+  const past = [...rowsOf(t)!].sort((a, b) => b.date.localeCompare(a.date)), price = yearReturns().ranks.find((r) => r.t === t)?.to ?? (isPreIpo(t) ? 135 : undefined);   // 상장 전 분할만 있는 회사는 공모가 — 문구는 SPCX_HIST 가 따로 쓴다
   if (price == null) throw new Error(`가격 없음 ${t}`);
   const factor = past.reduce((s, x) => { const [a, b] = parts(x.ratio); return (s * a) / b; }, 1), forward = past.filter((x) => { const [a, b] = parts(x.ratio); return a > b; });
   return { t, past, forward, reverse: past.filter((x) => !forward.includes(x)), factor, price, one: price * factor, next: stockSplits(now).up.find((s) => s.t === t) ?? null, asOf: yearReturns().asOf, checked: D.checked };
@@ -94,3 +101,50 @@ export const HIST_COPY: Record<Loc, Copy> = {
     appT: () => '保有銘柄が動いた理由を一行で見る', app: '無料アプリを入手', appNote: 'iPhone・Android', all: '2027年の米国株の株式分割予定', others: 'ほかの銘柄', disc: '情報提供のみを目的とし、投資助言ではありません。',
   },
 };
+
+/** SpaceX 전용 문구 — 분할이 모두 상장 전이라 «분할 전 종가»·«처음 1주의 지금 값»을 쓰지 않는다 */
+const SPCX_HIST: Record<Loc, Partial<Copy>> = {
+  en: {
+    title: () => 'SpaceX Stock Split History: 5-for-1 in 2026, 10-for-1 in 2022',
+    desc: () => 'SpaceX (SPCX) split its stock twice before the IPO: 10-for-1 in 2022 and 5-for-1 in May 2026. It has not split since listing, and no 2027 split was announced as of January 1.',
+    lead: () => 'SpaceX has split its stock twice, both times while it was still private. It has not split since it began trading on Nasdaq on June 12, 2026.',
+    stats: () => [['1 share from before 2022 is now', '50 shares'], ['Splits since the IPO', '0']], col: ['Year', 'Ratio'],
+    note: () => 'Sources: the 2026 split is in SpaceX’s quarterly report for June 2026. The 2022 split was reported by CNBC from a company email. Both applied to private shares, so there is no market price from before the split.',
+    next: () => 'SpaceX had not announced one as of January 1, 2027. Nobody can know before the company says so.',
+    faq: () => [
+      ['Has SpaceX stock split?', 'Yes, twice, both before it went public: 10-for-1 in February 2022 and 5-for-1 in May 2026.'],
+      ['Is the $135 IPO price before or after the split?', 'After. The 5-for-1 split came in May 2026 and the shares were sold at $135 in June. Without that split, the same stake would have been one share at $675.'],
+      ['What did the splits do to the price?', 'In 2022 SpaceX’s share value went from $560 to $56. In 2026 it went from $526.59 to $105.32, according to news reports. These were company valuations, not market prices.'],
+      ['Does a split change the value of my shares?', 'No. You own more shares, each worth proportionally less, so the total is the same on that day.'],
+    ],
+  },
+  ko: {
+    title: () => '스페이스X 액면분할 역사: 2026년 5대 1, 2022년 10대 1',
+    desc: () => '스페이스X(SPCX)는 상장 전에 두 번 액면분할했습니다. 2022년 10대 1, 2026년 5월 5대 1입니다. 상장 뒤에는 한 적이 없고, 2027년 1월 1일 기준으로 새로 발표한 분할도 없습니다.',
+    lead: () => '지금까지 두 번 액면분할했고, 두 번 모두 상장하기 전이었습니다. 2026년 6월 12일 나스닥에서 거래를 시작한 뒤로는 한 적이 없습니다.',
+    stats: () => [['2022년 이전의 1주는 지금', '50주'], ['상장 뒤 분할', '0번']], col: ['연도', '비율'],
+    note: () => '2026년 분할은 스페이스X의 2026년 6월 분기 보고서에, 2022년 분할은 사내 메일을 확인한 CNBC 보도에 나옵니다. 모두 비상장 주식일 때라 분할 전 시장 가격은 없습니다.',
+    next: () => '2027년 1월 1일 기준으로 발표한 계획이 없습니다. 회사가 발표하기 전에는 알 수 없습니다.',
+    faq: () => [
+      ['스페이스X는 액면분할을 했나요?', '네, 상장 전에 두 번 했습니다. 2022년 2월 10대 1, 2026년 5월 5대 1입니다.'],
+      ['공모가 135달러는 분할 전 가격인가요, 후 가격인가요?', '분할 후 가격입니다. 2026년 5월에 5대 1로 나눈 다음, 6월에 1주 135달러로 공모했습니다. 나누지 않았다면 같은 몫이 1주 675달러였습니다.'],
+      ['분할로 1주 가격은 얼마나 달라졌나요?', '보도에 따르면 2022년에는 560달러에서 56달러로, 2026년에는 526.59달러에서 105.32달러로 바뀌었습니다. 시장 가격이 아니라 비상장 때 평가한 값입니다.'],
+      ['액면분할을 하면 내 주식 가치가 달라지나요?', '달라지지 않습니다. 주식 수가 늘어난 만큼 1주의 가격이 내려가므로 그날의 전체 금액은 같습니다.'],
+    ],
+  },
+  ja: {
+    title: () => 'スペースXの株式分割の履歴：2026年に1対5、2022年に1対10',
+    desc: () => 'スペースX(SPCX)は上場前に2回、株式分割をしました。2022年に1株を10株、2026年5月に1株を5株です。上場後の分割はなく、2027年1月1日時点で新しい分割の発表もありません。',
+    lead: () => 'これまでに2回、株式分割をしました。どちらも上場前です。2026年6月12日にナスダックで取引が始まってからは、一度もありません。',
+    stats: () => [['2022年より前の1株は現在', '50株'], ['上場後の分割', '0回']], col: ['年', '比率'],
+    note: () => '2026年の分割はスペースXの2026年6月期の四半期報告書に、2022年の分割は社内メールを確認したCNBCの報道に記載があります。どちらも未上場の時期で、分割前の市場価格はありません。',
+    next: () => '2027年1月1日時点で発表された計画はありません。会社が発表するまでは分かりません。',
+    faq: () => [
+      ['スペースXは株式分割をしましたか？', 'はい、上場前に2回しました。2022年2月に1株を10株、2026年5月に1株を5株に分割しました。'],
+      ['公募価格の135ドルは分割前ですか、分割後ですか？', '分割後の価格です。2026年5月に1株を5株に分割し、6月に1株135ドルで公募しました。分割しなければ、同じ持ち分は1株675ドルでした。'],
+      ['分割で1株の価格はどう変わりましたか？', '報道によると、2022年は560ドルから56ドルに、2026年は526.59ドルから105.32ドルになりました。市場価格ではなく、未上場時の評価額です。'],
+      ['株式分割で保有株の価値は変わりますか？', '変わりません。株数が増えた分だけ1株の値段が下がるため、その日の合計額は同じです。'],
+    ],
+  },
+};
+export const histCopy = (l: Loc, t: string): Copy => (isPreIpo(t) ? { ...HIST_COPY[l], ...SPCX_HIST[l] } : HIST_COPY[l]);
