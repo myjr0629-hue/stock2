@@ -51,7 +51,7 @@ export const DOG_COPY: Record<Loc, Copy> = {
     lead: (a) => (a.full ? `These are the 10 Dow stocks with the highest dividend yields at the last close of 2026. They form the Dogs of the Dow for 2027.` : `The 2027 list is set by the closing prices on December 31. These 10 Dow stocks have the highest dividend yields as of the ${a.asOf} close.`),
     t0: (a) => (a.full ? 'The 10 Dogs for 2027' : 'The 10 candidates for 2027'), c0: ['Stock · price and yearly dividend', 'Yield'], sub: (p, d) => `${p} · ${d} a year`, small: 'Small Dog',
     n0: (a) => `Yield is the latest declared regular dividend times the number of payments a year, divided by the ${a.asOf} close. Special dividends are not counted. Dividend amounts are from company announcements, checked ${a.checked}. Small Dogs are the five lowest-priced of the 10.`,
-    appT: 'See why your stocks moved, in one line', app: 'Get the free app', appNote: 'iPhone and Android',
+    appT: 'Keep these 10 stocks in one list: prices, earnings dates and why they moved', app: 'Get the free app', appNote: 'iPhone and Android',
     t1: 'How the 2026 Dogs did', vs: ['2026 Dogs, average', 'Dow ETF (DIA)'], c1: ['Stock', '2026 change'], sm: 'Small Dog 2026', n1: (a) => `Price change from the last close of 2025 through ${a.asOf}, dividends not included. The five Small Dogs averaged ${a.avgSmall}. The S&P 500 ETF (SPY) moved ${a.spy}. Verizon left the Dow on June 29, 2026, and is counted here for the full year.`,
     tp: 'Dogs of the Dow returns by year', cp: ['Year', 'Dogs, average', 'Dow ETF (DIA)'], np: (a) => `Average price change of that year’s 10 Dogs, dividends not included, adjusted for splits and spin-offs. 2026 is ${a.full ? 'the full year' : `through ${a.asOf}`}.`,
     t2: 'The other 20 Dow stocks by yield', faqT: 'Questions', faq: (a) => [
@@ -68,7 +68,7 @@ export const DOG_COPY: Record<Loc, Copy> = {
     lead: (a) => (a.full ? '2026년 마지막 종가로 계산한 다우 30종목의 배당수익률 상위 10개입니다. 이 10종목이 2027년 다우의 개입니다.' : `2027년 명단은 12월 31일 종가로 정해집니다. 아래는 ${a.asOf} 종가로 계산한 배당수익률 상위 10종목입니다.`),
     t0: (a) => (a.full ? '2027년 다우의 개 10종목' : '2027년 후보 10종목'), c0: ['종목 · 주가와 연간 배당금', '배당수익률'], sub: (p, d) => `${p} · 연 ${d}`, small: '스몰 도그',
     n0: (a) => `배당수익률은 가장 최근 선언한 정기 배당금에 연간 지급 횟수를 곱해 ${a.asOf} 종가로 나눈 값입니다. 특별배당은 넣지 않았습니다. 배당금은 각 회사가 발표한 금액이며 ${a.checked}에 확인했습니다. 스몰 도그는 10종목 가운데 주가가 낮은 5종목입니다.`,
-    appT: '내 종목이 왜 움직였는지 한 줄로 보기', app: '무료 앱 받기', appNote: '아이폰·안드로이드',
+    appT: '이 10종목을 한 목록에 담고 주가, 실적 날짜, 움직인 이유를 함께 보기', app: '무료 앱 받기', appNote: '아이폰·안드로이드',
     t1: '2026년 다우의 개 성적', vs: ['2026년 10종목 평균', '다우 ETF(DIA)'], c1: ['종목', '2026년 등락률'], sm: '2026년 스몰 도그', n1: (a) => `2025년 마지막 종가부터 ${a.asOf} 종가까지의 주가 등락률이며 배당은 넣지 않았습니다. 스몰 도그 5종목의 평균은 ${a.avgSmall}, S&P 500 ETF(SPY)는 ${a.spy}입니다. 버라이즌은 2026년 6월 29일 다우에서 빠졌지만 1년 전체를 계산에 넣었습니다.`,
     tp: '연도별 다우의 개 성적', cp: ['연도', '10종목 평균', '다우 ETF(DIA)'], np: (a) => `그해 10종목의 주가 등락률 평균입니다. 배당은 넣지 않았고, 액면분할과 분사를 반영했습니다. 2026년은 ${a.full ? '한 해 전체' : `${a.asOf} 종가까지`}입니다.`,
     t2: '나머지 다우 20종목의 배당수익률', faqT: '자주 묻는 질문', faq: (a) => [
@@ -85,7 +85,7 @@ export const DOG_COPY: Record<Loc, Copy> = {
     lead: (a) => (a.full ? '2026年最後の終値で計算した、ダウ30銘柄の配当利回り上位10銘柄です。この10銘柄が2027年のダウの犬です。' : `2027年の銘柄は12月31日の終値で決まります。以下は${a.asOf}の終値で計算した配当利回り上位10銘柄です。`),
     t0: (a) => (a.full ? '2027年のダウの犬10銘柄' : '2027年の候補10銘柄'), c0: ['銘柄・株価と年間配当', '配当利回り'], sub: (p, d) => `${p}・年${d}`, small: 'スモール・ドッグ',
     n0: (a) => `配当利回りは、直近に発表された定期配当に年間の支払い回数を掛け、${a.asOf}の終値で割った値です。特別配当は含みません。配当額は各社の発表によるもので、${a.checked}に確認しました。スモール・ドッグは、10銘柄のうち株価が低い5銘柄です。`,
-    appT: '保有銘柄が動いた理由を一行で見る', app: '無料アプリを入手', appNote: 'iPhone・Android',
+    appT: 'この10銘柄を一つのリストで。株価・決算日・動いた理由をまとめて確認', app: '無料アプリを入手', appNote: 'iPhone・Android',
     t1: '2026年のダウの犬の成績', vs: ['2026年の10銘柄平均', 'ダウETF（DIA）'], c1: ['銘柄', '2026年の騰落率'], sm: '2026年のスモール・ドッグ', n1: (a) => `2025年最後の終値から${a.asOf}の終値までの株価の騰落率で、配当は含みません。スモール・ドッグ5銘柄の平均は${a.avgSmall}、S&P500 ETF（SPY）は${a.spy}です。ベライゾンは2026年6月29日にダウから外れましたが、1年分をそのまま計算に含めました。`,
     tp: 'ダウの犬の年別成績', cp: ['年', '10銘柄の平均', 'ダウETF（DIA）'], np: (a) => `その年の10銘柄の株価騰落率の平均です。配当は含まず、株式分割と会社分割を調整しています。2026年は${a.full ? '通年' : `${a.asOf}の終値まで`}です。`,
     t2: '残りのダウ20銘柄の配当利回り', faqT: 'よくある質問', faq: (a) => [
