@@ -53,7 +53,8 @@ export async function GET(request: Request) {
                 const insightRead = mine.length ? readMyInsights(mine).then(read => { insights = read; }).catch(() => undefined) : null;
                 let moves: Awaited<ReturnType<typeof readMoves>> = {};
                 let last: LastClose | null = null;
-                const moveTickers = [...mine, ...PREWARM_TICKERS.slice(0, 20)];
+                // 새로 상장한 대형주도 대체 카드 후보 — ETF 만 담은 사람에게 이유가 있는데도 옵션 용어 카드가 나가던 것(1/1)
+                const moveTickers = [...new Set([...mine, ...PREWARM_TICKERS.slice(0, 20), 'ANT', 'SPCX', 'CRWV'])];
                 const moveRead = Promise.all([
                     readMoves(moveTickers).then(read => { moves = read; }).catch(() => undefined),
                     readLastClose(moveTickers).then(read => { last = read; }).catch(() => undefined),
