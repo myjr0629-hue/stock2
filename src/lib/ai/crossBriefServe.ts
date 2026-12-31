@@ -161,6 +161,16 @@ export interface GenerationGuardInput {
     now?: Date;
 }
 
+/** 일정 자료는 값(-112.2)과 단위(K)를 따로 적는다. 리포트는 «112.2K»로 붙여 쓰므로 같은 숫자를 붙인 꼴로도 근거에 넣는다(1/1: 맞는 숫자가 근거 없음으로 탈락). */
+export function eventUnitText(evidence: any): string {
+    const out: string[] = [];
+    for (const e of Array.isArray(evidence?.events) ? evidence.events : []) {
+        if (!/^[KMBT]$/.test(String(e?.unit ?? ''))) continue;
+        for (const v of [e.previous, e.estimate, e.actual]) if (typeof v === 'number' && Number.isFinite(v)) out.push(`${v}${e.unit}`);
+    }
+    return out.length ? `\n${out.join(' | ')}` : '';
+}
+
 export function buildGenerationGuard(i: GenerationGuardInput): BriefGuard {
     const s = i.brief.structured;
     const reasons: string[] = [];
@@ -172,7 +182,7 @@ export function buildGenerationGuard(i: GenerationGuardInput): BriefGuard {
     const text = JSON.stringify(s ?? null);
     const ev = evaluateOutput({ purpose: 'CrossSector', locale: 'multi', text, source: i.source, expectJson: true, structured: true });
     reasons.push(...ev.reasons.filter((r) => !/transliterated/.test(r)));
-    const nums = checkOutputNumbers(text, i.source);
+    const nums = checkOutputNumbers(text, i.source + eventUnitText(i.brief.reportEvidence));
     const list = nums.ungrounded.slice(0, 12).map((u) => u.raw);
     const distinct = new Set(nums.ungrounded.map((u) => u.value)).size;
     if (distinct > MAX_UNGROUNDED_DISTINCT) reasons.push(`numbers:${distinct}>${MAX_UNGROUNDED_DISTINCT}`);
@@ -236,7 +246,7 @@ function newLegacyProblems(brief: any, date: string): string[] {
     if (typeof brief.reportSource !== 'string') return [...reasons, 'narrative:source'];
     const text = JSON.stringify(brief.structured);
     reasons.push(...evaluateOutput({ purpose: 'CrossSector', locale: 'multi', text, source: brief.reportSource, expectJson: true, structured: true }).reasons.filter(r => !/transliterated/.test(r)));
-    if (new Set(checkOutputNumbers(text, brief.reportSource).ungrounded.map(u => u.value)).size > MAX_UNGROUNDED_DISTINCT) reasons.push('narrative:numbers');
+    if (new Set(checkOutputNumbers(text, brief.reportSource + eventUnitText(brief.reportEvidence)).ungrounded.map(u => u.value)).size > MAX_UNGROUNDED_DISTINCT) reasons.push('narrative:numbers');
     return reasons;
 }
 
