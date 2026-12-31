@@ -88,7 +88,7 @@ export const YEAR_COPY: Record<Loc, YearCopy> = {
 /** S&P 500 편입 종목만 — 최고·최저 순위(/sp500-stocks-2026). 나머지 문구는 위와 같다 */
 export const SP_COPY: Record<Loc, YearCopy> = {
   en: {
-    ...YEAR_COPY.en, link: 'Best and worst S&P 500 stocks of 2026', kicker: 'S&P 500 in 2026', h1: 'Best- and worst-performing S&P 500 stocks of 2026',
+    ...YEAR_COPY.en, link: 'Best and worst S&P 500 stocks of 2026', kicker: 'S&P 500 in 2026', h1: 'Best- and worst-performing S&P\u00a0500 stocks of 2026',
     // 12/31: 구글 검색어가 거의 다 «best performing stock (in) s&p 500 2026» — 그 말과 답을 제목에. 기준일은 설명 첫 문장에 있다
     title: (_, a) => `Best-Performing S&P 500 Stocks of 2026: ${a.top} ${a.topPct}`,
     desc: (a) => `S&P 500 stocks ranked by 2026 price change${a.full ? ' for the full year' : ` through ${a.asOf}`}. Best: ${a.top} ${a.topPct}. Worst: ${a.last} ${a.lastPct}. ${a.up} of ${a.n} are up; the median stock moved ${a.median}.`,
