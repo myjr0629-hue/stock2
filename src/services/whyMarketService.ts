@@ -5,6 +5,7 @@ import { marketDirection, publishable, sectorReason, type MarketReason, type Mar
 import { benchmarks, readWhyMarketRows, sectorFunds, whySession } from './whyPageService';
 import { MOVE_PUBLIC_SWITCH, moveDay } from './watchlistMovePublic';
 import { mgetFromCacheStrict } from './redisClient';
+import { MARKET_WHY_SWITCH, marketWhyFits, marketWhyKey, type MarketWhyDoc } from '@/lib/ai/marketMove';
 
 type Source = MarketReason['sources'][number];
 function cited(s: Source, at: number) {
@@ -24,6 +25,15 @@ export function shockReason(events: Shock[], day: string, now: number, direction
     return { kind: 'futures', at: e.at, sources, text };
   }
   return null;
+}
+
+/** 두 곳 이상의 매체가 확인한 «시장 전체»의 이유 — 스위치가 꺼져 있거나 읽지 못하면 아래 두 근거로 내려간다 */
+async function marketReason(day: string, now: number, direction: 'up' | 'down'): Promise<MarketReason | null> {
+  const [on, doc] = await mgetFromCacheStrict<unknown>([MARKET_WHY_SWITCH, marketWhyKey(day)]).catch(() => [null, null]);
+  const d = doc as MarketWhyDoc | null;
+  if ((on !== 1 && on !== '1') || !marketWhyFits(d, day, now, direction)) return null;
+  const { en, ko, ja } = d.line;
+  return { kind: 'market', at: d.at, sources: d.sources, text: { en, ko, ja } };
 }
 
 function empty(now: number): MarketView {
@@ -48,7 +58,7 @@ async function build(now: number): Promise<MarketView> {
   const direction = marketDirection(v.indices);
   if (direction === 'unknown') return v;
   try {
-    if (direction !== 'mixed') v.reason = shockReason(await readSessionShocks(v.day), v.day, now, direction);
+    if (direction !== 'mixed') v.reason = await marketReason(v.day, now, direction) ?? shockReason(await readSessionShocks(v.day), v.day, now, direction);
   } catch {
     // 상위 근거의 읽기 실패를 정상적인 근거 없음으로 해석하지 않는다.
     return v;

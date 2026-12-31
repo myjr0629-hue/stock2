@@ -37,7 +37,7 @@ const releaseKey = (day: string) => 'wl-ai:move-actuals:v2:' + day;
 export async function callMoveModel(system: string, input: object, dryRun = false, deps: Partial<LadderDeps> = {}) {
     const res = await withFreshTier(() => runLadder({
         purpose: 'WatchlistLine', system, locale: 'multi', userPrompt: JSON.stringify(input),
-        dryRun, expectJson: true, timeoutMs: 10_000, maxTokens: system === MOVE_SYSTEM ? 500 : 250,
+        dryRun, expectJson: true, timeoutMs: 10_000, maxTokens: system === REVIEW_SYSTEM ? 250 : 500,
     }, async () => { throw new FreshTierSkipped(['no-legacy']); }, {
         ...deps,
         allowlist: () => ({ WatchlistLine: { ...LADDER_PURPOSES.WatchlistLine, retries: 0, sonnet: undefined, openai: undefined } }),

@@ -8,6 +8,7 @@ import { freshWhyWide, WHY_WIDE_KEY, WHY_WIDE_MAX } from '@/lib/ai/whyWide';
 import { loadMovers } from '@/services/todayPicksService';
 import { moveDay, moveKey } from '@/services/watchlistMovePublic';
 import { readWhyMarket } from '@/services/whyMarketService';
+import { makeMarketWhy } from '@/services/marketMoveService';
 import { isWhyTicker, readWhyFeed, rememberWhyPages } from '@/services/whyPageService';
 import { getFromCache, mgetFromCache, setInCache } from '@/services/redisClient';
 import { INDEXNOW_HOST, submitIndexNow } from '@/lib/seo/indexNow';
@@ -51,6 +52,11 @@ export async function GET(req: NextRequest) {
     if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const t0 = Date.now();
     if (isNonTradingDay(etDateOf(t0))) return NextResponse.json({ success: true, skipped: 'non-trading-day' });
+    // 시장 전체의 이유 — 종목보다 먼저(짧다). ?market=1 은 이것만 다시 만든다(점검용)
+    const only = new URL(req.url).searchParams.get('market') === '1';
+    const market = await readWhyMarket(t0).then(v => makeMarketWhy(v, t0, { force: only })).catch((e: Error) => { console.warn('[Cron/MoveWhy] 시장 이유 실패:', e?.message); return null; });
+    if (market) console.log(`[Cron/MoveWhy] 시장 이유 ${market.status} ${market.reason ?? ''} 기사 ${market.count}`);
+    if (only) return NextResponse.json({ success: true, market });
     const movers = await loadMovers(t0).then(m => m.rows.map(r => r.ticker)).catch(() => [] as string[]);
     // 크게 움직인 종목부터 — 시간이 모자라면 뒤쪽 인기 종목이 다음 회차로 밀린다.
     // 급등락 목록은 정규장과 마감 직후에 비어 있다 — 그때는 거래대금이 큰 급등락 종목을 대신 넣는다.

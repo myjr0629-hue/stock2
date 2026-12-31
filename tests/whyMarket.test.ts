@@ -320,3 +320,14 @@ test('마감 직후 공식 종가가 없으면 마감 2분 안의 마지막 정�
   last('QQQ', -1.3, close - 200000);   // 마감 전 값은 종가로 쓰지 않는다
   assert.equal((await meta()).robots.index, false);
 });
+
+test('두 매체가 확인한 시장 이유 — 스위치가 켜졌을 때만, 선물 이유보다 먼저, 방향이 다르면 쓰지 않음', async () => {
+  const text = { en: 'U.S. stocks fell as oil prices rose on tensions with Iran.', ko: '미국 증시는 이란 긴장으로 유가가 오르면서 내렸습니다.', ja: '米国株はイラン情勢の緊張で原油価格が上がり、下落しました。' };
+  const seed = (change: number, minutes: number) => { reset(day, minutes); shock(); data.set('market-why:v1:' + day, { at: now - 60000, date: day, session: 'reg', change, status: 'ai', count: 5, line: { evidence: [1, 2], ...text },
+    sources: ['Wire One', 'Wire Two'].map(source => ({ title: 'US stocks fall as oil jumps', source, publishedAt: new Date(now - 600000).toISOString() })) }); };
+  seed(-1, 640); assert.equal((await meta('en')).description, cause.en, '꺼져 있으면 기존 근거');
+  seed(-1, 655); data.set('market-why:on', 1);
+  for (const l of locales) assert.equal((await meta(l)).description, text[l]);
+  const h = await html('ko'); assert.match(h, /Wire One/); assert.match(h, /Wire Two/); assert.match(h, /두 곳 이상의 언론사/);
+  seed(1, 670); data.set('market-why:on', 1); assert.equal((await meta('en')).description, cause.en, '방향이 반대인 저장본');
+});

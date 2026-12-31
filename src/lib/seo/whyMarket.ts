@@ -8,7 +8,7 @@ import { EP_LOCALES, mdName } from './earningsPage';
 import { headingName, percent, timeET, WHY_COPY, type Heading } from './whyPage';
 
 type Text = Record<Loc, string>;
-export type MarketReason = { kind: 'futures' | 'sector'; at: number; text: Text; sources: WhyMove['sources'] };
+export type MarketReason = { kind: 'market' | 'futures' | 'sector'; at: number; text: Text; sources: WhyMove['sources'] };
 export type MarketStock = { move: WhyMove; change: number; at: number };
 export type Fund = { ticker: string; quote: WhyView['quote'] };
 export type MarketView = {
@@ -77,6 +77,11 @@ export function reasonContext(reason: MarketReason, l: Loc) {
     en: 'This was the reported driver of the move in Nasdaq futures.',
     ko: '나스닥 선물의 등락 배경으로 보도된 내용입니다.',
     ja: 'ナスダック先物の値動きの背景として報じられました。',
+  }[l];
+  if (reason.kind === 'market') return {
+    en: 'At least two news outlets gave this as the reason for the market’s move.',
+    ko: '두 곳 이상의 언론사가 증시가 움직인 이유로 보도한 내용입니다.',
+    ja: '2社以上の報道機関が、相場が動いた理由として伝えた内容です。',
   }[l];
   return {
     en: 'Reports linked moves in at least three stocks in the sector to the same event.',
