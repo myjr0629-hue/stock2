@@ -42,7 +42,7 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
 }
 
 export default async function DowDogsPage({ params }: P) {
-  const l = toLoc((await params).locale), c = DOG_COPY[l], base = publicBase(), h = dowDogs(), a = dogFacts(l), faq = c.faq(a);
+  const l = toLoc((await params).locale), c = DOG_COPY[l], base = publicBase(), h = dowDogs(), a = dogFacts(l), faq = c.faq(a), small = h.top.filter((r) => h.small.has(r.t)).sort((x, y) => x.price - y.price);
   await markPageView('dow_dogs', l);
   const name = (t: string) => (isEarningsPageTicker(t) ? <a href={earningsPath(l, t)}>{dogName(t, l)}</a> : <b className="dg-n">{dogName(t, l)}</b>);
   const yields = (rows: Dog[], from: number) => (
@@ -73,6 +73,13 @@ export default async function DowDogsPage({ params }: P) {
         <a href={`${base}/app?from=seo_dogs2027&l=${l}`} rel="nofollow noopener">{c.app}</a>
         <p>{c.appNote}</p>
       </div>
+
+      <h2>{c.ts}</h2>
+      <table>
+        <thead><tr><th scope="col" colSpan={2}>{c.cs[0]}</th><th scope="col">{c.cs[1]}</th></tr></thead>
+        <tbody>{small.map((r, i) => <tr key={r.t}><td className="n">{i + 1}</td><td>{name(r.t)}<small>{c.ss(yieldText(r.yield))}</small></td><td>{usd(r.price)}</td></tr>)}</tbody>
+      </table>
+      <p className="note">{c.ns(a)}</p>
 
       <h2>{c.t1}</h2>
       <div className="dg-vs">

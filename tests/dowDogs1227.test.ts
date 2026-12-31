@@ -21,7 +21,7 @@ test('계산 — 수익률 순서, 범위, 작은 개는 10종목 중 주가 낮
 test('문구 — 확정 전에는 후보, 확정 뒤에는 명단·세 언어·등록', () => {
   for (const l of ['en', 'ko', 'ja'] as const) {
     const a = dogFacts(l), c = DOG_COPY[l], f = { ...a, full: true };
-    assert.ok(c.desc(a).length < 210, l); assert.equal(c.faq(a).length, 5); assert.notEqual(c.title(a), c.title({ ...a, full: !a.full }));
+    assert.ok(c.desc(a).length < 210, l); assert.equal(c.faq(a).length, 6); assert.ok(c.title(f).length <= 62, l); assert.doesNotMatch([c.ts, c.ns(a), c.ns(f), c.ss('5%')].join(' '), /undefined|NaN/); assert.doesNotMatch(c.ns(f), /as of|기준|時点/); assert.notEqual(c.title(a), c.title({ ...a, full: !a.full }));
     assert.doesNotMatch([c.lead(f), c.t0(f), c.title(f)].join(' '), /candidate|후보|候補/); assert.doesNotMatch([c.lead(a), c.n0(a), c.n1(a), ...c.faq(a).flat()].join(' '), /undefined|NaN/);
   }
   assert.ok((PV_GROUPS as readonly string[]).includes('dow_dogs')); assert.equal(isFoundingBarExcludedPath('/ja/dogs-of-the-dow-2027'), true);
