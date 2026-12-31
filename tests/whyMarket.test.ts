@@ -169,7 +169,7 @@ test('상승, 엇갈림, 소폭 등락, 경계값, 선물 역방향과 원인 �
   assert.deepEqual(await map(), []);
   assert.doesNotMatch(await html(), /"Article"|FAQPage/);
   assert.match(await html('ko'), /단일 원인은 확인되지/);
-  assert.match((await meta()).description, /^No single cause .*S&P 500 \(SPY\) [+\-−]\d/);
+  assert.match((await meta()).description, /^S&P 500 \(SPY\) [+\-−]\d.*No single cause/);
   shock().evidenceIds = [];
   assert.equal((await meta()).robots.index, true);
   reset(day, 680);

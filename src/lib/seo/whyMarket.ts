@@ -56,6 +56,18 @@ export function marketDirection(indices: Fund[]) {
   return spy > 0 ? 'up' : 'down';
 }
 
+/** 원인이 확인되지 않은 날의 첫 문장 — 확인된 사실(지수와 크게 움직인 업종)부터 말하고, 원인 미확인은 뒤에 밝힌다 */
+function measured(v: MarketView, l: Loc) {
+  const show = (f: Fund) => fundName(f.ticker, l) + ' ' + percent(f.quote!.change), none = MARKET_COPY[l].none;
+  const direction = marketDirection(v.indices);
+  if (direction === 'unknown') return none;
+  const indices = v.indices.filter(f => f.quote && (f.ticker === 'SPY' || f.ticker === 'QQQ')).map(show).join(', ');
+  const funds = direction === 'mixed' ? [] : rankedFunds(v, direction === 'up' ? 1 : -1).slice(0, 2), up = direction === 'up';
+  const sectors = funds.length ? { en: up ? 'Biggest sector gains: ' : 'Biggest sector losses: ', ko: up ? '많이 오른 업종은 ' : '많이 내린 업종은 ', ja: up ? '上昇が目立つ業種：' : '下落が目立つ業種：' }[l]
+    + funds.map(show).join(', ') + { en: '. ', ko: '입니다. ', ja: '。' }[l] : '';
+  return indices + { en: '. ', ko: '. ', ja: '。' }[l] + sectors + none;
+}
+
 export function marketHeading(v: MarketView, l: Loc) {
   const d = mdName(v.day, l), today = etClock(v.now).date === v.day;
   const direction = marketDirection(v.indices), up = direction === 'up', mixed = direction === 'mixed';
@@ -69,7 +81,7 @@ export function marketHeading(v: MarketView, l: Loc) {
     ko: '미국 증시, ' + (today ? '오늘 ' : '') + '왜 ' + (up ? '올랐나' : '떨어졌나') + ' · ' + d,
     ja: '米国株は' + (today ? '今日' : '') + 'なぜ' + (up ? '上がった' : '下がった') + '？ ' + d,
   }[l];
-  return { title, description: v.reason?.text[l] ?? MARKET_COPY[l].none };
+  return { title, description: v.reason?.text[l] ?? measured(v, l) };
 }
 
 export function reasonContext(reason: MarketReason, l: Loc) {

@@ -34,7 +34,7 @@ export const GATE_VALUE_BRIDGE: Record<Loc, string> = {
   ja: 'PROで気になる銘柄の解説を毎日チェック。',
 };
 
-/** ★2027-01-01 광고를 보고 하루 이용한 적이 있는 사람 — 12/27~31 iOS 기존 관문 22번 열림에 광고 시작 12·체험 0. 7일 체험을 받을 수 있을 때만 쓴다. */
+/** ★2027-01-01 광고를 보고 하루 이용한 적이 있는 사람. 7일 체험을 받을 수 있을 때만 쓴다. */
 export const GATE_AD_BACK: Record<Loc, [string, string]> = {
   ko: ['지난번에는 광고를 보고 PRO를 하루 쓰셨습니다.', '체험을 시작하면 7일 동안 광고 없이 씁니다.'],
   en: ['Last time, you watched ads for one day of PRO.', 'The free trial gives you 7 days with no ads.'],
