@@ -12,7 +12,7 @@ const css = `
 .why nav a{display:inline-block;padding:8px 14px 8px 0}
 .why nav a[aria-current]{font-weight:800;color:#17191e;text-decoration:none}
 .why .kicker{color:#b53f0f;font-weight:800;font-size:13px;letter-spacing:.04em;text-decoration:none}
-.why h1{font-size:26px;line-height:1.3;letter-spacing:-.02em;margin:7px 0 12px;font-weight:900;text-wrap:balance}
+.why h1{font-size:26px;line-height:1.3;letter-spacing:-.02em;margin:7px 0 12px;font-weight:900;text-wrap:balance}.why h1:lang(ko){word-break:keep-all}
 .why .lead{font-size:17px;line-height:1.6;margin:0 0 18px}
 .why .quote{border:1px solid #e7e3da;background-color:#faf8f3;border-radius:14px;padding:14px 16px;font-variant-numeric:tabular-nums}
 .why .number{font-size:25px;font-weight:850;line-height:1.4}

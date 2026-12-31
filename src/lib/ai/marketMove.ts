@@ -114,3 +114,15 @@ export const MARKET_WHY_APP_SWITCH = 'market-why:app:on';
 export function marketWhyFits(d: MarketWhyDoc | null | undefined, day: string, now: number, direction: 'up' | 'down'): d is MarketWhyDoc & { line: MarketLine; sources: NonNullable<MarketWhyDoc['sources']> } {
   return !!d && d.status === 'ai' && d.date === day && d.at <= now && etClock(d.at).date === day && Math.sign(d.change) === (direction === 'up' ? 1 : -1) && !!d.line && (d.sources?.length ?? 0) >= 2;
 }
+
+/** 장마감 알림의 본문만 따로 켠다 */
+export const MARKET_WHY_PUSH_SWITCH = 'market-why:push:on';
+/** 장마감 알림 본문 — 마감 뒤에 확인된 이유가 있고, 마감 리포트의 S&P 500 등락(공식 종가)과 방향이 같을 때만. 없으면 null(쓰던 본문) */
+export function marketPushLines(d: MarketWhyDoc | null | undefined, day: string, now: number, summaryEn: unknown): Record<'en' | 'ko' | 'ja', string> | null {
+  const n = typeof summaryEn === 'string' ? summaryEn.normalize('NFKC').replace(/−/g, '-').match(/S&P 500[^%\d]{0,40}?(-|\+)?(\d{1,2}\.\d{1,2})%/) : null;
+  if (!n || !d || d.session !== 'closed' || !Number.isFinite(d.change)) return null;
+  const up = d.change > 0, fell = n[1] === '-' || !n[1] && /\b(?:fell|lost|dropped|declined|slid|slipped|down)\b/i.test(n[0]);
+  if (!Number(n[2]) || up === fell || !marketWhyFits(d, day, now, up ? 'up' : 'down')) return null;
+  const pct = (up ? '+' : '−') + n[2] + '%', { en, ko, ja } = d.line;
+  return { en: `S&P 500 ${pct}. ${en}`, ko: `S&P 500 ${pct}. ${ko}`, ja: `S&P 500 ${pct}。${ja}` };
+}

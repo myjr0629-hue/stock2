@@ -54,3 +54,12 @@ test('만들기 — 검토 통과 저장, 거절 뒤 한 번 고침, 빈 회차�
   assert.equal((await makeMarketWhy(view(1.2), at + 4 * 3600_000, { articles: async () => [], model })).status, 'none', '방향이 바뀌면 옛 문장을 버린다');
   assert.equal(await makeMarketWhy(view(-0.4), at, { articles, model }), null); assert.equal(await makeMarketWhy(view(-1.2, 'pre'), at, { articles, model }), null);
 });
+
+test('장마감 알림 본문 — 마감 뒤 이유와 공식 종가의 방향이 같을 때만', async () => {
+  const { marketPushLines } = require('../src/lib/ai/marketMove');
+  const doc = { at, date: D, session: 'closed' as const, change: -1.07, status: 'ai' as const, line: good, sources: real.slice(0, 2), count: 3 };
+  const en = 'At the 2026-12-31 regular-session cash close, the S&P 500 fell -0.84% and the NASDAQ Composite fell -0.83%.';
+  assert.deepEqual(marketPushLines(doc, D, at + 1, en), { en: 'S&P 500 −0.84%. ' + good.en, ko: 'S&P 500 −0.84%. ' + good.ko, ja: 'S&P 500 −0.84%。' + good.ja });
+  assert.match(marketPushLines(doc, D, at + 1, 'The S&P 500 fell 0.84% on the day.')!.ko, /^S&P 500 −0\.84%\. /);
+  for (const [d, text] of [[doc, 'The S&P 500 rose +0.12% while the Nasdaq fell -0.3%.'], [doc, 'Stocks ended lower.'], [doc, null], [{ ...doc, session: 'reg' }, en], [{ ...doc, date: '2026-12-30' }, en], [{ ...doc, status: 'none' }, en], [null, en], [{ ...doc, change: 1 }, en]] as const) assert.equal(marketPushLines(d as never, D, at + 1, text), null);
+});

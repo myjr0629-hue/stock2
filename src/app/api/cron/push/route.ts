@@ -21,6 +21,7 @@ import { closingPushHolidayReason } from '@/lib/push/closingHoliday';
 import { morningAiLines, closingAiLines, etToday, PUSH_LOCALES, type AiLineResult, type MorningBriefRecord, type PushLocale } from '@/lib/push/aiLine';
 import { selectServedBrief } from '@/lib/ai/crossBriefServe';
 import { reportPushPath } from '@/lib/app/reportLink';
+import { MARKET_WHY_PUSH_SWITCH, marketPushLines, marketWhyKey, type MarketWhyDoc } from '@/lib/ai/marketMove';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -198,11 +199,21 @@ async function composeLines(type: 'morning' | 'closing', date: string): Promise<
     }
     // 앱 Intel 화면이 실제로 보여 주는 판(v4 가드 통과 → v3 → v2)과 같은 것을 고른다
     const sel = await selectServedBrief((key) => getFromCache<any>(key), [date]);
-    return closingAiLines(sel?.brief, sel?.date ?? null, date, Number(date.slice(0, 4)) || etToday().year);
+    const lines = closingAiLines(sel?.brief, sel?.date ?? null, date, Number(date.slice(0, 4)) || etToday().year);
+    // 시장 전체의 이유가 확인된 날에는 숫자만 있는 문장 대신 «S&P 500 등락 + 이유»를 보낸다. 읽지 못하면 위 문장 그대로
+    const why = sel?.date === date ? await marketWhyLines(date, sel.brief?.structured?.marketOverview?.summary?.en).catch(() => null) : null;
+    if (why) for (const l of PUSH_LOCALES) lines[l] = { line: why[l], reason: 'market-why' };
+    return lines;
   } catch (e: any) {
     console.warn(`[Cron/Push] AI line compose failed — static body: ${e?.message || e}`);
     return STATIC_LINES('error');
   }
+}
+
+async function marketWhyLines(date: string, summaryEn: unknown) {
+  const read = Promise.all([getFromCache<unknown>(MARKET_WHY_PUSH_SWITCH), getFromCache<MarketWhyDoc>(marketWhyKey(date))]);
+  const [on, doc] = await Promise.race([read, new Promise<[null, null]>(done => setTimeout(() => done([null, null]), 1500))]);
+  return on === 1 || on === '1' ? marketPushLines(doc, date, Date.now(), summaryEn) : null;
 }
 
 /** push:stats:{type}:{ET날짜} — 발송 결과 + 본문 판정(60일). 실패해도 발송 결과에는 영향 없음 */
