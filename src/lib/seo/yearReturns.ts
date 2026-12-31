@@ -88,9 +88,10 @@ export const YEAR_COPY: Record<Loc, YearCopy> = {
 /** S&P 500 편입 종목만 — 최고·최저 순위(/sp500-stocks-2026). 나머지 문구는 위와 같다 */
 export const SP_COPY: Record<Loc, YearCopy> = {
   en: {
-    ...YEAR_COPY.en, link: 'Best and worst S&P 500 stocks of 2026', kicker: 'S&P 500 in 2026', h1: 'Best and worst S&P 500 stocks of 2026',
-    title: (_, a) => `Best and Worst S&P 500 Stocks of 2026 ${a.full ? '(Full Year)' : `(as of ${a.asOf})`}`,
-    desc: (a) => `S&P 500 stocks ranked by 2026 price change${a.full ? '' : ` through ${a.asOf}`}. Best: ${a.top} ${a.topPct}. Worst: ${a.last} ${a.lastPct}. ${a.up} of ${a.n} are up; the median stock moved ${a.median}.`,
+    ...YEAR_COPY.en, link: 'Best and worst S&P 500 stocks of 2026', kicker: 'S&P 500 in 2026', h1: 'Best- and worst-performing S&P 500 stocks of 2026',
+    // 12/31: 구글 검색어가 거의 다 «best performing stock (in) s&p 500 2026» — 그 말과 답을 제목에. 기준일은 설명 첫 문장에 있다
+    title: (_, a) => `Best-Performing S&P 500 Stocks of 2026: ${a.top} ${a.topPct}`,
+    desc: (a) => `S&P 500 stocks ranked by 2026 price change${a.full ? ' for the full year' : ` through ${a.asOf}`}. Best: ${a.top} ${a.topPct}. Worst: ${a.last} ${a.lastPct}. ${a.up} of ${a.n} are up; the median stock moved ${a.median}.`,
     lead: (a) => `Price change from the last close of 2025 to the ${a.asOf} close. ${a.up} of ${a.n} members are up. The median stock moved ${a.median}, against ${a.spy} for the index ETF (SPY).`,
     topT: (n) => `${n} best performers`, worstT: (n) => `${n} worst performers`,
     note: (n) => `Today’s S&P 500 members, including companies that joined during 2026. ${n} of the 503 listed securities are ranked. The rest are left out: companies that spun off a business or were spun off in 2026, such as Honeywell and FedEx, and one with too short a price history. Closing prices, adjusted for splits, dividends not included.`,
