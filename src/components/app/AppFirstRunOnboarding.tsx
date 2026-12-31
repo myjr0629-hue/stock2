@@ -24,7 +24,7 @@ import { legalContinueBlocked, legalPinNext, measureLegalAckCovered, nudgeLegalA
 import { LEGAL_LOCALE_DONE_GUARD, legalDoneLocaleSrc, legalLocaleSrc, legalSeenBefore, rememberLegalShownLocale } from '@/lib/app/legalDiag';
 import { loadOnbMode, useOnbMode } from './onboardingMode';
 import { anyPaywallMounted } from '@/lib/app/paywallPresence';
-import { gateConfigUnresolved, gateJudgeRemaining, gatePrefetchWanted, newGateBudget, hardGateCohort, hardGateConfig, retryHardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
+import { gateConfigUnresolved, gateFreePath, gateJudgeRemaining, gatePrefetchWanted, newGateBudget, hardGateCohort, hardGateConfig, retryHardGateConfig, type HardGateSkipReason } from '@/lib/app/hardGate';
 import { foregroundSyncState } from '@/lib/app/foregroundProSync';
 import { isAppInForeground } from '@/lib/native/appActivity';
 import { getProSnapshot } from '@/lib/app/proEntitlement';
@@ -997,7 +997,7 @@ export function AppFirstRunOnboarding({ onExistingGateSwitch, onNewGatePaywalls 
     }
   }, [afterOnboarding, run, config, due]);
 
-  const legalDoc = /\/app-view\/(terms|privacy)\/?$/.test(pathname ?? '');
+  const legalDoc = gateFreePath(pathname);
   // 도달 뒤의 마지막 커밋 상태만 읽는다. 잠깐의 대기 후 정상 열림은 사유로 세지 않는다.
   useEffect(() => {
     const observedRun = run ?? (existing ? hardGateRuns.current : null);

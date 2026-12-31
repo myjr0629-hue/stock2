@@ -232,6 +232,9 @@ export function hardGateAllSwitch(): Promise<boolean> {
   return allRead.result;
 }
 
+/** 관문이 덮지 않는 화면 — 약관·개인정보와, 새해 알림이 «확인해 보세요»라고 부른 2026 성적표. 다른 화면으로 가면 관문이 뜬다. */
+export const gateFreePath = (path: string | null | undefined) => /\/app-view\/(terms|privacy|year)\/?$/.test(path ?? '');
+
 export type HardGateFacts = {
   marked: boolean; on: boolean; platform: string; iapAvailable: boolean;
   pro: boolean | null; sharedPro: boolean; pending: boolean; offers: number; elapsed: number;
