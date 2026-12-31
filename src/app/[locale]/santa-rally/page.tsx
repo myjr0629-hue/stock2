@@ -28,7 +28,7 @@ const UI: Record<MhLoc, {
   appT: string; app: string; appNote: string; more: string; hours: string; why: string; disc: string;
 }> = {
   en: {
-    title: (y) => `Santa Claus Rally ${y}: Dates, Odds and This Year's Score`, h1: (y) => `Santa Claus rally ${y}`,
+    title: (y) => `Santa Claus Rally ${y}: Dates, Odds and S&P 500 Score`, h1: (y) => `Santa Claus rally ${y}`,
     desc: (y, s) => `When the ${y} Santa Claus rally starts and ends, how the S&P 500 is doing so far, and what happened in all ${s.n} windows since 1950.`, kicker: 'Santa Claus rally',
     scored: (y, r, day) => r.state === 'done' ? [`Santa Claus Rally ${y} Result: ${signed(r.pct)}, Dates and Odds`, `The S&P 500 (SPY) finished the window ${signed(r.pct)}.`]
       : [`Santa Claus Rally ${y}: ${signed(r.pct)} Through ${day}, Dates and Odds`, `S&P 500 (SPY) is ${signed(r.pct)} through ${day}, day ${r.count} of 7.`],
