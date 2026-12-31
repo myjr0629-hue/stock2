@@ -50,18 +50,18 @@ const UI: Record<MhLoc, {
     appT: 'See why your stocks moved', app: 'Get the free app', appNote: 'iPhone and Android. A closing report after each session.', more: 'More', hours: 'Market hours and holidays', why: 'Why the market moved', disc: 'Information only. Not investment advice. Past patterns may not repeat.',
   },
   ko: {
-    title: (y) => `산타랠리 ${y} 기간·확률과 올해 성적 (1950년부터 기록)`, h1: (y) => `산타랠리 ${y}`,
-    desc: (y, s) => `${y}년 산타랠리가 언제 시작해 언제 끝나는지, 올해 S&P 500 성적은 어떤지, 1950년부터 ${s.n}번의 기록으로 봅니다.`, kicker: '산타랠리',
-    scored: (y, r, day) => r.state === 'done' ? [`산타랠리 ${y} 성적 ${signed(r.pct)}, 기간과 확률`, `올해 산타랠리 기간의 S&P 500(SPY) 성적은 ${signed(r.pct)}입니다.`]
+    title: (y) => `산타랠리 ${y} 기간·확률과 성적 (1950년부터 기록)`, h1: (y) => `산타랠리 ${y}`,
+    desc: (y, s) => `${y}년 산타랠리가 언제 시작해 언제 끝나는지, 이번 S&P 500 성적은 어떤지, 1950년부터 ${s.n}번의 기록으로 봅니다.`, kicker: '산타랠리',
+    scored: (y, r, day) => r.state === 'done' ? [`산타랠리 ${y} 성적 ${signed(r.pct)}, 기간과 확률`, `이번 산타랠리 기간의 S&P 500(SPY) 성적은 ${signed(r.pct)}입니다.`]
       : [`산타랠리 ${y} 성적 ${signed(r.pct)} (${day} 기준), 기간과 확률`, `S&P 500(SPY)은 ${day}까지 ${signed(r.pct)}, 7거래일 중 ${r.count}일째입니다.`],
     answer: (s, r, d) => r.state === 'running' ? [`7거래일 중 ${r.count}일째, ${signed(r.pct)}`, `S&P 500(SPY) ${d(s.base)} 종가에서 ${d(r.date)} 종가까지입니다. 기간은 ${d(s.days[6])}에 끝납니다.`]
-      : r.state === 'done' ? [`올해 산타랠리 성적은 ${signed(r.pct)}`, `S&P 500(SPY) ${d(s.base)} 종가에서 ${d(r.date)} 종가까지입니다.`]
-      : [`${d(s.days[0])} ~ ${d(s.days[6])}`, r.state === 'before' ? `${d(s.base)} 종가가 출발점입니다. 첫 종가가 나오면 올해 성적이 여기에 표시됩니다. 날짜는 미국 기준입니다.` : '최근 종가가 아직 들어오지 않았습니다.'],
+      : r.state === 'done' ? [`이번 산타랠리 성적은 ${signed(r.pct)}`, `S&P 500(SPY) ${d(s.base)} 종가에서 ${d(r.date)} 종가까지입니다.`]
+      : [`${d(s.days[0])} ~ ${d(s.days[6])}`, r.state === 'before' ? `${d(s.base)} 종가가 출발점입니다. 첫 종가가 나오면 이번 성적이 여기에 표시됩니다. 날짜는 미국 기준입니다.` : '최근 종가가 아직 들어오지 않았습니다.'],
     statT: '얼마나 자주 왔나', stats: (s) => [['오른 횟수', `${s.n}번 중 ${s.up}번`], ['평균 등락률', signed(s.avg)]], streak: (n) => `최근 ${n}번은 모두 내렸습니다. 1950년 이후 처음 있는 일입니다.`,
     chartT: '1950년부터 전체 기록', up: '상승', down: '하락', chartNote: 'S&P 500 종가로 직접 계산했고 배당은 뺐습니다. 연도는 시작한 해입니다.', recentT: '최근 10번',
     faqT: '자주 묻는 질문', faq: (s, d) => [
       ['산타랠리 뜻이 뭔가요?', '12월 마지막 5거래일과 1월 첫 2거래일, 이 7거래일 동안 주가가 오르는 경향을 말합니다. 미국의 주식 연감 Stock Trader’s Almanac이 널리 알린 정의입니다.'],
-      ['올해 산타랠리 기간은 언제인가요?', `미국 날짜로 ${d(s.days[0])}부터 ${d(s.days[6])}까지입니다.`],
+      ['이번 산타랠리 기간은 언제인가요?', `미국 날짜로 ${d(s.days[0])}부터 ${d(s.days[6])}까지입니다.`],
       ['산타랠리가 안 오면 다음 해는 나쁜가요?', `꼭 그렇지는 않습니다. 산타랠리가 하락으로 끝난 ${SANTA_NEXT_YEAR.afterDown.n}번 가운데 ${SANTA_NEXT_YEAR.afterDown.up}번은 이어진 한 해에 올랐고, 전체 평균은 +${SANTA_NEXT_YEAR.afterDown.avg}%였습니다. 상승으로 끝난 뒤의 평균은 +${SANTA_NEXT_YEAR.afterUp.avg}%였습니다.`],
       ['한 해의 마지막 거래일에는 오르나요?', `예전에는 자주 올랐지만 최근에는 그렇지 않습니다. 1950~2025년 마지막 거래일 ${YEAR_EDGE.last.n}번 중 S&P 500이 오른 날은 ${YEAR_EDGE.last.up}번입니다. 2005년까지는 ${YEAR_EDGE.last.early.n}번 중 ${YEAR_EDGE.last.early.up}번 올랐지만 그 뒤로는 ${YEAR_EDGE.last.late.n}번 중 ${YEAR_EDGE.last.late.up}번뿐이고, 2021년부터 2025년까지는 매년 내렸습니다. 이번 마지막 거래일은 미국 날짜로 ${d(s.days[4])}입니다.`],
       ['새해 첫 거래일은 어떤가요?', `오른 날과 그렇지 않은 날이 반반입니다. 1951~2026년 첫 거래일 ${YEAR_EDGE.first.n}번 중 ${YEAR_EDGE.first.up}번 올랐고 평균은 +${YEAR_EDGE.first.avg}%입니다. 미국 증시는 1월 1일에 쉬고 ${d(s.days[5])}에 다시 열립니다.`],
@@ -73,18 +73,18 @@ const UI: Record<MhLoc, {
   },
   ja: {
     title: (y) => `サンタクロースラリー${y}はいつから？年末年始の米国株の傾向と確率`, h1: (y) => `サンタクロースラリー ${y}`,
-    desc: (y, s) => `${y}年のサンタクロースラリーの期間、今年のS&P 500の成績、1950年からの${s.n}回の記録で、年末年始の米国株の傾向（アノマリー）をまとめました。`, kicker: 'サンタクロースラリー',
-    scored: (y, r, day) => r.state === 'done' ? [`サンタクロースラリー${y}の成績は${signed(r.pct)}、年末年始の米国株の傾向`, `今年の期間のS&P 500（SPY）は${signed(r.pct)}でした。`]
+    desc: (y, s) => `${y}年のサンタクロースラリーの期間、今回のS&P 500の成績、1950年からの${s.n}回の記録で、年末年始の米国株の傾向（アノマリー）をまとめました。`, kicker: 'サンタクロースラリー',
+    scored: (y, r, day) => r.state === 'done' ? [`サンタクロースラリー${y}の成績は${signed(r.pct)}、年末年始の米国株の傾向`, `今回の期間のS&P 500（SPY）は${signed(r.pct)}でした。`]
       : [`サンタクロースラリー${y}は${signed(r.pct)}（${day}時点）年末年始の米国株の傾向`, `S&P 500（SPY）は${day}時点で${signed(r.pct)}、7営業日のうち${r.count}日目です。`],
     answer: (s, r, d) => r.state === 'running' ? [`7営業日のうち${r.count}日目、${signed(r.pct)}`, `S&P 500（SPY）の${d(s.base)}終値から${d(r.date)}終値まで。期間は${d(s.days[6])}に終わります。`]
-      : r.state === 'done' ? [`今年の成績は${signed(r.pct)}`, `S&P 500（SPY）の${d(s.base)}終値から${d(r.date)}終値まで。`]
-      : [`${d(s.days[0])}〜${d(s.days[6])}`, r.state === 'before' ? `${d(s.base)}の終値が出発点です。最初の終値が出ると、今年の成績をここに表示します。日付は米国時間です。` : '最新の終値はまだ届いていません。'],
+      : r.state === 'done' ? [`今回の成績は${signed(r.pct)}`, `S&P 500（SPY）の${d(s.base)}終値から${d(r.date)}終値まで。`]
+      : [`${d(s.days[0])}〜${d(s.days[6])}`, r.state === 'before' ? `${d(s.base)}の終値が出発点です。最初の終値が出ると、今回の成績をここに表示します。日付は米国時間です。` : '最新の終値はまだ届いていません。'],
     statT: 'どのくらいの確率か', stats: (s) => [['上昇した回数', `${s.n}回中${s.up}回`], ['平均騰落率', signed(s.avg)]], streak: (n) => `直近${n}回はすべて下落しました。1950年以降で初めてです。`,
     chartT: '1950年からの全記録', up: '上昇', down: '下落', chartNote: 'S&P 500の終値から計算し、配当は含みません。年は期間が始まった年です。', recentT: '直近10回',
     faqT: 'よくある質問', faq: (s, d) => [
       ['サンタクロースラリーとは？', '12月最後の5営業日と1月最初の2営業日、合わせて7営業日に株価が上がりやすい傾向のことです。米国の年鑑Stock Trader’s Almanacが広めた定義です。'],
       ['米国株は年末年始に上がりやすい？', yearEndJa()],
-      ['今年はいつからいつまで？', `米国の日付で${d(s.days[0])}から${d(s.days[6])}までです。`],
+      ['今回はいつからいつまで？', `米国の日付で${d(s.days[0])}から${d(s.days[6])}までです。`],
       ['来なかった場合、翌年は悪くなる？', `そうとは限りません。下落で終わった${SANTA_NEXT_YEAR.afterDown.n}回のうち${SANTA_NEXT_YEAR.afterDown.up}回は、続く1年が上昇し、全体の平均は+${SANTA_NEXT_YEAR.afterDown.avg}%でした。上昇で終わった後の平均は+${SANTA_NEXT_YEAR.afterUp.avg}%です。`],
       ['年内最終取引日の株価は上がりやすい？', `以前は上がりやすかったものの、近年は違います。1950〜2025年の最終取引日${YEAR_EDGE.last.n}回のうち、S&P 500が上昇したのは${YEAR_EDGE.last.up}回です。2005年までは${YEAR_EDGE.last.early.n}回中${YEAR_EDGE.last.early.up}回でしたが、その後は${YEAR_EDGE.last.late.n}回中${YEAR_EDGE.last.late.up}回だけで、2021年から2025年までは毎年下落しました。今回の最終取引日は米国の日付で${d(s.days[4])}です。`],
       ['年明け最初の取引日は？', `上昇とそれ以外がちょうど半々です。1951〜2026年の最初の取引日${YEAR_EDGE.first.n}回のうち${YEAR_EDGE.first.up}回上昇し、平均は+${YEAR_EDGE.first.avg}%でした。米国市場は1月1日が休場で、${d(s.days[5])}に再開します。`],

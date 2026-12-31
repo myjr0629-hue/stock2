@@ -38,7 +38,7 @@ export const MY_COPY: Record<Loc, {
   en: {
     link: '2026 report card for your stocks', title: 'Your Stocks’ 2026 Report Card: Free, No Sign-Up', h1: 'Your stocks’ 2026 report card',
     desc: 'Pick up to 10 US stocks or ETFs. See their average 2026 price change, how it compares with the S&P 500, and a card you can share. Free, no sign-up.',
-    lead: 'Pick the US stocks you held this year. You get their average 2026 price change and where it would rank in the S&P 500.',
+    lead: 'Pick the US stocks you held in 2026. You get their average price change and where it would rank in the S&P 500.',
     pick: 'Your stocks', ph: 'Ticker or company', add: 'Add', make: 'Make my report card', popular: 'Popular', remove: 'Remove', none: 'We do not have that one. Try the ticker, such as NVDA.', max: 'Up to 10 stocks.',
     tiers: ['Top of the class', 'Honor roll', 'Above the middle', 'Almost there', 'See you in 2027'], avg: 'Average price change in 2026',
     beat: (n) => `Higher than ${n}% of S&P 500 stocks`, asOf: (d, full) => (full ? 'Full year 2026' : `Through the ${d} close`), unknown: (s) => `No full-year price record: ${s}`,
@@ -49,8 +49,8 @@ export const MY_COPY: Record<Loc, {
   },
   ko: {
     link: '내 종목 2026년 성적표', title: '내 미국 주식 2026년 성적표 만들기 (무료, 가입 없음)', h1: '내 종목 2026년 성적표',
-    desc: '올해 들고 있던 미국 주식과 ETF를 10개까지 고르면 2026년 평균 등락률과 S&P 500 안에서의 위치를 계산해 카드로 만들어 드립니다. 무료이고 가입이 필요 없습니다.',
-    lead: '올해 들고 있던 미국 주식을 골라 보세요. 2026년 평균 등락률과 S&P 500 안에서 어느 위치인지 바로 보여 드립니다.',
+    desc: '2026년에 들고 있던 미국 주식과 ETF를 10개까지 고르면 2026년 평균 등락률과 S&P 500 안에서의 위치를 계산해 카드로 만들어 드립니다. 무료이고 가입이 필요 없습니다.',
+    lead: '2026년에 들고 있던 미국 주식을 골라 보세요. 2026년 평균 등락률과 S&P 500 안에서 어느 위치인지 바로 보여 드립니다.',
     pick: '내 종목', ph: '티커 또는 회사 이름', add: '추가', make: '성적표 만들기', popular: '많이 찾는 종목', remove: '빼기', none: '자료에 없는 종목입니다. NVDA처럼 티커로 입력해 보세요.', max: '10종목까지 고를 수 있습니다.',
     tiers: ['전교 상위권', '우등생', '평균 이상', '아쉬운 한 해', '내년을 기약'], avg: '2026년 평균 등락률',
     beat: (n) => `S&P 500 종목의 ${n}%보다 높은 성적`, asOf: (d, full) => (full ? '2026년 연간' : `${d} 종가 기준`), unknown: (s) => `1년 가격 기록이 없어 뺀 종목: ${s}`,
@@ -61,8 +61,8 @@ export const MY_COPY: Record<Loc, {
   },
   ja: {
     link: '保有銘柄の2026年成績表', title: '保有する米国株の2026年成績表を作る（無料・登録不要）', h1: '保有銘柄の2026年成績表',
-    desc: '今年保有していた米国株やETFを10銘柄まで選ぶと、2026年の平均騰落率とS&P500の中での位置を計算してカードにします。無料、登録不要です。',
-    lead: '今年保有していた米国株を選んでください。2026年の平均騰落率と、S&P500の中でどの位置かをすぐに表示します。',
+    desc: '2026年に保有していた米国株やETFを10銘柄まで選ぶと、2026年の平均騰落率とS&P500の中での位置を計算してカードにします。無料、登録不要です。',
+    lead: '2026年に保有していた米国株を選んでください。2026年の平均騰落率と、S&P500の中でどの位置かをすぐに表示します。',
     pick: '保有銘柄', ph: 'ティッカーまたは会社名', add: '追加', make: '成績表を作る', popular: 'よく選ばれる銘柄', remove: '外す', none: '該当する銘柄がありません。NVDAのようにティッカーで入力してください。', max: '10銘柄まで選べます。',
     tiers: ['学年トップ級', '優等生', '平均より上', 'あと一歩', '来年に期待'], avg: '2026年の平均騰落率',
     beat: (n) => `S&P500銘柄の${n}%より高い成績`, asOf: (d, full) => (full ? '2026年通年' : `${d}の終値時点`), unknown: (s) => `1年分の価格記録がなく除いた銘柄: ${s}`,
