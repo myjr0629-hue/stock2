@@ -58,15 +58,18 @@ export function selectGateValue(view: PicksView, locale: Loc, now = new Date()):
 
 // 방금 탭한 알림의 종목. 앱이 꺼져 있다 열리면 관문 판정이 화면 이동보다 먼저 시작해 주소로는 알 수 없다(1/1).
 const PUSH_FOCUS_MS = 20_000;
-let pushFocus: { t: string; at: number } | null = null;
+let pushTap: { path: string; t: string | null; at: number } | null = null;
+const recentTap = (now: number) => pushTap && now >= pushTap.at && now - pushTap.at < PUSH_FOCUS_MS ? pushTap : null;
 export function notePushFocus(target: string, now = Date.now()): void {
   const url = new URL(target, 'https://local.invalid');
-  const t = openedTicker(url);
-  pushFocus = t ? { t, at: now } : null;
+  pushTap = { path: url.pathname, t: openedTicker(url), at: now };
 }
+/** 방금 탭한 알림이 여는 화면 — 관문이 비켜 가는 화면(성적표)으로 가는 중이면 관문을 띄우지 않는다. 도착하면 지운다 */
+export const pushTapPath = (now = Date.now()): string | null => recentTap(now)?.path ?? null;
+export const clearPushTap = (): void => { pushTap = null; };
 /** 관문 카드가 이어 갈 종목 — 지금 화면이 먼저, 아직 이동 전이면 방금 탭한 알림 */
 export function gateFocus(now = Date.now()): string | null {
-  return openedTicker() ?? (pushFocus && now >= pushFocus.at && now - pushFocus.at < PUSH_FOCUS_MS ? pushFocus.t : null);
+  return openedTicker() ?? recentTap(now)?.t ?? null;
 }
 
 /** 지금 연 종목 화면의 종목 — 그 종목을 보려다 만난 관문에 다른 종목 이야기가 나오지 않게(1/1) */

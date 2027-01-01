@@ -7,8 +7,8 @@ import { isAppInForeground } from '@/lib/native/appActivity';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { isStoreFlowActive } from '@/services/revenueCat';
 import { redeemReturnActive } from '@/lib/app/redeem';
-import { HARD_GATE_WAIT_MS, hardGateAllSwitch } from '@/lib/app/hardGate';
-import { gateFocus, readGateValue, type GateValue } from '@/lib/app/gateValue';
+import { HARD_GATE_WAIT_MS, gateFreePath, hardGateAllSwitch } from '@/lib/app/hardGate';
+import { clearPushTap, gateFocus, pushTapPath, readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { myGateTickers } from '@/lib/app/watchlist';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { HardGatePaywall, prepareHardGate } from './HardGatePaywall';
@@ -59,6 +59,7 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
 
   useEffect(() => {
     if (documentRoute) {
+      clearPushTap();
       if (phase.current === 'ready') close('hg_rd_doc');
       return;
     }
@@ -133,6 +134,12 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
             const late = gateFocus();
             const gateValue = (!wasOpen && late && late !== asked ? await readValue() : null) ?? await value;
             if (turn === generation) {
+              // 성적표 알림을 탭해 그 화면으로 넘어가는 중 — 결제 화면이 번쩍 떴다 사라지지 않게 한다
+              if (!wasOpen && gateFreePath(pushTapPath())) {
+                if (counted) trackFunnel('hg_all_skip', { src: 'hg_st_restart' });
+                settled = true;
+                return;
+              }
               if (counted && phase.current === 'open') {
                 trackFunnel('hg_all_skip', { src: 'hg_st_held' });
                 settled = true;

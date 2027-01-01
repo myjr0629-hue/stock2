@@ -225,3 +225,17 @@ test('카드를 부탁한 뒤 들어온 알림 탭의 종목으로 한 번만 �
   assert.equal(asked.filter(x => x === 'NFLX').length, 1);
   gate.notePushFocus('/ko/app-view/dash');
 });
+
+test('성적표 알림으로 넘어가는 중에는 관문이 뜨지 않고, 성적표를 나오면 뜬다', async t => {
+  const gate = require('../src/lib/app/gateValue');
+  const { reads, render, shown } = mount(t);
+  await render();
+  gate.notePushFocus('/ko/app-view/year');
+  await act(async () => { reads[0]('gate'); });
+  assert.equal(shown(), 0);
+  await render('revenuecat', true); // 성적표 도착
+  assert.equal(gate.pushTapPath(), null);
+  await render();                   // 종목 화면으로 나감
+  await act(async () => { reads.at(-1)!('gate'); });
+  assert.equal(shown(), 1);
+});
