@@ -17,6 +17,7 @@ import {
   buildWidgetPayload, createWidgetLinkHandler, createWidgetSync, logosToSend, widgetPayloadKey, widgetUrlToPath,
   WIDGET_LOGO_MAX, WIDGET_LOGO_TTL_MS, WIDGET_NAME_MAX, type WidgetBridgePlugin, type WidgetPayload,
 } from '../src/lib/app/widgetBridge';
+import { endWidgetTip, widgetShell, widgetTipDue } from '../src/lib/app/widgetTip';
 import type { WlLocale } from '../src/lib/app/watchlistInsights';
 
 let n = 0;
@@ -300,6 +301,35 @@ async function main() {
     });
     assert.equal(h.open('signumhq-app://ticker/TSLA', 'launch'), true);
     assert.deepEqual(moves, ['/en/app-view/flow?t=TSLA&from=widget']);
+  });
+
+  t('딥링크: 들어온 횟수는 이동할 때만, 다시 보기(recheck)는 세지 않는다', () => {
+    let opened = 0; let again: () => void = () => {}; const moves: string[] = [];
+    const h = createWidgetLinkHandler({
+      locale: () => 'ko', navigate: (p) => moves.push(p), now: () => 0, onOpen: () => { opened++; throw new Error('x'); },
+      justLoaded: () => true, recheck: (_p, go) => { again = go; },
+    });
+    h.open('signumhq-app://watchlist', 'event'); again();
+    h.open('signumhq-app://watchlist', 'launch'); h.open('https://evil.example/x', 'event');
+    assert.equal(opened, 1); assert.equal(moves.length, 2);
+  });
+
+  t('위젯 안내: 위젯이 든 앱에서만 · 14일 · 닫으면 끝 · 저장 못 하면 안 보임', () => {
+    const g = globalThis as any; const old = g.window;
+    const mem = new Map<string, string>();
+    const ls = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); } };
+    const cap = (native: boolean, has: boolean, p: string) => ({ isNativePlatform: () => native, isPluginAvailable: () => has, getPlatform: () => p });
+    try {
+      for (const [n1, h1, p, want] of [[true, true, 'ios', 'ios'], [true, true, 'android', 'android'], [true, false, 'ios', null], [false, true, 'web', null]] as const) {
+        g.window = { localStorage: ls, Capacitor: cap(n1, h1, p) }; assert.equal(widgetShell(), want);
+      }
+      g.window = { localStorage: ls }; assert.equal(widgetShell(), null);
+      const t0 = 1_800_000_000_000, day = 86_400_000;
+      assert.equal(widgetTipDue(t0), true); assert.equal(widgetTipDue(t0 + 13 * day), true); assert.equal(widgetTipDue(t0 + 14 * day), false);
+      mem.clear(); assert.equal(widgetTipDue(t0), true); endWidgetTip(); assert.equal(widgetTipDue(t0), false);
+      g.window = { localStorage: { getItem: () => null, setItem: () => { throw new Error('full'); } } };
+      assert.equal(widgetTipDue(t0), false); endWidgetTip();
+    } finally { g.window = old; }
   });
 
   console.log(`\n${n}개 통과`);

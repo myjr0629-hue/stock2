@@ -1,0 +1,14 @@
+.row { position: relative; display: flex; align-items: center; }
+.row::before { content: ''; position: absolute; left: 12px; right: 12px; top: 0; height: 1px; background: rgba(255, 255, 255, 0.055); }
+.row button { border: 0; background: none; cursor: pointer; color: inherit; -webkit-tap-highlight-color: transparent; }
+.row.row button { min-height: 44px !important; }
+.go { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 1px 8px; padding: 6px 0 6px 12px; text-align: left; }
+.go span { font: 500 11px/1.4 var(--f-sans); color: #9fb4d0; }
+.go b { font: 700 11px/1.4 var(--f-sans); color: #7fe6f7; white-space: nowrap; }
+.x { flex: 0 0 44px; width: 44px; display: grid; place-items: center; }
+.x svg { stroke: #8ea3c2; stroke-width: 2; }
+.lead { margin: 10px 0 0; font: 500 13px/1.5 var(--f-sans); color: #a9bcd6; }
+.steps { list-style: none; margin: 14px 0 6px; padding: 0; display: grid; gap: 14px; }
+.steps li { display: flex; gap: 10px; align-items: flex-start; font: 600 14px/1.5 var(--f-sans); color: #eef2f7; }
+.steps i { flex: 0 0 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: rgba(34, 211, 238, .12); color: #7fe6f7; font: 800 12px/1 'Inter', var(--f-sans); }
+:global(html[lang^="ko"]) .lead, :global(html[lang^="ko"]) .steps span, :global(html[lang^="ko"]) .go span { word-break: keep-all; }

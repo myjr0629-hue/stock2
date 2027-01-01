@@ -24,6 +24,7 @@ import { wlCopy } from './copy';
 import { WlIcon } from './icons';
 import { starAria } from './StarButton';
 import { addStar } from './starActions';
+import { WidgetTip } from './WidgetTip';
 import { useStarLongPress, lpRowClass } from './useLongPress';
 import { useWatchlistData, wlTickerName } from './useWatchlistData';
 import { useWatchlistAiLines } from './useWatchlistAiLines';
@@ -170,6 +171,7 @@ export function DashWatchlistSection({ locale, classes, session }: {
           })}
           {lead && <MoveWhyText why={lead.why} loc={loc} ticker={lead.x} place="dash" onOpen={goAll} />}
           {context && <MoveContextText line={context.why} ticker={context.x} place="dash" onOpen={goAll} />}
+          <WidgetTip loc={loc} />
         </div>
       ) : emptyCard()}
     </div>

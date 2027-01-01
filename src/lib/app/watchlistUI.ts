@@ -29,7 +29,7 @@ export interface VerifiedLevels {
 }
 
 export type SheetRequest =
-  | { kind: 'averageCalc'; render: (titleId: string, onClose: () => void) => ReactNode }
+  | { kind: 'averageCalc' | 'widgetGuide'; render: (titleId: string, onClose: () => void) => ReactNode }
   | { kind: 'longpress'; ticker: string; src: string; meta?: RowMeta }
   | { kind: 'limit'; ticker: string; src: string }
   /** levelsOut — 지도가 «범위 밖»(판본은 있는데 정의상 값이 없다)이라 levels 가 없다 · 알림 시트도 «갱신 대기» 대신 «범위 밖»

@@ -343,6 +343,8 @@ export interface WidgetLinkDeps {
   recheck?: (path: string, again: () => void) => void;
   session?: () => StorageLike | null;
   now?: () => number;
+  /** 위젯으로 실제로 들어왔을 때 한 번(다시 이동은 세지 않는다) */
+  onOpen?: () => void;
 }
 
 /**
@@ -371,6 +373,7 @@ export function createWidgetLinkHandler(deps: WidgetLinkDeps) {
     const isList = path.endsWith('/app-view/watchlist');
     if (isList) noteWatchlistEntry('widget');          // 목록 화면의 wl_view 에 «위젯에서» 가 실린다
     trackWatchlist('wl_widget_open', isList ? { kind: 'watchlist' } : { kind: 'ticker', t: path.split('t=')[1]?.split('&')[0] ?? '' });
+    try { deps.onOpen?.(); } catch { /* 측정이 이동을 막지 않는다 */ }
     go();
     if (deps.justLoaded?.()) deps.recheck?.(path, go);
     return true;
@@ -417,6 +420,10 @@ export function startWidgetBridge(opts: { navigate: (path: string) => void; loca
     const links = createWidgetLinkHandler({
       locale: loc,
       navigate: (path) => { navigateRef?.(path); },
+      onOpen: () => {
+        void import('./widgetTip').then((m) => m.endWidgetTip()).catch(() => {});
+        void import('./funnelBeacon').then((m) => m.trackFunnel('widget_open', { src: 'app' })).catch(() => {});
+      },
       justLoaded: () => { try { return performance.now() < 20_000; } catch { return false; } },
       // 콜드 스타트: 레이아웃의 언어 자리 잡기(router.replace)와 겹쳐도 목표 화면에 닿게 — 1.5초 뒤 한 번만 다시 본다
       recheck: (path, again) => {

@@ -51,7 +51,7 @@ export function WatchlistHost() {
   const ui = useWatchlistUI();
   const alertsOn = useWatchlistAlertsEnabled();
   const sheet = ui.sheet;
-  const hasDoneButton = sheet?.kind === 'alertSettings' || sheet?.kind === 'averageCalc';
+  const hasDoneButton = sheet?.kind === 'alertSettings' || sheet?.kind === 'averageCalc' || sheet?.kind === 'widgetGuide';
   // ★12/18 결제 시트는 «열기 요청» 순간부터 센다(동적 로딩 중에도) — 안드 신규 관문이 그 위에 겹쳐 열리지 않게.
   const paySheetOpen = sheet?.kind === 'limit' || sheet?.kind === 'alertUpsell' || sheet?.kind === 'proGeneric';
   useLayoutEffect(() => (paySheetOpen ? paywallMounted() : undefined), [paySheetOpen]);
@@ -225,6 +225,7 @@ export function WatchlistHost() {
           {({ titleId }) => {
             switch (sheet.kind) {
               case 'averageCalc':
+              case 'widgetGuide':
                 return sheet.render(titleId, close);
               case 'longpress':
                 return <LongPressSheet loc={loc} ticker={sheet.ticker} meta={sheet.meta} titleId={titleId} onClose={close} onNavigate={navigate} />;
