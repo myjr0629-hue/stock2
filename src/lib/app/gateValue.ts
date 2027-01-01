@@ -56,14 +56,21 @@ export function selectGateValue(view: PicksView, locale: Loc, now = new Date()):
   return pick ? { locale, ticker: pick.ticker.trim(), why: pick.why.trim(), expiresAt: pick.expiresAt } : null;
 }
 
+/** 지금 연 종목 화면의 종목 — 그 종목을 보려다 만난 관문에 다른 종목 이야기가 나오지 않게(1/1) */
+export function openedTicker(loc: { pathname: string; search: string } | undefined = typeof window === 'undefined' ? undefined : window.location): string | null {
+  if (!loc || !/\/app-view\/cmd\/?$/.test(loc.pathname ?? '')) return null;
+  const t = new URLSearchParams(loc.search).get('t')?.trim().toUpperCase() ?? '';
+  return /^[A-Z][A-Z0-9.\-]{0,9}$/.test(t) ? t : null;
+}
+
 /** 자격·가격 조회와 병렬로 시작한다. 읽기 오류·지연은 관문 판정과 독립이다. */
-export async function readGateValue(locale: string, ask = false, myTickers: readonly string[] = [], sample?: string | null, preferMine = false): Promise<GateValue | null> {
+export async function readGateValue(locale: string, ask = false, myTickers: readonly string[] = [], sample?: string | null, preferMine = false, focus?: string | null): Promise<GateValue | null> {
   const loc = locale === 'ko' || locale === 'ja' ? locale : 'en';
   try {
     // ★12/10 고른 종목(이 기기 관심 종목, 최대 10)을 함께 보낸다 — 21일 안 실적이 있으면 서버가 «내 종목 다음 사건» 카드로 답한다
     const mine = myTickers.slice(0, 10).join(',');
     const preference = mine && preferMine && !ask && !sample ? '&preferMine=1' : '';
-    const response = await fetchResponseWithDeadline(`/api/today-picks?loc=${loc}&gateValue=1${ask ? '&ask=1' : ''}${mine ? `&t=${encodeURIComponent(mine)}` : ''}${sample ? `&sample=${encodeURIComponent(sample)}` : ''}${preference}`, 2500, { cache: 'no-store' });
+    const response = await fetchResponseWithDeadline(`/api/today-picks?loc=${loc}&gateValue=1${ask ? '&ask=1' : ''}${mine ? `&t=${encodeURIComponent(mine)}` : ''}${sample ? `&sample=${encodeURIComponent(sample)}` : ''}${preference}${preference && focus ? `&focus=${encodeURIComponent(focus)}` : ''}`, 2500, { cache: 'no-store' });
     if (!response.ok) return null;
     const data = await response.json();
     const card = data?.card;

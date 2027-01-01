@@ -44,6 +44,8 @@ export async function GET(request: Request) {
                 const mine = parseMyTickers(q.get('t'));
                 const sample = parseMyTickers(q.get('sample')).slice(0, 1);
                 const preferMine = q.get('preferMine') === '1' && mine.length > 0 && !sample.length && q.get('ask') !== '1';
+                // 방금 연 종목 — 가까운 실적이나 오늘 움직인 이유가 있을 때만 다른 내 종목보다 먼저 쓴다
+                const focus = preferMine ? parseMyTickers(q.get('focus')).slice(0, 1) : [];
                 const started = performance.now();
                 const mineRead = mine.length || sample.length
                     ? withinDeadline(() => Promise.all([readCachedMarketEarningsCalendar(), readImpliedPack()]), 800).catch(() => null)
@@ -54,7 +56,7 @@ export async function GET(request: Request) {
                 let moves: Awaited<ReturnType<typeof readMoves>> = {};
                 let last: LastClose | null = null;
                 // 새로 상장한 대형주도 대체 카드 후보 — ETF 만 담은 사람에게 이유가 있는데도 옵션 용어 카드가 나가던 것(1/1)
-                const moveTickers = [...new Set([...mine, ...PREWARM_TICKERS.slice(0, 20), 'ANT', 'SPCX', 'CRWV'])];
+                const moveTickers = [...new Set([...focus, ...mine, ...PREWARM_TICKERS.slice(0, 20), 'ANT', 'SPCX', 'CRWV'])];
                 const moveRead = Promise.all([
                     readMoves(moveTickers).then(read => { moves = read; }).catch(() => undefined),
                     readLastClose(moveTickers).then(read => { last = read; }).catch(() => undefined),
@@ -70,7 +72,13 @@ export async function GET(request: Request) {
                 // 기존 끄기(todaypicks:off·TODAY_PICKS_OFF)는 카드 전체를 끈다 — 내 종목 카드도 같다
                 if (read && !read.off && view && !view.off) {
                     const [cal, pack] = got ?? [null, null];
-                    if (cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
+                    if (focus.length) {
+                        if (cal) card = selectMyStockCard(cal.rows || [], pack, focus, loc);
+                        const left = PERSONAL_READ_MS - (performance.now() - started);
+                        if (!card && left > 0) await withinDeadline(() => moveRead, left).catch(() => undefined);
+                        card ??= selectMyMoveCard(moves, focus, loc) ?? selectLastCloseCard(last, focus, loc);
+                    }
+                    if (!card && cal) card = selectMyStockCard(cal.rows || [], pack, mine, loc);
                     const personalCard = () => selectMyMoveCard(moves, mine, loc)
                         ?? selectLastCloseCard(last, mine, loc)
                         // 옵션 용어가 섞인 해석보다 내 종목의 다음 실적일이 먼저 — 해석은 실적일이 없는 종목(ETF 등)에만 쓴다

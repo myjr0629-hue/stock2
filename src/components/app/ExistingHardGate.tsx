@@ -8,7 +8,7 @@ import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { isStoreFlowActive } from '@/services/revenueCat';
 import { redeemReturnActive } from '@/lib/app/redeem';
 import { HARD_GATE_WAIT_MS, hardGateAllSwitch } from '@/lib/app/hardGate';
-import { readGateValue, type GateValue } from '@/lib/app/gateValue';
+import { openedTicker, readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { myGateTickers } from '@/lib/app/watchlist';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { HardGatePaywall, prepareHardGate } from './HardGatePaywall';
@@ -93,7 +93,7 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         if (turn !== generation) return null;
         return { Paywall, ...await prepareHardGate(started, true) };
       }, Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started)));
-      const readValue = () => wasOpen ? null : readGateValue(locale, false, myGateTickers(), undefined, true);
+      const readValue = () => wasOpen ? null : readGateValue(locale, false, myGateTickers(), undefined, true, openedTicker());
       const early = !adPass.passed && !webEntitled && wasOnLastTime() ? { ready: prepare(), value: readValue() } : null;
       early?.ready.catch(() => {});
       try {

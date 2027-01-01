@@ -13,11 +13,11 @@ test('결제 카드 순서 — 확인된 등락 이유 → 내 종목 다음 실
   const ymd = (d: number) => new Date(now + d * 24 * H).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   let d = 60; while (freezeMsOf(ymd(d), 'bmo') == null) d++;   // 45일 밖 = 가까운 실적 카드가 없는 종목
   const line = (ticker: string) => ({ ticker, at: now - 60_000, spot: 100, lv: {}, facts: { quote: { session: 'closed' } } });
-  let moves: Record<string, unknown> = {}, reads: string[] = [];
+  let moves: Record<string, unknown> = {}, reads: string[] = [], near: Record<string, unknown>[] = [];
   mock('../src/services/redisClient', { getAuthoritativeCache: async () => ({ ok: true, value: 1 }) });
   mock('../src/services/todayPicksService', { readPicks: async () => ({ doc: {}, off: false }) });
   mock('../src/lib/todayPicks/view', { buildView: () => ({ off: false, etDate: ymd(0), at: now, items: [{ ai: true, kind: 'whale', ticker: 'MU', why: '콜에 새 미결제약정이 크게 늘었습니다', what: 'x', asOf: 'y', label: 'z' }] }) });
-  mock('../src/services/earningsCalendarService', { readCachedMarketEarningsCalendar: async () => ({ rows: [{ ticker: 'MU', date: ymd(d), hour: 'amc', dateStatus: 'est' }] }) });
+  mock('../src/services/earningsCalendarService', { readCachedMarketEarningsCalendar: async () => ({ rows: [{ ticker: 'MU', date: ymd(d), hour: 'amc', dateStatus: 'est' }, ...near] }) });
   mock('../src/services/earningsImpliedService', { readImpliedPack: async () => null });
   mock('../src/services/watchlistAiLineService', {
     entryOf: (s: unknown) => s ? { insight: '콜 벽 아래에서 눌립니다', insightUntil: now + H } : null,
@@ -37,4 +37,21 @@ test('결제 카드 순서 — 확인된 등락 이유 → 내 종목 다음 실
   moves = { MU: { ticker: 'MU', change: 5, until: now + H, text: { ko: 'MU 실적 전망 상향 보도로 상승했습니다.', en: 'x', ja: 'x' } } };
   const moved = await get('MU');
   assert.equal(moved.why, '실적 전망 상향 보도로 상승했습니다.', '확인된 등락 이유가 맨 앞');
+
+  // ★1/1 방금 연 종목(focus) — 이유·가까운 실적이 있을 때만 다른 내 종목의 가까운 실적을 앞지른다
+  let n = 10; while (freezeMsOf(ymd(n), 'amc') == null) n++;
+  near = [{ ticker: 'AAPL', date: ymd(n), hour: 'amc', dateStatus: 'confirmed' }];
+  assert.equal((await get('AAPL,MU')).ticker, 'AAPL', 'focus 가 없으면 예전 그대로');
+  assert.equal((await get('AAPL,MU&focus=MU')).why, '실적 전망 상향 보도로 상승했습니다.');
+  assert.equal((await get('MU&focus=AAPL')).ticker, 'AAPL', '담지 않은 종목이라도 지금 보는 종목');
+  moves = {};
+  assert.equal((await get('AAPL,MU&focus=MU')).ticker, 'AAPL', '먼 실적일뿐이면 가까운 내 종목이 먼저');
+  assert.equal((await get('AAPL,MU&focus=%3Cx%3E')).ticker, 'AAPL', '형식이 아닌 값은 무시');
+});
+
+test('지금 연 종목은 종목 화면(cmd?t=)에서만 읽는다', () => {
+  const { openedTicker } = require('../src/lib/app/gateValue');
+  const at = (u: string) => openedTicker(new URL(u, 'https://x.test'));
+  assert.equal(at('/ko/app-view/cmd?t=mu'), 'MU'); assert.equal(at('/en/app-view/cmd?t=BRK.B&x=1'), 'BRK.B');
+  for (const u of ['/ko/app-view/cmd', '/ko/app-view/dash?t=MU', '/ko/app-view/cmd?t=%3Cb%3E', '/ko/app-view/cmd?t=']) assert.equal(at(u), null, u);
 });
