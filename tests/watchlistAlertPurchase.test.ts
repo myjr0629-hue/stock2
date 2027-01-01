@@ -176,6 +176,30 @@ async function test(name: string, fn: () => Promise<void> | void) {
     }
   });
 
+  await test('한도 시트 — 월간에 무료 체험이 붙으면 단추·고지가 체험으로, 없으면 예전 그대로(ko/en/ja)', () => {
+    const { ProUpsellSheet } = require('../src/components/app/watchlist/ProUpsellSheet');
+    (globalThis as any).window.location = { hostname: 'offline.invalid', pathname: '/ko/app-view/watchlist' };
+    const monthly = offers.find((o: any) => o.plan === 'monthly') as any;
+    const sheet = (loc: string) => {
+      cursor = 0;
+      const all = elements(ProUpsellSheet({ mode: 'limit', loc, alertsOn: false, titleId: 'limit', onClose() {}, onNavigate() {}, onBecamePro() {} }));
+      const text = (c: string) => all.filter((el: any) => el.props.className === c).map((el: any) => String(el.props.children)).join('');
+      return { cta: text('cta'), trust: text('trust'), fine: text('fine') };
+    };
+    const want = { ko: ['7일 무료로 시작', '오늘은 결제되지 않아요', '체험 종료 24시간 전까지'], en: ['Start 7-day free trial', 'No charge today', 'at least 24 hours before'], ja: ['7日間無料で始める', '本日のお支払いなし', '24時間前まで'] } as const;
+    const plain = { ko: 'PRO 시작하기', en: 'Start PRO', ja: 'PROを始める' } as const;
+    for (const loc of ['ko', 'en', 'ja'] as const) {
+      const before = sheet(loc);
+      assert.equal(before.cta, plain[loc]); assert.equal(before.trust, '');
+      monthly.trialDays = 7;
+      try {
+        const r = sheet(loc);
+        assert.equal(r.cta, want[loc][0]); assert.equal(r.trust, want[loc][1]);
+        assert.ok(r.fine.includes(want[loc][2]) && r.fine.includes(monthly.priceString), r.fine);
+      } finally { delete monthly.trialDays; }
+    }
+  });
+
   await test('카드를 보고 돌아간 뒤 재취소해도 같은 페이월은 카드를 다시 마운트하지 않는다', async () => {
     const { IndiaPrepaidCard } = require('../src/components/app/IndiaPrepaidCard');
     const win = (globalThis as any).window;

@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useProStatus } from '@/hooks/useProStatus';
 import { IAP_LIVE } from '@/config/iap';
-import { paywallLegalCopy, useLineEdgeDots } from '@/components/app/ProPaywall';
+import { paywallLegalCopy, paywallTrialCopy, useLineEdgeDots } from '@/components/app/ProPaywall';
 import { AppTickerLogo } from '@/components/app/AppTickerLogo';
 import { FREE_LIMIT, MAX_ITEMS, useAppWatchlist } from '@/lib/app/watchlist';
 import { isPreviewHost, notifyProPurchased } from '@/lib/app/proEntitlement';
@@ -83,6 +83,8 @@ export function ProUpsellSheet({ mode, loc, ticker, levels, alertsOn, titleId, o
   // 첫 그림부터 구매 줄을 그린다(iapAvailable 은 한 박자 늦게 온다) — 이 시트는 클라이언트 전용이라 바로 물을 수 있다
   const showBuy = iapAvailable || preview || (IAP_LIVE && isNativeNow());
   const monthly = offers.find((o) => o.plan === 'monthly') ?? null;
+  // 이 시트의 단추는 월간을 산다 — 그 월간에 지금 무료 체험이 붙으면 단추·고지도 체험으로 말한다(값만 보여 오늘 결제로 읽혔다)
+  const trial = monthly?.trialDays ? paywallTrialCopy(loc, monthly.trialDays, monthly.priceString) : null;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const sheetName = mode;
@@ -228,9 +230,10 @@ export function ProUpsellSheet({ mode, loc, ticker, levels, alertsOn, titleId, o
           {monthly && <span className={s.per}>{c.per}</span>}
         </div>
       )}
+      {showBuy && trial && <p className={s.trust}>{trial.trust}</p>}
       {showBuy && (
         <button type="button" className={s.cta} onClick={onStart} disabled={busy || purchasePending}>
-          {busy || purchasePending ? c.busy : c.cta}
+          {busy || purchasePending ? c.busy : trial ? trial.cta : c.cta}
         </button>
       )}
       {mode === 'limit' && (
@@ -257,7 +260,7 @@ export function ProUpsellSheet({ mode, loc, ticker, levels, alertsOn, titleId, o
         <button type="button" onClick={() => { trackWatchlist('wl_cta', { sheet: sheetName, cta: 'later' }); onClose(); }}>{c.later}</button>
       </div>
       {note && <p className={s.note} role="status">{note}</p>}
-      {showBuy && <p className={s.fine}>{legal.fine}</p>}
+      {showBuy && <p className={s.fine}>{trial ? trial.fine : legal.fine}</p>}
       <div ref={linksRef} className={s.links}>
         {showBuy && (
           <>

@@ -406,6 +406,12 @@ export function paywallLegalCopy(locale: string) {
   };
 }
 
+/** 월간 무료 체험을 받을 수 있는 사람에게 보일 단추·고지 — 페이월과 같은 문구. «내 종목» 시트가 쓴다 */
+export function paywallTrialCopy(locale: string, days: number, price: string) {
+  const loc: PaywallLocale = locale === 'ko' ? 'ko' : locale === 'ja' ? 'ja' : 'en';
+  return { cta: COPY[loc].ctaTrial(days), trust: TRUST_LINE[loc], fine: COPY[loc].trialFine(days, price, 'monthly') };
+}
+
 /**
  * 링크 줄(구매 복원 · 이용약관 · 개인정보처리방침)이 두 줄로 접히면 줄 끝·줄 머리에 걸린 구분점을 숨긴다 — en·ja 에서 «·»가
  * 줄 끝에 매달렸다(9/29 최종 점검②). 구분점(data-sep)은 양옆 링크가 같은 줄일 때만 보인다. 링크 자체는 nowrap(CSS)이라
