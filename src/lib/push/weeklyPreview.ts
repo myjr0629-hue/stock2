@@ -35,7 +35,8 @@ export const weeklyAheadKey = (ticker: string, date: string) => `push:weekly:ahe
 export function weeklyPayload(loc: PushLocale, week: ReturnType<typeof nextPreviewWeek>, stocks: PreviewStock[], ahead?: string | null) {
   if (stocks.length < 2) return null;
   // 고른 셋 안에서는 예상 변동폭이 큰 종목부터 — 제목 앞자리만 보고 여는 알림이다(12/30: 다음 편이 «PG ±4.9%»로 시작할 뻔했다)
-  const names = [...stocks].sort((a, b) => b.pct - a.pct).map(s => `${s.ticker} ${impliedPctText(s.pct)}`).join(' · ');
+  const ordered = [...stocks].sort((a, b) => b.pct - a.pct), lead = ordered[0].ticker;
+  const names = ordered.map(s => `${s.ticker} ${impliedPctText(s.pct)}`).join(' · ');
   const decision = FOMC_DECISIONS.find(d => d >= week.start && d <= week.end);
   let fomc = '';
   if (decision) {
@@ -61,12 +62,12 @@ export function weeklyPayload(loc: PushLocale, week: ReturnType<typeof nextPrevi
       ja: { title: `今後の決算（${from}〜）：${names}`, body: `${fomc && `${fomc}\n`}オプションが織り込む変動幅です。銘柄別の予想と実際の値動きをアプリで比較できます。` },
       en: { title: `Upcoming earnings from ${from}: ${names}`, body: `${fomc && `${fomc}\n`}Options-implied moves. Compare expected and actual moves in the app.` },
     };
-    return { ...aheadCopy[loc], path: weeklyPushPath(loc, ahead) };
+    return { ...aheadCopy[loc], path: weeklyPushPath(loc, ahead, lead) };
   }
   const copy = {
     ko: { title: `다음 주 실적: ${names}`, body: `옵션이 예상한 변동폭입니다.${fomc ? '\n' : ' '}${fomc}앱에서 종목별 예상과 실제 변동폭을 비교하세요.` },
     ja: { title: `来週の決算：${names}`, body: `オプションが織り込む変動幅です。${fomc ? '\n' : ''}${fomc}銘柄別の予想と実際の値動きをアプリで比較できます。` },
     en: { title: `Next week’s earnings: ${names}`, body: `Options-implied moves.${fomc ? '\n' : ' '}${fomc}Compare expected and actual moves in the app.` },
   };
-  return { ...copy[loc], path: weeklyPushPath(loc) };
+  return { ...copy[loc], path: weeklyPushPath(loc, null, lead) };
 }

@@ -58,8 +58,10 @@ export function selectGateValue(view: PicksView, locale: Loc, now = new Date()):
 
 /** 지금 연 종목 화면의 종목 — 그 종목을 보려다 만난 관문에 다른 종목 이야기가 나오지 않게(1/1) */
 export function openedTicker(loc: { pathname: string; search: string } | undefined = typeof window === 'undefined' ? undefined : window.location): string | null {
-  if (!loc || !/\/app-view\/cmd\/?$/.test(loc.pathname ?? '')) return null;
-  const t = new URLSearchParams(loc.search).get('t')?.trim().toUpperCase() ?? '';
+  // 종목 화면은 t, 주간 실적 알림으로 연 실적 화면은 f(알림 제목 맨 앞 종목)
+  const key = /\/app-view\/(cmd|earnings)\/?$/.exec(loc?.pathname ?? '')?.[1];
+  if (!loc || !key) return null;
+  const t = new URLSearchParams(loc.search).get(key === 'cmd' ? 't' : 'f')?.trim().toUpperCase() ?? '';
   return /^[A-Z][A-Z0-9.\-]{0,9}$/.test(t) ? t : null;
 }
 
@@ -68,7 +70,8 @@ export async function readGateValue(locale: string, ask = false, myTickers: read
   const loc = locale === 'ko' || locale === 'ja' ? locale : 'en';
   try {
     // ★12/10 고른 종목(이 기기 관심 종목, 최대 10)을 함께 보낸다 — 21일 안 실적이 있으면 서버가 «내 종목 다음 사건» 카드로 답한다
-    const mine = myTickers.slice(0, 10).join(',');
+    // 담은 종목이 없으면 지금 보려던 종목(focus)을 내 종목 자리에 쓴다
+    const mine = (myTickers.length || !preferMine || ask || sample || !focus ? myTickers.slice(0, 10) : [focus]).join(',');
     const preference = mine && preferMine && !ask && !sample ? '&preferMine=1' : '';
     const response = await fetchResponseWithDeadline(`/api/today-picks?loc=${loc}&gateValue=1${ask ? '&ask=1' : ''}${mine ? `&t=${encodeURIComponent(mine)}` : ''}${sample ? `&sample=${encodeURIComponent(sample)}` : ''}${preference}${preference && focus ? `&focus=${encodeURIComponent(focus)}` : ''}`, 2500, { cache: 'no-store' });
     if (!response.ok) return null;

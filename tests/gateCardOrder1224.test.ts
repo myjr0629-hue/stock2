@@ -53,5 +53,22 @@ test('지금 연 종목은 종목 화면(cmd?t=)에서만 읽는다', () => {
   const { openedTicker } = require('../src/lib/app/gateValue');
   const at = (u: string) => openedTicker(new URL(u, 'https://x.test'));
   assert.equal(at('/ko/app-view/cmd?t=mu'), 'MU'); assert.equal(at('/en/app-view/cmd?t=BRK.B&x=1'), 'BRK.B');
-  for (const u of ['/ko/app-view/cmd', '/ko/app-view/dash?t=MU', '/ko/app-view/cmd?t=%3Cb%3E', '/ko/app-view/cmd?t=']) assert.equal(at(u), null, u);
+  assert.equal(at('/ko/app-view/earnings?week=2027-01-18&f=NFLX'), 'NFLX', '주간 실적 알림의 종목');
+  for (const u of ['/ko/app-view/cmd', '/ko/app-view/dash?t=MU', '/ko/app-view/cmd?t=%3Cb%3E', '/ko/app-view/cmd?t=', '/ko/app-view/earnings', '/ko/app-view/earnings?t=MU', '/ko/app-view/cmd?f=MU']) assert.equal(at(u), null, u);
+});
+
+test('담은 종목이 없어도 지금 보려던 종목으로 카드를 묻는다', async () => {
+  const { readGateValue } = require('../src/lib/app/gateValue');
+  const before = globalThis.fetch, seen: string[] = [];
+  globalThis.fetch = (async (u: any) => { seen.push(String(u)); return new Response('{}'); }) as any;
+  try {
+    await readGateValue('ko', false, [], undefined, true, 'NFLX');
+    await readGateValue('ko', false, ['AAPL'], undefined, true, 'NFLX');
+    await readGateValue('ko', false, [], undefined, true, null);
+    await readGateValue('ko', true, [], undefined, true, 'NFLX');
+  } finally { globalThis.fetch = before; }
+  assert.match(seen[0], /&t=NFLX&preferMine=1&focus=NFLX$/);
+  assert.match(seen[1], /&t=AAPL&preferMine=1&focus=NFLX$/);
+  assert.doesNotMatch(seen[2], /&t=|focus|preferMine/);
+  assert.doesNotMatch(seen[3], /&t=|focus/);
 });

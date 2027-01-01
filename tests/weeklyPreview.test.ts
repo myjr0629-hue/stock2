@@ -189,7 +189,8 @@ mock('../src/lib/push/sendSignal', { sendSignalPushes: async (items: any[]) => {
   if (batches.length === throwBatch) throw Error();
   afterBatch();
   for (const it of items) {
-    assert.equal(it.data.path, `/${it.data.locale}/app-view/earnings${expectedWeekQuery}`);
+    const lead = /: ?([A-Z][A-Z0-9.-]*) ±/.exec(it.title.replace('：', ': '))![1]; // 제목 맨 앞 종목이 경로에도 그대로
+    assert.equal(it.data.path, `/${it.data.locale}/app-view/earnings${expectedWeekQuery ? `${expectedWeekQuery}&` : '?'}f=${lead}`);
     assert.equal(it.data.src, 'push_weekly');
     assert.equal(it.data.type, 'weekly');
     deliveries.push(it.token);
@@ -368,7 +369,7 @@ async function main() {
   for (const [loc, n] of Object.entries({ ko: 2, en: 1, ja: 1 })) {
     const { targets, payload, reason } = dry.previews[loc];
     assert.equal(reason, null); assert.equal(targets, n);
-    assert.equal(payload.path, `/${loc}/app-view/earnings`);
+    assert.equal(payload.path, `/${loc}/app-view/earnings?f=ONE`);
     assert.match(payload.title, /ONE ±1.2% · THREE ±1.2% · FOUR ±1.2%/);
     assert.doesNotMatch(payload.title, /TWO|FIVE|LATER/);
   }

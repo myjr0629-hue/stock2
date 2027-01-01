@@ -13,16 +13,19 @@ export function earningsMonday(value: unknown): string | null {
     return date.toISOString().slice(0, 10);
 }
 
-export function weeklyPushPath(locale: string, firstDate?: unknown): string {
+/** lead(f=) = 알림 제목 맨 앞 종목 — 탭한 뒤 만나는 관문이 같은 종목으로 이어지게 한다(1/1). */
+export function weeklyPushPath(locale: string, firstDate?: unknown, lead?: string | null): string {
     const week = earningsMonday(firstDate);
-    return `/${locale}/app-view/earnings${week ? `?week=${week}` : ''}`;
+    const query = [week && `week=${week}`, lead && TICKER_RE.test(lead) && `f=${encodeURIComponent(lead)}`].filter(Boolean).join('&');
+    return `/${locale}/app-view/earnings${query ? `?${query}` : ''}`;
 }
 
 /** 원격 경로는 직접 열지 않는다. 주간 실적 링크의 날짜만 받아 저장된 언어로 다시 만든다. */
 export function weeklyTap(locale: string, path: unknown) {
-    const match = typeof path === 'string' && /^\/(?:ko|en|ja)\/app-view\/earnings\?week=(\d{4}-\d{2}-\d{2})$/.exec(path);
-    const week = match && reportDate(match[1]);
-    return { target: weeklyPushPath(locale, week), wide: week ? 1 as const : undefined };
+    const match = typeof path === 'string' ? /^\/(?:ko|en|ja)\/app-view\/earnings\?(?:week=(\d{4}-\d{2}-\d{2})(?:&f=([A-Z][A-Z0-9.-]{0,9}))?|f=([A-Z][A-Z0-9.-]{0,9}))$/.exec(path) : null;
+    const week = match?.[1] ? reportDate(match[1]) : null;
+    const lead = match?.[3] ?? (week ? match?.[2] : null);
+    return { target: weeklyPushPath(locale, week, lead), wide: week ? 1 as const : undefined };
 }
 
 export function nightPushPath(locale: string, watchlist: readonly string[]): string {
