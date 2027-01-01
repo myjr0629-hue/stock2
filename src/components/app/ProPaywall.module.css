@@ -183,6 +183,10 @@
     0 8px 24px rgba(16, 185, 129, 0.22);
   cursor: pointer;
   transition: transform 0.12s ease, background 0.15s ease;
+  /* 내용이 시트보다 길 때만 바닥에 붙는다(들어가면 제자리 그대로). 아이폰 «화면 확대»(폭 320)에서 단추가 잘리던 문제 */
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
 }
 .cta:not(:disabled):hover { background: #0ea472; }
 .cta:not(:disabled):active { transform: translateY(1px); }
@@ -468,4 +472,15 @@
   /* 움직인 이유가 세 줄이면 버튼 아래 여유가 상태 표시줄보다 작아진다 — 글은 두고 사이 여백만 줄인다. */
   .sheet.receiptTrial .plans { margin: 9px 0 7px; }
   .sheet.receiptTrial .vals { margin-top: 8px; }
+}
+
+/* 폭 320(아이폰 «화면 확대»·SE 1세대)만: 일정과 연간 카드가 좁은 칸에서 네 줄까지 늘어나 결제 단추를 밀어내지 않게 */
+@media (max-width: 340px) {
+  .sheet .step { display: block; }
+  .sheet .stepWhen { margin-right: 6px; }
+  .sheet .planName { flex-wrap: nowrap; white-space: nowrap; }
+  .sheet .plan { gap: 6px; padding: 8px 10px; }
+  .sheet .planSub { font-size: 10.5px; letter-spacing: -0.02em; }
+  .sheet .planAmt { font-size: 15px; }
+  .sheet .planPer { font-size: 10.5px; }
 }

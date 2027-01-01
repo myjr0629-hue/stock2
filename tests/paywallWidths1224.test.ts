@@ -40,3 +40,19 @@ test('체험 혜택 둘째 줄 · Apple 시스템 글꼴 폭', { skip: process.p
     assert.ok(widths.every(w => w <= available));
   }
 });
+
+test('결제 단추는 내용이 시트보다 길어도 바닥에 붙어 보인다 · 폭 320에서는 일정 줄을 한 단으로', () => {
+  const css = postcss.parse(readFileSync('src/components/app/ProPaywall.module.css', 'utf8'));
+  const read = (selector: string, prop: string, media?: string) => {
+    let value: string | undefined;
+    css.walkRules(selector, r => {
+      const params = r.parent?.type === 'atrule' ? r.parent.params : undefined;
+      if (params === media) r.walkDecls(prop, d => { value = d.value; });
+    });
+    return value;
+  };
+  assert.equal(read('.cta', 'position'), 'sticky');
+  assert.equal(read('.cta', 'bottom'), '12px');
+  assert.equal(read('.sheet .step', 'display', '(max-width: 340px)'), 'block');
+  assert.equal(read('.step', 'display'), 'grid');
+});
