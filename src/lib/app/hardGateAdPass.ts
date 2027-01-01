@@ -15,7 +15,7 @@ export function adPassRequirement(value: unknown): 0 | AdPassRequired {
 }
 
 const prefix = 'signumhq.app.hardGate.adPass.';
-const adPassFields = ['granted', 'progress', 'firstView', 'repeatView', 'cancel'] as const;
+const adPassFields = ['granted', 'progress', 'firstView', 'repeatView', 'cancel', 'days'] as const;
 type AdPassField = typeof adPassFields[number];
 export const AD_PASS_PERSIST_KEYS = adPassFields.map(field => prefix + field);
 export const AD_PASS_CHANGE = 'signum:hg-adpass';
@@ -57,9 +57,29 @@ export function recordGateCancel() {
   if (write('cancel', adPassDay()) && typeof document !== 'undefined') document.dispatchEvent(new Event(AD_PASS_CHANGE));
 }
 
-export function canOfferAdPass(day: string) {
-  return !adPassGranted(day) && (onDay(read('cancel'), day) || onDay(read('repeatView'), day));
+// 광고 하루 이용은 7일 안에 3일까지 — 매일 광고로만 쓰면 체험을 시작할 까닭이 없어진다(1/1: 12/21~31 iOS 하루 이용 7·체험 단추 0).
+export const AD_PASS_WEEK_MAX = 3;
+const dayNumber = (day: string) => {
+  const m = /^L?(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86_400_000 : NaN;
+};
+/** 오늘을 뺀 지난 6일 안에 하루 이용을 받은 날들. 세기 시작하기 전에 받은 마지막 하루도 포함한다 */
+function recentPassDays(day: string): string[] {
+  let days: unknown[] = [];
+  try { const saved = JSON.parse(read('days') ?? '[]'); if (Array.isArray(saved)) days = saved; } catch { /* 손상된 기록은 0부터 */ }
+  const today = dayNumber(day);
+  const kept = new Map<number, string>();
+  for (const d of [...days, read('granted')]) {
+    if (typeof d !== 'string') continue;
+    const n = dayNumber(d);
+    if (n < today && today - n < 7) kept.set(n, d);
+  }
+  return [...kept.values()];
 }
+const adPassAsked = (day: string) => !adPassGranted(day) && (onDay(read('cancel'), day) || onDay(read('repeatView'), day));
+export function canOfferAdPass(day: string) { return adPassAsked(day) && recentPassDays(day).length < AD_PASS_WEEK_MAX; }
+/** 하루 이용 단추가 나올 차례인데 이번 주 몫을 다 써서 숨긴 때(계측용) */
+export function adPassCapped(day: string) { return adPassAsked(day) && !canOfferAdPass(day); }
 
 function partialProgress(day: string) {
   try {
@@ -75,7 +95,9 @@ function partialProgress(day: string) {
 export function completedAdPassAds(day: string) { return partialProgress(day)?.completed ?? 0; }
 
 function saveGrant(day: string) {
+  const days = [...recentPassDays(day), day];
   if (!write('granted', day)) return false;
+  write('days', JSON.stringify(days));
   document.dispatchEvent(new Event(AD_PASS_CHANGE));
   return true;
 }

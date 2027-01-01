@@ -1326,7 +1326,7 @@ test('캐시 삭제 전후 재시작의 신규 분류·회차·72시간·무료 
   pass.recordAdPassReward({ day, required: 2 }, 'hard_gate_onestock');
   pass.recordAdPassReward({ day, required: 2 }, 'hard_gate_onestock');
   const passKeys = Object.keys(store).filter(key => key.startsWith('signumhq.app.hardGate.adPass.'));
-  assert.equal(passKeys.length, 5);
+  assert.equal(passKeys.length, 6);
   const passValues = passKeys.map(key => store.getItem(key));
   store.setItem('app-recent-tickers', '[]');
   const { ONE_STOCK_AUTO_OPEN_KEY } = require('../src/lib/app/oneStockAutoOpen');

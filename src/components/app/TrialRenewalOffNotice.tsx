@@ -57,7 +57,7 @@ const PREVIEW_OFFER: Record<string, ExpiredOfferView> = {
   en: { priceString: '$4.99', regularPriceString: '$9.99', pct: 50 },
 };
 /** 할인 오퍼(오퍼링·애플 서명) 확인을 기다리는 최대 시간 — 넘으면 카드 없이 기존 페이월 그대로 */
-const OFFER_WAIT_MS = 2500;
+const OFFER_WAIT_MS = 6000;
 /** ★11/27 시트 안 블프 줄(스위치·스토어 정가) 준비를 기다리는 최대 시간 — 넘으면 블프 줄 없이 예전 시트(블프 이어가기 1회는 안 보인다) */
 const BF_SHEET_WAIT_MS = 2500;
 const sleep = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
@@ -462,7 +462,7 @@ function useTrialScorecard(preview: boolean, startedAt: number) {
  *  «봤음» 표식은 페이월이 실제로 화면에 그려지고(동적 로드 끝) 앱이 앞에 있을 때만 남긴다(관문 11111805 ① — 뒤로 간 사이 소진 금지) */
 function TrialExpiredPaywall({ notice, locale, onClose }: { notice: ExpiredView; locale: string; onClose: () => void }) {
   const [score, setScore] = useState<TrialExpiredScore | null | undefined>(undefined);
-  // ★11/12 첫 달 할인 오퍼 — 대상이 아니면 바로 null(카드 없음). 대상이면 오퍼링·애플 서명을 최대 2.5초 기다리고, 못 받으면 카드 없이
+  // ★11/12 첫 달 할인 오퍼 — 대상이 아니면 바로 null(카드 없음). 대상이면 오퍼링·애플 서명을 최대 6초 기다리고, 못 받으면 카드 없이
   const [offer, setOffer] = useState<ExpiredOffer | ExpiredOfferView | null | undefined>(() => notice.offerEligible ? (notice.weekOffer ?? notice.priceAnswer?.offer ?? (notice.preview ? (PREVIEW_OFFER[locale] ?? PREVIEW_OFFER.en) : undefined)) : null);
   useEffect(() => {
     if (offer !== undefined) return;

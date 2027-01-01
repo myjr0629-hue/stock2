@@ -59,7 +59,7 @@ export const FUNNEL_STAGES = [
   'hg_ios_trial', 'hg_ios_plain',   // ★12/10 iOS 관문 열림 때 7일 체험 표시 여부(계측만)
   'hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price',
   'hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10',
-  'hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start',
+  'hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start', 'hg_adpass_cap',
   'trial_start_route', // 스토어 체험 확인 직후 내 종목 도달 여부
   'trial_start_drop',  // 체험 권한은 왔는데 위에서 세지 않은 까닭(구매당 1회 · 닫힌 값) — 출처 tsd_*
   'hg_all_check', 'hg_all_skip', 'hg_all_diag',

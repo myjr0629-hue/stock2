@@ -17,7 +17,7 @@ const path = require('path');
 
 // ── 닫힌 목록 — src/lib/app/funnelSchema.ts 와 같아야 한다(tests/funnel.test.ts 가 대조) ──
 const HG_SHOWN = ['hg_annual_trial', 'hg_annual_price', 'hg_monthly_trial', 'hg_monthly_price'];
-const HG_AD_PASS = ['hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start'];
+const HG_AD_PASS = ['hg_adpass_show', 'hg_adpass_start', 'hg_adpass_ad', 'hg_adpass_ok', 'hg_adpass_fail', 'hg_trial_start', 'hg_adpass_cap'];
 const HG_CANCEL = ['hg_cancel_lt2', 'hg_cancel_2to10', 'hg_cancel_gt10'];
 const HG_OPTIONS = ['hg_opt_trial', 'hg_opt_base_free', 'hg_opt_base_none', 'hg_opt_other_free', 'hg_opt_other_none'];
 const VIEW_SCREENS = ['dash', 'earnings', 'flow', 'intel', 'guardian', 'heatmap', 'rankings', 'lenses', 'movers', 'cmd'];
@@ -1057,8 +1057,8 @@ async function main() {
       for (const field of fields) counts[p][field] = (counts[p][field] || 0) + (Number(values[i]) || 0);
     });
     function printAdPass(p, src) {
-      const [shown, started, ads, ok, failed, trials] = HG_AD_PASS.map(stage => counts[p][`${src}_${stage}`] || 0);
-      console.log(`     광고 하루 이용 보임→시작 ${shown}→${started} · 광고 편 완료 ${ads} · 하루 이용 확정 ${ok} · 실패 ${failed} ‖ 이 관문 전체의 체험 시작(광고와 무관) ${trials}`);
+      const [shown, started, ads, ok, failed, trials, capped] = HG_AD_PASS.map(stage => counts[p][`${src}_${stage}`] || 0);
+      console.log(`     광고 하루 이용 보임→시작 ${shown}→${started} · 광고 편 완료 ${ads} · 하루 이용 확정 ${ok} · 실패 ${failed} ‖ 이 관문 전체의 체험 시작(광고와 무관) ${trials}${capped ? ` · 7일에 3일 다 써 단추 숨김 ${capped}` : ''}`);
     }
     { const i = counts.ios, f = (s) => `${i[`hg_ios_trial_${s}`] || 0}/${i[`hg_ios_plain_${s}`] || 0}`;
       console.log(`\n── iOS 관문 열림 때 무료 체험 표시/없음(12/10~)  신규 ${f('hard_gate')} · 기존 ${f('hard_gate_all')} · 종목 1개 ${f('hard_gate_onestock')}`); }

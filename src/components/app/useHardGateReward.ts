@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { adPassDay, canOfferAdPass, completedAdPassAds, recordAdPassReward, recordGateView, type AdPassOffer, type HardGateSource } from '@/lib/app/hardGateAdPass';
+import { adPassCapped, adPassDay, canOfferAdPass, completedAdPassAds, recordAdPassReward, recordGateView, type AdPassOffer, type HardGateSource } from '@/lib/app/hardGateAdPass';
 import { trackFunnel } from '@/lib/app/funnelBeacon';
 import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { isStoreFlowActive } from '@/services/revenueCat';
@@ -15,6 +15,7 @@ export function useHardGateReward(offer: AdPassOffer | null, visible: boolean, s
   const currentOffer = useRef(offer);
   const view = useRef<string | null>(null);
   const impression = useRef<string | null>(null);
+  const cappedOn = useRef<string | null>(null);
   const attempt = useRef<object | null>(null);
   const [counted, setCounted] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +39,13 @@ export function useHardGateReward(offer: AdPassOffer | null, visible: boolean, s
       trackFunnel('hg_adpass_show', { src });
     }
   }, [eligible, day, src]);
+  const capped = enabled && day !== null && day === counted && adPassCapped(day);
+  useEffect(() => {
+    if (capped && cappedOn.current !== day) {
+      cappedOn.current = day;
+      trackFunnel('hg_adpass_cap', { src });
+    }
+  }, [capped, day, src]);
 
   useLayoutEffect(() => { currentOffer.current = offer; }, [offer]);
   useLayoutEffect(() => {

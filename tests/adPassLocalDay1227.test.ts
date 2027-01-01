@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { GATE_AD_BACK } from '../src/lib/app/gateValue';
 import { gateFunnelDetail } from '../src/lib/app/funnelSchema';
-import { adPassDay, adPassGranted, adPassUsedBefore, canOfferAdPass, completedAdPassAds, confirmReducedRequirement, nextAdPassMidnight,
+import { adPassCapped, adPassDay, adPassGranted, adPassUsedBefore, canOfferAdPass, completedAdPassAds, confirmReducedRequirement, nextAdPassMidnight,
   recordAdPassReward, recordGateCancel, recordGateView } from '../src/lib/app/hardGateAdPass';
 
 const KEY = 'signumhq.app.hardGate.adPass.';
@@ -107,4 +107,30 @@ test('광고로 하루 이용한 적 — 받은 날은 아니고 다음 날부�
 test('광고 이용 경험 카드 — 세 언어 두 줄, 계측 변형', () => {
   for (const [a, b] of Object.values(GATE_AD_BACK)) { assert.ok(a.length < 60 && b.length < 60); assert.match(b, /7/); }
   assert.deepEqual(gateFunnelDetail('cta', 'hard_gate_all', 'ko', 'adback'), { locale: 'ko', variant: 'adback' });
+});
+
+test('하루 이용은 7일 안에 3일까지 — 넷째 날은 단추가 없고, 7일이 지나면 다시 나온다', t => {
+  const { saved, go } = device(t, 'Asia/Seoul', '2027-01-01T09:00:00+09:00');
+  const open = () => { recordGateView(adPassDay()); recordGateView(adPassDay()); return canOfferAdPass(adPassDay()); };
+  for (const d of ['01', '02', '03']) {
+    go(`2027-01-${d}T09:00:00+09:00`);
+    assert.equal(open(), true, d); assert.equal(adPassCapped(adPassDay()), false); assert.equal(watch(), 'granted');
+    assert.equal(canOfferAdPass(adPassDay()), false); assert.equal(adPassCapped(adPassDay()), false, '오늘 이미 받은 사람은 숨김으로 세지 않는다');
+  }
+  go('2027-01-04T09:00:00+09:00');
+  assert.equal(adPassCapped(adPassDay()), false, '첫 노출은 원래 단추가 없다');
+  assert.equal(open(), false); assert.equal(adPassCapped(adPassDay()), true);
+  go('2027-01-07T23:59:00+09:00'); assert.equal(open(), false);
+  go('2027-01-08T00:01:00+09:00'); assert.equal(open(), true, '1/1 이 7일 밖으로 나갔다'); assert.equal(watch(), 'granted');
+  assert.deepEqual(JSON.parse(saved.get(KEY + 'days')!), ['L2027-01-02', 'L2027-01-03', 'L2027-01-08']);
+});
+
+test('세기 전에 받은 마지막 하루도 하루로 세고, 손상된 기록은 막지 않는다', t => {
+  const { saved, go } = device(t, 'America/New_York', '2027-01-02T10:00:00-05:00');
+  const open = () => { recordGateView(adPassDay()); recordGateView(adPassDay()); return canOfferAdPass(adPassDay()); };
+  saved.set(KEY + 'granted', 'L2027-01-01');
+  for (const d of ['02', '03']) { go(`2027-01-${d}T10:00:00-05:00`); assert.equal(open(), true); assert.equal(watch(), 'granted'); }
+  go('2027-01-04T10:00:00-05:00'); assert.equal(open(), false);
+  saved.set(KEY + 'days', '{깨짐'); assert.equal(open(), true);
+  saved.set(KEY + 'days', JSON.stringify([1, null, '엉뚱', 'L2030-01-01'])); assert.equal(open(), true);
 });
