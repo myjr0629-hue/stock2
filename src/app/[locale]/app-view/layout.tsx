@@ -25,6 +25,7 @@ import { AndroidBfHost } from '@/components/app/AndroidBfHost';
 import { PromoAskHost } from '@/components/app/PromoAskHost';
 import { WATCHLIST_ALERTS_BUILD_FLAG } from '@/lib/app/watchlistFlags';
 import { usePathname } from '@/i18n/routing';
+import { notePushFocus } from '@/lib/app/gateValue';
 import { marketEventTap, yearRecapTap, closingTap, morningTap, nightPushPath, reportPushPath, weeklyTap, REPORT_OPEN_EVENT } from '@/lib/app/reportLink';
 import { resolveAppLocale } from '@/lib/appLocale';
 import { watchBottomSafe } from '@/utils/androidBottomInset';
@@ -210,6 +211,7 @@ export default function AppViewLayout({ children }: { children: React.ReactNode 
             // the app-view layout has mounted — i.e. right after the dash redirect. The
             // consumer in NativeAppProvider (alive since the root) re-applies the target.
             try { sessionStorage.setItem('signumhq.pendingDeepLink', target); } catch { /* storage off */ }
+            notePushFocus(target);
             notifyOpenFlow(target);
             router.push(target);
           },

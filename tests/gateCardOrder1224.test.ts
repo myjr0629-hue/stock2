@@ -72,3 +72,11 @@ test('담은 종목이 없어도 지금 보려던 종목으로 카드를 묻는�
   assert.doesNotMatch(seen[2], /&t=|focus|preferMine/);
   assert.doesNotMatch(seen[3], /&t=|focus/);
 });
+
+test('방금 탭한 알림의 종목은 20초 동안만, 종목 없는 알림은 지운다', () => {
+  const { gateFocus, notePushFocus } = require('../src/lib/app/gateValue');
+  notePushFocus('/ko/app-view/cmd?t=ANT', 1000);
+  assert.equal(gateFocus(1000), 'ANT'); assert.equal(gateFocus(20_999), 'ANT'); assert.equal(gateFocus(21_000), null);
+  notePushFocus('/ko/app-view/earnings?week=2027-01-18&f=NFLX', 1000); assert.equal(gateFocus(2000), 'NFLX');
+  notePushFocus('/ko/app-view/intel?tab=report', 1000); assert.equal(gateFocus(1500), null);
+});

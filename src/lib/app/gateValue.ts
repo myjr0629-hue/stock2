@@ -56,6 +56,19 @@ export function selectGateValue(view: PicksView, locale: Loc, now = new Date()):
   return pick ? { locale, ticker: pick.ticker.trim(), why: pick.why.trim(), expiresAt: pick.expiresAt } : null;
 }
 
+// 방금 탭한 알림의 종목. 앱이 꺼져 있다 열리면 관문 판정이 화면 이동보다 먼저 시작해 주소로는 알 수 없다(1/1).
+const PUSH_FOCUS_MS = 20_000;
+let pushFocus: { t: string; at: number } | null = null;
+export function notePushFocus(target: string, now = Date.now()): void {
+  const url = new URL(target, 'https://local.invalid');
+  const t = openedTicker(url);
+  pushFocus = t ? { t, at: now } : null;
+}
+/** 관문 카드가 이어 갈 종목 — 지금 화면이 먼저, 아직 이동 전이면 방금 탭한 알림 */
+export function gateFocus(now = Date.now()): string | null {
+  return openedTicker() ?? (pushFocus && now >= pushFocus.at && now - pushFocus.at < PUSH_FOCUS_MS ? pushFocus.t : null);
+}
+
 /** 지금 연 종목 화면의 종목 — 그 종목을 보려다 만난 관문에 다른 종목 이야기가 나오지 않게(1/1) */
 export function openedTicker(loc: { pathname: string; search: string } | undefined = typeof window === 'undefined' ? undefined : window.location): string | null {
   // 종목 화면은 t, 주간 실적 알림으로 연 실적 화면은 f(알림 제목 맨 앞 종목)

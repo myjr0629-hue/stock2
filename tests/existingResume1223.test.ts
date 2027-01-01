@@ -210,3 +210,18 @@ test('집계표에서 추가 판정과 시트 준비를 건너뜀·열림에 더
   assert.ok(lines.some(l => l.includes('추가 판정 2') && l.includes('시트 준비 3')));
   assert.ok(lines.some(l => l.includes('열림 확인 2 · 늦은 PRO 1')));
 });
+
+test('카드를 부탁한 뒤 들어온 알림 탭의 종목으로 한 번만 다시 읽는다', async t => {
+  const gate = require('../src/lib/app/gateValue');
+  const { reads, render, shown } = mount(t);
+  const asked: unknown[] = [];
+  t.mock.method(gate, 'readGateValue', async (...a: unknown[]) => { asked.push(a[5]); return null; });
+  await render();
+  const early = asked.length;
+  gate.notePushFocus('/ko/app-view/earnings?week=2027-01-18&f=NFLX');
+  await act(async () => { reads[0]('gate'); });
+  assert.equal(shown(), 1);
+  assert.deepEqual(asked.slice(early).at(-1), 'NFLX');
+  assert.equal(asked.filter(x => x === 'NFLX').length, 1);
+  gate.notePushFocus('/ko/app-view/dash');
+});

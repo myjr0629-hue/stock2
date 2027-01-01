@@ -8,7 +8,7 @@ import { proPurchaseState } from '@/lib/app/proPurchaseState';
 import { isStoreFlowActive } from '@/services/revenueCat';
 import { redeemReturnActive } from '@/lib/app/redeem';
 import { HARD_GATE_WAIT_MS, hardGateAllSwitch } from '@/lib/app/hardGate';
-import { openedTicker, readGateValue, type GateValue } from '@/lib/app/gateValue';
+import { gateFocus, readGateValue, type GateValue } from '@/lib/app/gateValue';
 import { myGateTickers } from '@/lib/app/watchlist';
 import { withinDeadline } from '@/lib/app/requestDeadline';
 import type { HardGatePaywall, prepareHardGate } from './HardGatePaywall';
@@ -93,7 +93,12 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         if (turn !== generation) return null;
         return { Paywall, ...await prepareHardGate(started, true) };
       }, Math.max(0, HARD_GATE_WAIT_MS - (performance.now() - started)));
-      const readValue = () => wasOpen ? null : readGateValue(locale, false, myGateTickers(), undefined, true, openedTicker());
+      let asked: string | null = null;
+      const readValue = () => {
+        if (wasOpen) return null;
+        asked = gateFocus();
+        return readGateValue(locale, false, myGateTickers(), undefined, true, asked);
+      };
       const early = !adPass.passed && !webEntitled && wasOnLastTime() ? { ready: prepare(), value: readValue() } : null;
       early?.ready.catch(() => {});
       try {
@@ -124,7 +129,9 @@ export function ExistingHardGate({ locale, documentRoute, onSwitch, tierDecision
         if (turn !== generation || !result) return;
         if (result.decision === 'gate') {
           if (!wasOpen || phase.current === 'open') {
-            const gateValue = await value;
+            // 카드를 부탁한 뒤에 알림 탭이 들어왔으면 그 종목으로 한 번만 다시 읽는다. 실패하면 먼저 읽은 카드
+            const late = gateFocus();
+            const gateValue = (!wasOpen && late && late !== asked ? await readValue() : null) ?? await value;
             if (turn === generation) {
               if (counted && phase.current === 'open') {
                 trackFunnel('hg_all_skip', { src: 'hg_st_held' });
