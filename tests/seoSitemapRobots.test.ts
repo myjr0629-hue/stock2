@@ -110,6 +110,9 @@ const flow = require('../src/app/[locale]/flow/[ticker]/page');
   });
   await test('사이트맵 전체: 중복·robots·검증식 불일치 0, 한국어 XML은 한국어 부분집합', async () => {
     const all = await sitemap(); audit(all); assert.equal(all.length, 6979);
+    for (const page of ['dogs-of-the-dow-2027', 'best-stocks-2026', 'sp500-stocks-2026', 'my-2026', 'sp500-forecast-2027']) for (const l of ['en', 'ko', 'ja'])
+      assert.ok(all.find((e: any) => e.url === `${BASE}/${l}/${page}`).lastModified >= new Date('2027-01-01'), page);
+    assert.ok(all.every((e: any) => !e.lastModified || e.lastModified.getTime() <= Math.max(Date.now(), Date.UTC(2027, 0, 1))), '미래 날짜 없음');
     const canada = all.filter((e: any) => e.url.endsWith('/tools/superficial-loss'));
     const url = BASE + '/en/tools/superficial-loss';
     assert.deepEqual(canada.map((e: any) => e.url), [url]);

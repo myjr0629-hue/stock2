@@ -45,6 +45,13 @@ const LEARN_PATHS = CONCEPT_SLUGS.map((c) => `/learn/${c}`);
  */
 const STATIC_LASTMOD = new Date('2026-08-31T00:00:00Z');  // 다크풀 복원으로 전 페이지 내용 변경
 
+// 연말·연초 자료 화면 — 내용을 실제로 고친 날(고칠 때 같이 올린다). 날짜가 없으면 구글이 확정 자료로 바뀐 것을 알 수 없다(1/1).
+const DATA_LASTMOD: Record<string, string> = {
+  '/dogs-of-the-dow-2027': '2027-01-01', '/best-stocks-2026': '2027-01-01', '/sp500-stocks-2026': '2027-01-01',
+  '/my-2026': '2027-01-01', '/korean-investors-2026': '2027-01-01', '/stock-splits-2027': '2027-01-01',
+  '/sp500-forecast-2027': '2027-01-01', '/sp500-dividend-stocks': '2027-01-01', '/nasdaq-100-changes': '2027-01-01',
+};
+
 /**
  * 언어 대체 URL(hreflang) — 페이지 메타의 alternates.languages 와 같은 모양(세 언어 + x-default=en).
  *   ★2026-10-25 T28: flow·실적 주간은 페이지 메타에만 있었다(감사 seo-gift-loop-audit-1025 P1) — 제출 URL 과 페이지 메타를 맞춘다.
@@ -313,6 +320,11 @@ export async function buildSitemap(locales: readonly (typeof LOCALES[number])[] 
         alternates: langAlternates(base, `/flow/${t}`),
       });
     }
+  }
+
+  for (const e of entries) {
+    const at = e.lastModified ? undefined : DATA_LASTMOD[e.url.slice(base.length + 3)];
+    if (at) e.lastModified = new Date(at);
   }
 
   return entries;
