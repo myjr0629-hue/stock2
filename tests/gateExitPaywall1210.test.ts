@@ -55,16 +55,17 @@ const granted: boolean[] = [];
 stub('../src/lib/app/proEntitlement', { notifyProPurchased: (pro: boolean) => granted.push(pro), previewFlag: () => false, getProSnapshot: () => ({ isPro: false }), useWatchlistPro: () => ({ isPro: false }) });
 
 // 'approved, PRO late' 는 맨 앞 — 다른 시나리오의 늦은 권한 신호가 섞이지 않게, 끝에서 남은 승인 대기 상태를 정리한다.
-for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'ask X trial', 'no monthly', 'legal roundtrip', 'Play cancel', 'switch during recheck', 'ios lapsed code', 'ios lapsed paid', 'ios lapsed cancel', 'ios week', 'ios annual week', 'ios other trial', 'ios missing price'] as const) {
+for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios', 'web', 'required back', 'ask X', 'ask X off', 'ask X trial', 'no monthly', 'legal roundtrip', 'Play cancel', 'switch during recheck', 'ios lapsed code', 'ios lapsed paid', 'ios lapsed cancel', 'ios gate week', 'ios week', 'ios annual week', 'ios other trial', 'ios missing price'] as const) {
   test(scenario + ' · 실제 관문, 할인 카드와 기존 구매 훅', async t => {
     granted.length = 0;
+    hits.length = 0;
     cap.platform = ['ios', 'web'].includes(scenario) ? scenario : scenario.startsWith('ios ') ? 'ios' : 'android';
     const week = scenario === 'ios week' || scenario === 'ios annual week';
     const trialOffer = week || scenario === 'ios other trial' || scenario === 'ios missing price';
-    customer = trialOffer || scenario === 'ios lapsed code' || scenario === 'ios lapsed cancel' ? lapsed('TRIAL')
+    customer = trialOffer || scenario === 'ios lapsed code' || scenario === 'ios lapsed cancel' || scenario === 'ios gate week' ? lapsed('TRIAL')
       : scenario === 'ios lapsed paid' ? lapsed('INTRO') : clean;   // INTRO = 유료 첫 달 오퍼 코드일 수 있음 → 제외
     offer.platform = cap.platform === 'ios' ? 'ios' : 'android';
-    storePlans = scenario === 'ask X trial' ? [{ ...monthly, trialDays: 7 }] : [monthly];
+    storePlans = scenario === 'ask X trial' || scenario === 'ios gate week' ? [{ ...monthly, trialDays: 7 }] : [monthly];
     if (trialOffer) storePlans = scenario === 'ios annual week' ? [monthly, { ...annual, trialDays: 7 }]
       : [{ ...monthly, trialDays: scenario === 'ios other trial' ? 14 : 7, priceString: scenario === 'ios missing price' ? '' : monthly.priceString }];
     t.after(() => { customer = clean; offer.platform = 'android'; storePlans = [monthly]; });
@@ -150,9 +151,18 @@ for (const scenario of ['approved, PRO late', 'off', 'offline', 'timeout', 'ios'
     await act(async () => { for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0)); });
     assert.equal(requests, Number(cap.platform !== 'web'), 'prefetch request count');
     assert.equal(el.toString(), original, 'prefetch does not change the gate');
+    const shownFirst = hits.filter(s => s.endsWith('/gate_exit_offer'));
     hits.length = 0;
+    if (cap.platform === 'android') assert.deepEqual(shownFirst, []);   // 안드는 지금처럼 거절한 뒤에만
     if (ask) await tap(button('aria-label', '닫기'));
-    else if (scenario === 'Play cancel' || scenario === 'ios lapsed cancel' || scenario === 'approved, PRO late' || scenario === 'switch during recheck') await tap(cta());
+    else if (scenario === 'ios gate week') {
+      // 1/1 체험을 받을 수 있는 사람에게는 할인을 먼저 띄우지 않는다
+      assert.deepEqual(shownFirst, []); assert.equal(button('data-plan', 'monthly-offer'), undefined); return;
+    } else if (scenario === 'ios lapsed cancel') {
+      // 1/1 체험을 이미 쓴 iOS 사용자 — 결제창을 취소하지 않아도 준비된 첫 달 할인이 바로 보이고 골라져 있다
+      assert.deepEqual(shownFirst, ['open/gate_exit_offer', 'price_offer_shown/gate_exit_offer']); hits.push(...shownFirst);
+      assert.equal(button('data-plan', 'monthly-offer')?.getAttribute('aria-checked'), 'true'); assert.equal(regularPurchases.length, 0);
+    } else if (scenario === 'Play cancel' || scenario === 'approved, PRO late' || scenario === 'switch during recheck') await tap(cta());
     else await back();
     assert.equal(requests, Number(cap.platform !== 'web'), 'requests after action');
     if (scenario === 'ask X off') {

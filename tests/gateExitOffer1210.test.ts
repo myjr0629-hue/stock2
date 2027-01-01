@@ -145,10 +145,12 @@ test('iOS 관문 — 끝난 무료 코드·체험 이력(결제 0)만 애플 프
   option = iosOffer; prepaid = 'error';   // iOS 는 선불 판정을 쓰지 않는다 — 'error' 여도 영향 없음
   info = lapsed(); assert.equal(await readGateExitOffer(() => true), iosOffer);
   for (const bad of [lapsed({ periodType: 'NORMAL' }), lapsed({ periodType: 'INTRO' }), lapsed({ store: 'PLAY_STORE' }), lapsed({ isActive: true }), lapsed({ willRenew: true }),
-    lapsed({ ownershipType: 'FAMILY_SHARED' }), lapsed({ billingIssueDetectedAt: at }), lapsed({ isSandbox: true }),
+    lapsed({ ownershipType: 'FAMILY_SHARED' }), lapsed({ isSandbox: true }),
     lapsed({ latestPurchaseDate: new Date().toISOString() }), lapsed({}, [PRO_MONTHLY_PRODUCT_ID, 'com.signumhq.app.pro.annual']), clean]) {
     info = bad; assert.equal(await readGateExitOffer(() => true), null);
   }
+  // 12/30 이미 끝난 권한의 결제 문제 표식(한국 전환 동의 없음 포함)은 할인을 막지 않는다
+  info = lapsed({ billingIssueDetectedAt: at }); assert.equal(await readGateExitOffer(() => true), iosOffer);
   info = lapsed(); option = plan; assert.equal(await readGateExitOffer(() => true), null, 'Play 옵션은 iOS 에 안 씀');
   option = null; assert.equal(await readGateExitOffer(() => true), null, '애플 서명 없음 → 카드 없음');
   info = clean; option = plan; prepaid = 'not_in'; cap.platform = 'android';

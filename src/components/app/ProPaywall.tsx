@@ -745,7 +745,9 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
     ? plans.find(p => p.plan !== 'lifetime' && (p.trialDays ?? 0) > 0 && p.priceString)?.plan ?? null : defaultTrial;
   // ★12/30 설정·내 종목 등 체험 머리가 없는 화면도 기본 선택은 체험되는 월간 — 12/4 에 체험 화면만 월간으로 바꾸고 이쪽은 연간이 남아 있었다.
   //   선택만 바꾼다(카드 순서·문구 그대로). 월간에 확인된 체험·가격이 없으면 예전 규칙.
-  const openDefault = trialFirst ?? (!trialHead && !context && !keepOpenWhilePro && !hardGate &&
+  // ★1/1 기존 관문에서 체험이 없는 사람(무료 코드·체험을 이미 쓴 사람)도 월간부터 — 지금까지의 실제 결제는 월간이고, 연간 일시불이 먼저 보이고 있었다.
+  const spentTrial = funnelSrc === 'hard_gate_all' && plans.length > 0 && !plans.some(p => (p.trialDays ?? 0) > 0);
+  const openDefault = trialFirst ?? (spentTrial && plans.some(p => p.plan === 'monthly' && p.priceString) ? 'monthly' : null) ?? (!trialHead && !context && !keepOpenWhilePro && !hardGate &&
     plans.some(p => p.plan === 'monthly' && (p.trialDays ?? 0) > 0 && p.priceString) ? 'monthly' : null);
   const { multi, selected: pickedPlan } = paywallSelection(plans, picked ?? openDefault);
   // 기본 선택 = 연간(있으면) — 없으면 월간 — 둘 다 없으면 첫 플랜(평생)
@@ -762,6 +764,15 @@ export function ProPaywall({ gateAsk = false, onGateShown, onS1Shown, gateExit, 
       setOfferOn(!hasWeekTrial);
     }
   }, [exitOffer, hasWeekTrial]);
+  // ★1/1 iOS 기존 관문 — 체험을 이미 쓴 사람은 거절(결제창 취소)을 기다리지 않고 준비된 첫 달 할인을 바로 보인다.
+  //   자격·하루 1회·최대 3일은 gateExit 가 그대로 정한다. 이미 무언가를 누른 뒤라면 카드를 끼워 넣지 않는다.
+  const exitTried = useRef(false);
+  useEffect(() => {
+    if (!spentTrial || !gateExit?.prepared || exitTried.current || !gateVisible || acted.current || busy || purchasePending || adPass?.busy
+      || shellPlatform() !== 'ios' || document.visibilityState !== 'visible') return;
+    exitTried.current = true;
+    gateExit.tryOpen(undefined, () => canOfferExit.current());
+  }, [spentTrial, gateExit, gateVisible, busy, purchasePending, adPass?.busy]);
   // ★11/16 무료 체험 — 고른 플랜(또는 한 줄 화면의 월간)에 스토어가 «자격 확인된» 체험을 줄 때만. 할인 카드를 고르면 없음
   const trialPlan: PaywallPlan | null = offerSelected ? null : multi ? (plans.find((p) => p.plan === selected) ?? null) : (monthly ?? null);
   const trialDays0 = trialPlan && trialPlan.plan !== 'lifetime' && trialPlan.trialDays ? trialPlan.trialDays : null;

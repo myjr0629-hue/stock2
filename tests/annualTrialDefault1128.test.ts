@@ -179,12 +179,13 @@ test('기존 관문만 7일 상품 우선 · 직접 선택 유지 · 신규 관�
     const list = [monthly, annual].map(p => ({ ...p, trialDays: trials === 'both' || trials === p.plan ? 7 : null }));
     for (const offers of [list, [...list].reverse()]) for (const src of ['hard_gate', 'hard_gate_all']) {
       const props = { locale: 'ko', onClose() {}, src, hardGate: true, trialHead: true, annualTrialDefault, offers };
+      const spent = trials === 'none' && src === 'hard_gate_all';   // 1/1 체험을 이미 쓴 사람의 기존 관문은 월간부터
       const corrected = trials === 'annual' && !annualTrialDefault;   // 12/17 신규 관문(hard_gate)도 같은 규칙
       slots = []; cursor = 0;
       // 바뀌는 한 조합도 기존 화면에서 연간을 직접 고른 결과와 대조한다.
       let before = Main(props);
-      if (corrected) {
-        buttons(before).find(el => el.props['data-plan'] === 'annual')!.props.onClick!();
+      if (corrected || spent) {
+        buttons(before).find(el => el.props['data-plan'] === (spent ? 'monthly' : 'annual'))!.props.onClick!();
         cursor = 0;
         before = Main(props);
       }
@@ -192,7 +193,7 @@ test('기존 관문만 7일 상품 우선 · 직접 선택 유지 · 신규 관�
       const tree = draw(props);
       const html = renderToStaticMarkup(tree);
       assert.equal(stripTrustLine(html), withTrialCopy(renderToStaticMarkup(before)));
-      const expected = trials === 'monthly' || (trials === 'both' && !annualTrialDefault) ? monthly : annual;
+      const expected = trials === 'monthly' || (trials === 'both' && !annualTrialDefault) || spent ? monthly : annual;
       assert.ok(html.includes(`aria-checked="true" data-plan="${expected.plan}"`));
       for (const effect of effects) effect();
       await new Promise(r => setImmediate(r));

@@ -10,6 +10,7 @@ import type { ExpiredOffer } from '@/services/revenueCat';
 // 거절(X·뒤로가기·Play 취소) 순간에는 기다리지 않는다 — 준비된 할인이 없으면 바로 원래 동작(main 과 같음).
 export function useGateExitOffer(eligible: boolean) {
   const [offer, setOffer] = useState<ExpiredOffer | null>(null);
+  const [prepared, setPrepared] = useState(false); // 준비가 끝났다 — 체험을 이미 쓴 사람에게 거절 전에 먼저 보일 때만 쓴다
   const allowed = useRef(false);
   const displayed = useRef(offer);
   const ready = useRef<ExpiredOffer | null>(null);
@@ -22,7 +23,7 @@ export function useGateExitOffer(eligible: boolean) {
     displayed.current = eligible ? offer : null;
     if (eligible && !started.current) {
       started.current = true;
-      void prepareGateExitOffer(stillEligible).then(result => { if (alive.current) ready.current = result; });
+      void prepareGateExitOffer(stillEligible).then(result => { if (alive.current) { ready.current = result; setPrepared(!!result); } });
     }
   }, [eligible, offer]);
   useLayoutEffect(() => {
@@ -32,15 +33,15 @@ export function useGateExitOffer(eligible: boolean) {
 
   /** 동기 판정 — 준비된 할인을 지금 보일 수 있으면 보이고 true, 아니면 fallback 을 바로 부른다. */
   function tryOpen(fallback?: () => void, canShow: () => boolean = () => true): boolean {
-    const prepared = ready.current;
-    if (prepared && stillEligible() && canShow() && claimGateExitOffer()) {
+    const waiting = ready.current;
+    if (waiting && stillEligible() && canShow() && claimGateExitOffer()) {
       ready.current = null;
-      setOffer(prepared);
+      setOffer(waiting);
       return true;
     }
     fallback?.();
     return false;
   }
   return { offer: eligible ? offer : null, stillShowing: (shown: ExpiredOffer) => displayed.current === shown && stillEligible(),
-    tryOpen, dismiss: () => setOffer(null) };
+    prepared, tryOpen, dismiss: () => setOffer(null) };
 }

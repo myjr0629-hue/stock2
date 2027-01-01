@@ -478,7 +478,7 @@
 @media (max-width: 340px) {
   .sheet .step { display: block; }
   .sheet .stepWhen { margin-right: 6px; }
-  .sheet .planName { flex-wrap: nowrap; white-space: nowrap; }
+  .sheet .plan:not([data-offer]) .planName { flex-wrap: nowrap; white-space: nowrap; }
   .sheet .plan { gap: 6px; padding: 8px 10px; }
   .sheet .planSub { font-size: 10.5px; letter-spacing: -0.02em; }
   .sheet .planAmt { font-size: 15px; }
