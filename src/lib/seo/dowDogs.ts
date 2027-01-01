@@ -47,7 +47,7 @@ type Copy = {
 };
 export const DOG_COPY: Record<Loc, Copy> = {
   en: {
-    link: 'Dogs of the Dow 2027', kicker: '2027 list', title: (a) => (a.full ? 'Dogs of the Dow 2027 List: 10 Stocks, Small Dogs, 2026 Results' : 'Dogs of the Dow 2027: 10 Candidates, Small Dogs, 2026 Results'), h1: 'Dogs of the Dow 2027',
+    link: 'Dogs of the Dow 2027', kicker: '2027 list', title: (a) => (a.full ? 'Dogs of the Dow 2027: Final List at Dec 31 Close + Small Dogs' : 'Dogs of the Dow 2027: 10 Candidates, Small Dogs, 2026 Results'), h1: 'Dogs of the Dow 2027',
     desc: (a) => `${a.full ? 'The 10 highest-yielding Dow stocks for 2027' : `The 10 highest-yielding Dow stocks as of ${a.asOf}`}, led by ${a.first} at ${a.firstY}. The 2026 Dogs moved ${a.avg} on average, against ${a.dow} for the Dow ETF.`,
     lead: (a) => (a.full ? `These are the 10 Dow stocks with the highest dividend yields at the last close of 2026. They form the Dogs of the Dow for 2027.` : `The 2027 list is set by the closing prices on December 31. These 10 Dow stocks have the highest dividend yields as of the ${a.asOf} close.`),
     t0: (a) => (a.full ? 'The 10 Dogs for 2027' : 'The 10 candidates for 2027'), c0: ['Stock · price and yearly dividend', 'Yield'], sub: (p, d) => `${p} · ${d} a year`, small: 'Small Dog',
@@ -66,7 +66,7 @@ export const DOG_COPY: Record<Loc, Copy> = {
     ], more: 'More', disc: 'Information only. Not investment advice. Dividends can change at any time.',
   },
   ko: {
-    link: '다우의 개 2027', kicker: '2027년 명단', title: (a) => (a.full ? '다우의 개 2027: 배당수익률 상위 10종목과 2026년 성적' : '다우의 개 2027 후보 10종목과 2026년 성적'), h1: '다우의 개 2027',
+    link: '다우의 개 2027', kicker: '2027년 명단', title: (a) => (a.full ? '다우의 개 2027 확정 10종목(12/31 종가)과 2026년 성적' : '다우의 개 2027 후보 10종목과 2026년 성적'), h1: '다우의 개 2027',
     desc: (a) => `다우 30종목 중 배당수익률 상위 10종목${a.full ? '' : `(${a.asOf} 종가 기준 후보)`}입니다. 1위는 ${a.first} ${a.firstY}입니다. 2026년 다우의 개 10종목은 평균 ${a.avg}, 다우 ETF는 ${a.dow}였습니다.`,
     lead: (a) => (a.full ? '2026년 마지막 종가로 계산한 다우 30종목의 배당수익률 상위 10개입니다. 이 10종목이 2027년 다우의 개입니다.' : `2027년 명단은 12월 31일 종가로 정해집니다. 아래는 ${a.asOf} 종가로 계산한 배당수익률 상위 10종목입니다.`),
     t0: (a) => (a.full ? '2027년 다우의 개 10종목' : '2027년 후보 10종목'), c0: ['종목 · 주가와 연간 배당금', '배당수익률'], sub: (p, d) => `${p} · 연 ${d}`, small: '스몰 도그',
@@ -85,7 +85,7 @@ export const DOG_COPY: Record<Loc, Copy> = {
     ], more: '더 보기', disc: '정보 제공용이며 투자 조언이 아닙니다. 배당금은 언제든 바뀔 수 있습니다.',
   },
   ja: {
-    link: 'ダウの犬2027年', kicker: '2027年の銘柄', title: (a) => (a.full ? 'ダウの犬2027年の10銘柄一覧と2026年の成績' : 'ダウの犬2027年の候補10銘柄と2026年の成績'), h1: 'ダウの犬 2027年',
+    link: 'ダウの犬2027年', kicker: '2027年の銘柄', title: (a) => (a.full ? 'ダウの犬2027年の確定10銘柄（12/31終値）と2026年の成績' : 'ダウの犬2027年の候補10銘柄と2026年の成績'), h1: 'ダウの犬 2027年',
     desc: (a) => `ダウ30銘柄のうち配当利回り上位10銘柄${a.full ? '' : `（${a.asOf}の終値時点の候補）`}です。1位は${a.first}で${a.firstY}。2026年のダウの犬10銘柄は平均${a.avg}、ダウETFは${a.dow}でした。`,
     lead: (a) => (a.full ? '2026年最後の終値で計算した、ダウ30銘柄の配当利回り上位10銘柄です。この10銘柄が2027年のダウの犬です。' : `2027年の銘柄は12月31日の終値で決まります。以下は${a.asOf}の終値で計算した配当利回り上位10銘柄です。`),
     t0: (a) => (a.full ? '2027年のダウの犬10銘柄' : '2027年の候補10銘柄'), c0: ['銘柄・株価と年間配当', '配当利回り'], sub: (p, d) => `${p}・年${d}`, small: 'スモール・ドッグ',
